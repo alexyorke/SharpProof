@@ -70,7 +70,7 @@ public sealed class StringMemberAppendLoweringTests
     [TestCase("void Target(V v, nint m) { v.N = (int)m; }", false)]
     public void MemberAppendsLowerOrStayRefused(string member, bool exact = true)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);

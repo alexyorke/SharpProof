@@ -26,7 +26,7 @@ public sealed class ActualParenthesizedOperationCoverageTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new System.IO.MemoryStream();
 

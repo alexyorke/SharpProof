@@ -60,7 +60,7 @@ public sealed class CallPreconditionPilotTests
                     Assert.That(observed.GuardedSkippedCalls, Is.GreaterThan(0), "seed " + seed);
                     Assert.That(observed.CalleeRejectedOnAdmittedCallPath, Is.Zero, "seed " + seed);
                 }
-                var claim = await Verify(source);
+                var claim = await VerifyAsync(source);
                 Count(totals, "worker:" + variant + ":" + claim.Outcome);
                 if (claim.Outcome == WorkerClaimOutcome.Unknown)
                 {
@@ -302,7 +302,7 @@ public sealed class CallPreconditionPilotTests
         }
     }
 
-    private static async Task<WorkerClaimResult> Verify(string source)
+    private static async Task<WorkerClaimResult> VerifyAsync(string source)
     {
         var compilation = Compile(source, contractsEnabled: true);
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();

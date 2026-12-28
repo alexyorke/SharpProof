@@ -29,7 +29,7 @@ public sealed class NestedIteratorCalleeAdmissionTests
     [TestCase("static int Nested() => 7; return Nested();", true)]
     public async Task CalleeOnlySkipsNestedCallableBodies(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source =
             "using System.Collections.Generic; using SharpProof.Attributes; "

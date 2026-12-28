@@ -38,7 +38,7 @@ public sealed class ContractApiIdentityTests
     [TestCase("1.0.0.0", false, true)]
     public void ReferencedContractApiRequiresMatchingIdentityAndElisionMetadata(string version, bool conditional, bool rejected)
     {
-        System.ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(version);
 
         var reference = EmitContractReference(version, conditional ? "[Conditional(ConditionalSymbol)]" : string.Empty);
         var compilation = CreateConsumer(reference);
@@ -69,7 +69,7 @@ public sealed class ContractApiIdentityTests
 
     private static ContractClauseInventory CreateInventory(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var target = compilation.GetTypeByMetadataName("Target")!;
         var method = target.GetMembers("Read").OfType<IMethodSymbol>().Single();
         return new ContractClauseInventoryBuilder(compilation).Create(method);
@@ -77,7 +77,7 @@ public sealed class ContractApiIdentityTests
 
     private static CSharpCompilation CreateConsumer(PortableExecutableReference contractReference)
     {
-        System.ArgumentNullException.ThrowIfNull(contractReference);
+        ArgumentNullException.ThrowIfNull(contractReference);
         var tree = CSharpSyntaxTree.ParseText(
             """
             public static class Target {
@@ -96,14 +96,14 @@ public sealed class ContractApiIdentityTests
             PlatformReferences.Add(contractReference),
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
     private static PortableExecutableReference EmitContractReference(string version, string conditionalAttributes)
     {
-        System.ArgumentNullException.ThrowIfNull(conditionalAttributes);
-        System.ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(conditionalAttributes);
+        ArgumentNullException.ThrowIfNull(version);
         var source = $$"""
             using System.Diagnostics;
             using System.Reflection;
@@ -136,7 +136,7 @@ public sealed class ContractApiIdentityTests
             PlatformReferences,
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         Assert.That(

@@ -33,7 +33,7 @@ public sealed class CommandRoutingTests
             command.Split(' ').ToImmutableArray(),
             output,
             error,
-            UnexpectedDiscovery,
+            UnexpectedDiscoveryAsync,
             TestContext.CurrentContext.CancellationToken
         );
 
@@ -59,7 +59,7 @@ public sealed class CommandRoutingTests
                 [command, "--format", "xml"],
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.EqualTo(2)
@@ -84,7 +84,7 @@ public sealed class CommandRoutingTests
                 ["explain", "--format", format, "--result", missing],
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.EqualTo(2)
@@ -110,7 +110,7 @@ public sealed class CommandRoutingTests
                 ["doctor", "--project", project.ProjectPath, "--verification", "portable", "--format", format],
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.EqualTo(1)
@@ -158,7 +158,7 @@ public sealed class CommandRoutingTests
                 [.. arguments],
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.Zero,
@@ -210,7 +210,7 @@ public sealed class CommandRoutingTests
                 ["init", "--project", project.ProjectPath],
                 first,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.Zero,
@@ -221,7 +221,7 @@ public sealed class CommandRoutingTests
                 ["init", "--project", project.ProjectPath, "--format", "text"],
                 second,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.Zero,
@@ -291,7 +291,7 @@ public sealed class CommandRoutingTests
         );
     }
 
-    private static Task<string> UnexpectedDiscovery(CancellationToken cancellationToken)
+    private static Task<string> UnexpectedDiscoveryAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         throw new AssertionException("Legacy SDK discovery must not run for named developer commands.");

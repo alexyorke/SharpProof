@@ -72,7 +72,7 @@ public sealed class IntervalDomainTests
     [Test]
     public void InvalidCongruenceParametersAndExactValuesYieldNoInterval()
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _domain.Create(0, 10, -1, 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => _domain.Create(0, 10, -1, 0));
         Assert.That(_domain.Create(0, 10, 0, -1), Is.EqualTo(_domain.Bottom));
         Assert.That(_domain.Create(0, 10, 0, 11), Is.EqualTo(_domain.Bottom));
         Assert.That(_domain.Create(null, null, 0, (BigInteger)long.MaxValue + 1), Is.EqualTo(_domain.Bottom));
@@ -98,7 +98,7 @@ public sealed class IntervalDomainTests
         var nonnegative = _domain.Range(0, null);
 
         Assert.That(_domain.Create(null, null, modulus, remainder), Is.EqualTo(_domain.Bottom));
-        Assert.Throws<InvalidOperationException>((Action)(() => _domain.LessThanOrEqual(malformed, nonnegative)));
+        Assert.Throws<InvalidOperationException>(() => _domain.LessThanOrEqual(malformed, nonnegative));
         Assert.That(_domain.LessThanOrEqual(_domain.Constant(1), nonnegative), Is.True);
     }
 

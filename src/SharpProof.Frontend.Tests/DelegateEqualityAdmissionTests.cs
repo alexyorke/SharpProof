@@ -27,8 +27,8 @@ public sealed class DelegateEqualityAdmissionTests
     [TestCase("object left, object right", "left != right", true)]
     public async Task BodyAndClauseRespectBoundEquality(string parameters, string expression, bool exact)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(expression);
 
         using var subject = TypedProgramSubject.Create("bool Target(" + parameters + ") => " + expression + ";");
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -53,7 +53,7 @@ public sealed class DelegateEqualityAdmissionTests
     [TestCase("System.MulticastDelegate")]
     public async Task GenericDelegateConstraintsDoNotBecomeIdentityComparisons(string constraint)
     {
-        System.ArgumentNullException.ThrowIfNull(constraint);
+        ArgumentNullException.ThrowIfNull(constraint);
 
         using var subject = TypedProgramSubject.Create("bool Target<T>(T left, T right) where T : " + constraint + " => left == right;");
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -131,7 +131,7 @@ public sealed class DelegateEqualityAdmissionTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

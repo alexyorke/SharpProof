@@ -78,8 +78,8 @@ internal sealed class NativeInstanceCallTests
     [TestCase("return counter.Twice(value);", typeof(RefutedOutcome))]
     public async Task ReceiversFaultOnlyWhenNull(string body, Type outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var preparation = Prepare(
             "public static class C { [DoesNotThrow] public static int Target(Counter counter, int value) { "
@@ -115,7 +115,7 @@ internal sealed class NativeInstanceCallTests
             new WorkerBudgets(),
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check));
             },
             null,
@@ -130,8 +130,8 @@ internal sealed class NativeInstanceCallTests
     [TestCase("return counter.Peek();", typeof(ProvenOutcome))]
     public async Task CalleeFieldWritesAreNonlocal(string body, Type outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var preparation = Prepare(
             "public static class C { [EnforcePure] public static int Target(Counter counter) { "
@@ -155,8 +155,8 @@ internal sealed class NativeInstanceCallTests
     [TestCase("counter[value] = 3; return counter[value];", "value * 2")]
     public async Task SettersAndIndexersInline(string body, string result)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(result);
 
         var preparation = Prepare(
             "public static class C { public static int Target(Counter counter, int value) { "
@@ -174,7 +174,7 @@ internal sealed class NativeInstanceCallTests
             new WorkerBudgets(),
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check));
             },
             null,
@@ -308,7 +308,7 @@ internal sealed class NativeInstanceCallTests
 
     private static CompilerCallablePreparation Prepare(string types, bool effects = true)
     {
-        System.ArgumentNullException.ThrowIfNull(types);
+        ArgumentNullException.ThrowIfNull(types);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("using SharpProof.Attributes; " + Nodes + types);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(

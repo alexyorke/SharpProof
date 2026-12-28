@@ -16,7 +16,7 @@ public sealed class FloatingPredicateBoundaryAuditTests
     [TestCase("float")]
     public async Task NaNInequalityCannotProveFalsePostcondition(string valueType)
     {
-        System.ArgumentNullException.ThrowIfNull(valueType);
+        ArgumentNullException.ThrowIfNull(valueType);
 
         object witness = valueType == "double" ? (object)double.NaN : float.NaN;
         var source = CreateSource("(" + valueType + " value)", "", "!Contract.Result<bool>()", "var copy = value; return value != copy;");
@@ -35,7 +35,7 @@ public sealed class FloatingPredicateBoundaryAuditTests
     [TestCase("int[]", true)]
     public async Task SupportedAliasEqualityRemainsProven(string valueType, bool isNull)
     {
-        System.ArgumentNullException.ThrowIfNull(valueType);
+        ArgumentNullException.ThrowIfNull(valueType);
 
         object? witness =
             isNull ? null
@@ -54,7 +54,7 @@ public sealed class FloatingPredicateBoundaryAuditTests
     [TestCase("int[]", true)]
     public async Task SupportedNullComparisonsRemainProven(string valueType, bool isNull)
     {
-        System.ArgumentNullException.ThrowIfNull(valueType);
+        ArgumentNullException.ThrowIfNull(valueType);
 
         object? witness =
             isNull ? null
@@ -102,10 +102,10 @@ public sealed class FloatingPredicateBoundaryAuditTests
 
     private static string CreateSource(string signature, string requires, string ensures, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(ensures);
-        System.ArgumentNullException.ThrowIfNull(requires);
-        System.ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(ensures);
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(signature);
         return "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes;\npublic static class Subject {\n"
             + "    public static bool Target"
             + signature
@@ -125,15 +125,15 @@ public sealed class FloatingPredicateBoundaryAuditTests
         {
             throw new ArgumentNullException(nameof(witnesses));
         }
-        System.ArgumentNullException.ThrowIfNull(scenario);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(source);
         var repository = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT")
             ?? throw new AssertionException("Canonical container repository root is missing.");
         var evidence = Path.Combine(repository, "artifacts", "correctness", "floating-predicates-audit", "nearby-boundaries");
         Directory.CreateDirectory(evidence);
         await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".observed.cs"), source);
         var compilation = TestCompilation.CreateExact("FloatingPredicateBoundary_" + scenario, [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));

@@ -46,7 +46,7 @@ public sealed class AuthenticImplicitContractReferenceApiTests
         using (var output = File.Create(libraryPath))
         {
             var emitted = library.Emit(output);
-            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+            CompilationAssert.EmitSucceeded(emitted);
         }
         var libraryReference = MetadataReference.CreateFromFile(libraryPath);
         var missing = new AuthenticMissingReferenceResolver(attributesOwner.Identity, attributesReference);
@@ -151,7 +151,7 @@ public sealed class AuthenticImplicitContractReferenceApiTests
 
     private static void RequireNoErrors(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var errors = compilation
             .GetDiagnostics()
             .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
@@ -161,10 +161,10 @@ public sealed class AuthenticImplicitContractReferenceApiTests
 
     private static void RequireEmit(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var output = new MemoryStream();
         var emitted = compilation.Emit(output);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
     }
 
     private sealed class AuthenticMissingReferenceResolver(AssemblyIdentity identity, PortableExecutableReference reference)
@@ -194,8 +194,8 @@ public sealed class AuthenticImplicitContractReferenceApiTests
             AssemblyIdentity referenceIdentity
         )
         {
-            System.ArgumentNullException.ThrowIfNull(definition);
-            System.ArgumentNullException.ThrowIfNull(referenceIdentity);
+            ArgumentNullException.ThrowIfNull(definition);
+            ArgumentNullException.ThrowIfNull(referenceIdentity);
             var result = referenceIdentity.Equals(identity) ? reference : null;
             _requests.Add((definition, referenceIdentity, result));
             return result;
@@ -207,7 +207,7 @@ public sealed class AuthenticImplicitContractReferenceApiTests
             MetadataReferenceProperties properties
         )
         {
-            System.ArgumentNullException.ThrowIfNull(reference, nameof(reference));
+            ArgumentNullException.ThrowIfNull(reference, nameof(reference));
             return [];
         }
 

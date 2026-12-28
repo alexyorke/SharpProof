@@ -35,10 +35,10 @@ public sealed class InterpolatedStringHandlerCrashRegressionTests
         var source = shouldAppend ? Source.Replace("shouldAppend = false", "shouldAppend = true", StringComparison.Ordinal) : Source;
         var compilation = AnalyzerTestHost.CreateCompilation(source, ["SP0002", "SP0045", "SP0047"], filePath: "HandlerSubject.cs");
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         RuntimeAssemblyTestHost.WithRuntimeAssembly("HandlerEffectsBoundaryRuntime", AnalyzerTestHost.EmitImage(compilation), assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             var run = assembly.GetType("Subject")!.GetMethod("Run")!.CreateDelegate<Func<int>>();
             Assert.That(run(), Is.EqualTo(expectedState), "Only an enabled handler may evaluate the state-changing hole.");
         });

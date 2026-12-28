@@ -185,7 +185,7 @@ public sealed class StringStateAcrossUnknownCallTests
         string members = ""
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         var source =
             """
                 #undef SHARPPROOF_CONTRACTS
@@ -203,7 +203,7 @@ public sealed class StringStateAcrossUnknownCallTests
                 StringComparison.Ordinal
             ).Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
         var compilation = TestCompilation.CreateExact("StringStateAcrossUnknownCall", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

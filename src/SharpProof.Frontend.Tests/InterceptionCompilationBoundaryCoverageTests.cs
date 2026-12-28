@@ -28,7 +28,7 @@ public sealed class InterceptionCompilationBoundaryCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

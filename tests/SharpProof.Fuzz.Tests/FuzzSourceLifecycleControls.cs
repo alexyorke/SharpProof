@@ -126,7 +126,7 @@ public sealed class FuzzSourceLifecycleControls
 
     private static async Task<(MemoryStream Image, SpecialType ReturnType)> CompileActualSourceAsync(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         var tree = CSharpSyntaxTree.ParseText(
             "#nullable enable\npublic static class SharpProofSourceCampaignBoolean {\n" + members + "\n}\n",
             new CSharpParseOptions(LanguageVersion.CSharp12)
@@ -165,8 +165,8 @@ public sealed class FuzzSourceLifecycleControls
 
     private static void AssertLoadedTarget(MemoryStream image, object expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(image);
         var context = new AssemblyLoadContext("SharpProofSourceCampaignBoolean", isCollectible: true);
         try
         {

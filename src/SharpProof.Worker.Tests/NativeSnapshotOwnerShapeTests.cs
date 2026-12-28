@@ -16,7 +16,7 @@ public sealed class NativeSnapshotOwnerShapeTests
         var factory = new IrFactory();
         PassiveParameterBinding Parameter(string name)
         {
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(name);
             return new(
                 factory.CreateVariable(name + "-entry", factory.StringType),
                 factory.CreateVariable(name + "-current", factory.StringType),

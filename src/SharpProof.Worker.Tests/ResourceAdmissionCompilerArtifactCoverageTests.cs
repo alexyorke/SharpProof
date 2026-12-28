@@ -17,7 +17,7 @@ public sealed class ResourceAdmissionCompilerArtifactCoverageTests
         var projection = new CompilerForkJoinProjection("root", "framework", [], [null!, null!]);
 
         var exception = Assert.Throws<InvalidDataException>(
-            (Action)(() => CompilerForkJoinProjectionCodec.Encode(projection, root, TestContext.CurrentContext.CancellationToken))
+            () => CompilerForkJoinProjectionCodec.Encode(projection, root, TestContext.CurrentContext.CancellationToken)
         );
         Assert.That(exception!.Message, Is.EqualTo("Fork-join child is malformed."));
     }
@@ -32,7 +32,7 @@ public sealed class ResourceAdmissionCompilerArtifactCoverageTests
         };
 
         var exception = Assert.Throws<InvalidDataException>(
-            (Action)(() => CompilerLoweredArtifact.Encode(preparation, TestContext.CurrentContext.CancellationToken))
+            () => CompilerLoweredArtifact.Encode(preparation, TestContext.CurrentContext.CancellationToken)
         );
         Assert.That(exception!.Message, Is.EqualTo("Resource proof and gap are mutually exclusive."));
     }
@@ -186,7 +186,7 @@ public sealed class ResourceAdmissionCompilerArtifactCoverageTests
         ImmutableArray<byte> code = [0x2a];
         var body = new CompilerTaskEmittedFaultBody(0x06000001, code, WorkerProtocolJson.ComputeSha256(code), []);
 
-        var exception = Assert.Throws<ArgumentException>((Action)(() => new CompilerTaskDecodedFaultBody(body, default)));
+        var exception = Assert.Throws<ArgumentException>(() => new CompilerTaskDecodedFaultBody(body, default));
         Assert.That(exception!.ParamName, Is.EqualTo("Instructions"));
     }
 
@@ -251,8 +251,7 @@ public sealed class ResourceAdmissionCompilerArtifactCoverageTests
         };
         var decode = typeof(CompilerLoweredArtifact).GetMethod("DecodeResource", BindingFlags.NonPublic | BindingFlags.Static)!;
         var exception = Assert.Throws<TargetInvocationException>(
-            (Action)(
-                () =>
+            () =>
                     decode.Invoke(
                         null,
                         [
@@ -263,7 +262,6 @@ public sealed class ResourceAdmissionCompilerArtifactCoverageTests
                             cancellation,
                         ]
                     )
-            )
         );
         Assert.That(exception!.InnerException, Is.TypeOf<InvalidDataException>());
         Assert.That(exception.InnerException!.Message, Is.EqualTo(message));

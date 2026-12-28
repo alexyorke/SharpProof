@@ -25,7 +25,7 @@ internal sealed class CommandPresentationRoutingTests
                 ["explain", "--format", format, "--result", fixture.ResultPath],
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.Zero,
@@ -100,7 +100,7 @@ internal sealed class CommandPresentationRoutingTests
                 [.. arguments],
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.EqualTo(exitCode),
@@ -154,7 +154,7 @@ internal sealed class CommandPresentationRoutingTests
                 ["compare", "--baseline", baseline.ResultPath, "--current", current.ResultPath, "--format", format],
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.EqualTo(2)
@@ -176,7 +176,7 @@ internal sealed class CommandPresentationRoutingTests
                 ["explain", "--result", fixture.ResultPath],
                 original,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.Zero,
@@ -187,7 +187,7 @@ internal sealed class CommandPresentationRoutingTests
                 ["explain", "--result", fixture.ResultPath, "--format", "text"],
                 formatted,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.Zero,
@@ -197,7 +197,7 @@ internal sealed class CommandPresentationRoutingTests
         Assert.That(error.ToString(), Is.Empty);
     }
 
-    private static Task<string> UnexpectedDiscovery(CancellationToken cancellationToken)
+    private static Task<string> UnexpectedDiscoveryAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         throw new AssertionException("Legacy SDK discovery must not run for evidence commands.");

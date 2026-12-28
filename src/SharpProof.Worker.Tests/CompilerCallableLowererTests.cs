@@ -31,8 +31,8 @@ internal sealed class CompilerCallableLowererTests
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
         );
         var available = missing.WithReferences(TestMetadataReferences.WithSharpProof);
-        TestCompilation.AssertNoErrors(missing);
-        TestCompilation.AssertNoErrors(available);
+        CompilationAssert.NoErrors(missing);
+        CompilationAssert.NoErrors(available);
         using var missingImage = new MemoryStream();
         using var availableImage = new MemoryStream();
 
@@ -347,7 +347,7 @@ internal sealed class CompilerCallableLowererTests
     [TestCase("return new[] { value }[0];", TestName = "RequiresOnlyHeapAccessHasNativeCoverage")]
     public async Task RequiresOnlyLoweredBodyHasNativeCoverage(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(
             $$"""
@@ -584,8 +584,8 @@ internal sealed class CompilerCallableLowererTests
 
     private static CompilerCallablePreparation Prepare(string source, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(source);
         var (compilation, target, factory) = CreateTarget(source, methodName);
         return new CompilerCallableLowerer(compilation).Prepare(
             target,
@@ -598,7 +598,7 @@ internal sealed class CompilerCallableLowererTests
 
     private static async Task<CallableVerificationResult> VerifyCoverageAsync(CompilerCallablePreparation preparation)
     {
-        System.ArgumentNullException.ThrowIfNull(preparation);
+        ArgumentNullException.ThrowIfNull(preparation);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         using var backend = new NativeCallableBackend(new IrSmtBackendOptions(WorkerBudgets.DefaultQueryRlimit));
         using var projectBoundary = new CancellationTokenSource();
@@ -623,8 +623,8 @@ internal sealed class CompilerCallableLowererTests
         string methodName
     )
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact("CompilerCallableLowererTests", [("Subject.cs", source)]);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var target = discovery.Targets.Values.Single(candidate => candidate.Method.MetadataName == methodName);
@@ -635,7 +635,7 @@ internal sealed class CompilerCallableLowererTests
     {
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             return Task.FromException<BackendCheckResult>(new OperationCanceledException());
         }
     }

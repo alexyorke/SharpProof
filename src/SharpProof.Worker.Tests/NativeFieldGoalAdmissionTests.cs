@@ -21,7 +21,7 @@ public sealed class NativeFieldGoalAdmissionTests
     [TestCaseSource(nameof(RemainingPrimitiveCases))]
     public Task PrimitivePostconditionFieldsPreserveSnapshotAndViewAdmission(string typeName, bool upcastStoreView, bool oldSnapshot)
     {
-        System.ArgumentNullException.ThrowIfNull(typeName, nameof(typeName));
+        ArgumentNullException.ThrowIfNull(typeName, nameof(typeName));
         return VerifyGoalAsync(typeName, upcastStoreView, oldSnapshot);
     }
 
@@ -79,8 +79,8 @@ public sealed class NativeFieldGoalAdmissionTests
         }
         IrTerm Equal(IrTerm left, IrTerm right)
         {
-            System.ArgumentNullException.ThrowIfNull(left, nameof(left));
-            System.ArgumentNullException.ThrowIfNull(right, nameof(right));
+            ArgumentNullException.ThrowIfNull(left, nameof(left));
+            ArgumentNullException.ThrowIfNull(right, nameof(right));
             return factory.Binary(IrBinaryOperator.Equal, left, right);
         }
         var builder = new IrProgramBuilder(factory);

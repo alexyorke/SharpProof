@@ -16,7 +16,7 @@ public sealed class TotalMaterializationArityTests
     [TestCase("Two", 2, true)]
     public void ActualOrdinaryInvocationsRejectRawClauseArityWithoutEnrollment(string methodName, int argumentCount, bool requiresOnly)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(methodName);
 
         var compilation = TestCompilation.Create(
             "Pr275RawClauseArity",
@@ -33,7 +33,7 @@ public sealed class TotalMaterializationArityTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
 
         Assert.That(compilation.Emit(image).Success, Is.True);

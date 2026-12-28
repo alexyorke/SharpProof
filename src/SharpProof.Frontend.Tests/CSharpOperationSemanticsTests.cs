@@ -42,8 +42,8 @@ public sealed class CSharpOperationSemanticsTests
     [TestCase("uint Target(uint value) => value;", 1U)]
     public async Task Int32MathAbsPureRuleRejectsActualTypedNonInt32Inputs(string members, object input)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -102,7 +102,7 @@ public sealed class CSharpOperationSemanticsTests
     [TestCase("byte Target(int a, int b) => checked((byte)a);", 256, 0)]
     public async Task SharedThrowClassificationCoversExecutedScalarFaults(string members, int a, int b)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -135,7 +135,7 @@ public sealed class CSharpOperationSemanticsTests
     [TestCase("bool Target(int a, int b) => b == 0 ? true : a / b > 0;", 1, 0, true, true)]
     public async Task PureGuardPreservesTakenFaultsAfterValueFolding(string members, int a, int b, bool safe, bool value)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();

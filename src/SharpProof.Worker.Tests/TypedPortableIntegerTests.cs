@@ -95,7 +95,7 @@ public sealed class TypedPortableIntegerTests
     [TestCase("bits")]
     public void MissingIntegerWireMetadataIsRejected(string field)
     {
-        System.ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(field);
 
         var graph = CreateLiteralGraph(64);
         var json = JsonSerializer.SerializeToNode(graph, WorkerProtocolJson.SharedOptions)!;
@@ -103,7 +103,7 @@ public sealed class TypedPortableIntegerTests
 
         Assert.That(row.AsObject().Remove(field), Is.True);
         Assert.Throws<JsonException>(
-            (Action)(() => JsonSerializer.Deserialize<PortableIrGraph>(json.ToJsonString(), WorkerProtocolJson.SharedOptions))
+            () => JsonSerializer.Deserialize<PortableIrGraph>(json.ToJsonString(), WorkerProtocolJson.SharedOptions)
         );
     }
 
@@ -122,14 +122,12 @@ public sealed class TypedPortableIntegerTests
         );
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         graph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -146,27 +144,23 @@ public sealed class TypedPortableIntegerTests
         );
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         graph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
         graph = CreateLiteralGraph(8);
         graph = graph with { Terms = graph.Terms.SetItem(0, graph.Terms[0] with { Bits = 256 }) };
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         graph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 

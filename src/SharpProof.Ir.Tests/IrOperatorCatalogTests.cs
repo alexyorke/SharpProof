@@ -28,7 +28,7 @@ public sealed class IrOperatorCatalogTests
     [Test]
     public void OpaquePurityKeysAreExactAndFailClosed()
     {
-        Assert.That(IrOperatorCatalog.GetPurityKey(IrOpaquePurity.Pure), Is.EqualTo(0));
+        Assert.That(IrOperatorCatalog.GetPurityKey(IrOpaquePurity.Pure), Is.Zero);
         Assert.That(IrOperatorCatalog.GetPurityKey(IrOpaquePurity.Impure), Is.EqualTo(1));
         Assert.Throws<ArgumentOutOfRangeException>(new Action(() => IrOperatorCatalog.GetPurityKey((IrOpaquePurity)int.MaxValue)));
     }
@@ -118,10 +118,10 @@ public sealed class IrOperatorCatalogTests
         {
             throw new ArgumentNullException(nameof(values));
         }
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(expectedNumericValue);
-        System.ArgumentNullException.ThrowIfNull(getMetadata);
-        System.ArgumentNullException.ThrowIfNull(numericValue);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(expectedNumericValue);
+        ArgumentNullException.ThrowIfNull(getMetadata);
+        ArgumentNullException.ThrowIfNull(numericValue);
         Assert.That(values, Is.EquivalentTo(expected.Keys));
         Assert.That(expected.Keys.Select(numericValue), Is.Unique);
         foreach (var row in expected)

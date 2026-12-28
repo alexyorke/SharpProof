@@ -407,16 +407,16 @@ public sealed class RequiresAndControlTests
 
     private static TestCaseData RequiresCase(string name, string source, string expectedId, int expectedCount = 1)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedId);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expectedId);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(source);
         return DiagnosticCase(name, source, "contracts", [], false, expectedId, expectedCount);
     }
 
     private static TestCaseData QuietCase(string name, string source)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(source);
         return DiagnosticCase(name, source, "contracts", ["SP0027"], false, null);
     }
 
@@ -434,8 +434,8 @@ public sealed class RequiresAndControlTests
         {
             throw new ArgumentNullException(nameof(enabledIds));
         }
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(source);
         return new TestCaseData(source, mode, enabledIds, allowCompilationErrors, expectedId, expectedCount).SetName(name);
     }
 
@@ -453,7 +453,7 @@ public sealed class RequiresAndControlTests
         {
             throw new ArgumentNullException(nameof(enabledIds));
         }
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, mode, enabledIds, allowCompilationErrors: allowCompilationErrors);
 

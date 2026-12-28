@@ -89,7 +89,7 @@ public sealed class FieldBackedPropertyTests
         string members = ""
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         var source =
             """
                 #undef SHARPPROOF_CONTRACTS
@@ -111,7 +111,7 @@ public sealed class FieldBackedPropertyTests
             [("Subject.cs", source)],
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

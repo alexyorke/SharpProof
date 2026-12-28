@@ -25,7 +25,7 @@ public sealed class ActualNativePolicyBackendAdmissionTests
             }
             """;
         var compilation = TestCompilation.CreateExact("NativePolicyBackendAdmission", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
@@ -98,7 +98,7 @@ public sealed class ActualNativePolicyBackendAdmissionTests
 
         void ValidateRoundTrip(CallableVerificationResult actual)
         {
-            System.ArgumentNullException.ThrowIfNull(actual);
+            ArgumentNullException.ThrowIfNull(actual);
             Assert.That(
                 WorkerResultAssembler.TryProjectRunState([actual.Callable], actual.Claims, [], out var status, out var failure),
                 Is.True

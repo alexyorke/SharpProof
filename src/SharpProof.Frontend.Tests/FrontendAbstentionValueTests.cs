@@ -33,7 +33,7 @@ public sealed class FrontendAbstentionValueTests
 
     private static void AssertUndefinedReasonRejected(Action action, string? parameterName)
     {
-        System.ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(action);
         var exception = Assert.Throws<ArgumentOutOfRangeException>(action);
         if (parameterName != null)
         {

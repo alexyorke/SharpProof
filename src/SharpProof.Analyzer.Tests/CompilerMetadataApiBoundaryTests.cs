@@ -21,7 +21,7 @@ public sealed class CompilerMetadataApiBoundaryTests
         Directory.CreateDirectory(directory);
         try
         {
-            Assert.That(library.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(library);
             var libraryImage = AnalyzerTestHost.EmitImage(library);
             var path = Path.Combine(directory, "PlainMetadataApiLibrary.dll");
             await File.WriteAllBytesAsync(path, (libraryImage).ToArray(), TestContext.CurrentContext.CancellationToken);
@@ -38,7 +38,7 @@ public sealed class CompilerMetadataApiBoundaryTests
             var callers = ImmutableArray.Create(unavailable, available);
             foreach (var caller in callers)
             {
-                Assert.That(caller.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+                CompilationAssert.NoErrors(caller);
             }
             using (Assert.EnterMultipleScope())
             {

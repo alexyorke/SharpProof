@@ -22,7 +22,7 @@ internal sealed class NativeExceptionConstraintTests
     [TestCase("System.ArgumentException", false)]
     public async Task BoundAllowedTypesControlJoinedFaultsAndAgreeWithRuntime(string allowedType, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(allowedType);
+        ArgumentNullException.ThrowIfNull(allowedType);
 
         var source =
             "using SharpProof.Attributes; public static class C { [AllowedExceptions(typeof("
@@ -58,7 +58,7 @@ internal sealed class NativeExceptionConstraintTests
         WorkerClaimReason compilerReason
     )
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
         var preparation = RoundTrip("using SharpProof.Attributes; " + declaration);
 
@@ -130,7 +130,7 @@ internal sealed class NativeExceptionConstraintTests
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => (object)node; }")]
     public async Task ReadingADynamicParameterAsObjectCannotThrow(string declaration)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
         var preparation = RoundTrip("using SharpProof.Attributes; " + declaration);
         var result = await NativeExceptionEffectVerifier.VerifyAsync(
@@ -146,7 +146,7 @@ internal sealed class NativeExceptionConstraintTests
     [TestCase("public static class C<T> { [DoesNotThrow] public static int Target(int x) => System.Environment.TickCount; }")]
     public async Task UnsupportedGenericDomainsAndOperationsRemainUnknown(string declaration)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
         var preparation = RoundTrip("using SharpProof.Attributes; " + declaration);
         var result = await NativeExceptionEffectVerifier.VerifyAsync(
@@ -472,7 +472,7 @@ internal sealed class NativeExceptionConstraintTests
 
     private static CompilerCallablePreparation RoundTrip(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(
             CompilerTotalCallableArtifactTests.CreateArtifact(source),
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -487,7 +487,7 @@ internal sealed class NativeExceptionConstraintTests
 
     private static Exception RuntimeException(string source, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("NativeConstraintOracle", source).Emit(image).Success, Is.True);
         image.Position = 0;

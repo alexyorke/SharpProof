@@ -91,7 +91,7 @@ public sealed class ClosedClassMetadataTests
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, TestContext.CurrentContext.CancellationToken);
 
         Assert.Throws<JsonException>(
-            (Action)(() => CompilerManifestArtifactJson.DeserializePrepared(json, out _, TestContext.CurrentContext.CancellationToken))
+            () => CompilerManifestArtifactJson.DeserializePrepared(json, out _, TestContext.CurrentContext.CancellationToken)
         );
     }
 
@@ -130,7 +130,7 @@ public sealed class ClosedClassMetadataTests
             .ToImmutableArray();
 
         Assert.Throws<InvalidDataException>(
-            (Action)(() => ArtifactValidator.Decode(changed, expected, TestContext.CurrentContext.CancellationToken))
+            () => ArtifactValidator.Decode(changed, expected, TestContext.CurrentContext.CancellationToken)
         );
     }
 
@@ -243,7 +243,7 @@ public sealed class ClosedClassMetadataTests
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, TestContext.CurrentContext.CancellationToken);
 
         Assert.Throws<JsonException>(
-            (Action)(() => CompilerManifestArtifactJson.DeserializePrepared(json, out _, TestContext.CurrentContext.CancellationToken))
+            () => CompilerManifestArtifactJson.DeserializePrepared(json, out _, TestContext.CurrentContext.CancellationToken)
         );
     }
 }

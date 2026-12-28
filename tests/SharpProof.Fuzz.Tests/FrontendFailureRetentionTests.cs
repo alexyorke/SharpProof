@@ -85,8 +85,7 @@ public sealed class FrontendFailureRetentionTests
         Assert.That(FuzzRunner.IsCompilationFailure(observed[1]), Is.True);
         Assert.That(observed[1].Detail, Does.Contain("CS0220"));
         Assert.Throws<ArgumentException>(
-            (Action)(
-                () =>
+            () =>
                     FrontendFailureRetention.Retain(
                         valid,
                         observed[0],
@@ -94,13 +93,11 @@ public sealed class FrontendFailureRetentionTests
                         23063,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
         Assert.That(
             Assert
                 .Throws<ArgumentNullException>(
-                    (Action)(
-                        () =>
+                    () =>
                             FrontendFailureRetention.Retain(
                                 null!,
                                 observed[1],
@@ -108,7 +105,6 @@ public sealed class FrontendFailureRetentionTests
                                 23460,
                                 cancellationToken: TestContext.CurrentContext.CancellationToken
                             )
-                    )
                 )!
                 .ParamName,
             Is.EqualTo("original")
@@ -116,8 +112,7 @@ public sealed class FrontendFailureRetentionTests
         Assert.That(
             Assert
                 .Throws<ArgumentNullException>(
-                    (Action)(
-                        () =>
+                    () =>
                             FrontendFailureRetention.Retain(
                                 invalid,
                                 null!,
@@ -125,7 +120,6 @@ public sealed class FrontendFailureRetentionTests
                                 23460,
                                 cancellationToken: TestContext.CurrentContext.CancellationToken
                             )
-                    )
                 )!
                 .ParamName,
             Is.EqualTo("originalResult")
@@ -135,8 +129,8 @@ public sealed class FrontendFailureRetentionTests
 
     private static void VerifyRetention(GeneratedCSharpCase original, FrontendDifferentialResult observed, int index)
     {
-        System.ArgumentNullException.ThrowIfNull(observed);
-        System.ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(observed);
+        ArgumentNullException.ThrowIfNull(original);
         var seed = unchecked(23063 + index * 397);
         var baseline = OriginalRetention(original, observed, index, seed);
         var candidate = FrontendFailureRetention.Retain(
@@ -201,8 +195,8 @@ public sealed class FrontendFailureRetentionTests
         int seed
     )
     {
-        System.ArgumentNullException.ThrowIfNull(observed);
-        System.ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(observed);
+        ArgumentNullException.ThrowIfNull(original);
         var minimized = FuzzRunner.IsCompilationFailure(observed)
             ? original
             : CSharpStructuralShrinker.Minimize(
@@ -219,7 +213,7 @@ public sealed class FrontendFailureRetentionTests
 
     private static GeneratedCSharpCase Case(GeneratedCSharpExpression expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
         return new(expression, Left: 8, Right: 2, Condition: true)
         {
             Text = "proof",
@@ -230,8 +224,8 @@ public sealed class FrontendFailureRetentionTests
 
     private static GeneratedCSharpExpression Compound(GeneratedCSharpExpression whenTrue, GeneratedCSharpExpression whenFalse)
     {
-        System.ArgumentNullException.ThrowIfNull(whenFalse);
-        System.ArgumentNullException.ThrowIfNull(whenTrue);
+        ArgumentNullException.ThrowIfNull(whenFalse);
+        ArgumentNullException.ThrowIfNull(whenTrue);
         return GeneratedCSharpExpression.Conditional(GeneratedCSharpExpression.Condition(), whenTrue, whenFalse);
     }
 

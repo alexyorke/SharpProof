@@ -59,8 +59,8 @@ public sealed class ConfigurationDiagnosticsRegressionTests
     [TestCase("sharpproof_profile", "off")]
     public async Task TreeOverridesOfPackageDefaultsAreDiagnosed(string key, string value)
     {
-        System.ArgumentNullException.ThrowIfNull(key);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(value);
 
         var compilation = AnalyzerTestHost.CreateCompilation("public static class Fixture { public static int Run() => 1; }", ["SP0025"]);
         var options = new FixedOptionsProvider(
@@ -145,13 +145,13 @@ public sealed class ConfigurationDiagnosticsRegressionTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return failTreeOptions ? throw new AggregateException(new OperationCanceledException()) : Empty;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return Empty;
         }
     }

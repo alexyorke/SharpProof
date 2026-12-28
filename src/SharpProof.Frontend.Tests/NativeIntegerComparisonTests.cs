@@ -60,7 +60,7 @@ public sealed class NativeIntegerComparisonTests
     [TestCase("System.IntPtr Target(System.IntPtr? value) => value.Value;")]
     public void AValueReadRetainsThePossibleAbsenceFault(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);

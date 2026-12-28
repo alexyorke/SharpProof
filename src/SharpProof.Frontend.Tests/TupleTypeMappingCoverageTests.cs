@@ -15,7 +15,7 @@ public sealed class TupleTypeMappingCoverageTests
     [TestCase("(string[], object)")]
     public void TupleAndUnderlyingValueTupleUseTheSameIrType(string tupleDeclaration)
     {
-        System.ArgumentNullException.ThrowIfNull(tupleDeclaration);
+        ArgumentNullException.ThrowIfNull(tupleDeclaration);
 
         var tree = CSharpSyntaxTree.ParseText($"class Subject {{ static void Target({tupleDeclaration} value) {{ }} }}");
         var compilation = CSharpCompilation.Create(
@@ -25,7 +25,7 @@ public sealed class TupleTypeMappingCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var tuple = (INamedTypeSymbol)method.Parameters.Single().Type;

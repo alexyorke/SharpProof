@@ -115,7 +115,7 @@ public sealed class AdvisoryRequiresDiagnosticsTests
     [TestCase("return Generic<string>(0);", "Call to 'Generic' violates precondition 'value > 0'")]
     public async Task ReportsCallsThatAlwaysViolateAPrecondition(string body, string? message)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "

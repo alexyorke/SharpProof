@@ -93,7 +93,7 @@ public sealed class IntegralConvertOracleTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

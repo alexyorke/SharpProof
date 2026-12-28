@@ -13,7 +13,7 @@ public sealed class ContractInvocationShapeTests
     [TestCase("Two", 2)]
     public async Task UnaryApplicationUsesTheActualOwnedInvocationShape(string name, int argumentCount)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         var compilation = TestCompilation.Create(
             "InvocationShape",
@@ -26,7 +26,7 @@ public sealed class ContractInvocationShapeTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
 
         Assert.That(compilation.Emit(image).Success, Is.True);
@@ -67,6 +67,6 @@ public sealed class ContractInvocationShapeTests
         var value = ((IInvocationOperation)applied).Arguments.Single().Value;
 
         Assert.That(value.ConstantValue.HasValue, Is.True);
-        Assert.That(value.ConstantValue.Value, Is.EqualTo(true));
+        Assert.That(value.ConstantValue.Value, Is.True);
     }
 }

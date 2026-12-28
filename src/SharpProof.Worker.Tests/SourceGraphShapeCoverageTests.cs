@@ -15,7 +15,7 @@ public sealed class SourceGraphShapeCoverageTests
     [TestCase("static int Local(int value) { static int Nested(int other) { return other; } return Nested(value); }", false)]
     public async Task LocalFunctionGraphsRequireAnIndependentParameterOnlyBody(string declarations, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(declarations);
+        ArgumentNullException.ThrowIfNull(declarations);
 
         var compilation = TestCompilation.Create(
             "Pr275LocalGraph",
@@ -44,7 +44,7 @@ public sealed class SourceGraphShapeCoverageTests
     [TestCase("internal Subject() { } internal Subject(int input) : this() { }", true)]
     public async Task ConstructorGraphsAdmitMemberInitializersAndDirectDelegation(string declarations, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(declarations);
+        ArgumentNullException.ThrowIfNull(declarations);
 
         var compilation = TestCompilation.Create("Pr275ConstructorGraph", "internal sealed class Subject { " + declarations + " }");
         var method = compilation

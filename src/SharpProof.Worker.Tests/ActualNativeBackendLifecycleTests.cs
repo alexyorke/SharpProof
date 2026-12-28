@@ -32,7 +32,7 @@ public sealed class ActualNativeBackendLifecycleTests
     public async Task SuppliedActualNativeBackendLifecyclePreservesProofOrTypedFailure(bool disposed)
     {
         var compilation = TestCompilation.CreateExact("NativeBackendLifecycle", [("Subject.cs", Source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var emittedImage = new MemoryStream();
         var emitted = compilation.Emit(emittedImage);
 

@@ -21,7 +21,7 @@ public sealed class BoundSourceCallImportApiCoverageTests
     [TestCase("requires", true)]
     public async Task ActualBoundCalleeRetainsImporterAndMarkerAdmission(string clauseKind, bool longPath)
     {
-        System.ArgumentNullException.ThrowIfNull(clauseKind);
+        ArgumentNullException.ThrowIfNull(clauseKind);
 
         var clause = clauseKind switch
         {
@@ -43,12 +43,12 @@ public sealed class BoundSourceCallImportApiCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var load = new AssemblyLoadContext("BoundSourceCallSubject", isCollectible: true);
         try
@@ -73,7 +73,7 @@ public sealed class BoundSourceCallImportApiCoverageTests
             var preparedCount = 0;
             bool Prepare(TotalLoweringContext candidate)
             {
-                System.ArgumentNullException.ThrowIfNull(candidate);
+                ArgumentNullException.ThrowIfNull(candidate);
                 preparedCount++;
                 Assert.That(candidate.Factory, Is.SameAs(factory));
                 Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, invocation.TargetMethod), Is.True);

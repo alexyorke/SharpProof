@@ -28,7 +28,7 @@ public sealed class CapturedStorageTests
     [TestCase("int x = n; { int z = x; System.Func<int> f = () => x + z; x = z; } return x;")]
     public async Task CapturedValuesAreKnownWithoutAnUnknownCall(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await ResultAsync(Claim + body + " }");
 
@@ -48,7 +48,7 @@ public sealed class CapturedStorageTests
     [TestCase("int x = n; System.Func<int> f = () => x; return x - (f() * 0 + x) + n;")]
     public async Task UnknownCallsForgetCapturedValues(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await ResultAsync(Claim + body + " }");
 
@@ -67,7 +67,7 @@ public sealed class CapturedStorageTests
     )]
     public async Task FilteredHandlersDoNotKeepCapturedValues(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await ResultAsync(Claim + body + " }");
 
@@ -79,7 +79,7 @@ public sealed class CapturedStorageTests
     [TestCase("[EnforcePure] public static void M(int n) { int x = n; System.Func<int> f = () => x; Retarget(f); }")]
     public async Task PurityFailsWhereADelegateReachesUnknownCode(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -91,7 +91,7 @@ public sealed class CapturedStorageTests
     [TestCase("int x = 0; System.Action a = () => { x = 1; }; x = n; return x;")]
     public async Task AnUninvokedWritingLambdaKeepsTheValue(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await ResultAsync(Claim + body + " }");
 
@@ -108,7 +108,7 @@ public sealed class CapturedStorageTests
     [TestCase("int x = n; System.Func<int> a = () => x++; return x - (a() * 0 + x) + n;")]
     public async Task InvokingAWritingLambdaForgetsTheValue(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await ResultAsync("static void Set(out int value) { value = 0; } " + Claim + body + " }");
 
@@ -125,7 +125,7 @@ public sealed class CapturedStorageTests
     )]
     public async Task FilteredHandlersDoNotKeepValuesALambdaWrites(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await ResultAsync(Claim + body + " }");
 

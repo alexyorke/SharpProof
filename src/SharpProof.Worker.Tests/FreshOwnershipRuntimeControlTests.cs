@@ -47,7 +47,7 @@ public sealed class FreshOwnershipRuntimeControlTests
         {
             var assembly = runtime.LoadFromStream(image);
             var input = array ? (object)new int[1] : Activator.CreateInstance(assembly.GetType("Cell")!)!;
-            Assert.That(assembly.GetType("C")!.GetMethod("Target")!.Invoke(null, [input, rebind]), Is.EqualTo(0));
+            Assert.That(assembly.GetType("C")!.GetMethod("Target")!.Invoke(null, [input, rebind]), Is.Zero);
             Assert.That(array ? ((int[])input)[0] : (int)input.GetType().GetField("Value")!.GetValue(input)!, Is.EqualTo(rebind ? 7 : 0));
         }
         finally

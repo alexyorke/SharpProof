@@ -31,7 +31,7 @@ public sealed class EntryInitializationTests
 
         var compilation = TestCompilation.Create("EntryInitialization", source);
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(
             EntryInitialization
                 .ModuleInitializers(compilation, TestContext.CurrentContext.CancellationToken)
@@ -515,7 +515,7 @@ public sealed class EntryInitializationTests
     {
         ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("EntryInitialization", source);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var subject = compilation.GetSymbolsWithName("Subject").OfType<INamedTypeSymbol>().Single();
         Assert.That(
             EntryInitialization.ClassifyTypeInitialization(compilation, subject, TestContext.CurrentContext.CancellationToken),

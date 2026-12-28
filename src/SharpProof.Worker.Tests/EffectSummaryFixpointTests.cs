@@ -145,7 +145,7 @@ public sealed class EffectSummaryFixpointTests
     [TestCase("[ZeroAllocations] public static int Root(object gate) { lock (gate) {} return 1; }", (int)SourceMayEffect.Synchronization)]
     public void LocalNonlocalWritesAndLocksRetainTheirEffectFacet(string members, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var summary = EffectSummaryFixpoint
             .ComputeValidated(Graph(members), cancellationToken: TestContext.CurrentContext.CancellationToken)
@@ -211,7 +211,7 @@ public sealed class EffectSummaryFixpointTests
 
     private static CompilerReachableSourceArtifact Graph(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; static class Subject { " + members + " }"
         );

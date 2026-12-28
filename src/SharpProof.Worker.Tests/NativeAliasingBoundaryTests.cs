@@ -38,9 +38,9 @@ internal sealed class NativeAliasingBoundaryTests
         WorkerClaimOutcome expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(declarations);
-        System.ArgumentNullException.ThrowIfNull(firstType);
-        System.ArgumentNullException.ThrowIfNull(secondType);
+        ArgumentNullException.ThrowIfNull(declarations);
+        ArgumentNullException.ThrowIfNull(firstType);
+        ArgumentNullException.ThrowIfNull(secondType);
 
         var source =
             "using SharpProof.Attributes; "
@@ -59,7 +59,7 @@ internal sealed class NativeAliasingBoundaryTests
             + (nullInputs ? "==" : "!=")
             + " right; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(expected));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(expected));
     }
 
     [Test]
@@ -71,7 +71,7 @@ internal sealed class NativeAliasingBoundaryTests
             + "Contract.Requires(first != null && holder != null && holder.Value != null); Contract.Ensures(Contract.Result<bool>()); "
             + "object left = first; object right = holder.Value; return left != right; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
     [Test]
@@ -82,7 +82,7 @@ internal sealed class NativeAliasingBoundaryTests
             + "public static class C { public static int Target(Node node) { Contract.Requires(node != null && node.Next == node && node.Value == 1); "
             + "Contract.Ensures(Contract.Result<int>() == 2); return node.Next.Value; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
     internal const string DistinctSealedSource =
@@ -154,7 +154,7 @@ internal sealed class NativeAliasingBoundaryTests
             + "public static bool Target(A a, B b) { Contract.Requires(a != null && b != null); Contract.Ensures(Contract.Result<bool>()); "
             + "a = null; b = null; object left = a; object right = b; return left == right; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [TestCase("public sealed class A { } public sealed class B { }", "A", "B", false, WorkerClaimOutcome.Proven)]
@@ -178,9 +178,9 @@ internal sealed class NativeAliasingBoundaryTests
         WorkerClaimOutcome expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(declarations);
-        System.ArgumentNullException.ThrowIfNull(firstType);
-        System.ArgumentNullException.ThrowIfNull(secondType);
+        ArgumentNullException.ThrowIfNull(declarations);
+        ArgumentNullException.ThrowIfNull(firstType);
+        ArgumentNullException.ThrowIfNull(secondType);
 
         var source =
             "using SharpProof.Attributes; "
@@ -198,7 +198,7 @@ internal sealed class NativeAliasingBoundaryTests
             + (nullInputs ? "==" : "!=")
             + " right; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(expected));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(expected));
     }
 
     [Test]
@@ -227,7 +227,7 @@ internal sealed class NativeAliasingBoundaryTests
             + expected
             + " && Contract.Old(cell).Value == 3); cell.Set(); return cell.Value; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(outcome));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(outcome));
     }
 
     [TestCase(73, WorkerClaimOutcome.Proven)]
@@ -242,7 +242,7 @@ internal sealed class NativeAliasingBoundaryTests
             + expected
             + "); a.Set(); return a.Value * 10 + b.Value; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(outcome));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(outcome));
     }
 
     [TestCase("Cell<T>", "Cell<U>", "first.Next = null; second.Next = second; return first.Next == null;")]
@@ -250,9 +250,9 @@ internal sealed class NativeAliasingBoundaryTests
     [TestCase("Pair<T,int>", "Pair<U,int>", "first.Value = 3; second.Value = 7; return first.Value == 3;")]
     public async Task TwoOpenOwnersCanDenoteTheSameObject(string left, string right, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source = $$"""
             using SharpProof.Attributes;
@@ -268,7 +268,7 @@ internal sealed class NativeAliasingBoundaryTests
             """;
 
         // Target<int,int>(shared, shared) observes the second assignment.
-        Assert.That(await Verify(source), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(await VerifyAsync(source), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [TestCase(true)]
@@ -289,7 +289,7 @@ internal sealed class NativeAliasingBoundaryTests
                 }
             }
             """;
-        var actual = await Verify(source);
+        var actual = await VerifyAsync(source);
         if (shared)
         {
             Assert.That(actual, Is.Not.EqualTo(WorkerClaimOutcome.Refuted));
@@ -311,9 +311,9 @@ internal sealed class NativeAliasingBoundaryTests
         WorkerClaimOutcome expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(type);
-        System.ArgumentNullException.ThrowIfNull(alias);
-        System.ArgumentNullException.ThrowIfNull(comparison);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(alias);
+        ArgumentNullException.ThrowIfNull(comparison);
 
         var source = $$"""
             using SharpProof.Attributes;
@@ -330,7 +330,7 @@ internal sealed class NativeAliasingBoundaryTests
             }
             """;
 
-        Assert.That(await Verify(source, true), Is.EqualTo(expected));
+        Assert.That(await VerifyAsync(source, true), Is.EqualTo(expected));
     }
 
     [TestCase("Set<A>(cell);", 7, WorkerClaimOutcome.Proven)]
@@ -339,7 +339,7 @@ internal sealed class NativeAliasingBoundaryTests
     [TestCase("cell.Set(7);", 3, WorkerClaimOutcome.Refuted)]
     public async Task ScalarFieldKeepsTheOtherTypeArgumentOfItsOwner(string mutation, int expected, WorkerClaimOutcome outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var source = $$"""
             using SharpProof.Attributes;
@@ -357,7 +357,7 @@ internal sealed class NativeAliasingBoundaryTests
             }
             """;
 
-        Assert.That(await Verify(source, true), Is.EqualTo(outcome));
+        Assert.That(await VerifyAsync(source, true), Is.EqualTo(outcome));
     }
 
     [TestCase("T[]", "A", "null", "System.Array.Empty<T>()", "!= null", WorkerClaimOutcome.Proven)]
@@ -375,11 +375,11 @@ internal sealed class NativeAliasingBoundaryTests
         WorkerClaimOutcome expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(field);
-        System.ArgumentNullException.ThrowIfNull(type);
-        System.ArgumentNullException.ThrowIfNull(before);
-        System.ArgumentNullException.ThrowIfNull(after);
-        System.ArgumentNullException.ThrowIfNull(comparison);
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(comparison);
 
         var source = $$"""
             using SharpProof.Attributes;
@@ -400,7 +400,7 @@ internal sealed class NativeAliasingBoundaryTests
             }
             """;
 
-        Assert.That(await Verify(source, true), Is.EqualTo(expected));
+        Assert.That(await VerifyAsync(source, true), Is.EqualTo(expected));
     }
 
     [TestCase("int", "3", "7", "7", WorkerClaimOutcome.Proven)]
@@ -414,10 +414,10 @@ internal sealed class NativeAliasingBoundaryTests
         WorkerClaimOutcome outcome
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(after);
-        System.ArgumentNullException.ThrowIfNull(before);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(type);
 
         var source =
             "using SharpProof.Attributes; public class Cell<T> { public T Value; "
@@ -436,7 +436,7 @@ internal sealed class NativeAliasingBoundaryTests
             + after
             + "); return cell.Value; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(outcome));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(outcome));
     }
 
     [TestCase("bool", "false", "true", "cell.Value ? 7 : 3", 7, WorkerClaimOutcome.Proven)]
@@ -456,10 +456,10 @@ internal sealed class NativeAliasingBoundaryTests
         WorkerClaimOutcome outcome
     )
     {
-        System.ArgumentNullException.ThrowIfNull(after);
-        System.ArgumentNullException.ThrowIfNull(before);
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(type);
 
         var source =
             "using SharpProof.Attributes; public class Node { public int Score; } "
@@ -480,7 +480,7 @@ internal sealed class NativeAliasingBoundaryTests
             + result
             + "; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(outcome));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(outcome));
     }
 
     [TestCase("cell.Set();", 7, WorkerClaimOutcome.Proven)]
@@ -489,7 +489,7 @@ internal sealed class NativeAliasingBoundaryTests
     [TestCase("cell.Property = 7;", 3, WorkerClaimOutcome.Refuted)]
     public async Task GenericReceiverWritesTheSameFieldSlot(string mutation, int expected, WorkerClaimOutcome outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var source =
             "using SharpProof.Attributes; public class Cell<T> { public int Value; "
@@ -500,7 +500,7 @@ internal sealed class NativeAliasingBoundaryTests
             + mutation
             + " return cell.Value; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(outcome));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(outcome));
     }
 
     [TestCase(false, 7, WorkerClaimOutcome.Proven)]
@@ -524,7 +524,7 @@ internal sealed class NativeAliasingBoundaryTests
             }
             """;
 
-        Assert.That(await Verify(source), Is.EqualTo(outcome));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(outcome));
     }
 
     [TestCase("ref", "cell.Value = 5;")]
@@ -535,8 +535,8 @@ internal sealed class NativeAliasingBoundaryTests
     [TestCase("in", "try { cell.Mutate(); } catch (System.Exception) { }")]
     public async Task ReadonlyReferenceMayAliasWrittenField(string modifier, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(modifier);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(modifier);
 
         var source =
             "using SharpProof.Attributes; public class Cell { public int Value; "
@@ -549,14 +549,14 @@ internal sealed class NativeAliasingBoundaryTests
             + " return value; } "
             + "private static void Change(Cell cell) { cell.Value = 5; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
     [TestCase("ref")]
     [TestCase("in")]
     public async Task ReadonlyReferenceMayAliasWrittenElement(string modifier)
     {
-        System.ArgumentNullException.ThrowIfNull(modifier);
+        ArgumentNullException.ThrowIfNull(modifier);
 
         var source =
             "using SharpProof.Attributes; public static class C { public static int Target("
@@ -564,14 +564,14 @@ internal sealed class NativeAliasingBoundaryTests
             + " int value, int[] values) { Contract.Requires(values != null && values.Length > 0); "
             + "Contract.Ensures(Contract.Result<int>() == Contract.Old(value)); values[0] = 5; return value; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
     [TestCase("ref")]
     [TestCase("in")]
     public async Task MultipleReadonlyReferencesMayAliasReferenceCell(string modifier)
     {
-        System.ArgumentNullException.ThrowIfNull(modifier);
+        ArgumentNullException.ThrowIfNull(modifier);
 
         var source =
             "using SharpProof.Attributes; public sealed class Item { } public sealed class Cell { public Item Value; } "
@@ -582,26 +582,26 @@ internal sealed class NativeAliasingBoundaryTests
             + " Item second, Cell cell, Item replacement) { Contract.Requires(cell != null); "
             + "Contract.Ensures(Contract.Result<Item>() == Contract.Old(second)); cell.Value = replacement; return second; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
     [TestCase("ref")]
     [TestCase("in")]
     public async Task ReadonlyReferenceWithoutWritesRemainsExact(string modifier)
     {
-        System.ArgumentNullException.ThrowIfNull(modifier);
+        ArgumentNullException.ThrowIfNull(modifier);
 
         var source =
             "using SharpProof.Attributes; public static class C { public static int Target("
             + modifier
             + " int value) { Contract.Ensures(Contract.Result<int>() == Contract.Old(value)); int local = value; return local; } }";
 
-        Assert.That(await Verify(source), Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    private static async Task<WorkerClaimOutcome> Verify(string source, bool requireDecision = false)
+    private static async Task<WorkerClaimOutcome> VerifyAsync(string source, bool requireDecision = false)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

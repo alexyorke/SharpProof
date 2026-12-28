@@ -286,7 +286,7 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
 
     private static CompilerManifestArtifact Capture(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",

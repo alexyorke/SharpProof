@@ -83,9 +83,9 @@ public sealed class TypedRegionProgramLoweringTests
     [TestCaseSource(nameof(RegionCases))]
     public void CandidateRegionMatchesCompiledOracle(string name, string members, int argument, object expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(name);
 
         using var subject = TypedProgramSubject.Create(members);
         var actual = subject.Invoke([argument]);
@@ -133,9 +133,9 @@ public sealed class TypedRegionProgramLoweringTests
 
     private static TestCaseData Case(string name, string members, int argument, object expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(name);
         return new TestCaseData(name, members, argument, expected).SetName("Region oracle: " + name);
     }
 
@@ -143,7 +143,7 @@ public sealed class TypedRegionProgramLoweringTests
     [TestCase(1, "20 / (x - 1)")]
     public void NestedHandledFaultCannotReplaceOriginalRethrowSite(int argument, string site)
     {
-        System.ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(site);
 
         using var subject = TypedProgramSubject.Create(
             """
@@ -234,7 +234,7 @@ public sealed class TypedRegionProgramLoweringTests
     [TestCase("int Target(int x) { ref int r = ref x; try { r++; return x; } finally { x = 7; } }")]
     public void IncompleteRegionFormsStayClosed(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 

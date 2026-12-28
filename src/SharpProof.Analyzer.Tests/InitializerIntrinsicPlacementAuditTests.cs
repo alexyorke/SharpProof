@@ -28,7 +28,7 @@ public sealed class InitializerIntrinsicPlacementAuditTests
     {
         var compilation = AnalyzerTestHost.CreateCompilation(Source, []);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var image = AnalyzerTestHost.EmitImage(compilation);
         var tree = compilation.SyntaxTrees.Single();

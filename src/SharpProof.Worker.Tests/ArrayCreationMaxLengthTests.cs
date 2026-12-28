@@ -24,9 +24,9 @@ internal sealed class ArrayCreationMaxLengthTests
     [TestCase("public static decimal?[,] Target() => new decimal?[10000, 10000];")]
     public async Task LengthBeyondTheRuntimeMaximumMayThrow(string declaration)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
-        Assert.That(await Verify(declaration), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(await VerifyAsync(declaration), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [TestCase(
@@ -83,9 +83,9 @@ internal sealed class ArrayCreationMaxLengthTests
     [TestCase("public static double?[,,] Target() => new double?[4, 5, 6];", WorkerClaimOutcome.Proven)]
     public async Task BoundedLengthsKeepTheirOutcome(string declaration, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
-        Assert.That(await Verify(declaration), Is.EqualTo(expected));
+        Assert.That(await VerifyAsync(declaration), Is.EqualTo(expected));
     }
 
     [Test]
@@ -101,9 +101,9 @@ internal sealed class ArrayCreationMaxLengthTests
         _ = new byte[length];
     }
 
-    private static async Task<WorkerClaimOutcome> Verify(string declaration)
+    private static async Task<WorkerClaimOutcome> VerifyAsync(string declaration)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { [DoesNotThrow] " + declaration + " }",
             cacheEnabled: false

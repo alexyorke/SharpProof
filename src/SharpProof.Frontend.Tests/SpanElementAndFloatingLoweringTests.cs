@@ -66,7 +66,7 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("string[,] Target() => new string[,] { { \"first\", null } };")]
     public void SpanElementsAndFloatingOperatorsLower(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -113,7 +113,7 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("void Target(nint x) { System.Span<int> s = stackalloc int[] { (int)x }; }")]
     public void OtherUsesStayUnsupported(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);

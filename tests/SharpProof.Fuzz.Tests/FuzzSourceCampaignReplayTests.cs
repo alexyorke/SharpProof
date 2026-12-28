@@ -385,8 +385,8 @@ public sealed class FuzzSourceCampaignReplayTests
 
     private static async Task AssertActualBooleanSourceAsync(string members, string name, long input, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(name);
         var source = "#nullable enable\npublic static class SharpProofSourceCampaignBoolean {\n" + members + "\n}\n";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
         var compilation = CSharpCompilation.Create(
@@ -430,7 +430,7 @@ public sealed class FuzzSourceCampaignReplayTests
 
     private static async Task AssertActualFaultSourceAsync(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         var source = "#nullable enable\npublic static class SharpProofSourceCampaignBoolean {\n" + members + "\n}\n";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
         var compilation = CSharpCompilation.Create(
@@ -477,7 +477,7 @@ public sealed class FuzzSourceCampaignReplayTests
             };
             var fault = Assert.Throws<TargetInvocationException>(invokeTarget);
             Assert.That(fault!.InnerException, Is.TypeOf<DivideByZeroException>());
-            Assert.That(completion!.Invoke(null, [0L]), Is.EqualTo(true));
+            Assert.That(completion!.Invoke(null, [0L]), Is.True);
         }
         finally
         {

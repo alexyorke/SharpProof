@@ -40,7 +40,7 @@ public sealed class TypedCyclicRegionLoweringTests
     )]
     public void CyclicRegionMatchesCompiledOracle(string members, int argument, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -153,7 +153,7 @@ public sealed class TypedCyclicRegionLoweringTests
     [TestCase("finally", 1, 3)]
     public void ConditionalRegionTerminalEdgesEvaluateTheirGuardsExactlyOnce(string kind, int input, int current)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         using var subject = TypedProgramSubject.Create(
             kind == "rethrow"

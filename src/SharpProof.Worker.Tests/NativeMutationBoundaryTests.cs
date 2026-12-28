@@ -16,8 +16,8 @@ internal sealed class NativeMutationBoundaryTests
     [TestCase("Holder<object>.Producer", true, "public class Holder<T> { public delegate T Producer(); }")]
     public async Task DelegateArrayStoreRetainsRuntimeCovariance(string element, bool exact, string additionalSource)
     {
-        System.ArgumentNullException.ThrowIfNull(additionalSource);
-        System.ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(additionalSource);
+        ArgumentNullException.ThrowIfNull(element);
 
         var preparation = Prepare(
             "[DoesNotThrow] public static void Target("
@@ -45,7 +45,7 @@ internal sealed class NativeMutationBoundaryTests
         System.Func<object>[] values = new System.Func<string>[1];
         System.Func<object> item = () => new object();
 
-        Assert.Throws<System.ArrayTypeMismatchException>((Action)(() => values[0] = item));
+        Assert.Throws<System.ArrayTypeMismatchException>(() => values[0] = item);
     }
 
     [TestCase(false)]
@@ -70,8 +70,8 @@ internal sealed class NativeMutationBoundaryTests
 
     private static CompilerCallablePreparation Prepare(string method, string additionalSource = "")
     {
-        System.ArgumentNullException.ThrowIfNull(additionalSource);
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(additionalSource);
+        ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { " + method + " } " + additionalSource
         );
@@ -109,7 +109,7 @@ internal sealed class NativeMutationBoundaryTests
     [TestCase("public int Value { get; set; }", 38, WorkerClaimOutcome.Refuted)]
     public async Task WorkerUsesCapturedCompoundReceiver(string member, int expected, WorkerClaimOutcome outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var source = $$"""
             using SharpProof.Attributes;
@@ -150,7 +150,7 @@ internal sealed class NativeMutationBoundaryTests
     )]
     public async Task ReferenceElementStoresAreRefutedOnlyForTheCallersArrays(string method, bool refuted)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class C { [EnforcePure] " + method + " }"
@@ -173,8 +173,8 @@ internal sealed class NativeMutationBoundaryTests
     [TestCase("string", "[null]", WorkerClaimOutcome.Proven)]
     public async Task WorkerHandlesNullableInitializerWithoutManifestFailure(string element, string initializer, WorkerClaimOutcome outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(element);
-        System.ArgumentNullException.ThrowIfNull(initializer);
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(initializer);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class C { "

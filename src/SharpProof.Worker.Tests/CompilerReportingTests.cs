@@ -12,7 +12,7 @@ public sealed class CompilerReportingTests
     [Test]
     public void LineMapIdentityRequiresAnInitializedEntryArray()
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => CompilerReportingIdentity.ComputeLineMapSha256(default)));
+        var error = Assert.Throws<ArgumentNullException>(() => CompilerReportingIdentity.ComputeLineMapSha256(default));
         Assert.That(error!.ParamName, Is.EqualTo("entries"));
     }
 
@@ -23,7 +23,7 @@ public sealed class CompilerReportingTests
 
         Assert.That(defaultTrees.HasValue, Is.True);
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(() => CompilerSourceCoordinates.FindUniqueTree(Location(), defaultTrees, TestContext.CurrentContext.CancellationToken))
+            () => CompilerSourceCoordinates.FindUniqueTree(Location(), defaultTrees, TestContext.CurrentContext.CancellationToken)
         );
         Assert.That(error!.ParamName, Is.EqualTo("syntaxTrees"));
     }
@@ -110,7 +110,7 @@ public sealed class CompilerReportingTests
     public void CaptureReportingRejectsMissingPaths(string? path)
     {
         Assert.That(
-            Assert.Throws<ArgumentException>((Action)(() => CompilerCaptureIdentity.NormalizePath(path!)))!.ParamName,
+            Assert.Throws<ArgumentException>(() => CompilerCaptureIdentity.NormalizePath(path!))!.ParamName,
             Is.EqualTo("path")
         );
     }
@@ -122,7 +122,7 @@ public sealed class CompilerReportingTests
     [TestCase("message")]
     public void DiagnosticOrderingPreservesDistinctSourceCoordinates(string coordinate)
     {
-        System.ArgumentNullException.ThrowIfNull(coordinate);
+        ArgumentNullException.ThrowIfNull(coordinate);
 
         var first = new CompilerDiagnosticArtifact
         {
@@ -213,7 +213,7 @@ public sealed class CompilerReportingTests
             Is.EqualTo(-1)
         );
         Assert.Throws<InvalidDataException>(
-            (Action)(() => CompilerSourceCoordinates.Bind(location, compilation, out _, out _, out _, out _))
+            () => CompilerSourceCoordinates.Bind(location, compilation, out _, out _, out _, out _)
         );
     }
 
@@ -273,7 +273,7 @@ public sealed class CompilerReportingTests
     [TestCase("first-line")]
     public void MalformedReportingMapsDoNotInventCoordinates(string malformed)
     {
-        System.ArgumentNullException.ThrowIfNull(malformed);
+        ArgumentNullException.ThrowIfNull(malformed);
 
         var tree = Tree("physical.cs");
         var entry = tree.LineMap[0];
@@ -309,7 +309,7 @@ public sealed class CompilerReportingTests
         await canceled.CancelAsync();
 
         Assert.Throws<OperationCanceledException>(
-            (Action)(() => CompilerSourceCoordinates.FindUniqueTree(Location(), [tree], canceled.Token))
+            () => CompilerSourceCoordinates.FindUniqueTree(Location(), [tree], canceled.Token)
         );
 
         var location = Location();
@@ -385,7 +385,7 @@ public sealed class CompilerReportingTests
 
     private static CompilerSyntaxTreeSnapshot Tree(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         return new CompilerSyntaxTreeSnapshot
         {
             Path = path,

@@ -131,7 +131,7 @@ public sealed class AdvisoryScalarIntervalBoundaryTests
         );
 
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Value));
-        Assert.That(result.Value!.Integer, Is.EqualTo(0));
+        Assert.That(result.Value!.Integer, Is.Zero);
     }
 
     private static IrTypeInfo IntegerType(int width, bool signed)
@@ -180,15 +180,15 @@ public sealed class AdvisoryScalarIntervalBoundaryTests
 
     private static void BindCore(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
         RecordBinding(scenario, typeof(CoreTransfer), "SharpProof.Analyzer");
     }
 
     private static void RecordBinding(string scenario, Type implementationType, string expectedAssembly)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedAssembly);
-        System.ArgumentNullException.ThrowIfNull(implementationType);
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(expectedAssembly);
+        ArgumentNullException.ThrowIfNull(implementationType);
+        ArgumentNullException.ThrowIfNull(scenario);
         var assembly = implementationType.Assembly;
         Assert.That(assembly.GetName().Name, Is.EqualTo(expectedAssembly));
         Assert.That(assembly, Is.Not.SameAs(typeof(AdvisoryScalarIntervalBoundaryTests).Assembly));

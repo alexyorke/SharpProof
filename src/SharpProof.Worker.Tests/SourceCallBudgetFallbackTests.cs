@@ -17,8 +17,8 @@ public sealed class SourceCallBudgetFallbackTests
     // that call the next level twice: too many to expand within the budget.
     private static string Chain(string leaf, string requires = "")
     {
-        System.ArgumentNullException.ThrowIfNull(leaf);
-        System.ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(leaf);
+        ArgumentNullException.ThrowIfNull(requires);
         var members = new StringBuilder("public static int L0(int x) { ").Append(leaf).Append(" return x + 1; } ");
         for (var level = 1; level <= Depth; level++)
         {
@@ -103,7 +103,7 @@ public sealed class SourceCallBudgetFallbackTests
 
     private static async Task<WorkerClaimResult> CallPreconditionAsync(string argument)
     {
-        System.ArgumentNullException.ThrowIfNull(argument);
+        ArgumentNullException.ThrowIfNull(argument);
         var response = await VerifyAsync(Required + " public static int M() { return Big(" + argument + "); }");
         var claims = response
             .Manifest.Claims.Where(static claim =>
@@ -116,7 +116,7 @@ public sealed class SourceCallBudgetFallbackTests
 
     private static async Task<WorkerVerifyResponse> VerifyAsync(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + members + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -126,7 +126,7 @@ public sealed class SourceCallBudgetFallbackTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         var response = await VerifyAsync(members);
         var claim = response.Manifest.Claims.Single(static claim =>
             claim.CallableId.Contains("C.M", StringComparison.Ordinal)

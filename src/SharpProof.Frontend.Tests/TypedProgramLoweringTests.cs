@@ -110,7 +110,7 @@ public sealed class TypedProgramLoweringTests
     )]
     public void UnsupportedAllocationOperandsAbstainWithValidResultTypes(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.Lower();
@@ -124,7 +124,7 @@ public sealed class TypedProgramLoweringTests
     [TestCase("[\"\\uDC00\"]")]
     public void IllFormedArrayStringElementsAbstainWithoutThrowing(string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         using var subject = TypedProgramSubject.Create("string[] Target() => " + expression + ";");
         var lowered = subject.Lower();
@@ -136,7 +136,7 @@ public sealed class TypedProgramLoweringTests
     [TestCase("[\"\\uD83D\\uDE00\"]")]
     public void WellFormedArrayStringElementsRemainExact(string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         using var subject = TypedProgramSubject.Create("string[] Target() => " + expression + ";");
 
@@ -150,7 +150,7 @@ public sealed class TypedProgramLoweringTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.Lower();
@@ -200,8 +200,8 @@ public sealed class TypedProgramLoweringTests
     [TestCase("bool Target(char x) => x is >= 'a' and <= 'z';", '{')]
     public async Task ScalarPatternBodyMatchesCompiledCSharp(string members, object input)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -244,7 +244,7 @@ public sealed class TypedProgramLoweringTests
     [TestCase("int Target(int d) => d == 0 ? 10 / d : 1;", 0)]
     public async Task DirectBodyShortCircuitMatchesCompiledCSharp(string members, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -315,7 +315,7 @@ public sealed class TypedProgramLoweringTests
     [TestCase("int Target(int x) => x is int k ? k : 0;")]
     public async Task TypeAndDeclarationPatternsRemainOutsideExactLowering(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -336,7 +336,7 @@ public sealed class TypedProgramLoweringTests
     [TestCase("int Target(Box x) => ~x; public sealed class Box { public static int operator ~(Box x) => 1; }")]
     public void LiftedAndUserDefinedBitwiseRemainClosed(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -347,7 +347,7 @@ public sealed class TypedProgramLoweringTests
     [TestCase(1, 0, "c / d")]
     public void FirstFaultPreventsLaterChildEvaluation(int firstDenominator, int secondDenominator, string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var subject = TypedProgramSubject.Create("int Target(int a, int b, int c, int d) => a / b + c / d;");
         var execution = subject.Execute(subject.Lower(), [10, firstDenominator, 20, secondDenominator]);
@@ -426,7 +426,7 @@ public sealed class TypedProgramLoweringTests
     [TestCase("int Target(int x) { ref readonly int r = ref x; x++; return r; }")]
     public void ReferenceLocalAliasesAbstainInsteadOfCopyingStorage(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -440,7 +440,7 @@ public sealed class TypedProgramLoweringTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         return new TestCaseData(members, arguments).SetName("Candidate: " + members + " [" + string.Join(",", arguments) + "]");
     }
 }
@@ -459,12 +459,12 @@ internal sealed class TypedProgramSubject : IDisposable
         MethodInfo method
     )
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyContext);
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(context);
-        System.ArgumentNullException.ThrowIfNull(graph);
-        System.ArgumentNullException.ThrowIfNull(method);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyContext);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(source);
         Source = source;
         Compilation = compilation;
         Graph = graph;
@@ -489,8 +489,8 @@ internal sealed class TypedProgramSubject : IDisposable
         OptimizationLevel optimization = OptimizationLevel.Release
     )
     {
-        System.ArgumentNullException.ThrowIfNull(additionalSource);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(additionalSource);
+        ArgumentNullException.ThrowIfNull(members);
         var source = FrontendTestHelpers.WrapSubjectMembers("public static " + members) + additionalSource;
         var tree = CSharpSyntaxTree.ParseText(
             source,
@@ -503,7 +503,7 @@ internal sealed class TypedProgramSubject : IDisposable
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var syntax = tree.GetRoot()
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
@@ -516,7 +516,7 @@ internal sealed class TypedProgramSubject : IDisposable
         };
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var assemblyContext = new AssemblyLoadContext("TypedSubject", isCollectible: true);
         stream.Position = 0;
         var assembly = assemblyContext.LoadFromStream(stream);
@@ -583,7 +583,7 @@ internal sealed class TypedProgramSubject : IDisposable
 
         TotalScalarCallModel? ResolveArrayEmpty(IMethodSymbol method)
         {
-            System.ArgumentNullException.ThrowIfNull(method);
+            ArgumentNullException.ThrowIfNull(method);
             return
                 method.IsStatic
                 && method.ContainingType.SpecialType == SpecialType.System_Array
@@ -602,7 +602,7 @@ internal sealed class TypedProgramSubject : IDisposable
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(lowering);
+        ArgumentNullException.ThrowIfNull(lowering);
         return new IrProgramInterpreter(Factory).Execute(
             lowering.Program,
             ImmutableDictionaryCapture.Create(
@@ -619,7 +619,7 @@ internal sealed class TypedProgramSubject : IDisposable
         {
             throw new System.ArgumentOutOfRangeException(nameof(variable));
         }
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
         var type = Factory.GetVariableInfo(variable).Type;
         return value is bool boolean ? Factory.CreateBooleanValue(boolean)
             : value is ulong unsigned ? Factory.CreateIntegerValue(type, unsigned)

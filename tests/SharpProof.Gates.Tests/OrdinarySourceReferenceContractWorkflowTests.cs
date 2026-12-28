@@ -32,7 +32,7 @@ public sealed class OrdinarySourceReferenceContractWorkflowTests
         using var image = new MemoryStream();
         var emitted = library.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var sourceMethod = library.GetTypeByMetadataName("SourceHelper")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var compilation = AnalyzerGateHost
@@ -47,7 +47,7 @@ public sealed class OrdinarySourceReferenceContractWorkflowTests
             )
             .AddReferences(library.ToMetadataReference());
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var method = compilation.GetTypeByMetadataName("SourceHelper")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
 

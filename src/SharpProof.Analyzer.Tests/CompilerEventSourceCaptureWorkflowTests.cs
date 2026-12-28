@@ -30,7 +30,7 @@ public sealed class CompilerEventSourceCaptureWorkflowTests
             filePath: "custom-event.cs"
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
@@ -120,7 +120,7 @@ public sealed class CompilerEventSourceCaptureWorkflowTests
             filePath: "event.cs"
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
@@ -168,8 +168,8 @@ public sealed class CompilerEventSourceCaptureWorkflowTests
 
     private static async Task<CompilerManifestArtifact> CaptureAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofEventCapture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try

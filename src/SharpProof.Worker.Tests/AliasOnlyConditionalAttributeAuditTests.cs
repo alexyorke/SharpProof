@@ -141,7 +141,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
     [TestCase("mixed-all-absent")]
     public async Task ConditionalCallEmissionMatchesNativeDoesNotThrow(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var settings = Settings(scenario);
         var producerSource = settings.Nested ? NestedProducerSource : NamespaceProducerSource;
@@ -175,18 +175,18 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         await File.WriteAllTextAsync(Path.Combine(directory, "Subject.cs"), source);
         var producer = TestCompilation.Create("ConditionalProducer", producerSource, includeSharpProofReference: false);
         producer = producer.WithOptions(producer.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        await Save(directory, "producer-diagnostics.json", Diagnostics(producer.GetDiagnostics()));
+        await SaveAsync(directory, "producer-diagnostics.json", Diagnostics(producer.GetDiagnostics()));
         var producerPath = Path.Combine(directory, "producer.dll");
         using (var image = new MemoryStream())
         {
             var emitted = producer.Emit(image);
-            await Save(directory, "producer-emit-diagnostics.json", Diagnostics(emitted.Diagnostics));
+            await SaveAsync(directory, "producer-emit-diagnostics.json", Diagnostics(emitted.Diagnostics));
             Assert.That(emitted.Success, Is.True);
             await File.WriteAllBytesAsync(producerPath, image.GetBuffer().AsMemory(0, checked((int)image.Length)));
         }
         var producerBytes = (await File.ReadAllBytesAsync(producerPath)).ToImmutableArray();
         var producerPe = DescribePe(producerBytes);
-        await Save(directory, "producer-pe.json", producerPe);
+        await SaveAsync(directory, "producer-pe.json", producerPe);
         var shadow = MetadataReference.CreateFromFile(producerPath, MetadataReferenceProperties.Assembly.WithAliases(ShadowAliases));
         var options = ((CSharpParseOptions)producer.SyntaxTrees.Single().Options).WithPreprocessorSymbols(symbols);
         var tree = CSharpSyntaxTree.ParseText(source, options, "Subject.cs");
@@ -197,7 +197,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
             producer.Options
         );
         var diagnostics = compilation.GetDiagnostics();
-        await Save(directory, "caller-diagnostics.json", Diagnostics(diagnostics));
+        await SaveAsync(directory, "caller-diagnostics.json", Diagnostics(diagnostics));
 
         Assert.That(diagnostics.Where(item => item.Severity == DiagnosticSeverity.Error), Is.Empty);
 
@@ -210,7 +210,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         var target = (IMethodSymbol)model.GetDeclaredSymbol(targetSyntax)!;
         var log = (IMethodSymbol)model.GetDeclaredSymbol(logSyntax)!;
         var discovery = new ClaimManifestBuilder(compilation).Build();
-        await QualifyCompiler(
+        await QualifyCompilerAsync(
             directory,
             scenario,
             source,
@@ -232,14 +232,14 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         using (var image = new MemoryStream())
         {
             var emitted = compilation.Emit(image);
-            await Save(directory, "caller-emit-diagnostics.json", Diagnostics(emitted.Diagnostics));
+            await SaveAsync(directory, "caller-emit-diagnostics.json", Diagnostics(emitted.Diagnostics));
             Assert.That(emitted.Success, Is.True);
             callerBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         }
         await File.WriteAllBytesAsync(Path.Combine(directory, "caller.dll"), callerBytes.AsMemory());
         var callerPe = DescribePe(callerBytes);
-        await Save(directory, "caller-pe.json", callerPe);
-        await ObserveClr(directory, producerBytes, callerBytes, producerPe, callerPe, settings, retained, throws, inputs);
+        await SaveAsync(directory, "caller-pe.json", callerPe);
+        await ObserveClrAsync(directory, producerBytes, callerBytes, producerPe, callerPe, settings, retained, throws, inputs);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             directory,
@@ -249,10 +249,10 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
             WorkerBudgets.DefaultMaximumExpressionDepth,
             TestContext.CurrentContext.CancellationToken
         );
-        await ObserveNative(directory, scenario, source, producerSource, settings, throws, artifact, producerPe, callerPe);
+        await ObserveNativeAsync(directory, scenario, source, producerSource, settings, throws, artifact, producerPe, callerPe);
     }
 
-    private static async Task QualifyCompiler(
+    private static async Task QualifyCompilerAsync(
         string directory,
         string scenario,
         string source,
@@ -271,21 +271,21 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         PeObservation producerPe
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(discovery);
-        System.ArgumentNullException.ThrowIfNull(log);
-        System.ArgumentNullException.ThrowIfNull(logSyntax);
-        System.ArgumentNullException.ThrowIfNull(model);
-        System.ArgumentNullException.ThrowIfNull(producerPe);
-        System.ArgumentNullException.ThrowIfNull(producerSource);
-        System.ArgumentNullException.ThrowIfNull(root);
-        System.ArgumentNullException.ThrowIfNull(scenario);
-        System.ArgumentNullException.ThrowIfNull(settings);
-        System.ArgumentNullException.ThrowIfNull(shadow);
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(target);
-        System.ArgumentNullException.ThrowIfNull(targetSyntax);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(discovery);
+        ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(logSyntax);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(producerPe);
+        ArgumentNullException.ThrowIfNull(producerSource);
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(shadow);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(targetSyntax);
         var assembly = (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(shadow)!;
         var privateType = assembly.GetTypeByMetadataName(
             settings.Nested ? "System.Diagnostics+ConditionalAttribute" : "System.Diagnostics.ConditionalAttribute"
@@ -317,7 +317,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
                 IsOfficial = SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, officialType),
             })
             .ToImmutableArray();
-        await Save(
+        await SaveAsync(
             directory,
             "source-and-compiler.json",
             new
@@ -421,7 +421,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         }
     }
 
-    private static async Task ObserveNative(
+    private static async Task ObserveNativeAsync(
         string directory,
         string scenario,
         string source,
@@ -433,16 +433,16 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         PeObservation callerPe
     )
     {
-        System.ArgumentNullException.ThrowIfNull(callerPe);
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(producerPe);
-        System.ArgumentNullException.ThrowIfNull(producerSource);
-        System.ArgumentNullException.ThrowIfNull(scenario);
-        System.ArgumentNullException.ThrowIfNull(settings);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(callerPe);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(producerPe);
+        ArgumentNullException.ThrowIfNull(producerSource);
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(source);
         var capturedReference = artifact.Compilation.References.Single(reference => reference.Aliases.Contains("Shadow"));
         var capturedModule = capturedReference.Modules.Single();
-        await Save(
+        await SaveAsync(
             directory,
             "original-reference-capture.json",
             new
@@ -468,7 +468,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         var manifestClaim = artifact.Manifest.Claims.Single();
         var bound = project.Bind();
         var roundTripReferences = project.Snapshot.CompilerManifest.Compilation.References;
-        await Save(
+        await SaveAsync(
             directory,
             "capture-binding.json",
             new
@@ -544,7 +544,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         var callableResult = response.CallableResults.Single();
         var entryInput = entry?.EntryModel.Values.SingleOrDefault()?.IntegerNumericValue;
         var directInput = native.EntryModel.Values.SingleOrDefault()?.IntegerNumericValue;
-        await Save(
+        await SaveAsync(
             directory,
             "native-observations.json",
             new
@@ -711,7 +711,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         Assert.That(workerClaim.Outcome, Is.EqualTo(throws ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven));
     }
 
-    private static async Task ObserveClr(
+    private static async Task ObserveClrAsync(
         string directory,
         ImmutableArray<byte> producerBytes,
         ImmutableArray<byte> callerBytes,
@@ -735,10 +735,10 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         {
             throw new ArgumentException("Array must be initialized.", nameof(producerBytes));
         }
-        System.ArgumentNullException.ThrowIfNull(callerPe);
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(producerPe);
-        System.ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(callerPe);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(producerPe);
+        ArgumentNullException.ThrowIfNull(settings);
         var context = new AssemblyLoadContext("ConditionalOracle_" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
@@ -765,7 +765,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
                     IsOfficial = attribute.AttributeType == typeof(System.Diagnostics.ConditionalAttribute),
                 })
                 .ToImmutableArray();
-            await Save(
+            await SaveAsync(
                 directory,
                 "decoded-il.json",
                 new
@@ -834,7 +834,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
                 Assert.That(attribute.Argument, Is.EqualTo(settings.Mixed ? "OFFICIAL_ABSENT" : "ABSENT"));
             }
             var observations = inputs.Select(input => Invoke(target, input)).ToImmutableArray();
-            await Save(
+            await SaveAsync(
                 directory,
                 "clr-observations.json",
                 new
@@ -860,7 +860,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
 
     private static ClrObservation Invoke(Func<int, int> target, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         try
         {
             return new(input, target(input), null);
@@ -893,7 +893,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         {
             throw new ArgumentException("Array must be initialized.", nameof(bytes));
         }
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         using var pe = new PEReader(bytes);
         var metadata = pe.GetMetadataReader();
         var definition = metadata.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(method.MetadataToken & 0x00ffffff));
@@ -937,7 +937,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
 
     private static ImmutableArray<object> Diagnostics(IEnumerable<Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         return diagnostics
             .Select(diagnostic =>
                 (object)
@@ -953,11 +953,11 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
             .ToImmutableArray();
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(
             Path.Combine(directory, name),
             JsonSerializer.Serialize(value, WorkerProtocolJson.SharedOptions) + "\n"

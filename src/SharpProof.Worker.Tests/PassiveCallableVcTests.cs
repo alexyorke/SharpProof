@@ -99,9 +99,9 @@ internal sealed class PassiveCallableVcTests
     [TestCase("ulong", "18446744073709551615UL", "0UL")]
     public async Task SourceWrapUsesTheOriginalTypedBody(string type, string maximum, string wrapped)
     {
-        System.ArgumentNullException.ThrowIfNull(maximum);
-        System.ArgumentNullException.ThrowIfNull(type);
-        System.ArgumentNullException.ThrowIfNull(wrapped);
+        ArgumentNullException.ThrowIfNull(maximum);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(wrapped);
 
         var subject = PassiveSourceSubject.Create(
             $$"""
@@ -316,7 +316,7 @@ internal sealed class PassiveCallableVcTests
     [TestCase("return Helper(x);")]
     public void UnsupportedSourceAssumeAndNonExactBodyCannotEnroll(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var subject = PassiveSourceSubject.Create(
             $$"""
@@ -365,7 +365,7 @@ internal sealed class PassiveCallableVcTests
     [TestCase("result")]
     public void CanonicalRoleAliasesCannotEnroll(string alias)
     {
-        System.ArgumentNullException.ThrowIfNull(alias);
+        ArgumentNullException.ThrowIfNull(alias);
 
         var subject = new ScalarSubject();
         subject.Builder.Return(subject.Builder.CreateBlock(), subject.Site, subject.Factory.Integer(0));
@@ -515,7 +515,7 @@ internal sealed class PassiveCallableVcTests
     [TestCase("call")]
     public void UnsupportedEffectsClose(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var subject = new ScalarSubject();
         var block = subject.Builder.CreateBlock();
@@ -1118,7 +1118,7 @@ internal sealed class PassiveCallableVcTests
     [TestCase("write", null, false)]
     public async Task EffectReplayChecksApproximationAtSite(string kind, bool? readBefore, bool throwAfter)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var subject = new ScalarSubject();
         var factory = subject.Factory;
@@ -1179,7 +1179,7 @@ internal sealed class PassiveCallableVcTests
     [TestCase("orphan")]
     public void CallMarkersRequireFreshUnreadOwnedTargets(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
@@ -1275,7 +1275,7 @@ internal sealed class PassiveCallableVcTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(
                 ++Calls == 1
@@ -1314,7 +1314,7 @@ internal sealed class PassiveCallableVcTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(BackendCheckResult.Satisfiable(_guarded_model));
         }
@@ -1322,7 +1322,7 @@ internal sealed class PassiveCallableVcTests
 
     private static PassiveCallableVcPlan Build(PassiveCallableCandidate candidate)
     {
-        System.ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(candidate);
         Assert.That(
             PassiveCallableVcBuilder.TryBuild(
                 candidate,
@@ -1338,7 +1338,7 @@ internal sealed class PassiveCallableVcTests
 
     private static void AssertClosed(PassiveCallableCandidate candidate)
     {
-        System.ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(candidate);
         Assert.That(
             PassiveCallableVcBuilder.TryBuild(
                 candidate,
@@ -1356,7 +1356,7 @@ internal sealed class PassiveCallableVcTests
     {
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(BackendCheckResult.Unsatisfiable(Enumerable.Range(0, query.Assumptions.Length).Reverse()));
         }
@@ -1384,7 +1384,7 @@ internal sealed class PassiveCallableVcTests
 
         internal PassiveCallableCandidate Candidate(IrTerm ensures, IrTerm? requires = null, IrTerm? additionalEnsures = null)
         {
-            System.ArgumentNullException.ThrowIfNull(ensures);
+            ArgumentNullException.ThrowIfNull(ensures);
             var clauses = ImmutableArray.CreateBuilder<PassiveContractClause>();
             clauses.Add(new(ensures, Factory.Boolean(true), Site));
             if (additionalEnsures != null)

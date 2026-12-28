@@ -33,9 +33,9 @@ public sealed class PreconditionPostconditionPilotTests
                 var falseClaim = (variant & 1) != 0;
                 var bias = variant - 3;
                 var source = Source(clauses, bias, falseClaim);
-                await RunCase(family + "/arithmetic/" + variant, source, bias, falseClaim, admissionBody: false, totals, findings);
+                await RunCaseAsync(family + "/arithmetic/" + variant, source, bias, falseClaim, admissionBody: false, totals, findings);
             }
-            await RunCase(
+            await RunCaseAsync(
                 family + "/admission/true",
                 AdmissionSource(clauses, falseClaim: false),
                 0,
@@ -44,7 +44,7 @@ public sealed class PreconditionPostconditionPilotTests
                 totals,
                 findings
             );
-            await RunCase(
+            await RunCaseAsync(
                 family + "/admission/false",
                 AdmissionSource(clauses, falseClaim: true),
                 0,
@@ -76,7 +76,7 @@ public sealed class PreconditionPostconditionPilotTests
         Assert.That(findings, Is.Empty, string.Join("\n\n", findings));
     }
 
-    private static async Task RunCase(
+    private static async Task RunCaseAsync(
         string label,
         string source,
         int bias,
@@ -103,7 +103,7 @@ public sealed class PreconditionPostconditionPilotTests
         Assert.That(observed.Admitted, Is.GreaterThan(0), label + " has no admitted input");
         Assert.That(observed.Excluded, Is.GreaterThan(0), label + " has no excluded input");
         Assert.That(observed.ChangedByClaim, Is.False, label + " contract changed CLR behavior");
-        var claim = await Verify(source);
+        var claim = await VerifyAsync(source);
         Count(totals, "worker:" + claim.Outcome);
         if (claim.Outcome == WorkerClaimOutcome.Unknown)
         {
@@ -258,7 +258,7 @@ public sealed class PreconditionPostconditionPilotTests
         }
     }
 
-    private static async Task<WorkerClaimResult> Verify(string source)
+    private static async Task<WorkerClaimResult> VerifyAsync(string source)
     {
         var compilation = Compile(source, contractsEnabled: true);
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();

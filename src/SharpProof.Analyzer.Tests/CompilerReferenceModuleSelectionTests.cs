@@ -152,7 +152,7 @@ public sealed class CompilerReferenceModuleSelectionTests
 
         internal async Task<CompilerMetadataResolution.ReferenceModule> AddAsync(string name, ImmutableArray<byte> image)
         {
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(name);
             if (image.IsDefault)
             {
                 throw new ArgumentException("Image must be initialized.", nameof(image));

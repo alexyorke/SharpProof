@@ -11,7 +11,7 @@ public sealed class CorpusSnapshotWorkflowTests
     [Test]
     public void DefaultDataLinesRejectAtTheRenderingBoundary()
     {
-        var exception = Assert.Throws<ArgumentException>((Action)(() => CorpusSnapshotFormat.Render(default(ImmutableArray<string>))));
+        var exception = Assert.Throws<ArgumentException>(() => CorpusSnapshotFormat.Render(default(ImmutableArray<string>)));
         Assert.That(exception!.ParamName, Is.EqualTo("lines"));
     }
 
@@ -172,7 +172,7 @@ public sealed class CorpusSnapshotWorkflowTests
 
     private static string CopyCorpus(string targetRoot)
     {
-        System.ArgumentNullException.ThrowIfNull(targetRoot);
+        ArgumentNullException.ThrowIfNull(targetRoot);
         var source = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus");
         var destination = OpenSourceCorpusCatalog.GetCorpusDirectory(targetRoot);
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))

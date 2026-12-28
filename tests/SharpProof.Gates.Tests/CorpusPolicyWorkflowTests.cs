@@ -56,9 +56,9 @@ public sealed class CorpusPolicyWorkflowTests
     )]
     public async Task GateRejectsInvalidPolicyBeforeRunningCases(string policyFile, string contents, string expectedMessage)
     {
-        System.ArgumentNullException.ThrowIfNull(contents);
-        System.ArgumentNullException.ThrowIfNull(expectedMessage);
-        System.ArgumentNullException.ThrowIfNull(policyFile);
+        ArgumentNullException.ThrowIfNull(contents);
+        ArgumentNullException.ThrowIfNull(expectedMessage);
+        ArgumentNullException.ThrowIfNull(policyFile);
 
         using var temporary = new TempDirectory("SharpProof-corpus-policy-");
         var source = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus");

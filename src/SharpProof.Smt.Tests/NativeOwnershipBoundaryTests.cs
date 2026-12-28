@@ -15,12 +15,10 @@ public sealed class NativeOwnershipBoundaryTests
         var expression = context.MkInt(11);
 
         Assert.Throws<ObjectDisposedException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = owner.Own(expression);
                 }
-            )
         );
         Assert.That(owner.OwnedCount, Is.Zero);
 

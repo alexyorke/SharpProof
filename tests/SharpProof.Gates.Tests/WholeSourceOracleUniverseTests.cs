@@ -39,7 +39,7 @@ public sealed class WholeSourceOracleUniverseTests
         var document = OpenSourceCorpusCatalog.Load(RepositoryLayout.FindRoot());
 
         Assert.Throws<ArgumentException>(
-            (Action)(() => NativeEffectOracleGate.ExpandToWholeSource(document, "missing", TestContext.CurrentContext.CancellationToken))
+            () => NativeEffectOracleGate.ExpandToWholeSource(document, "missing", TestContext.CurrentContext.CancellationToken)
         );
     }
 
@@ -193,7 +193,7 @@ public sealed class WholeSourceOracleUniverseTests
             12_345
         );
 
-        var failure = Assert.Throws<InvalidOperationException>((Action)(() => NativeCorpusVerifier.EnsureComplete(response, budgets)));
+        var failure = Assert.Throws<InvalidOperationException>(() => NativeCorpusVerifier.EnsureComplete(response, budgets));
         Assert.That(failure!.Message, Does.Contain("\"RunStatus\":\"TimedOut\""));
         Assert.That(failure.Message, Does.Contain("\"MethodWallTimeMilliseconds\":60000"));
     }

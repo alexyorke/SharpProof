@@ -24,7 +24,7 @@ public sealed class PartialDeclarationValidationControlTests
             attributeOnDefinition,
             valid
         );
-        await AssertValidation(compilation, expected: !valid && !(generatedDefinition && generatedImplementation), attributeOnDefinition);
+        await AssertValidationAsync(compilation, expected: !valid && !(generatedDefinition && generatedImplementation), attributeOnDefinition);
     }
 
     [TestCase(GeneratedKind.MarkedGenerated, GeneratedKind.MarkedGenerated, false)]
@@ -41,7 +41,7 @@ public sealed class PartialDeclarationValidationControlTests
         compilation = compilation.WithOptions(
             compilation.Options.WithSyntaxTreeOptionsProvider(new PerDeclarationGeneratedProvider(definitionKind, implementationKind))
         );
-        await AssertValidation(compilation, expected, attributeOnDefinition: true);
+        await AssertValidationAsync(compilation, expected, attributeOnDefinition: true);
     }
 
     [TestCase(false, false)]
@@ -57,7 +57,7 @@ public sealed class PartialDeclarationValidationControlTests
                 )
             );
         }
-        await AssertValidation(compilation, expected, attributeOnDefinition: true);
+        await AssertValidationAsync(compilation, expected, attributeOnDefinition: true);
     }
 
     [TestCase(false, true)]
@@ -70,7 +70,7 @@ public sealed class PartialDeclarationValidationControlTests
             ["SP0024"],
             filePath: generated ? "Subject.Definition.g.cs" : "Subject.Definition.cs"
         );
-        await AssertValidation(compilation, expected, attributeOnDefinition: true);
+        await AssertValidationAsync(compilation, expected, attributeOnDefinition: true);
     }
 
     private static CSharpCompilation CreateCompilation(
@@ -111,9 +111,9 @@ public sealed class PartialDeclarationValidationControlTests
         );
     }
 
-    private static async Task AssertValidation(CSharpCompilation compilation, bool expected, bool attributeOnDefinition)
+    private static async Task AssertValidationAsync(CSharpCompilation compilation, bool expected, bool attributeOnDefinition)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode: null, profile: "advisory", features: "effects");
         if (!expected)
         {
@@ -132,7 +132,7 @@ public sealed class PartialDeclarationValidationControlTests
     {
         public override GeneratedKind IsGenerated(SyntaxTree tree, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return tree.FilePath.Contains("Definition", StringComparison.Ordinal) ? definitionKind : implementationKind;
         }
 
@@ -143,8 +143,8 @@ public sealed class PartialDeclarationValidationControlTests
             out ReportDiagnostic severity
         )
         {
-            System.ArgumentNullException.ThrowIfNull(diagnosticId);
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(diagnosticId);
+            ArgumentNullException.ThrowIfNull(tree);
             severity = ReportDiagnostic.Default;
             return false;
         }
@@ -155,7 +155,7 @@ public sealed class PartialDeclarationValidationControlTests
             out ReportDiagnostic severity
         )
         {
-            System.ArgumentNullException.ThrowIfNull(diagnosticId);
+            ArgumentNullException.ThrowIfNull(diagnosticId);
             severity = ReportDiagnostic.Default;
             return false;
         }

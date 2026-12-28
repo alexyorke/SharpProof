@@ -20,7 +20,7 @@ public sealed class ActualCompilerEntryOwnershipAdmissionTests
             }
             """;
         var compilation = TestCompilation.CreateExact("ActualEntryOwnershipAdmission", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 

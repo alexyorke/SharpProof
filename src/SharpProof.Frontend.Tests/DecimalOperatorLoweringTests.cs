@@ -14,7 +14,7 @@ public sealed class DecimalOperatorLoweringTests
     [TestCase("float[] values = [0.25f, n++, n++];")]
     public void FloatingArrayInitializerKeepsLengthAndExpressionOrder(string declaration)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
         using var subject = TypedProgramSubject.Create("int Target(int n) { " + declaration + " return values.Length * 10 + n; }");
         var lowering = subject.Lower();
@@ -63,7 +63,7 @@ public sealed class DecimalOperatorLoweringTests
     [TestCase("float")]
     public void FloatingArrayInitializerPropagatesTheFirstElementFault(string elementType)
     {
-        System.ArgumentNullException.ThrowIfNull(elementType);
+        ArgumentNullException.ThrowIfNull(elementType);
 
         using var subject = TypedProgramSubject.Create(
             "int Target(int n) { try { var values = new "
@@ -98,7 +98,7 @@ public sealed class DecimalOperatorLoweringTests
     [TestCase("decimal? Target(decimal? t, bool h) { t += h ? 1.5m : 2.5m; return t; }")]
     public void DecimalOperatorsLower(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -109,7 +109,7 @@ public sealed class DecimalOperatorLoweringTests
     [TestCase("decimal Target(decimal? x) { x++; return x ?? 0; }")]
     public void LiftedDecimalOperatorsStayUnsupported(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);

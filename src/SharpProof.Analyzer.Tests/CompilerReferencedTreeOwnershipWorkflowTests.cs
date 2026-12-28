@@ -38,7 +38,7 @@ public sealed class CompilerReferencedTreeOwnershipWorkflowTests
             .WithAssemblyName("OwnedCaller_" + suffix);
         foreach (var compilation in ImmutableArray.Create(first, second, caller))
         {
-            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
         }
 
         Assert.That(ReferenceEquals(first.SyntaxTrees.Single(), second.SyntaxTrees.Single()), Is.EqualTo(shareTree));

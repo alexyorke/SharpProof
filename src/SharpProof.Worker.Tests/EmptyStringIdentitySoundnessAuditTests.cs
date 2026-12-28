@@ -19,7 +19,7 @@ public sealed class EmptyStringIdentitySoundnessAuditTests
     [TestCase("object first = value; object second = other; return other == null || other.Length != 0 || first == second;")]
     public async Task DistinctEmptyStringCannotProveLiteralIdentity(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var (runtime, claim) = await ObserveAndVerifyAsync(Guard + body, DistinctEmptyString(), "");
 
@@ -37,7 +37,7 @@ public sealed class EmptyStringIdentitySoundnessAuditTests
     [TestCase("object first = value; object second = value; return first == second;")]
     public async Task EmptyStringContentAndSelfIdentityRemainProven(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var (runtime, claim) = await ObserveAndVerifyAsync(Guard + body, DistinctEmptyString(), "");
 
@@ -64,9 +64,9 @@ public sealed class EmptyStringIdentitySoundnessAuditTests
 
     private static async Task<(bool Runtime, WorkerClaimResult Claim)> ObserveAndVerifyAsync(string body, string value, string other)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(other);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(value);
         var source =
             """
                 #undef SHARPPROOF_CONTRACTS
@@ -79,7 +79,7 @@ public sealed class EmptyStringIdentitySoundnessAuditTests
                 }
                 """.Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
         var compilation = TestCompilation.CreateExact("EmptyStringIdentitySoundness", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));

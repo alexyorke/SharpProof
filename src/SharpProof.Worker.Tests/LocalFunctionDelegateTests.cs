@@ -41,7 +41,7 @@ public sealed class LocalFunctionDelegateTests
     [TestCase("Grow();")]
     public async Task ADelegateThatReplacesACapturedArrayIsNotProven(string statements)
     {
-        System.ArgumentNullException.ThrowIfNull(statements);
+        ArgumentNullException.ThrowIfNull(statements);
 
         var result = await ResultAsync(Prefix + statements + " return items.Length == 1; }");
 
@@ -60,7 +60,7 @@ public sealed class LocalFunctionDelegateTests
     )]
     public async Task AConversionOfACapturingLocalFunctionIsNotLowered(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -82,7 +82,7 @@ public sealed class LocalFunctionDelegateTests
     )]
     public async Task AConversionThatCapturesOnlyScalarsLowers(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -104,7 +104,7 @@ public sealed class LocalFunctionDelegateTests
     )]
     public async Task AClaimThatDependsOnTheDelegateIsNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -125,7 +125,7 @@ public sealed class LocalFunctionDelegateTests
     )]
     public async Task AConversionThatCapturesThisKeepsItsReceiverReachable(string member, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member, "public sealed class C");
 
@@ -138,7 +138,7 @@ public sealed class LocalFunctionDelegateTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, string type = "public static class C")
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "\n" + type + " { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

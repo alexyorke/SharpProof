@@ -37,12 +37,12 @@ public sealed class OrdinaryLoopPreconditionWorkflowTests
     {
         var compilation = AnalyzerGateHost.CreateCompilation(Source, "OrdinaryLoopPrecondition", includeExternalEffectsFixture: false);
 
-        Assert.That(compilation.GetDiagnostics().Where(static item => item.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         image.Position = 0;
         var context = new AssemblyLoadContext("OrdinaryLoopPrecondition", isCollectible: true);
         try
@@ -50,8 +50,8 @@ public sealed class OrdinaryLoopPreconditionWorkflowTests
             var assembly = context.LoadFromStream(image);
             var method = assembly.GetType("LoopCaller", throwOnError: true)!.GetMethod("Root")!;
             var invoke = method.CreateDelegate<Func<int, int>>();
-            Assert.That(invoke(-3), Is.EqualTo(0));
-            Assert.That(invoke(0), Is.EqualTo(0));
+            Assert.That(invoke(-3), Is.Zero);
+            Assert.That(invoke(0), Is.Zero);
             Assert.That(invoke(1), Is.EqualTo(1));
             Assert.That(invoke(5), Is.EqualTo(5));
         }

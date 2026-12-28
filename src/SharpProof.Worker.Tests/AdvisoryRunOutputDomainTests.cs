@@ -159,7 +159,7 @@ public sealed class AdvisoryRunOutputDomainTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(value));
         }
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         if (assumeFalse)

@@ -100,7 +100,7 @@ public sealed class DocumentedValidationFluentTests
     {
         ArgumentNullException.ThrowIfNull(bounds);
 
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Validator("RuleFor(x => x.Quantity).InclusiveBetween(" + bounds + ");"),
             OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
         );
@@ -115,7 +115,7 @@ public sealed class DocumentedValidationFluentTests
     [Test]
     public async Task AChainedRulesCascadeModeAndMessagesAreRead()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Validator(
                 "CascadeMode = CascadeMode.Stop;"
                     + "RuleFor(x => x.Quantity).NotNull().GreaterThan(0).LessThanOrEqualTo(40).WithMessage(\"Quantity is out of range.\");"
@@ -133,7 +133,7 @@ public sealed class DocumentedValidationFluentTests
     [Test]
     public async Task EachRulesBoundsAreTheValuesItAdmitsForItsOwnProperty()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Validator("RuleFor(x => x.Page).GreaterThanOrEqualTo(1).LessThan(10);"),
             OpenApi("\"page\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10}")
         );
@@ -148,7 +148,7 @@ public sealed class DocumentedValidationFluentTests
     [Test]
     public async Task AWhenOrANumericRuleOnAStringLeavesItsPropertyUnknown()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Validator(
                 "RuleFor(x => x.Quantity).InclusiveBetween(1, 40).When(x => x.Page > 0);" + "RuleFor(x => x.Name).GreaterThan(\"a\");"
             ),
@@ -161,7 +161,7 @@ public sealed class DocumentedValidationFluentTests
     [Test]
     public async Task AConstructorStatementThatIsNotARuleLeavesTheValidatorUnread()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Validator("ApplyRules(); RuleFor(x => x.Quantity).InclusiveBetween(1, 40);"),
             OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
         );
@@ -178,7 +178,7 @@ public sealed class DocumentedValidationFluentTests
                 public ArrowValidator() => RuleFor(x => x.Quantity).InclusiveBetween(1, 40);
             }
             """;
-        var diagnostics = await Analyze(arrow, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        var diagnostics = await AnalyzeAsync(arrow, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -193,7 +193,7 @@ public sealed class DocumentedValidationFluentTests
                 private void Note<T>() { }
             }
             """;
-        var diagnostics = await Analyze(generic, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        var diagnostics = await AnalyzeAsync(generic, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -201,7 +201,7 @@ public sealed class DocumentedValidationFluentTests
     [Test]
     public async Task AnEqualRuleAdmitsOnlyItsValue()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Validator("RuleFor(x => x.Page).Equal(5);"),
             OpenApi("\"page\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10}")
         );
@@ -225,7 +225,7 @@ public sealed class DocumentedValidationFluentTests
             public sealed class OtherRequest { }
             public sealed class OtherValidator : Validator<OtherRequest> { }
             """;
-        var diagnostics = await Analyze(validators, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        var diagnostics = await AnalyzeAsync(validators, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
 
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "the HTTP entry admits 1 through 40");
@@ -240,7 +240,7 @@ public sealed class DocumentedValidationFluentTests
                 public OtherValidator() { RuleFor(x => x.Quantity).InclusiveBetween(1, 40); }
             }
             """;
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Validator("RuleFor(x => x.Quantity).InclusiveBetween(1, 40);") + second,
             OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
         );
@@ -260,7 +260,7 @@ public sealed class DocumentedValidationFluentTests
                 public InheritingValidator() { RuleFor(x => x.Quantity).InclusiveBetween(1, 40); }
             }
             """;
-        var diagnostics = await Analyze(inherited, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        var diagnostics = await AnalyzeAsync(inherited, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -281,7 +281,7 @@ public sealed class DocumentedValidationFluentTests
     [Test]
     public async Task AValidatorReplacesTheRequestsDataAnnotations()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Validator("RuleFor(x => x.Quantity).InclusiveBetween(1, 60);") + EnableDataAnnotations,
             OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
         );
@@ -297,7 +297,7 @@ public sealed class DocumentedValidationFluentTests
     [Test]
     public async Task AnAnnotationIsEvidenceWhenFastEndpointsRunsDataAnnotations()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             EnableDataAnnotations,
             OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}")
         );
@@ -313,7 +313,7 @@ public sealed class DocumentedValidationFluentTests
     [Test]
     public async Task AnAnnotationIsNotEvidenceWhenFastEndpointsDoesNotRunDataAnnotations()
     {
-        var diagnostics = await Analyze(string.Empty, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        var diagnostics = await AnalyzeAsync(string.Empty, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
 
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(
@@ -345,7 +345,7 @@ public sealed class DocumentedValidationFluentTests
             + "}}}}}";
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(string validators, string openApi)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string validators, string openApi)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(
             Stubs + RequestEndpoint + validators,

@@ -48,7 +48,7 @@ public sealed class ForwardDataflowAnalysisTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.GetOutputState(0), Is.EqualTo(1));
-            Assert.That(domain.JoinCallCount, Is.EqualTo(0));
+            Assert.That(domain.JoinCallCount, Is.Zero);
         }
     }
 
@@ -189,7 +189,7 @@ public sealed class ForwardDataflowAnalysisTests
         );
 
         var failure = Assert.Throws<InvalidOperationException>(
-            (Action)(() => ForwardDataflowAnalysis.Analyze(graph, domain, NullnessValue.Null))
+            () => ForwardDataflowAnalysis.Analyze(graph, domain, NullnessValue.Null)
         );
 
         Assert.That(failure!.Message, Does.Contain("Block 3").And.Contain("monotone"));
@@ -225,15 +225,15 @@ public sealed class ForwardDataflowAnalysisTests
 
         Assert.That(graph.Edges, Has.Length.EqualTo(1));
         Assert.Throws<ArgumentException>(
-            (Action)(() => new DataflowGraph<NullnessValue>([new(0, value => value), new(2, value => value)], []))
+            () => new DataflowGraph<NullnessValue>([new(0, value => value), new(2, value => value)], [])
         );
     }
 
     [Test]
     public void GraphRejectsEmptyBlocksAndEdgesOutsideTheGraph()
     {
-        Assert.Throws<ArgumentException>((Action)(() => new DataflowGraph<int>([], [])));
-        Assert.Throws<ArgumentException>((Action)(() => new DataflowGraph<int>([new(0, value => value)], [new(0, 1)])));
+        Assert.Throws<ArgumentException>(() => new DataflowGraph<int>([], []));
+        Assert.Throws<ArgumentException>(() => new DataflowGraph<int>([new(0, value => value)], [new(0, 1)]));
 
         var valid = new DataflowGraph<int>([new(0, value => value)], []);
 
@@ -248,7 +248,7 @@ public sealed class ForwardDataflowAnalysisTests
         var cyclic = new DataflowGraph<int>([new(0, _ => 1), new(1, value => value)], [new(0, 1), new(1, 1)]);
 
         var failure = Assert.Throws<InvalidOperationException>(
-            (Action)(() => ForwardDataflowAnalysis.Analyze(cyclic, domain, 0, new ForwardDataflowAnalysisOptions(widenAfter: 0)))
+            () => ForwardDataflowAnalysis.Analyze(cyclic, domain, 0, new ForwardDataflowAnalysisOptions(widenAfter: 0))
         );
         Assert.That(failure!.Message, Does.Contain("widening must be an upper bound"));
 
@@ -295,7 +295,7 @@ public sealed class ForwardDataflowAnalysisTests
 
     private static DataflowGraph<IntervalValue> CreateAscendingIntervalGraph(IntervalDomain domain)
     {
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         return new(
             [
                 new(0, value => value),
@@ -321,15 +321,13 @@ public sealed class ForwardDataflowAnalysisTests
         );
 
         var failure = Assert.Throws<DataflowConvergenceException>(
-            (Action)(
-                () =>
+            () =>
                     ForwardDataflowAnalysis.Analyze(
                         graph,
                         domain,
                         IntervalValue.Constant(0),
                         new ForwardDataflowAnalysisOptions(widenAfter: int.MaxValue, maxIterations: 8)
                     )
-            )
         );
 
         Assert.That(failure!.Message, Does.Contain("did not converge"));
@@ -352,7 +350,7 @@ public sealed class ForwardDataflowAnalysisTests
 
     private static IntervalValue AddConstant(IntervalDomain domain, IntervalValue value, long addend)
     {
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         if (value.IsBottom)
         {
             return domain.Bottom;
@@ -542,7 +540,7 @@ public sealed class AdvisoryDataflowOutcomeTests
                 })], []);
 
         Assert.Throws<OperationCanceledException>(
-            (Action)(() => ForwardDataflowAnalysis.TryAnalyze(graph, NullnessDomain.Instance, NullnessValue.Null, out _, out _))
+            () => ForwardDataflowAnalysis.TryAnalyze(graph, NullnessDomain.Instance, NullnessValue.Null, out _, out _)
         );
     }
 }

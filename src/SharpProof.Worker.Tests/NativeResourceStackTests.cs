@@ -174,7 +174,7 @@ public sealed class NativeResourceStackTests
         }
 
         Assert.Throws<System.IO.InvalidDataException>(
-            (Action)(() => ResourceProgramCodec.Decode(System.Text.Encoding.UTF8.GetBytes(node.ToJsonString()), token))
+            () => ResourceProgramCodec.Decode(System.Text.Encoding.UTF8.GetBytes(node.ToJsonString()), token)
         );
     }
 
@@ -252,7 +252,7 @@ public sealed class NativeResourceStackTests
         ArgumentNullException.ThrowIfNull(source);
         var token = TestContext.CurrentContext.CancellationToken;
         var compilation = TestCompilation.Create("StackAdmissionSourceControl", source);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var declaration = (MethodDeclarationSyntax)await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
         var body = compilation.GetSemanticModel(declaration.SyntaxTree).GetOperation(declaration.Body!, token);
@@ -362,10 +362,9 @@ public sealed class NativeResourceStackTests
     [Test]
     public void ActivationShapesRejectUninitializedOversizedAndUnsupportedStorage()
     {
-        Assert.Throws<ArgumentException>((Action)(() => new ResourceActivationShape(default, false, false)));
+        Assert.Throws<ArgumentException>(() => new ResourceActivationShape(default, false, false));
         Assert.Throws<ArgumentException>(
-            (Action)(
-                () =>
+            () =>
                     new ResourceActivationShape(
                         System.Collections.Immutable.ImmutableArray.CreateRange(
                             Enumerable.Repeat(ResourceStorageKind.Word32, ResourceActivationShape.MaximumVariables + 1)
@@ -373,9 +372,8 @@ public sealed class NativeResourceStackTests
                         false,
                         false
                     )
-            )
         );
-        Assert.Throws<ArgumentException>((Action)(() => new ResourceActivationShape([(ResourceStorageKind)999], false, false)));
+        Assert.Throws<ArgumentException>(() => new ResourceActivationShape([(ResourceStorageKind)999], false, false));
     }
 
     [Test]
@@ -385,7 +383,7 @@ public sealed class NativeResourceStackTests
         await cancellation.CancelAsync();
 
         Assert.Throws<OperationCanceledException>(
-            (Action)(() => NativeResourceStackVerifier.Derive(ResourceProgram.Activate(Leaf, ResourceProgram.Zero), cancellation.Token))
+            () => NativeResourceStackVerifier.Derive(ResourceProgram.Activate(Leaf, ResourceProgram.Zero), cancellation.Token)
         );
     }
 

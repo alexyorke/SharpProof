@@ -16,7 +16,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedNonNullParameterWithNonNullAttributeIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -33,7 +33,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedNonNullParameterWithoutDeclarationIsReported()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             public static class Fixture {
                 /// <param name="name">The name. Must not be null.</param>
@@ -53,7 +53,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedNonNullParameterWithPrologueNullTestIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -73,7 +73,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedNonNullParameterWithPatternNullTestIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -93,7 +93,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedRangeMatchedByInRangeIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -110,7 +110,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedRangeWiderThanInRangeIsReported()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -131,7 +131,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedRangeMatchedByPrologueConjunctionIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -157,7 +157,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedRangeWithConstantOnTheLeftIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -177,7 +177,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedRangeWithOnlyALowerPrologueBoundIsReported()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -198,7 +198,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedRangeWithoutAnyDeclarationIsReported()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             public static class Fixture {
                 /// <param name="page">Must be between 1 and 100.</param>
@@ -218,7 +218,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedPositiveMatchedByPositiveAttributeIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -235,7 +235,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedPositiveMatchedByPrologueIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -255,7 +255,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedAtLeastAndAtMostAreMatchedByPrologue()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -277,7 +277,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedRangeAgainstAnUnreadableClauseIsSilent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -300,7 +300,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task ProseWithoutAnAcceptedEntryIsNotCompared()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             public static class Fixture {
                 /// <param name="name">Must not be null or empty.</param>
@@ -316,7 +316,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task RangeClaimsOnANonIntegralParameterAreNotCompared()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             public static class Fixture {
                 /// <param name="ratio">Must be between 0 and 1.</param>
@@ -333,7 +333,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task AContradictoryAcceptedRangeIsNotCompared()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -350,7 +350,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task ACompanionContractIsNotComparedWithTheTargetDocumentation()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -374,7 +374,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task ARefParameterIsNotCompared()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             public static class Fixture {
                 /// <param name="count">Must be positive.</param>
@@ -390,7 +390,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedNonNullReturnWithNonNullReturnAttributeIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -408,7 +408,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedNonNullReturnWithoutDeclarationIsReported()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             public static class Fixture {
                 /// <returns>Must not be null.</returns>
@@ -425,7 +425,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedReturnLowerBoundMatchedByEnsuresIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -445,7 +445,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task DocumentedPositiveReturnWithoutDeclarationIsReported()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             public static class Fixture {
                 /// <returns>Must be positive.</returns>
@@ -490,7 +490,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task ANestedCallablesPostconditionDoesNotBoundTheEnclosingReturn()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -519,7 +519,7 @@ public sealed class DocumentedValidationClaimTests
     [Test]
     public async Task ASuppressedMethodsDocumentationIsNotChecked()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             public static class Fixture {
@@ -534,7 +534,7 @@ public sealed class DocumentedValidationClaimTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(string source, params string[] entries)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, params string[] entries)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(source, [Rule], "strict", DocumentedValidationSidecar.File(entries));
     }

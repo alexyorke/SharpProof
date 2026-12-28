@@ -137,7 +137,7 @@ public sealed class MemberInitializerPlacementBoundaryControlAuditTests
 
     private static async Task<ImmutableArray<ISymbol>> AssertBoundInitializerOwnersAsync(CSharpCompilation compilation, int expectedCalls)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var ownersBuilder = ImmutableArray.CreateBuilder<ISymbol>();
         var api = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract");
         Assert.That(api, Is.Not.Null);
@@ -213,14 +213,14 @@ public sealed class MemberInitializerPlacementBoundaryControlAuditTests
 
     private static void AssertCompilesAndEmits(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
     }
 
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         return string.Join(
             "\n",
             diagnostics

@@ -34,7 +34,7 @@ public sealed class CallableFunctionPointerWrapperIdentityAuditTests
             }
             """;
         var compilation = TestCompilation.Create("CallableFunctionPointerIdentityAudit", [("Subject.cs", source)], allowUnsafe: true);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var methods = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().ToImmutableArray();
 
         Assert.That(methods, Has.Length.EqualTo(2));

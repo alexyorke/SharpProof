@@ -585,7 +585,7 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
     {
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var compilation = TestCompilation.CreateExact("FixedChecksumHoudiniAdmission", [("Subject.cs", Source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -645,7 +645,7 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
         {
             await File.WriteAllTextAsync(Path.Combine(output, "source.cs"), Source, new UTF8Encoding(false));
             var compilation = TestCompilation.CreateExact("FixedChecksumAnchorConstruction", [("Subject.cs", Source)]);
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
             using var image = new MemoryStream();
             var emitted = compilation.Emit(image);
             Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
@@ -667,7 +667,7 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
                 )
             );
             var runtimeCompilation = compilation.RemoveAllSyntaxTrees().AddSyntaxTrees(runtimeTrees);
-            TestCompilation.AssertNoErrors(runtimeCompilation);
+            CompilationAssert.NoErrors(runtimeCompilation);
             using var runtimeImage = new MemoryStream();
             var runtimeEmitted = runtimeCompilation.Emit(runtimeImage);
             Assert.That(runtimeEmitted.Success, Is.True, string.Join("\n", runtimeEmitted.Diagnostics));
@@ -706,7 +706,7 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
             Assert.That(ReferenceChecksum(baseline), Is.EqualTo(0xc21d69c5U));
             Assert.That(ReferenceChecksum(changed), Is.EqualTo(0xdbd30b05U));
             Assert.That(runtimeTarget.Invoke(null, baseline.Cast<object>().ToArray()), Is.EqualTo(64));
-            Assert.That(runtimeTarget.Invoke(null, changed.Cast<object>().ToArray()), Is.EqualTo(0));
+            Assert.That(runtimeTarget.Invoke(null, changed.Cast<object>().ToArray()), Is.Zero);
 
             var budgets = new WorkerBudgets();
             Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));

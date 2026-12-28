@@ -42,7 +42,7 @@ public sealed class CompilerLinkedModuleCountWorkflowTests
             );
             var reference = metadata.GetReference(filePath: manifestPath);
             var subject = AnalyzerTestHost.CreateCompilation("internal class Subject { }", []).AddReferences(reference);
-            Assert.That(subject.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(subject);
             Assert.That(subject.GetAssemblyOrModuleSymbol(reference), Is.InstanceOf<IAssemblySymbol>());
             var maximumModule = Math.Max(((long)manifestImage.Length), Math.Max(((long)firstImage.Length), ((long)secondImage.Length)));
             var closureBytes = ((long)manifestImage.Length) + ((long)firstImage.Length) + ((long)secondImage.Length);
@@ -86,7 +86,7 @@ public sealed class CompilerLinkedModuleCountWorkflowTests
 
     private static ImmutableArray<byte> EmitModule(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
         var compilation = AnalyzerTestHost
             .CreateCompilation($"public static class {name} {{ public static int Value => 1; }}", [])
             .WithAssemblyName(name);

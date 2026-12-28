@@ -30,7 +30,7 @@ public sealed class AnalyzerCoreFunctionPointerDispatchDomainTests
         var compilation = AnalyzerTestHost.CreateCompilation(Source, ["SP0024"]);
         compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);

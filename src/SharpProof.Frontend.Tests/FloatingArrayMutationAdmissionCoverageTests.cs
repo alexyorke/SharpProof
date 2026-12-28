@@ -9,7 +9,7 @@ public sealed class FloatingArrayMutationAdmissionCoverageTests
     [TestCase(" += 1m")]
     public void ActualLiftedDecimalArrayMutationKeepsIntegerMutationClosure(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         using var subject = TypedProgramSubject.Create(
             "bool Target(decimal?[] values) { values[0]" + mutation + "; return values[0] == 2m; }"

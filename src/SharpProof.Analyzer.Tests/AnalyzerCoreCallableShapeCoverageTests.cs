@@ -16,7 +16,7 @@ public sealed class AnalyzerCoreCallableShapeCoverageTests
             []
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var root = await compilation.SyntaxTrees.Single().GetRootAsync().ConfigureAwait(false);
         IMethodSymbol method;

@@ -28,7 +28,7 @@ public sealed class AnalyzerCoreDefaultAdvisoryBudgetCoverageTests
             + " } return Need(0); } }";
         var compilation = AnalyzerTestHost.CreateCompilation(source, ["SP0027"]);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts", analyzer: new SharpProofAnalyzer(factory));

@@ -12,7 +12,7 @@ public sealed class CorpusDiagnosticCoverageTests
     public void DefaultAssignmentCountsRejectBeforeInspectingDiagnostics()
     {
         var exception = Assert.Throws<ArgumentNullException>(
-            (Action)(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([], default))
+            () => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([], default)
         );
         Assert.That(exception!.ParamName, Is.EqualTo("assignmentCounts"));
     }
@@ -33,7 +33,7 @@ public sealed class CorpusDiagnosticCoverageTests
         var counts = Enumerable.Repeat(1, count).ToImmutableArray();
 
         var exception = Assert.Throws<ArgumentException>(
-            (Action)(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], counts))
+            () => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], counts)
         );
 
         Assert.That(exception!.ParamName, Is.EqualTo("assignmentCounts"));
@@ -43,6 +43,6 @@ public sealed class CorpusDiagnosticCoverageTests
     [Test]
     public void EmptyDiagnosticResultsRequireNoAssignments()
     {
-        Assert.DoesNotThrow((Action)(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([], [])));
+        Assert.DoesNotThrow(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([], []));
     }
 }

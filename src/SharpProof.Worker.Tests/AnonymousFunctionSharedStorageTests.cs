@@ -77,7 +77,7 @@ public sealed class AnonymousFunctionSharedStorageTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string body, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         var source =
             "using SharpProof.Attributes; public static class C { public static int M(System.Action<System.Action> hook) { "
             + "Contract.Ensures(Contract.Result<int>() == "
@@ -90,7 +90,7 @@ public sealed class AnonymousFunctionSharedStorageTests
 
     private static async Task<WorkerClaimResult> ResultForSourceAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -441,9 +441,9 @@ public sealed class MetadataValueProjectionAdditionalMatrixTests
         IMethodSymbol target
     )
     {
-        System.ArgumentNullException.ThrowIfNull(context);
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(target);
         return
         [
             .. target.Parameters.Select(parameter => new ContractMetadataValueSite(parameter, () =>
@@ -456,18 +456,18 @@ public sealed class MetadataValueProjectionAdditionalMatrixTests
     {
         ArgumentNullException.ThrowIfNull(methodName);
         var library = TestCompilation.Create("MetadataValueProjectionMatrixLibrary", MetadataLibrarySource);
-        TestCompilation.AssertNoErrors(library);
+        CompilationAssert.NoErrors(library);
         using var image = new MemoryStream();
         var emittedLibrary = library.Emit(image);
-        Assert.That(emittedLibrary.Success, Is.True, string.Join(Environment.NewLine, emittedLibrary.Diagnostics));
+        CompilationAssert.EmitSucceeded(emittedLibrary);
 
         var compilation = TestCompilation
             .Create("MetadataValueProjectionMatrixConsumer", "public static class Consumer {}")
             .AddReferences(MetadataReference.CreateFromImage(ImmutableArray.Create(image.GetBuffer(), 0, checked((int)image.Length))));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var consumerImage = new MemoryStream();
         var emittedConsumer = compilation.Emit(consumerImage);
-        Assert.That(emittedConsumer.Success, Is.True, string.Join(Environment.NewLine, emittedConsumer.Diagnostics));
+        CompilationAssert.EmitSucceeded(emittedConsumer);
 
         var target = compilation.GetTypeByMetadataName("MetadataValueSource")!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
         Assert.That(target.DeclaringSyntaxReferences, Is.Empty);

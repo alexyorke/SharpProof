@@ -66,15 +66,15 @@ public sealed class CompilerEffectEvaluationWireMappingsTests
         IEnumerable<TTarget> expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(map);
-        System.ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(values);
         Assert.That(values.Select(map), Is.EqualTo(expected));
     }
 
     private static void AssertInvalid(Action action)
     {
-        System.ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(action);
         Assert.Throws<ArgumentOutOfRangeException>(action);
     }
 }

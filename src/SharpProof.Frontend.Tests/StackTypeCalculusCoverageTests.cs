@@ -130,11 +130,11 @@ public sealed class StackTypeCalculusCoverageTests
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
-        Assert.That(_compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(_compilation);
         _model = _compilation.GetSemanticModel(tree);
         using var image = new MemoryStream();
         var emitted = _compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         image.Position = 0;
         _loadContext = new AssemblyLoadContext("StackShapeOracle", isCollectible: true);
         _assembly = _loadContext.LoadFromStream(image);
@@ -149,8 +149,8 @@ public sealed class StackTypeCalculusCoverageTests
     [Test]
     public void ExactInputSourceHasIndependentClrControls()
     {
-        Assert.That(Invoke("Bool", [true]), Is.EqualTo(true));
-        Assert.That(Invoke("Bool", [false]), Is.EqualTo(false));
+        Assert.That(Invoke("Bool", [true]), Is.True);
+        Assert.That(Invoke("Bool", [false]), Is.False);
         Assert.That(Invoke("I4", [17]), Is.EqualTo(17));
         Assert.That(Invoke("I8", [-19L]), Is.EqualTo(-19L));
 
@@ -197,8 +197,8 @@ public sealed class StackTypeCalculusCoverageTests
     [TestCaseSource(nameof(Joins))]
     public async Task WholeJoinTable(string left, string right, string? expected)
     {
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
 
         var joined = (await ShapeAsync(left)).TryJoin(await ShapeAsync(right), out var value);
 
@@ -227,8 +227,8 @@ public sealed class StackTypeCalculusCoverageTests
     [TestCaseSource(nameof(ReferencePairs))]
     public async Task WholeReferenceCompatibilityTable(string left, string right, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(left, nameof(left));
-        System.ArgumentNullException.ThrowIfNull(right, nameof(right));
+        ArgumentNullException.ThrowIfNull(left, nameof(left));
+        ArgumentNullException.ThrowIfNull(right, nameof(right));
         Assert.That(TotalIlStackType.CompatibleReferences(await ShapeAsync(left), await ShapeAsync(right)), Is.EqualTo(expected));
     }
 
@@ -246,8 +246,8 @@ public sealed class StackTypeCalculusCoverageTests
     [TestCaseSource(nameof(Stores))]
     public async Task WholeStoreAcceptanceTable(string value, string target, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(target, nameof(target));
-        System.ArgumentNullException.ThrowIfNull(value, nameof(value));
+        ArgumentNullException.ThrowIfNull(target, nameof(target));
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
         Assert.That((await ShapeAsync(value)).Accepts(Type(target)), Is.EqualTo(expected));
     }
 
@@ -265,7 +265,7 @@ public sealed class StackTypeCalculusCoverageTests
     [TestCase("string", 0, true, false)]
     public void OwnedSymbolMappingAndStorage(string type, int width, bool reference, bool booleanCompatible)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var symbol = Type(type);
 
@@ -304,7 +304,7 @@ public sealed class StackTypeCalculusCoverageTests
     [TestCase("void")]
     public void ActualUnsupportedTypeHasNoStackValue(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         Assert.That(TotalIlStackType.TryFromTypeSymbol(Type(type), out var shape), Is.False);
         Assert.That(shape.IsValid, Is.False);
@@ -335,7 +335,7 @@ public sealed class StackTypeCalculusCoverageTests
     [TestCase("NullText")]
     public async Task ActualNullReferenceConstantsHaveObjectStorage(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         var shape = NullShape(await ExpressionAsync(method));
 
@@ -353,8 +353,8 @@ public sealed class StackTypeCalculusCoverageTests
     [TestCase("Other", "int", 17)]
     public async Task ActualI4ConstantsRetainTheirBooleanSubset(string method, string expected, int constant)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(method);
 
         var operation = await ExpressionAsync(method);
 
@@ -390,13 +390,13 @@ public sealed class StackTypeCalculusCoverageTests
 
     private ITypeSymbol Type(string key)
     {
-        System.ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(key);
         return _compilation.GetTypeByMetadataName("StackShapeOracle")!.GetMembers(Methods[key]).OfType<IMethodSymbol>().Single().ReturnType;
     }
 
     private async Task<IOperation> ExpressionAsync(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var syntax = (await _model.SyntaxTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
@@ -418,7 +418,7 @@ public sealed class StackTypeCalculusCoverageTests
 
     private static TotalIlStackType NullShape(IOperation operation)
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
         Assert.That(operation.ConstantValue.HasValue, Is.True);
         Assert.That(operation.ConstantValue.Value, Is.Null);
         var type = operation.Type ?? operation.SemanticModel?.GetTypeInfo(operation.Syntax).ConvertedType;
@@ -432,7 +432,7 @@ public sealed class StackTypeCalculusCoverageTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(method, nameof(method));
+        ArgumentNullException.ThrowIfNull(method, nameof(method));
         return _assembly.GetType("StackShapeOracle")!.GetMethod(method)!.Invoke(null, arguments.ToArray());
     }
 }

@@ -52,8 +52,8 @@ public sealed class OrdinarySummaryWriteInvocationReportTests
     )]
     public async Task ActualSourceWriteClassifiesSupportedAndUnperformedInvocations(string source, string runtime, int checks)
     {
-        System.ArgumentNullException.ThrowIfNull(runtime);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(source);
 
         var compilation = await PrepareAsync(source);
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.Effects).Build();
@@ -175,7 +175,7 @@ public sealed class OrdinarySummaryWriteInvocationReportTests
 
     private static async Task<CSharpCompilation> PrepareAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = await CSharpSyntaxTree.ParseText(source).GetRootAsync();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = declaration.GetLocation().GetLineSpan();
@@ -202,7 +202,7 @@ public sealed class OrdinarySummaryWriteInvocationReportTests
             TestContext.CurrentContext.CancellationToken,
             summary: true
         );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 }

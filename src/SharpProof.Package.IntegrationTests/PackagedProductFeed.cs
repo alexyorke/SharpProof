@@ -29,7 +29,7 @@ internal sealed class PackagedProductFeed
     private PackagedProductFeed(string source, ImmutableArray<PackagedPackage> packages, ImmutableArray<PackagedPackage> symbolPackages)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(packages.IsDefault, true);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         ArgumentOutOfRangeException.ThrowIfEqual(symbolPackages.IsDefault, true);
         Source = source;
         Packages = packages;
@@ -48,19 +48,19 @@ internal sealed class PackagedProductFeed
 
     internal PackagedPackage GetPackage(string id)
     {
-        System.ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(id);
         return Packages.Single(package => string.Equals(package.Id, id, StringComparison.Ordinal));
     }
 
     internal string GetPackagePath(string id)
     {
-        System.ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(id);
         return GetPackage(id).Path;
     }
 
     internal string GetSymbolPackagePath(string id)
     {
-        System.ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(id);
         return SymbolPackages.Single(package => string.Equals(package.Id, id, StringComparison.Ordinal)).Path;
     }
 
@@ -87,8 +87,8 @@ internal sealed class PackagedProductFeed
 
     private static async Task<ImmutableArray<PackagedPackage>> ReadPackagesAsync(string source, string extension)
     {
-        System.ArgumentNullException.ThrowIfNull(extension);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(extension);
+        ArgumentNullException.ThrowIfNull(source);
         var packages = ImmutableArray.CreateBuilder<PackagedPackage>();
         foreach (var path in Directory.EnumerateFiles(source))
         {
@@ -103,7 +103,7 @@ internal sealed class PackagedProductFeed
     private static void ValidatePackages(ImmutableArray<PackagedPackage> packages, string kind, ImmutableArray<string> expectedIds)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(expectedIds.IsDefault, true);
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
         if (!packages.Select(static package => package.Id).SequenceEqual(expectedIds, StringComparer.Ordinal))
         {
             throw new InvalidOperationException(
@@ -124,7 +124,7 @@ internal sealed class PackagedProductFeed
 
     private static async Task<PackagedPackage> ReadPackageAsync(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         // A single canceled test must not cancel the feed shared by the rest of the suite.
         var document = await PackageNuspecReader.ReadAsync(path, CancellationToken.None);
         var metadata = document.Root?.Elements().Single(element => element.Name.LocalName == "metadata")
@@ -146,7 +146,7 @@ internal static class PackageNuspecReader
 {
     internal static async Task<XDocument> ReadAsync(string packagePath, CancellationToken cancellationToken)
     {
-        System.ArgumentNullException.ThrowIfNull(packagePath);
+        ArgumentNullException.ThrowIfNull(packagePath);
         await using var archive = await ZipFile.OpenReadAsync(packagePath, cancellationToken);
         var nuspec = archive.Entries.Single(entry => entry.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
         await using var stream = await nuspec.OpenAsync(cancellationToken);

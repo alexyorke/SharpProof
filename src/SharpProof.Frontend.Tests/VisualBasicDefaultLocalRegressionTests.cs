@@ -27,7 +27,7 @@ public sealed class VisualBasicDefaultLocalRegressionTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
 
@@ -39,7 +39,7 @@ public sealed class VisualBasicDefaultLocalRegressionTests
             image.Position = 0;
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             var actual = method.Invoke(null, null);
-            Assert.That(actual, Is.EqualTo(0));
+            Assert.That(actual, Is.Zero);
             var model = compilation.GetSemanticModel(tree);
             var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
                 .DescendantNodes()

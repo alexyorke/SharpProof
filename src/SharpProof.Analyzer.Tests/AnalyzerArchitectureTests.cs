@@ -221,8 +221,8 @@ public sealed class AnalyzerArchitectureTests
 
     private static async Task<ImmutableDictionary<string, ReleaseRule>> ReadReleaseSectionAsync(string path, string section)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
-        System.ArgumentNullException.ThrowIfNull(section);
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(section);
         var result = ImmutableDictionary.CreateBuilder<string, ReleaseRule>(StringComparer.Ordinal);
         var inSection = false;
         await foreach (var line in File.ReadLinesAsync(path, TestContext.CurrentContext.CancellationToken))
@@ -257,13 +257,13 @@ public sealed class AnalyzerArchitectureTests
 
     private static string ReleaseSeverity(DiagnosticDescriptor descriptor)
     {
-        System.ArgumentNullException.ThrowIfNull(descriptor);
+        ArgumentNullException.ThrowIfNull(descriptor);
         return descriptor.IsEnabledByDefault ? descriptor.DefaultSeverity.ToString() : "Disabled";
     }
 
     private static string Snapshot(IEnumerable<Microsoft.CodeAnalysis.Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         return string.Join(
             "\n",
             diagnostics.Select(diagnostic =>

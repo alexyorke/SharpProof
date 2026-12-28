@@ -66,7 +66,7 @@ public sealed class NativeFieldReferenceViewTests
     [TestCaseSource(nameof(AdditionalPrimitiveCases))]
     public async Task PublicFieldStoresPreserveTypedPrimitiveSnapshots(string typeName, bool upcastStoreView)
     {
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(typeName);
 
         var scenario = CreateTypedScenario(typeName, upcastStoreView);
         var execution = new IrProgramInterpreter(scenario.Factory).Execute(scenario.Candidate.Program, scenario.InitialValues);
@@ -191,8 +191,8 @@ public sealed class NativeFieldReferenceViewTests
         }
         IrTerm Equal(IrTerm left, IrTerm right)
         {
-            System.ArgumentNullException.ThrowIfNull(left, nameof(left));
-            System.ArgumentNullException.ThrowIfNull(right, nameof(right));
+            ArgumentNullException.ThrowIfNull(left, nameof(left));
+            ArgumentNullException.ThrowIfNull(right, nameof(right));
             return factory.Binary(IrBinaryOperator.Equal, left, right);
         }
 
@@ -254,8 +254,8 @@ public sealed class NativeFieldReferenceViewTests
         }
         IrTerm Equal(IrTerm left, IrTerm right)
         {
-            System.ArgumentNullException.ThrowIfNull(left, nameof(left));
-            System.ArgumentNullException.ThrowIfNull(right, nameof(right));
+            ArgumentNullException.ThrowIfNull(left, nameof(left));
+            ArgumentNullException.ThrowIfNull(right, nameof(right));
             return factory.Binary(IrBinaryOperator.Equal, left, right);
         }
 

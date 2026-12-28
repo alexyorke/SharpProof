@@ -13,7 +13,7 @@ internal sealed partial class WorkerTests
     [TestCase("[EffectContract(SharpProofEffect.None, Complete = true)]", true)]
     public async Task EntryInitializationCompletenessDistinguishesMutableAndReadonlyScalarState(string attribute, bool readonlyState)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(attribute);
 
         var modifier = readonlyState ? "readonly " : "";
         var source = $$"""

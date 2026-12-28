@@ -31,7 +31,7 @@ public sealed class LocalFunctionRequiresRegressionTests
     [TestCase("var count = 0; void Bump() { count++; } void Run() { Bump(); } Run(); return Need(count);", null)]
     public async Task ReportsViolationsThroughLocalFunctions(string body, string? message)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "

@@ -36,7 +36,7 @@ public sealed class SemanticGuardCoverageTests
     [TestCase("consequence")]
     public void GuardNamesItsMissingRequiredArgument(string missing)
     {
-        System.ArgumentNullException.ThrowIfNull(missing);
+        ArgumentNullException.ThrowIfNull(missing);
 
         var factory = new IrFactory();
 

@@ -214,7 +214,7 @@ public sealed class AnalyzerCoreInstructionCoverageTests
     [TestCase("havoc", "memory havoc")]
     public void UnmodeledInstructionsForgetAnEarlierConstant(string instruction, string gap)
     {
-        System.ArgumentNullException.ThrowIfNull(gap);
+        ArgumentNullException.ThrowIfNull(gap);
 
         var factory = new IrFactory();
         var value = factory.CreateVariable("value", factory.IntegerType);

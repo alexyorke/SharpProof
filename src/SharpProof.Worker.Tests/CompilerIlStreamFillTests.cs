@@ -80,7 +80,7 @@ public sealed class CompilerIlStreamFillTests
         var destination = Enumerable.Repeat((byte)0xcc, available + 1).ToArray();
 
         Assert.Throws<EndOfStreamException>(
-            (Action)(() => CompilerTotalIlBodyProvider.FillExactly(stream, destination, TestContext.CurrentContext.CancellationToken))
+            () => CompilerTotalIlBodyProvider.FillExactly(stream, destination, TestContext.CurrentContext.CancellationToken)
         );
 
         Assert.That(destination.Take(available).ToImmutableArray(), Is.EqualTo(source));
@@ -119,7 +119,7 @@ public sealed class CompilerIlStreamFillTests
         var destination = new byte[] { 0xcc, 0xcc };
 
         var error = Assert.Throws<OperationCanceledException>(
-            (Action)(() => CompilerTotalIlBodyProvider.FillExactly(stream, destination, cancellation.Token))
+            () => CompilerTotalIlBodyProvider.FillExactly(stream, destination, cancellation.Token)
         );
 
         Assert.That(error!.CancellationToken, Is.EqualTo(cancellation.Token));
@@ -143,7 +143,7 @@ public sealed class CompilerIlStreamFillTests
         var destination = Enumerable.Repeat((byte)0xcc, source.Length).ToArray();
 
         var error = Assert.Throws<OperationCanceledException>(
-            (Action)(() => CompilerTotalIlBodyProvider.FillExactly(stream, destination, cancellation.Token))
+            () => CompilerTotalIlBodyProvider.FillExactly(stream, destination, cancellation.Token)
         );
 
         Assert.That(error!.CancellationToken, Is.EqualTo(cancellation.Token));
@@ -193,7 +193,7 @@ public sealed class CompilerIlStreamFillTests
 
         public override int Read(byte[] buffer, int offset, int count)
         {
-            System.ArgumentNullException.ThrowIfNull(buffer, nameof(buffer));
+            ArgumentNullException.ThrowIfNull(buffer, nameof(buffer));
             _reads.Add((offset, count));
             var read = inner.Read(buffer, offset, Math.Min(count, maximumRead));
             if (read > 0 && _reads.Count == 1)
@@ -220,7 +220,7 @@ public sealed class CompilerIlStreamFillTests
 
         public override void Write(byte[] buffer, int offset, int count)
         {
-            System.ArgumentNullException.ThrowIfNull(buffer, nameof(buffer));
+            ArgumentNullException.ThrowIfNull(buffer, nameof(buffer));
             throw new NotSupportedException();
         }
     }

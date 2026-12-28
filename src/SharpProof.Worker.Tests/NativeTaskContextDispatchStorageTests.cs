@@ -139,7 +139,7 @@ internal sealed class NativeTaskContextDispatchStorageTests
             "using System.Threading.Tasks; public static class C {public static Task Root(int n) => "
             + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(n))); static void Child(int n) {var a=new int[n];} }";
         var compilation = TestCompilation.Create("ContextDispatchStorage", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var projection = CompilerForkJoinResourceLowering
             .Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken)

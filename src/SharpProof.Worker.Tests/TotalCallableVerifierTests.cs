@@ -43,7 +43,7 @@ public sealed class TotalCallableVerifierTests
                     budgets,
                     check =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(check);
+                        ArgumentNullException.ThrowIfNull(check);
                         checkBuilder[check.ClaimId] = check;
                     },
                     null,
@@ -79,7 +79,7 @@ public sealed class TotalCallableVerifierTests
                 budgets,
                 check =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(check);
+                    ArgumentNullException.ThrowIfNull(check);
                     checkBuilder[check.ClaimId] = check;
                 },
                 null,
@@ -102,7 +102,7 @@ public sealed class TotalCallableVerifierTests
 
         internal TrackingBackend(IrFactory factory, uint queryRlimit)
         {
-            System.ArgumentNullException.ThrowIfNull(factory);
+            ArgumentNullException.ThrowIfNull(factory);
             ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
             _session = new(factory, new IrSmtBackendOptions(queryRlimit));
         }
@@ -130,7 +130,7 @@ public sealed class TotalCallableVerifierTests
     [TestCase("contradictory", CallableEntryFeasibilityKind.Contradictory, PassiveCallableFeasibilityKind.ContradictoryEntry)]
     public async Task EntryPublicationDoesNotUseNormalReturnEvidence(string scenario, int entryKind, int normalKind)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var source =
             scenario == "loop"
@@ -158,12 +158,12 @@ public sealed class TotalCallableVerifierTests
             project.Request.Budgets,
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 checkBuilder[check.ClaimId] = check;
             },
             value =>
             {
-                System.ArgumentNullException.ThrowIfNull(value);
+                ArgumentNullException.ThrowIfNull(value);
                 entry = value;
             },
             TestContext.CurrentContext.CancellationToken
@@ -199,12 +199,12 @@ public sealed class TotalCallableVerifierTests
                     project.Request.Budgets,
                     check =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(check);
+                        ArgumentNullException.ThrowIfNull(check);
                         checkBuilder[check.ClaimId] = check;
                     },
                     value =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(value, nameof(value));
+                        ArgumentNullException.ThrowIfNull(value, nameof(value));
                         entry = value;
                         cancellation.Cancel();
                     },
@@ -245,7 +245,7 @@ public sealed class TotalCallableVerifierTests
             project.Request.Budgets,
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 checkBuilder[check.ClaimId] = check;
             },
             TestContext.CurrentContext.CancellationToken
@@ -271,7 +271,7 @@ public sealed class TotalCallableVerifierTests
             project.Request.Budgets,
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 checkBuilder[check.ClaimId] = check;
             },
             TestContext.CurrentContext.CancellationToken
@@ -298,7 +298,7 @@ public sealed class TotalCallableVerifierTests
                     project.Request.Budgets,
                     check =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(check);
+                        ArgumentNullException.ThrowIfNull(check);
                         checkBuilder[check.ClaimId] = check;
                         if (check.Checked)
                         {

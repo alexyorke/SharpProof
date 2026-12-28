@@ -105,7 +105,7 @@ public sealed class ContractIntrinsicInterceptionContextTests
             path: "/project/Interceptors.cs"
         );
         compilation = compilation.AddSyntaxTrees(attribute, interceptor);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
 
         Assert.That(compilation.GetSemanticModel(tree).GetInterceptorMethod(syntax)?.Name, Is.EqualTo("Replacement"));
 
@@ -144,7 +144,7 @@ public sealed class ContractIntrinsicInterceptionContextTests
             TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 

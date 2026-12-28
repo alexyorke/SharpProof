@@ -17,7 +17,7 @@ internal sealed class WorkerVcFieldArrayFreshnessTests
         WorkerClaimOutcome expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         const string prefix = "public sealed class Box { public int[] Data; } public static class Subject { ";
         var source =
@@ -44,7 +44,7 @@ internal sealed class WorkerVcFieldArrayFreshnessTests
 
     private static void AssertRuntimeResult(string source, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("FieldArrayRuntime", source).Emit(image).Success, Is.True);
         image.Position = 0;

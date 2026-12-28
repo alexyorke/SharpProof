@@ -38,9 +38,9 @@ public sealed class ContractIntrinsicValidationTests
 
     private static ContractBindingResult Bind(string source, string typeName, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(typeName);
         var compilation = TestCompilation.Create("ContractIntrinsicValidation", source);
 
         var method = compilation.GetTypeByMetadataName(typeName)!.GetMembers(methodName).OfType<IMethodSymbol>().Single();

@@ -31,8 +31,8 @@ public sealed class UnmodeledStructReadTests
     [TestCase("Pair p", "var q = p; q.ToString(); return p.X == q.X;")]
     public async Task ItsValueIsUnknown(string parameters, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
 
         var claim = await VerifyAsync(parameters, body);
 
@@ -46,8 +46,8 @@ public sealed class UnmodeledStructReadTests
     [TestCase("Holder h", "if (h == null) { return true; } var x = h.P.X; return h != null;")]
     public async Task TheRestOfTheBodyIsStillProven(string parameters, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
 
         var claim = await VerifyAsync(parameters, body);
 
@@ -62,9 +62,9 @@ public sealed class UnmodeledStructReadTests
     [TestCase("Throwing t", "[DoesNotThrow]", "(int A, int B) p = (1, t);")]
     public async Task ItsReceiverStillFaults(string parameters, string attribute, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(body);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; "
@@ -94,7 +94,7 @@ public sealed class UnmodeledStructReadTests
     [TestCase("this = default;")]
     public async Task AWriteThroughThisIsNotMissed(string write)
     {
-        System.ArgumentNullException.ThrowIfNull(write);
+        ArgumentNullException.ThrowIfNull(write);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; "
@@ -116,7 +116,7 @@ public sealed class UnmodeledStructReadTests
     )]
     public async Task AReadAloneKeepsEffectClaims(string subject)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
 
         using var project = await ShadowTestProject.CreateAsync("using SharpProof.Attributes; " + subject);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
@@ -133,7 +133,7 @@ public sealed class UnmodeledStructReadTests
     [TestCase("if (p.X > 0) { Positive(p.X); }")]
     public async Task APreconditionOverItIsUnknown(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; "

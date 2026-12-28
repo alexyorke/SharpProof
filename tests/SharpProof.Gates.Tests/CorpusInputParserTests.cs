@@ -35,8 +35,8 @@ public sealed class CorpusInputParserTests
     [TestCase("null-entry", "The existing OSS corpus manifest contains a null method entry.")]
     public async Task ExistingSupportRequiresAnInitializedArrayOfMethods(string input, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(message);
 
         var path = Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", "oss-methods.json");
         var json = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken))!.AsObject();
@@ -50,7 +50,7 @@ public sealed class CorpusInputParserTests
         }
         var parsed = JsonSerializer.Deserialize<OpenSourceCorpusDocument>(json.ToJsonString(), ImportJsonOptions)!;
 
-        var error = Assert.Throws<InvalidDataException>((Action)(() => CorpusInputParsers.ReadExistingSupport(parsed)));
+        var error = Assert.Throws<InvalidDataException>(() => CorpusInputParsers.ReadExistingSupport(parsed));
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 
@@ -86,7 +86,7 @@ public sealed class CorpusInputParserTests
     [TestCase("reason")]
     public void AllowancePropertiesAreRequired(string property)
     {
-        System.ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(property);
 
         var json = CreateAllowanceInput();
         var target = property is "schemaVersion" or "allowances" ? json : json["allowances"]!.AsArray()[0]!.AsObject();
@@ -110,7 +110,7 @@ public sealed class CorpusInputParserTests
     [TestCase("reason", " \t")]
     public void AllowanceFieldsRequireText(string field, string? value)
     {
-        System.ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(field);
 
         var json = CreateAllowanceInput();
         json["allowances"]!.AsArray()[0]!.AsObject()[field] = value;
@@ -141,10 +141,10 @@ public sealed class CorpusInputParserTests
 
     private static void AssertAllowanceError(JsonObject json, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(json);
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(message);
         using var document = JsonDocument.Parse(json.ToJsonString());
-        var error = Assert.Throws<InvalidDataException>((Action)(() => CorpusInputParsers.ReadAllowances(document.RootElement)));
+        var error = Assert.Throws<InvalidDataException>(() => CorpusInputParsers.ReadAllowances(document.RootElement));
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 }

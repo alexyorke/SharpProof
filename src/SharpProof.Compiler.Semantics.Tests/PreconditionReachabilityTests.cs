@@ -18,7 +18,7 @@ public sealed class PreconditionReachabilityTests
             TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var session = new CompilerSemanticSession(compilation, TestContext.CurrentContext.CancellationToken);
         return (compilation, tree, session);
     }
@@ -277,7 +277,7 @@ public sealed class PreconditionReachabilityTests
                 minimalRefs,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
             );
-            Assert.That(comp.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(comp);
             return (comp, tree, new CompilerSemanticSession(comp, token));
         }
 

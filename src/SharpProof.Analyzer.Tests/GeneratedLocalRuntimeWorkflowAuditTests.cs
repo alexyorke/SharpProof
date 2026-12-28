@@ -16,7 +16,7 @@ public sealed class GeneratedLocalRuntimeWorkflowAuditTests
     [TestCase("strict", true)]
     public async Task SelectedLocalRuntimeMutationRequiresDiagnostic(string profile, bool generated)
     {
-        System.ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(profile);
 
         const string source = """
             using SharpProof.Attributes;
@@ -52,10 +52,10 @@ public sealed class GeneratedLocalRuntimeWorkflowAuditTests
         var image = AnalyzerTestHost.EmitImage(compilation);
         RuntimeAssemblyTestHost.WithRuntimeAssembly("GeneratedLocalRuntimeWorkflowAudit", image, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             var type = assembly.GetType("Subject", throwOnError: true)!;
             var state = type.GetField("State", BindingFlags.Public | BindingFlags.Static)!;
-            Assert.That(state.GetValue(null), Is.EqualTo(0));
+            Assert.That(state.GetValue(null), Is.Zero);
             type.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
             Assert.That(state.GetValue(null), Is.EqualTo(1), "Compiled local function mutates global state.");
         });

@@ -145,7 +145,7 @@ public sealed class ExplicitLayoutFieldAdmissionTests
         var producer = CreateCompilation("LayoutAdmission_" + scenario.Replace('-', '_'), source, references);
         using var image = new MemoryStream();
         var emission = producer.Emit(image);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "emission.json",
             new
@@ -157,7 +157,7 @@ public sealed class ExplicitLayoutFieldAdmissionTests
                 EmitDiagnostics = emission.Diagnostics.Select(static diagnostic => diagnostic.ToString()).ToImmutableArray(),
             }
         );
-        AssertNoErrors(producer);
+        CompilationAssert.NoErrors(producer);
 
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
 
@@ -168,7 +168,7 @@ public sealed class ExplicitLayoutFieldAdmissionTests
         var sourceOwner = producer.GetTypeByMetadataName(typeName);
 
         Assert.That(sourceOwner, Is.Not.Null);
-        await VerifySourceBinding(evidenceDirectory, scenario, producer, sourceOwner!);
+        await VerifySourceBindingAsync(evidenceDirectory, scenario, producer, sourceOwner!);
         using var pe = new PEReader(imageBytes);
         var reader = pe.GetMetadataReader();
         var typeHandle = reader.TypeDefinitions.Single(handle => reader.GetString(reader.GetTypeDefinition(handle).Name) == typeName);
@@ -195,7 +195,7 @@ public sealed class ExplicitLayoutFieldAdmissionTests
             Assert.That(otherDefinition.Attributes & (FieldAttributes.Static | FieldAttributes.InitOnly), Is.EqualTo((FieldAttributes)0));
         }
 
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "pe-layout-binding.json",
             new
@@ -225,7 +225,7 @@ public sealed class ExplicitLayoutFieldAdmissionTests
                 "internal static class Consumer { }\n",
                 TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(imageBytes))
             );
-            AssertNoErrors(selectedCompilation);
+            CompilationAssert.NoErrors(selectedCompilation);
             selectedOwner = selectedCompilation.GetTypeByMetadataName(typeName)!;
             Assert.That(selectedOwner, Is.Not.Null);
             if (constructed)
@@ -280,7 +280,7 @@ public sealed class ExplicitLayoutFieldAdmissionTests
 
         var actualRead = CSharpOperationSemantics.IsSupportedFieldRead(field);
         var actualWrite = CSharpOperationSemantics.IsSupportedFieldWrite(field, selectedCompilation.Assembly);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "admission-observation.json",
             new
@@ -316,8 +316,8 @@ public sealed class ExplicitLayoutFieldAdmissionTests
 
     private static CSharpCompilation CreateCompilation(string assemblyName, string source, ImmutableArray<MetadataReference> references)
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(source);
         if (references.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(references));
@@ -334,33 +334,23 @@ public sealed class ExplicitLayoutFieldAdmissionTests
         );
     }
 
-    private static void AssertNoErrors(Compilation compilation)
-    {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        var errors = compilation
-            .GetDiagnostics()
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToImmutableArray();
-        Assert.That(errors, Is.Empty, string.Join("\n", errors.Select(static diagnostic => diagnostic.ToString())));
-    }
-
-    private static async Task VerifySourceBinding(
+    private static async Task VerifySourceBindingAsync(
         string evidenceDirectory,
         string scenario,
         CSharpCompilation producer,
         INamedTypeSymbol sourceOwner
     )
     {
-        System.ArgumentNullException.ThrowIfNull(evidenceDirectory);
-        System.ArgumentNullException.ThrowIfNull(producer);
-        System.ArgumentNullException.ThrowIfNull(scenario);
-        System.ArgumentNullException.ThrowIfNull(sourceOwner);
+        ArgumentNullException.ThrowIfNull(evidenceDirectory);
+        ArgumentNullException.ThrowIfNull(producer);
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(sourceOwner);
         var attributes = sourceOwner.GetAttributes();
         var constructed = scenario == "metadata-constructed-auto";
         if (constructed)
         {
             Assert.That(attributes, Is.Empty);
-            await Save(evidenceDirectory, "source-attribute-binding.json", new { AttributeCount = 0, SourceOwner = sourceOwner.Name });
+            await SaveAsync(evidenceDirectory, "source-attribute-binding.json", new { AttributeCount = 0, SourceOwner = sourceOwner.Name });
             return;
         }
 
@@ -428,7 +418,7 @@ public sealed class ExplicitLayoutFieldAdmissionTests
             }
         }
 
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "source-attribute-binding.json",
             new
@@ -470,11 +460,11 @@ public sealed class ExplicitLayoutFieldAdmissionTests
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value));
     }
 }

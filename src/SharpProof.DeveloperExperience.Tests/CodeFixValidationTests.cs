@@ -16,7 +16,7 @@ public sealed class CodeFixValidationTests
     [TestCase("class C { void M() { int x = \"bc\"; } }", true)]
     public async Task AnErrorIsTheSameOnlyWhileItsTextIs(string changed, bool isNew)
     {
-        System.ArgumentNullException.ThrowIfNull(changed);
+        ArgumentNullException.ThrowIfNull(changed);
 
         using var workspace = new AdhocWorkspace();
         var document = workspace

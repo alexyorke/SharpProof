@@ -187,7 +187,7 @@ public sealed class PassiveExceptionLoopTests
     [TestCase("unknown", true)]
     public void RouterHeapForgettingTracksSkippedEffects(string effect, bool forgetsHeap)
     {
-        System.ArgumentNullException.ThrowIfNull(effect);
+        ArgumentNullException.ThrowIfNull(effect);
 
         var subject = new PassiveCallableVcTests.ScalarSubject();
         var factory = subject.Factory;
@@ -372,7 +372,7 @@ public sealed class PassiveExceptionLoopTests
     [TestCase("naked-exit")]
     public void RouterDoesNotRepairMissingImmutableStateOrPendingThrow(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var factory = new IrFactory();
         var parameter = new PassiveParameterBinding(
@@ -501,7 +501,7 @@ public sealed class PassiveExceptionLoopTests
     [TestCase("old")]
     public void ExceptionComponentKeepsCyclicFiltersAndImmutableWritesClosed(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var subject = new PassiveCallableVcTests.ScalarSubject();
         var block = subject.Builder.CreateBlock();

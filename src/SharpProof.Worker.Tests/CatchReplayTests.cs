@@ -83,7 +83,7 @@ internal sealed class CatchReplayTests
     )]
     public async Task AViolationOnlyAFailedInitializationReachesIsUnknown(string body, int result)
     {
-        var claim = await Verify(body, result);
+        var claim = await VerifyAsync(body, result);
 
         using (Assert.EnterMultipleScope())
         {
@@ -96,7 +96,7 @@ internal sealed class CatchReplayTests
     [Test]
     public async Task HandlersAfterAStoredMessageThrowAreProven()
     {
-        var claim = await Verify(
+        var claim = await VerifyAsync(
             "var n = 0; try { throw new System.ArgumentException(\"m\"); } "
                 + "catch (System.InvalidOperationException) { n = 2; } catch (System.ArgumentException) { n = 1; } return n;",
             1
@@ -109,7 +109,7 @@ internal sealed class CatchReplayTests
     [Test]
     public async Task AViolationOnTheObservedPathIsRefuted()
     {
-        var claim = await Verify(
+        var claim = await VerifyAsync(
             "var n = 0; try { "
                 + Throw
                 + "} catch (System.InvalidOperationException) { n = 2; } "
@@ -120,7 +120,7 @@ internal sealed class CatchReplayTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> Verify(string body, int result)
+    private static async Task<WorkerClaimResult> VerifyAsync(string body, int result)
     {
         var source =
             "using SharpProof.Attributes; public static class C { public static int Target() { "
@@ -140,7 +140,7 @@ internal sealed class CatchReplayTests
             TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         using var project = await ShadowTestProject.CreateAsync(
             CompilerManifestArtifactProducer.Create(

@@ -137,7 +137,7 @@ public sealed class ResourceForkJoinPlanTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(
             ResourceForkJoinPlan.TryCreate(await MethodAsync(compilation, tree), compilation, TestContext.CurrentContext.CancellationToken),
             Is.Null
@@ -254,7 +254,7 @@ public sealed class ResourceForkJoinPlanTests
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return (compilation, await MethodAsync(compilation, tree));
     }
 

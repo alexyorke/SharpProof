@@ -14,8 +14,8 @@ public sealed class TypeTestAllocationDomainCoverageTests
     [TestCase("bool Target(int value) => value is int number;", 17)]
     public async Task ActualNonGenericTypeTestsHaveNoGenericBoxingOperand(string members, object input)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 

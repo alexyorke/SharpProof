@@ -143,7 +143,7 @@ public sealed class NativeCallerCancellationAdmissionTests
 
         public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             _started.TrySetResult();
             await Task.WhenAny(Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken), _release.Task).ConfigureAwait(false);
             QueryTokenWasCanceled = cancellationToken.IsCancellationRequested;

@@ -564,7 +564,7 @@ internal sealed class ApiSpecInstantiationCoverageTests
 
     private static void AssertFailure(SpecInstantiationResult result, SpecInstantiationFailureKind kind)
     {
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(result);
         Assert.That(result.Status, Is.EqualTo(SpecInstantiationStatus.Failed));
         Assert.That(result.Postconditions, Is.Empty);
         Assert.That(result.Failure, Is.Not.Null);
@@ -621,7 +621,7 @@ internal sealed class ApiSpecInstantiationCoverageTests
         IEnumerable<SpecTermDeclaration> postconditions
     )
     {
-        System.ArgumentNullException.ThrowIfNull(postconditions);
+        ArgumentNullException.ThrowIfNull(postconditions);
         if (parameterTypes.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(parameterTypes));
@@ -663,15 +663,15 @@ internal sealed class ApiSpecInstantiationCoverageTests
         IrTypeKind type
     )
     {
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
         return new(@operator, left, right, type);
     }
 
     private static SpecBinaryDeclaration Equal(SpecTermDeclaration left, SpecTermDeclaration right)
     {
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
         return Binary(IrBinaryOperator.Equal, left, right, IrTypeKind.Boolean);
     }
 

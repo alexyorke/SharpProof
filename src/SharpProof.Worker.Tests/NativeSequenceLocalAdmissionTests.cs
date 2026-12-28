@@ -16,7 +16,7 @@ public sealed class NativeSequenceLocalAdmissionTests
     [TestCase(3, true)]
     public async Task LegalSequenceLocalDefinitionsRespectTheNativeModuleDomain(int depth, bool havoc)
     {
-        await CheckLocalDefinition("integer", depth, havoc);
+        await CheckLocalDefinitionAsync("integer", depth, havoc);
     }
 
     [TestCase("boolean", 1, false)]
@@ -39,10 +39,10 @@ public sealed class NativeSequenceLocalAdmissionTests
     [TestCase("string", 3, true)]
     public async Task RemainingLegalSequenceLeafTypesKeepTheSameLocalAdmissionBoundary(string leaf, int depth, bool havoc)
     {
-        await CheckLocalDefinition(leaf, depth, havoc);
+        await CheckLocalDefinitionAsync(leaf, depth, havoc);
     }
 
-    private static async Task CheckLocalDefinition(string leaf, int depth, bool havoc)
+    private static async Task CheckLocalDefinitionAsync(string leaf, int depth, bool havoc)
     {
         var factory = new IrFactory();
         var element = leaf switch

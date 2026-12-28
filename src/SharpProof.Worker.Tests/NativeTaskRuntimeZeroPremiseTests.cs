@@ -42,7 +42,7 @@ internal sealed class NativeTaskRuntimeZeroPremiseTests
         // allocation or defaults inferred from the empty source child.
         ImmutableArray<long> quantities = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         var target = Prepare(optimization, configured, quantities);
-        await AssertConditionalWorkflow(target, quantities, BigInteger.Zero);
+        await AssertConditionalWorkflowAsync(target, quantities, BigInteger.Zero);
     }
 
     [TestCase(OptimizationLevel.Debug, false)]
@@ -56,10 +56,10 @@ internal sealed class NativeTaskRuntimeZeroPremiseTests
         // Under the declared x64 layout, byte[0] and object[0] each have a
         // 24-byte header. Five episodes attempt two raw and three resolver arrays.
         var runtimeBytes = new BigInteger(5) * (2 * 24 + 3 * 24);
-        await AssertConditionalWorkflow(target, quantities, runtimeBytes);
+        await AssertConditionalWorkflowAsync(target, quantities, runtimeBytes);
     }
 
-    private static async Task AssertConditionalWorkflow(
+    private static async Task AssertConditionalWorkflowAsync(
         CompilerCallablePreparation target,
         ImmutableArray<long> quantities,
         BigInteger runtimeBytes
@@ -187,7 +187,7 @@ internal sealed class NativeTaskRuntimeZeroPremiseTests
         var compilation = initial
             .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(

@@ -44,7 +44,7 @@ public sealed class LauncherAndHelperRegressionTests
             disposal = Task.Run(scope.Dispose);
             await disposal.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
             // A captured late event must be ignored even while the first callback is still active.
-            Assert.DoesNotThrow((Action)(() => handler(null, eventArgs)));
+            Assert.DoesNotThrow(() => handler(null, eventArgs));
             Assert.DoesNotThrow((Action)scope.Dispose);
         }
         finally
@@ -55,14 +55,12 @@ public sealed class LauncherAndHelperRegressionTests
         }
 
         Assert.Throws<ObjectDisposedException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = scope.Token;
                 }
-            )
         );
-        Assert.DoesNotThrow((Action)(() => handler(null, eventArgs)));
+        Assert.DoesNotThrow(() => handler(null, eventArgs));
     }
 
     [Test]
@@ -110,7 +108,7 @@ public sealed class LauncherAndHelperRegressionTests
             )!;
         scope.Dispose();
 
-        Assert.DoesNotThrow((Action)(() => handler(null, args)));
+        Assert.DoesNotThrow(() => handler(null, args));
         Assert.That(args.Cancel, Is.True);
         Assert.DoesNotThrow((Action)scope.Dispose);
     }
@@ -186,8 +184,8 @@ public sealed class LauncherAndHelperRegressionTests
             ),
             Is.True
         );
-        Assert.Throws<ArgumentException>((Action)(() => arguments.ValidateDistinctPaths(cache)));
-        Assert.DoesNotThrow((Action)(() => arguments.ValidateDistinctPaths(Path.Combine(directory.FullName, "separate-cache"))));
+        Assert.Throws<ArgumentException>(() => arguments.ValidateDistinctPaths(cache));
+        Assert.DoesNotThrow(() => arguments.ValidateDistinctPaths(Path.Combine(directory.FullName, "separate-cache")));
     }
 
     [Test]

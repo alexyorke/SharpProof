@@ -13,9 +13,9 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("ulong")]
     public async Task IntegerCompareToProvesResultAndEffectClaims(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
-        await CheckComparisonContract(type, "return left.CompareTo(right);", WorkerClaimOutcome.Proven);
+        await CheckComparisonContractAsync(type, "return left.CompareTo(right);", WorkerClaimOutcome.Proven);
         var preparation = Prepare(
             "[DoesNotThrow, ZeroAllocations, EnforcePure] public static int Target("
                 + type
@@ -50,9 +50,9 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("ulong")]
     public async Task DefaultIntegerComparerProvesResultWithoutErasingGetterEffects(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             type,
             "return System.Collections.Generic.Comparer<" + type + ">.Default.Compare(y: right, x: left);",
             WorkerClaimOutcome.Proven
@@ -62,9 +62,9 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task IntegerComparisonPreservesReceiverAndArgumentEvaluationOrder()
     {
-        await CheckComparisonContract("int", "var saved = left; return saved.CompareTo(saved = right);", WorkerClaimOutcome.Proven, "0");
-        await CheckComparisonContract("int", "var saved = left; return saved.CompareTo(saved = right);", WorkerClaimOutcome.Refuted);
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync("int", "var saved = left; return saved.CompareTo(saved = right);", WorkerClaimOutcome.Proven, "0");
+        await CheckComparisonContractAsync("int", "var saved = left; return saved.CompareTo(saved = right);", WorkerClaimOutcome.Refuted);
+        await CheckComparisonContractAsync(
             "int",
             "var saved = right; return System.Collections.Generic.Comparer<int>.Default.Compare(y: saved, x: saved = left);",
             WorkerClaimOutcome.Proven
@@ -74,7 +74,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task CustomComparerDoesNotGainDefaultComparerSemantics()
     {
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             "int",
             "return System.Collections.Generic.Comparer<int>.Create((x, y) => 42).Compare(left, right);",
             WorkerClaimOutcome.Unknown
@@ -84,7 +84,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ComparisonModelRejectsAnIncorrectResultContract()
     {
-        await CheckComparisonContract("int", "return left.CompareTo(right);", WorkerClaimOutcome.Refuted, "42");
+        await CheckComparisonContractAsync("int", "return left.CompareTo(right);", WorkerClaimOutcome.Refuted, "42");
     }
 
     [Test]
@@ -117,7 +117,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("System.Collections.Generic.ICollection<int>", WorkerClaimOutcome.Unknown)]
     public async Task CountDoesNotProveStrictPositivityOrAnInterfaceInvariant(string type, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var comparison = type == "System.Collections.Generic.ICollection<int>" ? ">= 0" : "> 0";
         using var project = await WorkerTests.TestProject.CreateAsync(
@@ -142,7 +142,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("ulong")]
     public async Task DefaultComparerAliasesRetainIntegerSemantics(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var declaration = "System.Collections.Generic.Comparer<" + type + ">";
         foreach (
@@ -166,7 +166,7 @@ internal sealed partial class NativeSpecifiedCallTests
             )
         )
         {
-            await CheckComparisonContract(type, body, WorkerClaimOutcome.Proven);
+            await CheckComparisonContractAsync(type, body, WorkerClaimOutcome.Proven);
         }
     }
 
@@ -178,9 +178,9 @@ internal sealed partial class NativeSpecifiedCallTests
     )]
     public async Task DefaultComparerArgumentsSpecializeImmutableSourceParameters(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
-        await CheckComparisonContract("int", body, WorkerClaimOutcome.Proven);
+        await CheckComparisonContractAsync("int", body, WorkerClaimOutcome.Proven);
     }
 
     [TestCase(
@@ -212,15 +212,15 @@ internal sealed partial class NativeSpecifiedCallTests
     )]
     public async Task UncertainComparerBindingsDoNotGainDefaultSemantics(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
-        await CheckComparisonContract("int", body, WorkerClaimOutcome.Unknown);
+        await CheckComparisonContractAsync("int", body, WorkerClaimOutcome.Unknown);
     }
 
     [Test]
     public async Task WrongAliasComparisonClaimCannotBeProven()
     {
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             "int",
             "var comparer = System.Collections.Generic.Comparer<int>.Default; return comparer.Compare(left, right);",
             WorkerClaimOutcome.Refuted,
@@ -255,9 +255,9 @@ internal sealed partial class NativeSpecifiedCallTests
     )]
     public async Task ConcreteArrayElementsSpecializeGenericDefaultComparison(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length == 2 && values[0] == 17 && values[1] == 37); Contract.Ensures(Contract.Result<int>() == 0); return Compare<int>(values);",
             WorkerClaimOutcome.Proven,
@@ -268,7 +268,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task GenericDefaultInitializationPreservesEarlierScalarSnapshots()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length == 2 && values[0] == 17 && values[1] == 37); Contract.Ensures(Contract.Result<int>() == -1); return Compare<int>(values);",
             WorkerClaimOutcome.Proven,
@@ -284,18 +284,18 @@ internal sealed partial class NativeSpecifiedCallTests
         {
             receiver = "((System.Collections.Generic.Comparer<int>)" + receiver + ")";
         }
-        await CheckComparisonContract("int", "return " + receiver + ".Compare(left, right);", WorkerClaimOutcome.Unknown);
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync("int", "return " + receiver + ".Compare(left, right);", WorkerClaimOutcome.Unknown);
+        await CheckComparisonContractAsync(
             "int",
             "var comparer = " + receiver + "; return comparer.Compare(left, right);",
             WorkerClaimOutcome.Unknown
         );
     }
 
-    private static async Task CheckComparisonContract(string type, string body, WorkerClaimOutcome outcome, string? expected = null)
+    private static async Task CheckComparisonContractAsync(string type, string body, WorkerClaimOutcome outcome, string? expected = null)
     {
         global::System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
         using var project = await WorkerTests.TestProject.CreateAsync(
             "using SharpProof.Attributes; public static class C { public static int Target("
                 + type

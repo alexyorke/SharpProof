@@ -44,7 +44,7 @@ public sealed class NativeSourceEmissionWorkflowTests
     [TestCase("The allocation oracle source did not compile: ")]
     public void OrdinaryCompilerErrorKeepsTheExistingOracleDiagnostic(string prefix)
     {
-        System.ArgumentNullException.ThrowIfNull(prefix);
+        ArgumentNullException.ThrowIfNull(prefix);
 
         var compilation = AnalyzerGateHost.CreateCompilation(
             "public static class C { public static int Value() => MissingValue; }",
@@ -53,12 +53,10 @@ public sealed class NativeSourceEmissionWorkflowTests
         );
 
         var error = Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     using var image = NativeSourceEmission.EmitImage(compilation, prefix, TestContext.CurrentContext.CancellationToken);
                 }
-            )
         );
 
         Assert.That(error!.Message, Does.StartWith(prefix));

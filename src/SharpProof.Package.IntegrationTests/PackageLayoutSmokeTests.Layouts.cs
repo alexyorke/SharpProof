@@ -168,7 +168,7 @@ public sealed partial class PackageLayoutSmokeTests
             var reference = new AnalyzerFileReference(path, loader);
             reference.AnalyzerLoadFailed += (_, args) =>
             {
-                System.ArgumentNullException.ThrowIfNull(args);
+                ArgumentNullException.ThrowIfNull(args);
                 failuresBuilder.Add(args.ErrorCode + ": " + args.Message);
             };
             analyzersBuilder.AddRange(reference.GetAnalyzers(LanguageNames.CSharp));

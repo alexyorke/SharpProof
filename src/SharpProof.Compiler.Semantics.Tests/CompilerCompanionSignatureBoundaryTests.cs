@@ -27,8 +27,8 @@ public sealed class CompilerCompanionSignatureBoundaryTests
     [TestCase("delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int>", "delegate* unmanaged[Stdcall, SuppressGCTransition]<int, int>")]
     public void ActualCompilerCompanionRejectsChangedSignatureAndAcceptsExactControl(string targetType, string companionType)
     {
-        System.ArgumentNullException.ThrowIfNull(companionType);
-        System.ArgumentNullException.ThrowIfNull(targetType);
+        ArgumentNullException.ThrowIfNull(companionType);
+        ArgumentNullException.ThrowIfNull(targetType);
 
         var rejected = CompileAndBind(targetType, companionType);
 
@@ -47,8 +47,8 @@ public sealed class CompilerCompanionSignatureBoundaryTests
 
     private static ContractBindingResult CompileAndBind(string targetType, string companionType)
     {
-        System.ArgumentNullException.ThrowIfNull(companionType);
-        System.ArgumentNullException.ThrowIfNull(targetType);
+        ArgumentNullException.ThrowIfNull(companionType);
+        ArgumentNullException.ThrowIfNull(targetType);
         var compilation = TestCompilation.Create(
             "Pr275ActualCompanionSignature",
             $$"""
@@ -63,10 +63,10 @@ public sealed class CompilerCompanionSignatureBoundaryTests
             """,
             allowUnsafe: true
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         Assert.That(image.Length, Is.GreaterThan(0));
         var target = compilation.GetTypeByMetadataName("Target")!.GetMembers("Map").OfType<IMethodSymbol>().Single();
         return new ContractBinder(compilation).Bind(target);

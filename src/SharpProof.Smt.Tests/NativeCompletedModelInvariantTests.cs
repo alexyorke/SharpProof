@@ -26,7 +26,7 @@ public sealed class NativeCompletedModelInvariantTests
     [TestCaseSource(nameof(IntegerCases))]
     public void CompletedScalarKeepsItsAdmittedIntegerType(int width, bool signedness, string mode)
     {
-        System.ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(mode);
 
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(width, signedness);
@@ -41,10 +41,10 @@ public sealed class NativeCompletedModelInvariantTests
             mode == "free" ? [] : [Equal(factory, factory.Variable(variable), factory.IntegerBits(type, bits))];
         WithNativeModel(factory, variable, predicates, (encoder, model, meter, values) =>
         {
-            System.ArgumentNullException.ThrowIfNull(encoder);
-            System.ArgumentNullException.ThrowIfNull(meter);
-            System.ArgumentNullException.ThrowIfNull(model);
-            System.ArgumentNullException.ThrowIfNull(values);
+            ArgumentNullException.ThrowIfNull(encoder);
+            ArgumentNullException.ThrowIfNull(meter);
+            ArgumentNullException.ThrowIfNull(model);
+            ArgumentNullException.ThrowIfNull(values);
             var value = values[variable];
             Assert.That(value.Type, Is.EqualTo(type));
             Assert.That(value.IntegerBits, Is.EqualTo(bits));
@@ -62,17 +62,17 @@ public sealed class NativeCompletedModelInvariantTests
     [TestCase("true", true)]
     public void CompletedScalarIsAConcreteBoolean(string mode, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(mode);
 
         var factory = new IrFactory();
         var variable = factory.CreateVariable("flag", factory.BooleanType);
         ImmutableArray<IrTerm> predicates = mode == "free" ? [] : [Equal(factory, factory.Variable(variable), factory.Boolean(expected))];
         WithNativeModel(factory, variable, predicates, (encoder, model, meter, values) =>
         {
-            System.ArgumentNullException.ThrowIfNull(encoder);
-            System.ArgumentNullException.ThrowIfNull(meter);
-            System.ArgumentNullException.ThrowIfNull(model);
-            System.ArgumentNullException.ThrowIfNull(values);
+            ArgumentNullException.ThrowIfNull(encoder);
+            ArgumentNullException.ThrowIfNull(meter);
+            ArgumentNullException.ThrowIfNull(model);
+            ArgumentNullException.ThrowIfNull(values);
             Assert.That(values[variable].Type, Is.EqualTo(factory.BooleanType));
             Assert.That(values[variable].Boolean, Is.EqualTo(expected));
             using var evaluated = model.Evaluate(encoder.GetVariable(variable, meter), true);
@@ -92,7 +92,7 @@ public sealed class NativeCompletedModelInvariantTests
     [TestCase("int-array", 3)]
     public void NonnullBuiltinLengthDecodesIntoTheIndependentClrShape(string kind, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var factory = new IrFactory();
         var type = BuiltinType(factory, kind);
@@ -104,7 +104,7 @@ public sealed class NativeCompletedModelInvariantTests
             [Nonnull(factory, term), Equal(factory, factory.Length(term), factory.Integer(count))],
             (_, _, _, values) =>
             {
-                System.ArgumentNullException.ThrowIfNull(values);
+                ArgumentNullException.ThrowIfNull(values);
                 AssertBuiltin(factory, values[variable], kind, count);
             }
         );
@@ -115,14 +115,14 @@ public sealed class NativeCompletedModelInvariantTests
     [TestCase("int-array")]
     public void NativeNullBuiltinDecodesAsNull(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var factory = new IrFactory();
         var type = BuiltinType(factory, kind);
         var variable = factory.CreateVariable("input", type);
         WithNativeModel(factory, variable, [Equal(factory, factory.Variable(variable), factory.Null(type))], (_, _, _, values) =>
         {
-            System.ArgumentNullException.ThrowIfNull(values);
+            ArgumentNullException.ThrowIfNull(values);
             Assert.That(values[variable].Type, Is.EqualTo(type));
             Assert.That(values[variable].Kind, Is.EqualTo(IrValueKind.Null));
         });
@@ -133,7 +133,7 @@ public sealed class NativeCompletedModelInvariantTests
     [TestCase("int-array")]
     public void ActualEncodedLengthCanReachInt32MaxWithoutAllocatingAWitness(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var factory = new IrFactory();
         var type = BuiltinType(factory, kind);
@@ -145,9 +145,9 @@ public sealed class NativeCompletedModelInvariantTests
             [Nonnull(factory, term), Equal(factory, factory.Length(term), factory.Integer(int.MaxValue))],
             (encoder, model, meter, _) =>
             {
-                System.ArgumentNullException.ThrowIfNull(encoder);
-                System.ArgumentNullException.ThrowIfNull(meter);
-                System.ArgumentNullException.ThrowIfNull(model);
+                ArgumentNullException.ThrowIfNull(encoder);
+                ArgumentNullException.ThrowIfNull(meter);
+                ArgumentNullException.ThrowIfNull(model);
                 var equality = encoder.EncodeBoolean(Equal(factory, factory.Length(term), factory.Integer(int.MaxValue)), meter);
                 Assert.That(equality.FuncDecl.DeclKind, Is.EqualTo(Z3_decl_kind.Z3_OP_EQ));
                 Assert.That(equality.NumArgs, Is.EqualTo(2U));
@@ -188,8 +188,8 @@ public sealed class NativeCompletedModelInvariantTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(variable));
         }
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(inspect);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(inspect);
         var query = new VerificationQuery(
             factory,
             predicates.Select(predicate => new Assumption(factory, predicate, new LoweredJustification(factory.CreateOperation()))),
@@ -239,23 +239,23 @@ public sealed class NativeCompletedModelInvariantTests
 
     private static IrTerm Equal(IrFactory factory, IrTerm left, IrTerm right)
     {
-        System.ArgumentNullException.ThrowIfNull(factory, nameof(factory));
-        System.ArgumentNullException.ThrowIfNull(left, nameof(left));
-        System.ArgumentNullException.ThrowIfNull(right, nameof(right));
+        ArgumentNullException.ThrowIfNull(factory, nameof(factory));
+        ArgumentNullException.ThrowIfNull(left, nameof(left));
+        ArgumentNullException.ThrowIfNull(right, nameof(right));
         return factory.Binary(IrBinaryOperator.Equal, left, right);
     }
 
     private static IrTerm Nonnull(IrFactory factory, IrTerm term)
     {
-        System.ArgumentNullException.ThrowIfNull(factory, nameof(factory));
-        System.ArgumentNullException.ThrowIfNull(term, nameof(term));
+        ArgumentNullException.ThrowIfNull(factory, nameof(factory));
+        ArgumentNullException.ThrowIfNull(term, nameof(term));
         return factory.Binary(IrBinaryOperator.NotEqual, term, factory.Null(term.Type));
     }
 
     private static IrTypeId BuiltinType(IrFactory factory, string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(kind);
         return kind == "string"
             ? factory.StringType
             : factory.GetOrCreateSequenceType(kind == "bool-array" ? factory.BooleanType : factory.IntegerType);
@@ -263,9 +263,9 @@ public sealed class NativeCompletedModelInvariantTests
 
     private static void AssertBuiltin(IrFactory factory, IrValue value, string kind, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(kind);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(value);
         Assert.That(value.Type, Is.EqualTo(BuiltinType(factory, kind)));
         if (kind == "string")
         {

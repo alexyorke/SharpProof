@@ -19,7 +19,7 @@ public sealed class TotalAttributeAdmissionTests
                 includeSharpProofReference: false
             )
             .WithReferences(TestMetadataReferences.WithoutSharpProof);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
 
         Assert.That(compilation.Emit(image).Success, Is.True);

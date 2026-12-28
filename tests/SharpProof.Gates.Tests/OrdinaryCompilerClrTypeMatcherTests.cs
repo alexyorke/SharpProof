@@ -51,11 +51,11 @@ public sealed class OrdinaryCompilerClrTypeMatcherTests
     [TestCase("Dynamic", false, false, TestName = "ActualDynamicClrProjectionRemainsConservative")]
     public void ActualSameEmissionParameterTypesKeepTheExistingMatchingRules(string methodName, bool stringChoice, bool expectedMatch)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(methodName);
 
         var compilation = AnalyzerGateHost.CreateCompilation(Source, "OrdinaryCompilerClrTypes");
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var owner = compilation.GetTypeByMetadataName("OrdinaryTypes.Shapes")!;
         var symbol = owner.GetMembers(methodName).OfType<IMethodSymbol>().Single();

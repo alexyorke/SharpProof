@@ -24,7 +24,7 @@ public sealed class TargetTypedBranchTests
     )]
     public async Task TargetTypedBranchesAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -36,7 +36,7 @@ public sealed class TargetTypedBranchTests
     )]
     public async Task WrongBranchClaimsAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -45,7 +45,7 @@ public sealed class TargetTypedBranchTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

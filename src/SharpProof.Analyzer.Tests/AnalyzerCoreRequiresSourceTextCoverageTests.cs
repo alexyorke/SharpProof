@@ -74,9 +74,9 @@ public sealed class AnalyzerCoreRequiresSourceTextCoverageTests
 
     private static async Task<SyntaxNode> ParsedAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return await compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken);
     }
 }

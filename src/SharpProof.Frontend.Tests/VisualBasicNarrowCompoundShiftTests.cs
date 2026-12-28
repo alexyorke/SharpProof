@@ -36,7 +36,7 @@ public sealed class VisualBasicNarrowCompoundShiftTests
     [TestCase("UShort", (ushort)32768, -1, false, 1)]
     public async Task VisualBasicShiftMatchesEmittedRuntime(string storageType, object input, int count, bool leftShift, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(storageType);
+        ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(input);
 
         var source =
@@ -91,7 +91,7 @@ public sealed class VisualBasicNarrowCompoundShiftTests
     [TestCase("ushort", (ushort)32768, 16, 0)]
     public async Task CSharpKeepsPromotedMaskAndCheckedStorage(string storageType, object boundary, int width, int wrapped)
     {
-        System.ArgumentNullException.ThrowIfNull(storageType);
+        ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(boundary);
 
         foreach (var isChecked in ImmutableArray.Create(false, true))
@@ -137,13 +137,13 @@ public sealed class VisualBasicNarrowCompoundShiftTests
         bool overflow
     )
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(graph);
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var runtime = new AssemblyLoadContext("NarrowCompoundShift", isCollectible: true);
         try
         {

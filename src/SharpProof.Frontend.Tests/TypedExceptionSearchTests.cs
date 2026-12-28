@@ -122,18 +122,18 @@ public sealed class TypedExceptionSearchTests
 
     private static TestCaseData Case(string name, string members, int argument, object expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(name);
         return new TestCaseData(name, members, argument, expected).SetName("Exception search oracle: " + name);
     }
 
     [TestCaseSource(nameof(Cases))]
     public void LoweredRegionMatchesCompiledOracle(string name, string members, int argument, object expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(name);
 
         using var subject = TypedProgramSubject.Create(members);
         var actual = subject.Invoke([argument]);
@@ -165,8 +165,8 @@ public sealed class TypedExceptionSearchTests
 
     private static void Trace(ControlFlowGraph graph, string name)
     {
-        System.ArgumentNullException.ThrowIfNull(graph);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(name);
         TestContext.Out.WriteLine("CFG " + name);
         var pending = ImmutableStack<(ControlFlowRegion Region, int Depth)>.Empty;
         pending = pending.Push((graph.Root, 0));
@@ -198,7 +198,7 @@ public sealed class TypedExceptionSearchTests
 
     private static void Branch(string name, ControlFlowBranch? branch)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
         if (branch != null)
         {
             TestContext.Out.WriteLine(
@@ -211,7 +211,7 @@ public sealed class TypedExceptionSearchTests
     [TestCase(1, "20 / (x - 1)")]
     public void FilterFaultAndNestedHandledFaultKeepLexicalRethrowSite(int argument, string expectedSite)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedSite);
+        ArgumentNullException.ThrowIfNull(expectedSite);
 
         using var subject = TypedProgramSubject.Create(
             """
@@ -253,7 +253,7 @@ public sealed class TypedExceptionSearchTests
     [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception) when (System.Math.Abs(x) > 0) { return 1; } }")]
     public void UnsupportedFilterObjectsAndCallsStayClosed(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 

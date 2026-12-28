@@ -21,7 +21,7 @@ public sealed class CompilerArtifactNullElementAdmissionTests
         var json = MalformedArtifact(field);
 
         Assert.Throws<JsonException>(
-            (Action)(() => CompilerManifestArtifactJson.Deserialize(json, TestContext.CurrentContext.CancellationToken))
+            () => CompilerManifestArtifactJson.Deserialize(json, TestContext.CurrentContext.CancellationToken)
         );
 
         using var directory = new TempDirectory("SharpProof.NullArtifactElement-");

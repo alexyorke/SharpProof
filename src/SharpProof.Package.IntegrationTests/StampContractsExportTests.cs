@@ -243,7 +243,7 @@ public sealed class StampContractsExportTests
 
     private static string OutputPath(TempDirectory directory)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(directory);
         return Path.Combine(directory.FullName, "obj", "contracts-export.json");
     }
 
@@ -254,8 +254,8 @@ public sealed class StampContractsExportTests
         string? export
     )
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(engine);
         if (export is not null)
         {
             await File.WriteAllTextAsync(
@@ -277,8 +277,8 @@ public sealed class StampContractsExportTests
 
     private static string EmitLibrary(TempDirectory directory, string relativePath, bool metadataOnly)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(relativePath);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(relativePath);
         var path = Path.Combine(directory.FullName, relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var compilation = CSharpCompilation.Create(
@@ -289,14 +289,14 @@ public sealed class StampContractsExportTests
         );
         using var stream = File.Create(path);
         var result = compilation.Emit(stream, options: new EmitOptions(metadataOnly: metadataOnly));
-        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics));
+        CompilationAssert.EmitSucceeded(result);
         return path;
     }
 
     private static async System.Threading.Tasks.Task<(string Role, string Mvid, string Sha256)> IdentityAsync(string role, string path)
     {
-        System.ArgumentNullException.ThrowIfNull(role);
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(role);
+        ArgumentNullException.ThrowIfNull(path);
         using var metadata = AssemblyMetadata.CreateFromFile(path);
         return (
             role,

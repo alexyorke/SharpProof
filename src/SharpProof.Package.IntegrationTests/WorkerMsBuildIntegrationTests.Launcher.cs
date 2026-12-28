@@ -404,7 +404,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [TestCase("canceled")]
     public async Task ParentVerifierTransactionPreservesBindingAndClassifiesPublicationFailures(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
@@ -413,7 +413,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var originalBuilder = ImmutableDictionary.CreateBuilder<string, ImmutableArray<byte>>(StringComparer.Ordinal);
         foreach (var path in stableMembers)
         {
-            System.ArgumentNullException.ThrowIfNull(path);
+            ArgumentNullException.ThrowIfNull(path);
             var bytes = (await File.ReadAllBytesAsync(path)).ToImmutableArray();
             if (originalBuilder.ContainsKey(path))
             {
@@ -440,7 +440,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             MessageObserver = message =>
             {
-                System.ArgumentNullException.ThrowIfNull(message);
+                ArgumentNullException.ThrowIfNull(message);
                 if (message.Message?.StartsWith("SharpProof evidence:", StringComparison.Ordinal) == true)
                 {
                     // The message must follow promotion and binding validation;
@@ -707,7 +707,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
     private static async Task<string> StageCollisionWorkerAsync(ConsumerProject project)
     {
-        System.ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(project);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
 
         var sourceWorker = WorkerOutputPath();

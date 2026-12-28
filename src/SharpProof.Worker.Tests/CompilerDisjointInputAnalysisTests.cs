@@ -89,7 +89,7 @@ public sealed class CompilerDisjointInputAnalysisTests
             var different = Activator.CreateInstance(assembly.GetType("B")!);
             var root = assembly.GetType("Subject")!.GetMethod("Root")!;
             Assert.That(root.Invoke(null, [first, first, different, 3]), Is.EqualTo(1));
-            Assert.That(root.Invoke(null, [first, second, different, 3]), Is.EqualTo(0));
+            Assert.That(root.Invoke(null, [first, second, different, 3]), Is.Zero);
         }
         finally
         {
@@ -116,19 +116,19 @@ public sealed class CompilerDisjointInputAnalysisTests
         );
 
         Assert.Throws<OperationCanceledException>(
-            (Action)(() => CompilerDisjointInputAnalysis.Collect(method, new CancellationToken(true)))
+            () => CompilerDisjointInputAnalysis.Collect(method, new CancellationToken(true))
         );
         Assert.That(CompilerDisjointInputAnalysis.Collect(method, TestContext.CurrentContext.CancellationToken), Has.Length.EqualTo(1));
     }
 
     private static async Task<(CSharpCompilation Compilation, IMethodSymbol Method, ImmutableArray<byte> Image)> CompileAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact("OwnedDisjointInputAnalysis", [("disjoint-analysis.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var tree = compilation.SyntaxTrees.Single();
         var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

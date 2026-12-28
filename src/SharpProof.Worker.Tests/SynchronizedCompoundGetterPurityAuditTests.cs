@@ -70,10 +70,10 @@ public sealed class SynchronizedCompoundGetterPurityAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source);
         var compilation = TestCompilation.CreateExact("SynchronizedCompoundGetterPurity_" + caseName, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "emission.json",
             new
@@ -187,7 +187,7 @@ public sealed class SynchronizedCompoundGetterPurityAuditTests
                 Assert.That(exception, Is.TypeOf<DivideByZeroException>());
                 Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
             }
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "getter-divisionInstruction-setter-binding.json",
                 new
@@ -222,7 +222,7 @@ public sealed class SynchronizedCompoundGetterPurityAuditTests
                         && divisionInstruction.Offset < setterCall.Offset,
                 }
             );
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "runtime-observations.json",
                 new
@@ -325,7 +325,7 @@ public sealed class SynchronizedCompoundGetterPurityAuditTests
                 ),
                 Is.True
             );
-            Assert.That(predicate.RightOperand.ConstantValue.Value, Is.EqualTo(0));
+            Assert.That(predicate.RightOperand.ConstantValue.Value, Is.Zero);
             Assert.That(cellSymbol.IsSealed, Is.True);
             Assert.That(cellSymbol.StaticConstructors, Is.Empty);
             Assert.That(syntaxRoot.DescendantNodes().OfType<ConstructorDeclarationSyntax>(), Is.Empty);
@@ -345,7 +345,7 @@ public sealed class SynchronizedCompoundGetterPurityAuditTests
             Assert.That(selectedTarget.EffectClaims, Has.Length.EqualTo(1));
             Assert.That(selectedTarget.EffectClaims.Single().HasValidConstraint, Is.True);
         }
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "source-call-binding.json",
             new
@@ -418,7 +418,7 @@ public sealed class SynchronizedCompoundGetterPurityAuditTests
             project.Request,
             await Program.ExpectedVersionsAsync()
         );
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "native-observations.json",
             new
@@ -555,11 +555,11 @@ public sealed class SynchronizedCompoundGetterPurityAuditTests
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 }

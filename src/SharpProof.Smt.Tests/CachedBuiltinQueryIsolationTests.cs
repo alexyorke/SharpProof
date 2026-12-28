@@ -14,7 +14,7 @@ public sealed class CachedBuiltinQueryIsolationTests
     [TestCase("empty-string", true)]
     public async Task IndependentCachedBuiltinsDoNotBlockConcreteCounterexamples(string otherKind, bool previousQuery)
     {
-        System.ArgumentNullException.ThrowIfNull(otherKind);
+        ArgumentNullException.ThrowIfNull(otherKind);
 
         Assert.That(
             ReferenceEquals(

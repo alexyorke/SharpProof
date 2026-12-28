@@ -35,9 +35,9 @@ public sealed class NativeMetadataShadowRequiresTests
         bool predicate
     )
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(type);
 
         var callerType = type == "string" ? "int" : type;
         var argument = type == "string" ? "value == 0 ? null : \"hello\"" : "value";
@@ -93,7 +93,7 @@ public sealed class NativeMetadataShadowRequiresTests
         Assert.That(subject.RootMethod.Invoke(null, [runtimeInput]), Is.EqualTo(result));
         Assert.That(JsonSerializer.Serialize(new ClaimManifestBuilder(subject.Compilation).Build().Manifest), Is.EqualTo(baseline));
         Assert.That(Prepare(subject.Compilation, references, false).Callers, Is.Empty);
-        await AssertOutcome(detached, false);
+        await AssertOutcomeAsync(detached, false);
     }
 
     [TestCase("Positive", "int", "1")]
@@ -101,9 +101,9 @@ public sealed class NativeMetadataShadowRequiresTests
     [TestCase("NonNull", "string", "\"hello\"")]
     public async Task ConstantArgumentsProveWithoutImportedPremises(string attribute, string type, string argument)
     {
-        System.ArgumentNullException.ThrowIfNull(argument);
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(argument);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ public static int Target([{attribute}] {type} value) => 7; }}",
@@ -118,7 +118,7 @@ public sealed class NativeMetadataShadowRequiresTests
         var detached = Decode(batch.Callers.Single().Body, references);
 
         Assert.That(detached.Body.Clauses, Is.Empty);
-        await AssertOutcome(detached, true);
+        await AssertOutcomeAsync(detached, true);
     }
 
     [TestCase("return Library.Target(10 / value);", "0", false, 0)]
@@ -126,8 +126,8 @@ public sealed class NativeMetadataShadowRequiresTests
     [TestCase("return Library.Target(value);", "0", false, 1)]
     public async Task FaultAndUnreachableCallsPreserveExecutionBarrier(string caller, string input, bool returns, int observations)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
-        System.ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(input);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             "using SharpProof.Attributes; public static class Library { public static int Target([Positive] int value) => 10 / value; }",
@@ -188,7 +188,7 @@ public sealed class NativeMetadataShadowRequiresTests
     [TestCase("lookalike")]
     public async Task MalformedImportedClaimsDoNotBecomeNativeRows(string mode)
     {
-        System.ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(mode);
 
         using var directory = new TempDirectory("sharpproof-native-metadata-invalid-");
         var path = Path.Combine(directory.FullName, "MetadataTarget.dll");
@@ -208,7 +208,7 @@ public sealed class NativeMetadataShadowRequiresTests
             TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(path)),
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var batch = Prepare(compilation, Capture(compilation), true);
 
         Assert.That(batch.Callers, Is.Empty);
@@ -257,7 +257,7 @@ public sealed class NativeMetadataShadowRequiresTests
 
     private static ImmutableArray<CompilerReferenceSnapshot> Capture(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation, nameof(compilation));
+        ArgumentNullException.ThrowIfNull(compilation, nameof(compilation));
         return CompilerCompilationCapture.CaptureReferences(
             compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default,
@@ -271,7 +271,7 @@ public sealed class NativeMetadataShadowRequiresTests
         bool enabled
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return CompilerTotalCallableLowerer.PrepareShadowCallers(
             compilation,
             WorkerFeatureSet.All,
@@ -292,7 +292,7 @@ public sealed class NativeMetadataShadowRequiresTests
         {
             throw new System.ArgumentNullException(nameof(references));
         }
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         var artifact = CompilerTotalCallableArtifactCodec.Encode(body)!;
         var detached = JsonSerializer.Deserialize<CompilerTotalCallableArtifact>(JsonSerializer.Serialize(artifact))!;
         return CompilerDecodedShadowBody.Decode(body.CallableId, detached, TestContext.CurrentContext.CancellationToken, references);
@@ -304,8 +304,8 @@ public sealed class NativeMetadataShadowRequiresTests
         string? input
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(type);
         var factory = body.Program.Factory;
         var entry = body.Parameters.Single().Entry;
         var value =
@@ -320,8 +320,8 @@ public sealed class NativeMetadataShadowRequiresTests
         {
             AssignmentObserver = (instruction, assigned, _) =>
             {
-                System.ArgumentNullException.ThrowIfNull(assigned, nameof(assigned));
-                System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
+                ArgumentNullException.ThrowIfNull(assigned, nameof(assigned));
+                ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
                 if (markers.Contains(instruction.Id))
                 {
                     observations.Add(assigned.Boolean);
@@ -338,9 +338,9 @@ public sealed class NativeMetadataShadowRequiresTests
         return (execution, observations.ToImmutable());
     }
 
-    private static async Task AssertOutcome(CompilerDecodedShadowBody detached, bool proven)
+    private static async Task AssertOutcomeAsync(CompilerDecodedShadowBody detached, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(detached);
+        ArgumentNullException.ThrowIfNull(detached);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         var candidate = PassiveCallableArtifactAdapter.EnrollShadow(detached);
         Assert.That(

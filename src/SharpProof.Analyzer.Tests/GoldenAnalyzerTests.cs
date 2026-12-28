@@ -18,7 +18,7 @@ public sealed class GoldenAnalyzerTests
     [TestCaseSource(nameof(Cases))]
     public async Task DiagnosticsMatchGolden(string caseName)
     {
-        System.ArgumentNullException.ThrowIfNull(caseName);
+        ArgumentNullException.ThrowIfNull(caseName);
 
         var fixture = await GoldenTest.LoadAsync("analyzer", caseName);
         if (fixture.Source.StartsWith("// golden-scenario: core-advisory\n", StringComparison.Ordinal))
@@ -32,7 +32,7 @@ public sealed class GoldenAnalyzerTests
 
     private static async Task<string> FormatCoreAdvisoryAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
@@ -84,11 +84,11 @@ public sealed class GoldenAnalyzerTests
 
     internal static string FormatDiagnostics(IEnumerable<Microsoft.CodeAnalysis.Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         var rows = diagnostics
             .Select(diagnostic =>
             {
-                System.ArgumentNullException.ThrowIfNull(diagnostic);
+                ArgumentNullException.ThrowIfNull(diagnostic);
                 var location = diagnostic.Location.GetMappedLineSpan();
                 return $"{diagnostic.Id} {diagnostic.Severity} {location.Path}:"
                     + $"{location.StartLinePosition.Line + 1}:{location.StartLinePosition.Character + 1}-"

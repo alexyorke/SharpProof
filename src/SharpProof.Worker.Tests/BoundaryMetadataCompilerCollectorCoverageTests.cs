@@ -99,8 +99,7 @@ public sealed class BoundaryMetadataCompilerCollectorCoverageTests
         var instructions = new List<CompilerIlToken> { Token(0, "Ldfld", 0x04000001) };
 
         var error = Assert.Throws<TargetInvocationException>(
-            (Action)(
-                () =>
+            () =>
                     Invoke<bool>(
                         "OwnedBoundaryField",
                         image.Metadata,
@@ -110,7 +109,6 @@ public sealed class BoundaryMetadataCompilerCollectorCoverageTests
                         new HashSet<int>(),
                         TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
 
         Assert.That(error!.InnerException, Is.TypeOf<ArgumentOutOfRangeException>());
@@ -195,8 +193,7 @@ public sealed class BoundaryMetadataCompilerCollectorCoverageTests
         var instructions = new List<CompilerIlToken> { Token(0, "Initobj", 0x02000002) };
 
         var error = Assert.Throws<TargetInvocationException>(
-            (Action)(
-                () =>
+            () =>
                     Invoke<bool>(
                         "OwnedBoundaryLocalInitialization",
                         image.Metadata,
@@ -206,7 +203,6 @@ public sealed class BoundaryMetadataCompilerCollectorCoverageTests
                         new HashSet<int>(),
                         TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
 
         Assert.That(error!.InnerException, Is.TypeOf<ArgumentOutOfRangeException>());
@@ -239,7 +235,7 @@ public sealed class BoundaryMetadataCompilerCollectorCoverageTests
         ImmutableArray<CompilerTaskPrimitiveIlInstruction> instructions = missing == "Instructions" ? default : [];
 
         var error = Assert.Throws<ArgumentException>(
-            (Action)(() => new CompilerTaskCarrierCollector.ValidatedSourceBody(code, instructions))
+            () => new CompilerTaskCarrierCollector.ValidatedSourceBody(code, instructions)
         );
 
         Assert.That(error!.ParamName, Is.EqualTo(missing));
@@ -254,9 +250,7 @@ public sealed class BoundaryMetadataCompilerCollectorCoverageTests
         var framework = new AssemblyIdentity("System.Private.CoreLib");
 
         var error = Assert.Throws<ArgumentException>(
-            (Action)(
-                () => new CompilerTaskCarrierCollector.ValidatedSourceBodies(inventory, shapes, framework.ToString(), framework, default)
-            )
+            () => new CompilerTaskCarrierCollector.ValidatedSourceBodies(inventory, shapes, framework.ToString(), framework, default)
         );
 
         Assert.That(error!.ParamName, Is.EqualTo("Bodies"));

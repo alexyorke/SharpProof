@@ -6,8 +6,8 @@ public sealed class ArgumentNullGuardBoundaryTests
     [TestCaseSource(nameof(GuardCases))]
     public void PublicAndInternalGuardsPreserveEveryParameterName(string expectedParameterName, Action guard)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedParameterName);
-        System.ArgumentNullException.ThrowIfNull(guard);
+        ArgumentNullException.ThrowIfNull(expectedParameterName);
+        ArgumentNullException.ThrowIfNull(guard);
 
         var error = Assert.Throws<ArgumentNullException>(guard);
 

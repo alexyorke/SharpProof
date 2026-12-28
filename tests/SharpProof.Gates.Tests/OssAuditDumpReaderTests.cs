@@ -164,7 +164,7 @@ public sealed class OssAuditDumpReaderTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.Throws<InvalidDataException>((Action)(() => OssAudit.ReadDump(path)));
+        Assert.Throws<InvalidDataException>(() => OssAudit.ReadDump(path));
     }
 
     [Test]
@@ -194,7 +194,7 @@ public sealed class OssAuditDumpReaderTests
         var path = Path.Combine(directory.FullName, "project.txt");
         await File.WriteAllTextAsync(path, text, TestContext.CurrentContext.CancellationToken);
 
-        Assert.Throws<InvalidDataException>((Action)(() => OssAudit.ReadDump(path)));
+        Assert.Throws<InvalidDataException>(() => OssAudit.ReadDump(path));
     }
 
     [Test]
@@ -211,7 +211,7 @@ public sealed class OssAuditDumpReaderTests
         using var image = new MemoryStream();
         var emitted = fixture.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         const string sourcePath = "/fixture/Client.cs";
         const string corePath = "/fixture/Core.dll";

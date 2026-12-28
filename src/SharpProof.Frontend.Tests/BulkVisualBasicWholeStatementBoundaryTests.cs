@@ -42,8 +42,8 @@ public sealed class BulkVisualBasicWholeStatementBoundaryTests
         bool exact
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(name);
 
         var source = "Public Class Subject\nPublic Shared Function Target() As Integer\n" + body + "\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: name + ".vb");
@@ -58,7 +58,7 @@ public sealed class BulkVisualBasicWholeStatementBoundaryTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
 

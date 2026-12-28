@@ -31,8 +31,8 @@ internal sealed class EmptyArrayCacheControlTests
     )]
     public async Task ExactValueAndExecutedAllocationControls(string attributes, string body, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(attributes);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(attributes);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source =
             "using SharpProof.Attributes; public sealed class Cell {} public static class Subject { "

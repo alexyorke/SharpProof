@@ -104,8 +104,8 @@ internal sealed class ExceptionInitializationReplayTests
                 ArgumentNullException.ThrowIfNull(kind);
                 return false;
             }), Is.Null);
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => IrOpaqueCallSite.ExceptionInitialization("UserConstructor")));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => PassiveCallableVcPlan.WarmExceptionConstructor("UserConstructor")));
+        Assert.Throws<ArgumentOutOfRangeException>(() => IrOpaqueCallSite.ExceptionInitialization("UserConstructor"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PassiveCallableVcPlan.WarmExceptionConstructor("UserConstructor"));
     }
 
     [TestCase("framework-invariant-exception-ready:")]
@@ -172,17 +172,17 @@ internal sealed class ExceptionInitializationReplayTests
         var (factory, request) = Request("ArgumentNull", IrHavocOrigin.Approximation, false);
 
         Assert.Throws<ArgumentNullException>(
-            (Action)(() => PassiveCallableVcPlan.ObserveExceptionInitialization(null!, request, _ => true))
+            () => PassiveCallableVcPlan.ObserveExceptionInitialization(null!, request, _ => true)
         );
         Assert.Throws<ArgumentNullException>(
-            (Action)(() => PassiveCallableVcPlan.ObserveExceptionInitialization(factory, null!, _ => true))
+            () => PassiveCallableVcPlan.ObserveExceptionInitialization(factory, null!, _ => true)
         );
-        Assert.Throws<ArgumentNullException>((Action)(() => PassiveCallableVcPlan.ObserveExceptionInitialization(factory, request, null!)));
-        Assert.Throws<ArgumentNullException>((Action)(() => PassiveCallableVcPlan.WarmExceptionConstructor(null!)));
-        Assert.Throws<ArgumentNullException>((Action)(() => IrOpaqueCallSite.IsExceptionInitializationKind(null!)));
-        Assert.Throws<ArgumentNullException>((Action)(() => IrOpaqueCallSite.ExceptionInitialization(null!)));
-        Assert.Throws<ArgumentNullException>((Action)(() => IrOpaqueCallSite.ExceptionInitializationKind(null!, request.Site)));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => IrOpaqueCallSite.ExceptionInitializationKind(factory, default)));
+        Assert.Throws<ArgumentNullException>(() => PassiveCallableVcPlan.ObserveExceptionInitialization(factory, request, null!));
+        Assert.Throws<ArgumentNullException>(() => PassiveCallableVcPlan.WarmExceptionConstructor(null!));
+        Assert.Throws<ArgumentNullException>(() => IrOpaqueCallSite.IsExceptionInitializationKind(null!));
+        Assert.Throws<ArgumentNullException>(() => IrOpaqueCallSite.ExceptionInitialization(null!));
+        Assert.Throws<ArgumentNullException>(() => IrOpaqueCallSite.ExceptionInitializationKind(null!, request.Site));
+        Assert.Throws<ArgumentOutOfRangeException>(() => IrOpaqueCallSite.ExceptionInitializationKind(factory, default));
     }
 
     private static (IrFactory Factory, IrHavocRequest Request) Request(

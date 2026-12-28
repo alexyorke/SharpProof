@@ -182,8 +182,8 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("public interface A { }", "A", false)]
     public void CompilerCertificateRequiresClosedSealedClassSymbols(string declaration, string typeName, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(typeName);
 
         var artifact = CreateArtifact(
             "using SharpProof.Attributes; "
@@ -232,7 +232,7 @@ public sealed class CompilerTotalCallableArtifactTests
             CompilerTotalCallableArtifactCodec.Encode(preparation.Total)!.DisjointInputs,
             Is.EqualTo(artifact.Callables.Single().Total!.DisjointInputs)
         );
-        Assert.That((await Check(preparation, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
+        Assert.That((await CheckAsync(preparation, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
     }
 
     [TestCase("null-row")]
@@ -250,7 +250,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("missing-right")]
     public void MalformedDisjointInputsRejectThePreparedArtifact(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CreateArtifact(DisjointInputSource);
         var total = artifact.Callables.Single().Total!;
@@ -544,7 +544,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("owner")]
     public async Task ShadowDecoderRejectsClaimedMetadataAndMalformedMarkers(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var (ownerId, dto) = await CreateShadowBodyArtifactAsync();
         switch (mutation)
@@ -756,7 +756,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("current", false)]
     public void CanonicalRootInputsRemainImmutableWithoutOwnClauses(string mutation, bool rejected)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(32, true);
@@ -857,8 +857,8 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("missing-instructions", "The Total graph contains an incomplete block.")]
     public void TotalGraphBoundsRejectBeforeMaterializingMalformedTerms(string mutation, string expectedMessage)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedMessage);
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(expectedMessage);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CreateArtifact(
             """
@@ -1110,7 +1110,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("abstraction")]
     public async Task MalformedCallPreconditionMetadataIsRejected(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact")).Source);
         CompilerManifestArtifactJson.DeserializePrepared(
@@ -1450,7 +1450,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("span")]
     public void EntryPayloadRejectsForeignEvidence(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CreateArtifact(EntryOnlySource);
         var entry = artifact.Callables.Single().TotalEntry!;
@@ -1666,7 +1666,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("placement")]
     public async Task UnsupportedRequiresCannotEstablishEntry(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var source =
             scenario == "expression"
@@ -1832,7 +1832,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("ulong", 64, false)]
     public async Task AllIntegerWidthsComeFromTheTypedGraph(string type, int width, bool hasSign)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var preparation = RoundTrip(
             $$"""
@@ -1851,7 +1851,7 @@ public sealed class CompilerTotalCallableArtifactTests
         Assert.That(info.Width, Is.EqualTo(width));
         Assert.That(info.Signed, Is.EqualTo(hasSign));
         Assert.That(total.Program.Factory.GetVariableInfo(total.Result!.Value).Type, Is.EqualTo(info.Id));
-        Assert.That((await Check(preparation, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
+        Assert.That((await CheckAsync(preparation, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
     }
 
     [Test]
@@ -1872,7 +1872,7 @@ public sealed class CompilerTotalCallableArtifactTests
 
         Assert.That(preparation.IsSuccess, Is.True);
         Assert.That(preparation.Total, Is.Not.Null);
-        Assert.That((await Check(preparation, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
+        Assert.That((await CheckAsync(preparation, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
     }
 
     [Test]
@@ -1887,7 +1887,7 @@ public sealed class CompilerTotalCallableArtifactTests
             """
         );
 
-        Assert.That((await Check(boolean, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
+        Assert.That((await CheckAsync(boolean, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
 
         var empty = RoundTrip(
             """
@@ -1899,7 +1899,7 @@ public sealed class CompilerTotalCallableArtifactTests
         );
 
         Assert.That(empty.Total!.Result, Is.Null);
-        Assert.That((await Check(empty, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
+        Assert.That((await CheckAsync(empty, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
     }
 
     [Test]
@@ -1918,7 +1918,7 @@ public sealed class CompilerTotalCallableArtifactTests
 
         Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block.Instructions), Has.Some.TypeOf<IrThrowInstruction>());
 
-        var checkedClause = await Check(preparation, 0);
+        var checkedClause = await CheckAsync(preparation, 0);
 
         Assert.That(checkedClause.Outcome, Is.TypeOf<ProvenOutcome>(), checkedClause.Reason.ToString());
     }
@@ -1934,7 +1934,7 @@ public sealed class CompilerTotalCallableArtifactTests
             } }
             """
         );
-        var check = await Check(preparation, 0);
+        var check = await CheckAsync(preparation, 0);
 
         Assert.That(check.Outcome, Is.TypeOf<UnknownOutcome>());
         Assert.That(check.Reason, Is.EqualTo(WorkerClaimReason.PostconditionMayBeUndefined));
@@ -1945,10 +1945,10 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("/project/Subject.cs")]
     public void TotalOperationDocumentsUseCapturedTreeIdentity(string document)
     {
-        System.ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(document);
 
         var compilation = TestCompilation.CreateExact("DocumentIdentity", [(document, DiamondSource)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
@@ -1986,7 +1986,7 @@ public sealed class CompilerTotalCallableArtifactTests
             "MultipleDocuments",
             [("shared.cs", source), ("shared.cs", source.Replace("class Subject", "class Another", StringComparison.Ordinal))]
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
@@ -2060,7 +2060,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("attribute")]
     public void SourceAdmissionDistinguishesUnsupportedBodiesAndTypedAttributes(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var body = kind switch
         {
@@ -2104,7 +2104,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("foreign-graph")]
     public void MalformedTotalEvidenceRejectsTheWholePreparedArtifact(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CreateArtifact(DiamondSource);
         var total = artifact.Callables.Single().Total!;
@@ -2415,7 +2415,7 @@ public sealed class CompilerTotalCallableArtifactTests
     // opaque call: in neither case does its IL reach the program.
     internal static bool IsAbstractOrOpaque(CompilerTotalCallableArtifact total)
     {
-        System.ArgumentNullException.ThrowIfNull(total);
+        ArgumentNullException.ThrowIfNull(total);
         return total.IsBodyAbstraction
             || total.Graph.Blocks.SelectMany(block => block.Instructions).Any(instruction => instruction.Kind == IrInstructionKind.Call);
     }
@@ -2428,11 +2428,11 @@ public sealed class CompilerTotalCallableArtifactTests
         bool implementationReferences = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = implementationReferences
             ? TestCompilation.CreateExact("TotalArtifact", [("Subject.cs", source)])
             : TestCompilation.CreateAgainstReferencePack("TotalArtifact", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         return CompilerManifestArtifactProducer.Create(
             compilation,
@@ -2447,7 +2447,7 @@ public sealed class CompilerTotalCallableArtifactTests
 
     private static CompilerCallablePreparation RoundTrip(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(
             CreateArtifact(source),
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -2460,9 +2460,9 @@ public sealed class CompilerTotalCallableArtifactTests
         return preparations.Single();
     }
 
-    private static async Task<PassiveCallableCheckResult> Check(CompilerCallablePreparation preparation, int ordinal)
+    private static async Task<PassiveCallableCheckResult> CheckAsync(CompilerCallablePreparation preparation, int ordinal)
     {
-        System.ArgumentNullException.ThrowIfNull(preparation);
+        ArgumentNullException.ThrowIfNull(preparation);
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation);
         Assert.That(candidate, Is.Not.Null);
         Assert.That(

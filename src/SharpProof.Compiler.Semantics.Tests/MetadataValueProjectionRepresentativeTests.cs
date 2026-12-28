@@ -145,17 +145,17 @@ public sealed class MetadataValueProjectionRepresentativeTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(library);
+        CompilationAssert.NoErrors(library);
         using var image = new MemoryStream();
         var emit = library.Emit(image);
-        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine, emit.Diagnostics));
+        CompilationAssert.EmitSucceeded(emit);
         var compilation = TestCompilation
             .Create("MetadataValueProjectionConsumer", "public static class Consumer {}")
             .AddReferences(MetadataReference.CreateFromImage(ImmutableArray.Create(image.GetBuffer(), 0, checked((int)image.Length))));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var consumerImage = new MemoryStream();
         var consumerEmit = compilation.Emit(consumerImage);
-        Assert.That(consumerEmit.Success, Is.True, string.Join(Environment.NewLine, consumerEmit.Diagnostics));
+        CompilationAssert.EmitSucceeded(consumerEmit);
         var target = compilation.GetTypeByMetadataName("MetadataValueSource")!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
         Assert.That(target.DeclaringSyntaxReferences, Is.Empty);
         Assert.That(target.Parameters.Select(parameter => parameter.Ordinal), Is.EqualTo(Enumerable.Range(0, target.Parameters.Length)));

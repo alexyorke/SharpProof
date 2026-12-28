@@ -18,12 +18,12 @@ internal sealed class ProtocolBoundaryContractTests
             Assert.That(bounded.CanRead, Is.True);
             Assert.That(bounded.CanSeek, Is.False);
             Assert.That(bounded.CanWrite, Is.False);
-            Assert.Throws<NotSupportedException>((Action)(() => _ = bounded.Length));
-            Assert.Throws<NotSupportedException>((Action)(() => _ = bounded.Position));
-            Assert.Throws<NotSupportedException>((Action)(() => bounded.Position = 0));
-            Assert.Throws<NotSupportedException>((Action)(() => bounded.Seek(0, SeekOrigin.Begin)));
-            Assert.Throws<NotSupportedException>((Action)(() => bounded.SetLength(0)));
-            Assert.Throws<NotSupportedException>((Action)(() => bounded.Write([1], 0, 1)));
+            Assert.Throws<NotSupportedException>(() => _ = bounded.Length);
+            Assert.Throws<NotSupportedException>(() => _ = bounded.Position);
+            Assert.Throws<NotSupportedException>(() => bounded.Position = 0);
+            Assert.Throws<NotSupportedException>(() => bounded.Seek(0, SeekOrigin.Begin));
+            Assert.Throws<NotSupportedException>(() => bounded.SetLength(0));
+            Assert.Throws<NotSupportedException>(() => bounded.Write([1], 0, 1));
         }
         bounded.Flush();
 
@@ -42,12 +42,10 @@ internal sealed class ProtocolBoundaryContractTests
         Assert.That(
             Assert
                 .Throws<ArgumentOutOfRangeException>(
-                    (Action)(
-                        () =>
+                    () =>
                         {
                             using var invalid = new BoundedReadStream(input, -1, "payload too large");
                         }
-                    )
                 )!
                 .ParamName,
             Is.EqualTo("maximumBytes")
@@ -131,7 +129,7 @@ internal sealed class ProtocolBoundaryContractTests
             };
         }
 
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => WorkerProtocolJson.ComputeManifestHash(manifest)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => WorkerProtocolJson.ComputeManifestHash(manifest));
     }
 
     [TestCase(false)]

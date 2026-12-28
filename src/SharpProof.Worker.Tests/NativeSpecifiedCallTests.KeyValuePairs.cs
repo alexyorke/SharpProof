@@ -23,7 +23,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(value);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "System.Collections.Generic.KeyValuePair<" + key + ", " + value + "> pair",
             "return pair." + (readValue ? "Value" : "Key") + ";",

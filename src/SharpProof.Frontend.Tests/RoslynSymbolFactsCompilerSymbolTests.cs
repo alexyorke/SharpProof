@@ -117,7 +117,7 @@ public sealed class RoslynSymbolFactsCompilerSymbolTests
             _ => throw new ArgumentOutOfRangeException(nameof(language)),
         };
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(typeof(RoslynSymbolFacts).Assembly.GetName().Name, Is.EqualTo("SharpProof.Frontend"));
 
         var box = RequiredType(compilation, "Box`1");
@@ -175,14 +175,14 @@ public sealed class RoslynSymbolFactsCompilerSymbolTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("SymbolFacts" + language + relation, isCollectible: true);
         try
         {
             var assembly = runtime.LoadFromStream(image);
             var target = assembly.GetType("Probe", throwOnError: true)!.GetMethod("Target")!;
-            Assert.That(target.Invoke(null, null), Is.EqualTo(true));
+            Assert.That(target.Invoke(null, null), Is.True);
         }
         finally
         {
@@ -192,8 +192,8 @@ public sealed class RoslynSymbolFactsCompilerSymbolTests
 
     private static INamedTypeSymbol RequiredType(Compilation compilation, string metadataName)
     {
-        System.ArgumentNullException.ThrowIfNull(metadataName);
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(metadataName);
+        ArgumentNullException.ThrowIfNull(compilation);
         var type = compilation.GetTypeByMetadataName(metadataName);
         Assert.That(type, Is.Not.Null, metadataName);
         return type!;

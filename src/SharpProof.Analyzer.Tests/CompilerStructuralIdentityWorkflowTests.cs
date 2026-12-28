@@ -53,10 +53,10 @@ public sealed class CompilerStructuralIdentityWorkflowTests
 
     private static async Task<string> ContainerIdAsync(string modifier, string path)
     {
-        System.ArgumentNullException.ThrowIfNull(modifier);
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(modifier);
+        ArgumentNullException.ThrowIfNull(path);
         var compilation = AnalyzerTestHost.CreateCompilation($"{modifier} class Subject {{ }}", [], filePath: path);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -68,8 +68,8 @@ public sealed class CompilerStructuralIdentityWorkflowTests
 
     private static async Task<string> PointerFingerprintAsync(string conventions, string parameter)
     {
-        System.ArgumentNullException.ThrowIfNull(conventions);
-        System.ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(conventions);
+        ArgumentNullException.ThrowIfNull(parameter);
         var compilation = AnalyzerTestHost.CreateCompilation(
             $$"""
             using SharpProof.Attributes;
@@ -82,7 +82,7 @@ public sealed class CompilerStructuralIdentityWorkflowTests
             []
         );
         compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

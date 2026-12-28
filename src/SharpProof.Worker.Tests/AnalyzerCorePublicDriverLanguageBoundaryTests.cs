@@ -40,12 +40,12 @@ public sealed class AnalyzerCorePublicDriverLanguageBoundaryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(external.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(external);
 
         using var externalImage = new MemoryStream();
         var externalEmit = external.Emit(externalImage);
 
-        Assert.That(externalEmit.Success, Is.True, string.Join(Environment.NewLine, externalEmit.Diagnostics));
+        CompilationAssert.EmitSucceeded(externalEmit);
 
         var reference = MetadataReference.CreateFromImage(
             ImmutableArray.Create<byte>(externalImage.GetBuffer().AsSpan(0, checked((int)externalImage.Length)))
@@ -86,12 +86,12 @@ public sealed class AnalyzerCorePublicDriverLanguageBoundaryTests
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
             );
 
-        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var method = compilation.GetTypeByMetadataName("Fixture")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var syntaxReference = method.DeclaringSyntaxReferences.Single();
@@ -124,7 +124,7 @@ public sealed class AnalyzerCorePublicDriverLanguageBoundaryTests
                 options,
                 (exception, _, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(exception);
+                    ArgumentNullException.ThrowIfNull(exception);
                     lock (exceptions)
                     {
                         exceptions.Add(exception.ToString());
@@ -156,13 +156,13 @@ public sealed class AnalyzerCorePublicDriverLanguageBoundaryTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return _options;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return _options;
         }
     }

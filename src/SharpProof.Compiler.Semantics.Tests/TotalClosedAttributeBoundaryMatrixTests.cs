@@ -77,8 +77,8 @@ public sealed class TotalClosedAttributeBoundaryMatrixTests
 
     private static CSharpCompilation CreateCompilation(string typeName, string attribute)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(typeName);
         var compilation = TestCompilation.Create(
             "ClosedAttributeBoundaryMatrix",
             $$"""
@@ -93,13 +93,13 @@ public sealed class TotalClosedAttributeBoundaryMatrixTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
     private static async Task<IMethodSymbol> GetTargetAsync(Compilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var operation = compilation
             .GetSemanticModel(tree)
@@ -120,7 +120,7 @@ public sealed class TotalClosedAttributeBoundaryMatrixTests
 
     private static MemoryStream Emit(Compilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;

@@ -12,7 +12,7 @@ public sealed class ImportedSignatureCoverageTests
     [TestCase("ref readonly")]
     public void ImportedReadonlyInputMatchesItsStaticCompanion(string modifier)
     {
-        System.ArgumentNullException.ThrowIfNull(modifier);
+        ArgumentNullException.ThrowIfNull(modifier);
 
         var compilation = ImportCompilerOutput(
             $$"""
@@ -41,8 +41,8 @@ public sealed class ImportedSignatureCoverageTests
         bool matches
     )
     {
-        System.ArgumentNullException.ThrowIfNull(companionConventions);
-        System.ArgumentNullException.ThrowIfNull(targetConventions);
+        ArgumentNullException.ThrowIfNull(companionConventions);
+        ArgumentNullException.ThrowIfNull(targetConventions);
 
         var compilation = ImportCompilerOutput(
             $$"""
@@ -68,11 +68,11 @@ public sealed class ImportedSignatureCoverageTests
 
     private static Microsoft.CodeAnalysis.CSharp.CSharpCompilation ImportCompilerOutput(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var producer = TestCompilation.Create("Pr275ImportedProducer", source, allowUnsafe: true);
         using var image = new MemoryStream();
         var emission = producer.Emit(image);
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+        CompilationAssert.EmitSucceeded(emission);
         var reference = MetadataReference.CreateFromImage(
             ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)))
         );

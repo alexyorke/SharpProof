@@ -75,8 +75,8 @@ internal sealed class DictionaryInitializationReplayTests
     [Test]
     public void UnknownAndReferenceKeyTypesCannotBeObserved()
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => IrOpaqueCallSite.DictionaryInitialization("System_String")));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => PassiveCallableVcPlan.WarmDefaultDictionary("System_String")));
+        Assert.Throws<ArgumentOutOfRangeException>(() => IrOpaqueCallSite.DictionaryInitialization("System_String"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PassiveCallableVcPlan.WarmDefaultDictionary("System_String"));
     }
 
     private static (IrFactory Factory, IrHavocRequest Request) Request(string primitive, IrHavocOrigin origin, bool wrongType)

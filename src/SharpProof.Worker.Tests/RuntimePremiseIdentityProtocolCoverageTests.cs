@@ -12,8 +12,8 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
     [TestCase((WorkerResourceTaskRuntimeQuantity)999)]
     public void UnknownQuantitiesCannotAcquireAUnitOrScope(WorkerResourceTaskRuntimeQuantity quantity)
     {
-        var unit = Assert.Throws<ArgumentOutOfRangeException>((Action)(() => ResourceTaskRuntimePremiseIdentity.Unit(quantity)));
-        var scope = Assert.Throws<ArgumentOutOfRangeException>((Action)(() => ResourceTaskRuntimePremiseIdentity.Scope(quantity)));
+        var unit = Assert.Throws<ArgumentOutOfRangeException>(() => ResourceTaskRuntimePremiseIdentity.Unit(quantity));
+        var scope = Assert.Throws<ArgumentOutOfRangeException>(() => ResourceTaskRuntimePremiseIdentity.Scope(quantity));
         Assert.That(unit!.ParamName, Is.EqualTo("quantity"));
         Assert.That(scope!.ParamName, Is.EqualTo("quantity"));
     }
@@ -136,7 +136,7 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
         foreach (var foreign in foreignDeclarations)
         {
             var error = Assert.Throws<ArgumentException>(
-                (Action)(() => ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(valid, foreign))
+                () => ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(valid, foreign)
             );
             Assert.That(error!.ParamName, Is.EqualTo("declaration"));
         }
@@ -215,12 +215,12 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
         ArgumentNullException.ThrowIfNull(declarations);
         ArgumentNullException.ThrowIfNull(reason);
         Assert.That(ResourceTaskRuntimePremiseIdentity.Validate(declarations), Is.EqualTo(reason));
-        var full = Assert.Throws<InvalidDataException>((Action)(() => ResourceTaskRuntimePremiseIdentity.DeclarationSha256(declarations)));
+        var full = Assert.Throws<InvalidDataException>(() => ResourceTaskRuntimePremiseIdentity.DeclarationSha256(declarations));
         var deployment = Assert.Throws<InvalidDataException>(
-            (Action)(() => ResourceTaskRuntimePremiseIdentity.DeploymentAssumptionId(declarations))
+            () => ResourceTaskRuntimePremiseIdentity.DeploymentAssumptionId(declarations)
         );
         var quantity = Assert.Throws<InvalidDataException>(
-            (Action)(() => ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(declarations, ValidDeclarations().Quantities[0]))
+            () => ResourceTaskRuntimePremiseIdentity.QuantityAssumptionId(declarations, ValidDeclarations().Quantities[0])
         );
         Assert.That(full!.Message, Is.EqualTo(reason));
         Assert.That(deployment!.Message, Is.EqualTo(reason));

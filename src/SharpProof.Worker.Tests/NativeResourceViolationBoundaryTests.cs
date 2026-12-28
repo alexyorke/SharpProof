@@ -148,7 +148,7 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(target.Total, Is.Not.Null);
         Assert.That(target.Total!.HasReceiver, Is.True);
 
-        var result = await FindBoundaryViolation(target, ResourceExpression.Zero);
+        var result = await FindBoundaryViolationAsync(target, ResourceExpression.Zero);
 
         Assert.That(result, Is.Not.Null);
         Assert.That(result!.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
@@ -218,7 +218,7 @@ internal sealed partial class NativeResourceContractTests
             ],
         };
 
-        Assert.That(await FindBoundaryViolation(target, ResourceExpression.Zero), Is.Null);
+        Assert.That(await FindBoundaryViolationAsync(target, ResourceExpression.Zero), Is.Null);
     }
 
     [Test]
@@ -231,7 +231,7 @@ internal sealed partial class NativeResourceContractTests
             )
         );
 
-        Assert.That(await FindBoundaryViolation(target, ResourceExpression.Zero), Is.Null);
+        Assert.That(await FindBoundaryViolationAsync(target, ResourceExpression.Zero), Is.Null);
     }
 
     [TestCase(false)]
@@ -283,7 +283,7 @@ internal sealed partial class NativeResourceContractTests
             )
         );
 
-        Assert.That(await FindBoundaryViolation(target, ResourceExpression.Zero), Is.Null);
+        Assert.That(await FindBoundaryViolationAsync(target, ResourceExpression.Zero), Is.Null);
     }
 
     [TestCase(5, false)]
@@ -349,7 +349,7 @@ internal sealed partial class NativeResourceContractTests
         );
 
         Assert.That(
-            await FindBoundaryViolation(target, ResourceExpression.Zero, new WorkerBudgets { MaximumExpressionDepth = 1 }),
+            await FindBoundaryViolationAsync(target, ResourceExpression.Zero, new WorkerBudgets { MaximumExpressionDepth = 1 }),
             Is.Null
         );
     }
@@ -371,7 +371,7 @@ internal sealed partial class NativeResourceContractTests
                     + ");for(int i=0;i<left;i++){var value=new int[1];}} }"
             )
         );
-        var result = await FindBoundaryViolation(target, ResourceExpression.Literal(6));
+        var result = await FindBoundaryViolationAsync(target, ResourceExpression.Literal(6));
 
         Assert.That(result, Is.Not.Null);
         Assert.That(result!.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
@@ -417,7 +417,7 @@ internal sealed partial class NativeResourceContractTests
             failure.ToString()
         );
 
-        var result = await FindBoundaryViolation(target, limit);
+        var result = await FindBoundaryViolationAsync(target, limit);
 
         Assert.That(result, Is.Not.Null);
         Assert.That(result!.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
@@ -444,7 +444,7 @@ internal sealed partial class NativeResourceContractTests
         );
 
         Assert.That(target.EffectClaims.Single().Constraint.ResourceUpperBound!.Metric, Is.EqualTo(WorkerResourceMetric.AllocatedElements));
-        Assert.That(await FindBoundaryViolation(target, limit), Is.Null);
+        Assert.That(await FindBoundaryViolationAsync(target, limit), Is.Null);
     }
 
     [TestCase(false, false, true)]
@@ -546,7 +546,7 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(check, Throws.TypeOf<OperationCanceledException>());
     }
 
-    private static Task<WorkerClaimResult?> FindBoundaryViolation(
+    private static Task<WorkerClaimResult?> FindBoundaryViolationAsync(
         CompilerCallablePreparation target,
         ResourceExpression limit,
         WorkerBudgets? budgets = null

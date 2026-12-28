@@ -160,7 +160,7 @@ public sealed class DictionaryOldHeapBindingTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

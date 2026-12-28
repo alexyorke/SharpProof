@@ -51,8 +51,8 @@ public sealed class AtomicFileTests : IDisposable
         await AssertWriteUtf8ReplacementAsync(
             static (path, content) =>
             {
-                System.ArgumentNullException.ThrowIfNull(content);
-                System.ArgumentNullException.ThrowIfNull(path);
+                ArgumentNullException.ThrowIfNull(content);
+                ArgumentNullException.ThrowIfNull(path);
                 AtomicFile.WriteUtf8(path, content);
                 return Task.CompletedTask;
             }
@@ -76,8 +76,8 @@ public sealed class AtomicFileTests : IDisposable
         await AssertWriteUtf8LongDestinationAsync(
             static (path, content) =>
             {
-                System.ArgumentNullException.ThrowIfNull(content);
-                System.ArgumentNullException.ThrowIfNull(path);
+                ArgumentNullException.ThrowIfNull(content);
+                ArgumentNullException.ThrowIfNull(path);
                 AtomicFile.WriteUtf8(path, content);
                 return Task.CompletedTask;
             }
@@ -178,13 +178,13 @@ public sealed class AtomicFileTests : IDisposable
 
     private static ImmutableArray<string> TemporaryFiles(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         return Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp").ToImmutableArray();
     }
 
     private async Task AssertWriteUtf8ReplacementAsync(Func<string, string, Task> write)
     {
-        System.ArgumentNullException.ThrowIfNull(write);
+        ArgumentNullException.ThrowIfNull(write);
         var path = Path.Combine(_root, "nested", "result.txt");
         await write(path, "first\n");
         await write(path, "second\n");
@@ -194,7 +194,7 @@ public sealed class AtomicFileTests : IDisposable
 
     private async Task AssertWriteUtf8LongDestinationAsync(Func<string, string, Task> write)
     {
-        System.ArgumentNullException.ThrowIfNull(write);
+        ArgumentNullException.ThrowIfNull(write);
         var path = Path.Combine(_root, new string('s', 220) + ".sarif");
         await write(path, "content\n");
 
@@ -203,8 +203,8 @@ public sealed class AtomicFileTests : IDisposable
 
     private static async Task AssertPublishedAsync(string path, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(path);
         Assert.That(
             await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken),
             Is.EqualTo(Encoding.UTF8.GetBytes(expected))

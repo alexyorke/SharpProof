@@ -22,7 +22,7 @@ public sealed class OrdinaryAllocationInputWorkflowTests
     )]
     public async Task ActualSourcePreconditionSelectsAConcreteStringInput(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         var report = await ObserveSourceAsync(source);
 
@@ -63,7 +63,7 @@ public sealed class OrdinaryAllocationInputWorkflowTests
     )]
     public async Task ActualSameTypeSourcePreconditionsSelectConcreteNominalAndSharedInputs(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         var report = await ObserveSourceAsync(source);
 
@@ -83,7 +83,7 @@ public sealed class OrdinaryAllocationInputWorkflowTests
     [TestCase("public static class C { public static int Target<T>(int value) where T : class => value; }")]
     public async Task ActualGenericConstraintsSelectOnlyTheAdmissibleReferenceInstantiation(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         var report = await ObserveSourceAsync(source);
 
@@ -126,7 +126,7 @@ public sealed class OrdinaryAllocationInputWorkflowTests
 
     private static Task<NativeEffectOracleReport> ObserveSourceAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
         var file = new OpenSourceCorpusFile(
             "fixture",
@@ -138,7 +138,7 @@ public sealed class OrdinaryAllocationInputWorkflowTests
             .OfType<MethodDeclarationSyntax>()
             .Select(declaration =>
             {
-                System.ArgumentNullException.ThrowIfNull(declaration);
+                ArgumentNullException.ThrowIfNull(declaration);
                 var span = declaration.GetLocation().GetLineSpan();
                 return new OpenSourceCorpusMethod(
                     "ordinary-" + declaration.Identifier.ValueText,

@@ -39,7 +39,7 @@ public sealed class AdvisoryInstructionDeltaTests
         bool completionUnknown
     )
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var (factory, instruction) = BuildInstruction(shape);
         var actual = EffectSummaryFixpoint.InstructionDelta(factory, instruction);
@@ -53,7 +53,7 @@ public sealed class AdvisoryInstructionDeltaTests
     [TestCase("int[] Root(int n) => new int[n];", (int)IrOpaqueCallEffects.Throws, 0)]
     public void CompilerProducedSpecialHavocRetainsOnlyItsDeclaredDelta(string method, int effect, int expectedUnknown)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; static class Subject { [ZeroAllocations] public static " + method + " }"

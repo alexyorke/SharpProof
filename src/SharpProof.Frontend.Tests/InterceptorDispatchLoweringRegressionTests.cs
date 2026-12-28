@@ -114,7 +114,7 @@ public sealed class InterceptorDispatchLoweringRegressionTests
 
     private static string EscapeStringLiteral(string value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
         return value
             .Replace("\\", "\\\\", StringComparison.Ordinal)
             .Replace("\"", "\\\"", StringComparison.Ordinal)

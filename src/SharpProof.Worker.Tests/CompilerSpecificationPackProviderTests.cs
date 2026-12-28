@@ -67,7 +67,7 @@ public sealed class CompilerSpecificationPackProviderTests
     public void ExplicitPackProviderUsesTheValidatedCatalogSelection()
     {
         Assert.That(new CompilerSpecificationPackProvider(new IrFactory(), ["dotnet.scalar"]), Is.Not.Null);
-        Assert.Throws<InvalidOperationException>((Action)(() => new CompilerSpecificationPackProvider(new IrFactory(), ["missing.pack"])));
+        Assert.Throws<InvalidOperationException>(() => new CompilerSpecificationPackProvider(new IrFactory(), ["missing.pack"]));
     }
 
     [Test]
@@ -125,10 +125,10 @@ public sealed class CompilerSpecificationPackProviderTests
         }
 
         Assert.Throws<InvalidOperationException>(
-            (Action)(() => CompilerSpecificationPackProvider.ResolveConfiguration(["dotnet.scalar", "dotnet.scalar"]))
+            () => CompilerSpecificationPackProvider.ResolveConfiguration(["dotnet.scalar", "dotnet.scalar"])
         );
         Assert.Throws<InvalidOperationException>(
-            (Action)(() => CompilerSpecificationPackProvider.ResolveConfiguration(["dotnet.scalar", "missing.pack"]))
+            () => CompilerSpecificationPackProvider.ResolveConfiguration(["dotnet.scalar", "missing.pack"])
         );
     }
 }

@@ -267,8 +267,8 @@ public sealed class NaNPublicBuildWorkflowAuditTests
 
     private static async Task SaveFileAsync(string source, string destination)
     {
-        System.ArgumentNullException.ThrowIfNull(destination);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(source);
         await File.WriteAllBytesAsync(destination, await File.ReadAllBytesAsync(source));
     }
 }

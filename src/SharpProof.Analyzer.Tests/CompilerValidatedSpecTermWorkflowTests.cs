@@ -143,7 +143,7 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
             []
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees.Single();
         var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -181,14 +181,14 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
 
     private static async Task<SpecTermDeclaration> ValidateMaxPostconditionAsync(SpecTermDeclaration condition, bool wide = false)
     {
-        System.ArgumentNullException.ThrowIfNull(condition);
+        ArgumentNullException.ThrowIfNull(condition);
         var template = ApiSpecTable.Default.Templates.Single(item => item.Target.WitnessIdentifier == "bcl.math.max.int32-int32");
         var arguments = wide ? "1L, 2L" : "1, 2";
         var compilation = AnalyzerTestHost.CreateCompilation(
             $"internal class Subject {{ object Run() => System.Math.Max({arguments}); }}",
             []
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -215,8 +215,8 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
 
     private static void AssertBoolean(IrFactory factory, IrTerm term, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(term);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(term);
         var result = new IrInterpreter(factory).Evaluate(term);
         using (Assert.EnterMultipleScope())
         {

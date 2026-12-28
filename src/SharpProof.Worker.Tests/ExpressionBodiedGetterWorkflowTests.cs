@@ -17,19 +17,19 @@ internal sealed class ExpressionBodiedGetterWorkflowTests
     [TestCase("return new Grid()[0, 1];", "return new Grid()[1];", 2, WorkerClaimOutcome.Refuted)]
     public async Task ExpressionBodiedGetterMatchesAccessorGetter(string arrow, string accessor, int result, WorkerClaimOutcome outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(accessor);
-        System.ArgumentNullException.ThrowIfNull(arrow);
+        ArgumentNullException.ThrowIfNull(accessor);
+        ArgumentNullException.ThrowIfNull(arrow);
 
-        var actual = await Verify(arrow, result);
-        var expected = await Verify(accessor, result);
+        var actual = await VerifyAsync(arrow, result);
+        var expected = await VerifyAsync(accessor, result);
 
         Assert.That(expected.Outcome, Is.EqualTo(outcome), expected.Reason);
         Assert.That(actual, Is.EqualTo(expected));
     }
 
-    private static async Task<(WorkerClaimOutcome Outcome, string Reason)> Verify(string body, int result)
+    private static async Task<(WorkerClaimOutcome Outcome, string Reason)> VerifyAsync(string body, int result)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { "
                 + "private static int Arrow => 0; "

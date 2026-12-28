@@ -70,11 +70,11 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
         };
         var source = "using SharpProof.Attributes;" + extras + "public static class Subject {" + members + "}";
         var compilation = TestCompilation.CreateExact("EntryTraversalBoundary", [("entry-budget.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         Assert.That(image.Length, Is.GreaterThan(0));
 
         var tree = compilation.SyntaxTrees.Single();
@@ -152,7 +152,7 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
                     var target = (IFieldReferenceOperation)assignment.Target;
                     Assert.That(target.Field.IsStatic, Is.True);
                     Assert.That(target.Instance, Is.Null);
-                    Assert.That(assignment.Value.ConstantValue.Value, Is.EqualTo(0));
+                    Assert.That(assignment.Value.ConstantValue.Value, Is.Zero);
                 }
                 if (shape == "type-work")
                 {

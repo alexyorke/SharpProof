@@ -14,7 +14,7 @@ public sealed class TotalIlStackBoundaryTests
     [TestCase("Call", "Call,Ret")]
     public void AStackShapeTheModelDoesNotHoldIsRejected(string name, string codes)
     {
-        System.ArgumentNullException.ThrowIfNull(codes);
+        ArgumentNullException.ThrowIfNull(codes);
 
         var compilation = CSharpCompilation.Create(
             "Il",

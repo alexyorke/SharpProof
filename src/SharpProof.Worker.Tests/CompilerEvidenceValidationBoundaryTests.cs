@@ -138,7 +138,7 @@ public sealed class CompilerEvidenceValidationBoundaryTests
                 ),
             ]
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = Emit(compilation);
 
         Assert.That(image.Length, Is.GreaterThan(0));
@@ -210,7 +210,7 @@ public sealed class CompilerEvidenceValidationBoundaryTests
                 ),
             ]
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
@@ -244,7 +244,7 @@ public sealed class CompilerEvidenceValidationBoundaryTests
     public void ExceptionProjectionRequiresTheCompleteRuntimeTypeUniverse()
     {
         var compilation = TestCompilation.CreateExact("ExceptionEvidence", [("exception.cs", "public static class Subject { }")]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
         var argumentIdentity = CompilerExceptionTypeIdentity.Encode(core.GetTypeByMetadataName("System.ArgumentException")!);
         var claims = ImmutableArray.Create(
@@ -281,7 +281,7 @@ public sealed class CompilerEvidenceValidationBoundaryTests
 
     private static CompilerSpecificationMethodEvidence Definition(IMethodSymbol method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         return new(
             method.GetDocumentationCommentId()!,
             [new ApiSpecAssemblyIdentity(method.ContainingAssembly.Identity.Name, string.Empty)],
@@ -300,10 +300,10 @@ public sealed class CompilerEvidenceValidationBoundaryTests
 
     private static MemoryStream Emit(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var image = new MemoryStream();
         var result = compilation.Emit(image);
-        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics));
+        CompilationAssert.EmitSucceeded(result);
         image.Position = 0;
         return image;
     }

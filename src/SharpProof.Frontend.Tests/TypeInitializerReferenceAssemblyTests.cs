@@ -54,7 +54,7 @@ public sealed class TypeInitializerReferenceAssemblyTests
     )]
     public void FrameworkValuesAreAdmittedAgainstReferenceAssemblies(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         Assert.That(Classify("public static class C { " + members + " }"), Is.EqualTo(InitializationEffect.FreshValues));
     }
@@ -64,7 +64,7 @@ public sealed class TypeInitializerReferenceAssemblyTests
     [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, (System.Threading.LazyThreadSafetyMode)3);")]
     public void NearMissesStayEffectfulAgainstReferenceAssemblies(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         Assert.That(Classify("public static class C { " + members + " }"), Is.EqualTo(InitializationEffect.Effectful));
     }

@@ -81,9 +81,9 @@ public sealed class IrUnboxingDifferentialRegressionTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(variable));
         }
-        System.ArgumentNullException.ThrowIfNull(interpreter);
-        System.ArgumentNullException.ThrowIfNull(term);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(interpreter);
+        ArgumentNullException.ThrowIfNull(term);
+        ArgumentNullException.ThrowIfNull(value);
         return interpreter.Evaluate(
             term,
             global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(variable, value)

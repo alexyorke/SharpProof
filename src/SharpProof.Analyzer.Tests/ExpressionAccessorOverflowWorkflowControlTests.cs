@@ -37,7 +37,7 @@ public sealed class ExpressionAccessorOverflowWorkflowControlTests
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, ["SP0046", "SP0047"], filePath: "OverflowSubject.cs");
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
@@ -62,7 +62,7 @@ public sealed class ExpressionAccessorOverflowWorkflowControlTests
             AnalyzerTestHost.EmitImage(compilation),
             assembly =>
             {
-                System.ArgumentNullException.ThrowIfNull(assembly);
+                ArgumentNullException.ThrowIfNull(assembly);
                 var type = assembly.GetType("Subject", throwOnError: true)!;
                 var run = type.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!.CreateDelegate<Func<int, int>>();
                 Assert.That(run(0), Is.EqualTo(1));

@@ -107,7 +107,7 @@ public sealed partial class DotnetApiInventoryTests
 
         Assert.That(TotalLoweringContext.IsHashSetReceiverType(type), Is.False);
         Assert.That(TotalLoweringContext.IsHashSetReceiverType(null), Is.False);
-        Assert.Throws<ArgumentNullException>((Action)(() => CSharpOperationSemantics.IsHashSetInterfaceStateDeclaration(null!)));
+        Assert.Throws<ArgumentNullException>(() => CSharpOperationSemantics.IsHashSetInterfaceStateDeclaration(null!));
     }
 
     [Test]

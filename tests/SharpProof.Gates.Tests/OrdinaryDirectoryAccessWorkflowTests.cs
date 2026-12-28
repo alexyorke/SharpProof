@@ -28,10 +28,10 @@ public sealed class OrdinaryDirectoryAccessWorkflowTests
                 directory,
                 originalMode & ~(UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)
             );
-            Assert.Throws<UnauthorizedAccessException>((Action)(() => File.ReadAllText(path)));
+            Assert.Throws<UnauthorizedAccessException>(() => File.ReadAllText(path));
 
             Assert.That(OpenSourceCorpusCatalog.ResolvePath(path), Is.EqualTo(fullPath));
-            Assert.DoesNotThrow((Action)(() => OpenSourceCorpusCatalog.EnsureContained(temporary.FullName, path)));
+            Assert.DoesNotThrow(() => OpenSourceCorpusCatalog.EnsureContained(temporary.FullName, path));
         }
         finally
         {

@@ -100,7 +100,7 @@ public sealed class BulkCollectorSdkFactoryInventoryBoundaryTests
             "SdkFactoryInventoryOrdinaryControl",
             "public static class Target { public static int Read() => 7; }"
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
@@ -115,7 +115,7 @@ public sealed class BulkCollectorSdkFactoryInventoryBoundaryTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("SdkFactoryInventoryOrdinaryControl", isCollectible: true);
         try

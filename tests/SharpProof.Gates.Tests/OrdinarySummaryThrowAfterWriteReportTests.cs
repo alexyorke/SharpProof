@@ -96,7 +96,7 @@ public sealed class OrdinarySummaryThrowAfterWriteReportTests
 
     private static async Task<CSharpCompilation> PrepareAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = await CSharpSyntaxTree.ParseText(source).GetRootAsync();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = declaration.GetLocation().GetLineSpan();
@@ -138,7 +138,7 @@ public sealed class OrdinarySummaryThrowAfterWriteReportTests
             probeTree,
             probeTree.WithRootAndOptions(probeRoot.ReplaceNode(instrumented, restored), probeTree.Options)
         );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 }

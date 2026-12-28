@@ -71,10 +71,10 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
 
         var compilation = TestCompilation.CreateExact("SynchronizedFilterSharedFramePurity_" + caseName, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "emission.json",
             new
@@ -127,7 +127,7 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
                 filterIl,
                 clauses
             );
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "runtime-observations.json",
                 new
@@ -229,7 +229,7 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
             project.Request,
             await Program.ExpectedVersionsAsync()
         );
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "native-observations.json",
             new
@@ -310,7 +310,7 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
 
     private static MethodObservation DescribeMethod(MethodInfo method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var flags = method.GetMethodImplementationFlags();
         return new(
             method.DeclaringType!.FullName + "." + method.Name,
@@ -328,8 +328,8 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
 
     private static IlObservation DescribeIl(MethodInfo method, MethodInfo filter)
     {
-        System.ArgumentNullException.ThrowIfNull(filter);
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(method);
         var bytes = (method.GetMethodBody()!.GetILAsByteArray()!).ToImmutableArray();
         var rows = ImmutableArray.CreateBuilder<IlInstruction>();
         var offset = 0;
@@ -412,11 +412,11 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 

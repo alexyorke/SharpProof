@@ -125,7 +125,7 @@ public sealed class WorkerVcLoopInvariantTests
     [TestCase("Nested")]
     public void InductiveInvariantProvesThePostcondition(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         var claim = Claim(method);
 
@@ -177,7 +177,7 @@ public sealed class WorkerVcLoopInvariantTests
     [TestCase("GuardedWrite")]
     public void InductiveInvariantProvesEffectSiteClaims(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         var claim = Claim(method);
 
@@ -211,7 +211,7 @@ public sealed class WorkerVcLoopInvariantTests
 
     private static WorkerClaimResult Claim(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
             callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)

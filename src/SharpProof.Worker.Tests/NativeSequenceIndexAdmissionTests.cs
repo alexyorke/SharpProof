@@ -13,7 +13,7 @@ public sealed class NativeSequenceIndexAdmissionTests
     [TestCase(64)]
     public async Task LegalGuardedStoreIndexesKeepTheNativePositionBoundary(int width)
     {
-        await CheckGuardedStore(width, hasSign: true, falsePostcondition: false);
+        await CheckGuardedStoreAsync(width, hasSign: true, falsePostcondition: false);
     }
 
     [TestCase(8, true, false)]
@@ -32,10 +32,10 @@ public sealed class NativeSequenceIndexAdmissionTests
     [TestCase(64, false, true)]
     public async Task AllLegalStoreWidthsPreserveAdmissionAndConcretePostconditionReplay(int width, bool hasSign, bool falsePostcondition)
     {
-        await CheckGuardedStore(width, hasSign, falsePostcondition);
+        await CheckGuardedStoreAsync(width, hasSign, falsePostcondition);
     }
 
-    private static async Task CheckGuardedStore(int width, bool hasSign, bool falsePostcondition)
+    private static async Task CheckGuardedStoreAsync(int width, bool hasSign, bool falsePostcondition)
     {
         var factory = new IrFactory();
         var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);

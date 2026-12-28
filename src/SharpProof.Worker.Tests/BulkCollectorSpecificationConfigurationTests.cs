@@ -21,7 +21,7 @@ public sealed class BulkCollectorSpecificationConfigurationTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation
             .GetTypeByMetadataName("System.Math")!
             .GetMembers("Max")
@@ -53,7 +53,7 @@ public sealed class BulkCollectorSpecificationConfigurationTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("PackConfigurationBoundary", isCollectible: true);
         try
@@ -81,7 +81,7 @@ public sealed class BulkCollectorSpecificationConfigurationTests
             ),
             Is.False
         );
-        var error = Assert.Throws<InvalidOperationException>((Action)(() => new CompilerSpecificationPackProvider(factory, configuration)));
+        var error = Assert.Throws<InvalidOperationException>(() => new CompilerSpecificationPackProvider(factory, configuration));
         Assert.That(error!.Message, Is.EqualTo("The SharpProof specification-pack authority is not current."));
     }
 }

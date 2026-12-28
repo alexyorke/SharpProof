@@ -37,7 +37,7 @@ public sealed class GoldenLoweringTests
 
     private static async Task CompareLoweringAsync(string caseName, bool reformat)
     {
-        System.ArgumentNullException.ThrowIfNull(caseName);
+        ArgumentNullException.ThrowIfNull(caseName);
         var fixture = await GoldenTest.LoadAsync("lowering", caseName);
         var sourceText = reformat
             ? "\n// Relocated and reformatted fixture.\n"
@@ -63,7 +63,7 @@ public sealed class GoldenLoweringTests
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
@@ -219,8 +219,8 @@ public sealed class GoldenLoweringTests
                 AllocationObserver = _ => allocated++,
                 AssignmentObserver = (assignment, value, approximation) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(assignment);
-                    System.ArgumentNullException.ThrowIfNull(value);
+                    ArgumentNullException.ThrowIfNull(assignment);
+                    ArgumentNullException.ThrowIfNull(value);
                     if (result.CallPreconditions.ContainsKey(assignment))
                     {
                         observationBuilder.Add((assignment, value.Boolean, approximation));
@@ -298,7 +298,7 @@ public sealed class GoldenLoweringTests
 
         bool PrepareCallee(TotalLoweringContext frame)
         {
-            System.ArgumentNullException.ThrowIfNull(frame);
+            ArgumentNullException.ThrowIfNull(frame);
             if (!bindContracts)
             {
                 return true;
@@ -379,7 +379,7 @@ public sealed class GoldenLoweringTests
 
         void RememberInstruction(IrInstruction instruction)
         {
-            System.ArgumentNullException.ThrowIfNull(instruction);
+            ArgumentNullException.ThrowIfNull(instruction);
             switch (instruction)
             {
                 case IrLockInstruction value:
@@ -422,7 +422,7 @@ public sealed class GoldenLoweringTests
 
         void RememberLocation(IrLocation location)
         {
-            System.ArgumentNullException.ThrowIfNull(location);
+            ArgumentNullException.ThrowIfNull(location);
             switch (location)
             {
                 case IrMemberLocation value:

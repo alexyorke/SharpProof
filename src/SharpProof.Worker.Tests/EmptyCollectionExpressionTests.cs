@@ -17,7 +17,7 @@ public sealed class EmptyCollectionExpressionTests
     )]
     public async Task EmptyCollectionsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -37,7 +37,7 @@ public sealed class EmptyCollectionExpressionTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return new Holder().Count(); }")]
     public async Task EmptyCollectionsMatchConstruction(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var collection = await ResultAsync(member);
         var construction = await ResultAsync(
@@ -59,7 +59,7 @@ public sealed class EmptyCollectionExpressionTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, bool constructed = false)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         // A class whose field initializers are empty collections.
         var holder = constructed
             ? "public sealed class Holder { private readonly List<int> _items = new List<int>(); private readonly Dictionary<int, int> _map = new Dictionary<int, int>(); public int Count() { return _items.Count + _map.Count; } }\n"

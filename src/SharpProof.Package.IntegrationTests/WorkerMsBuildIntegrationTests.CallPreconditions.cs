@@ -29,8 +29,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
     )]
     public async Task StrictBuildRejectsAnUnestablishedCallPrecondition(string caller, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(expected);
 
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateAsync(CallPreconditionSource(caller));
@@ -132,7 +132,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         WorkerVerifyResponse response
     )
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         return
         [
             .. response
@@ -288,7 +288,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
     private static string CallPreconditionSource(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         return $$"""
             using SharpProof.Attributes;
             public static class Subject {
@@ -382,7 +382,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
     private static async Task<BuildResult> BuildOkAsync(Task<BuildResult> resultTask)
     {
-        System.ArgumentNullException.ThrowIfNull(resultTask);
+        ArgumentNullException.ThrowIfNull(resultTask);
         var result = await resultTask;
         Assert.That(result.ExitCode, Is.Zero, result.Output);
         return result;
@@ -390,7 +390,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
     private static string SemanticPayload(WorkerVerifyResponse response)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         return System.Text.Json.JsonSerializer.Serialize(
             new
             {
@@ -428,7 +428,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
     private static IEnumerable<string?> CompilerVisibleProperties(XDocument document)
     {
-        System.ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(document);
         return document
             .Descendants("CompilerVisibleProperty")
             .SelectMany(static property =>

@@ -219,30 +219,30 @@ internal sealed class ExceptionResourceLockReplayTests
         var (instruction, receiver) = Lock(factory, request.Site);
 
         Assert.Throws<ArgumentNullException>(
-            (Action)(() => PassiveCallableVcPlan.ObserveExceptionResourceLock(null!, request, static _ => null))
+            () => PassiveCallableVcPlan.ObserveExceptionResourceLock(null!, request, static _ => null)
         );
         Assert.Throws<ArgumentNullException>(
-            (Action)(() => PassiveCallableVcPlan.ObserveExceptionResourceLock(factory, null!, static _ => null))
+            () => PassiveCallableVcPlan.ObserveExceptionResourceLock(factory, null!, static _ => null)
         );
-        Assert.Throws<ArgumentNullException>((Action)(() => PassiveCallableVcPlan.ObserveExceptionResourceLock(factory, request, null!)));
+        Assert.Throws<ArgumentNullException>(() => PassiveCallableVcPlan.ObserveExceptionResourceLock(factory, request, null!));
         Assert.Throws<ArgumentNullException>(
-            (Action)(() => PassiveCallableVcPlan.CompleteExceptionResourceLock(null!, instruction, receiver, static _ => null))
-        );
-        Assert.Throws<ArgumentNullException>(
-            (Action)(() => PassiveCallableVcPlan.CompleteExceptionResourceLock(factory, null!, receiver, static _ => null))
+            () => PassiveCallableVcPlan.CompleteExceptionResourceLock(null!, instruction, receiver, static _ => null)
         );
         Assert.Throws<ArgumentNullException>(
-            (Action)(() => PassiveCallableVcPlan.CompleteExceptionResourceLock(factory, instruction, null!, static _ => null))
+            () => PassiveCallableVcPlan.CompleteExceptionResourceLock(factory, null!, receiver, static _ => null)
         );
         Assert.Throws<ArgumentNullException>(
-            (Action)(() => PassiveCallableVcPlan.CompleteExceptionResourceLock(factory, instruction, receiver, null!))
+            () => PassiveCallableVcPlan.CompleteExceptionResourceLock(factory, instruction, null!, static _ => null)
         );
-        Assert.Throws<ArgumentNullException>((Action)(() => PassiveCallableVcPlan.ProbeExceptionResourceLock(null!)));
-        Assert.Throws<ArgumentNullException>((Action)(() => PassiveCallableVcPlan.ObserveResourceLockModule(Guid.Empty, null!)));
-        Assert.Throws<ArgumentNullException>((Action)(() => IrOpaqueCallSite.ExceptionResourceLock(null!)));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => IrOpaqueCallSite.ExceptionResourceLock("UserConstructor")));
-        Assert.Throws<ArgumentNullException>((Action)(() => IrOpaqueCallSite.ExceptionResourceLockKind(null!, request.Site)));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => IrOpaqueCallSite.ExceptionResourceLockKind(factory, default)));
+        Assert.Throws<ArgumentNullException>(
+            () => PassiveCallableVcPlan.CompleteExceptionResourceLock(factory, instruction, receiver, null!)
+        );
+        Assert.Throws<ArgumentNullException>(() => PassiveCallableVcPlan.ProbeExceptionResourceLock(null!));
+        Assert.Throws<ArgumentNullException>(() => PassiveCallableVcPlan.ObserveResourceLockModule(Guid.Empty, null!));
+        Assert.Throws<ArgumentNullException>(() => IrOpaqueCallSite.ExceptionResourceLock(null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => IrOpaqueCallSite.ExceptionResourceLock("UserConstructor"));
+        Assert.Throws<ArgumentNullException>(() => IrOpaqueCallSite.ExceptionResourceLockKind(null!, request.Site));
+        Assert.Throws<ArgumentOutOfRangeException>(() => IrOpaqueCallSite.ExceptionResourceLockKind(factory, default));
     }
 
     private static (IrFactory Factory, IrHavocRequest Request) Request(

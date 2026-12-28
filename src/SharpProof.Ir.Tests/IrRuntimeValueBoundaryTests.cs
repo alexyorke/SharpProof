@@ -82,7 +82,7 @@ internal sealed class IrRuntimeValueBoundaryTests
         object invalidBox = 17L;
         IrEvaluationResult EvaluateBox(object box)
         {
-            System.ArgumentNullException.ThrowIfNull(box);
+            ArgumentNullException.ThrowIfNull(box);
             return interpreter.Evaluate(
                 factory.Variable(variable),
                 global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(

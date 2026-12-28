@@ -36,8 +36,8 @@ internal sealed class FrontendLoweringTests
             """
         );
 
-        Assert.That(boolean.CompareWithInterpreter([true, 5L, "ok"]), Is.EqualTo(true));
-        Assert.That(boolean.CompareWithInterpreter([false, 5L, null]), Is.EqualTo(false));
+        Assert.That(boolean.CompareWithInterpreter([true, 5L, "ok"]), Is.True);
+        Assert.That(boolean.CompareWithInterpreter([false, 5L, null]), Is.False);
 
         using var concatenation = CompiledMethod.Create(
             """
@@ -69,7 +69,7 @@ internal sealed class FrontendLoweringTests
     [TestCaseSource(nameof(ClassificationCases))]
     public void ClassificationCasesRemainClosedAndExact(string members, FrontendSubsetDecision decision, FrontendAbstention abstention)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         AssertClassification(members, decision, abstention);
     }
@@ -98,7 +98,7 @@ internal sealed class FrontendLoweringTests
             """
         );
 
-        Assert.That(shortCircuit.CompareWithInterpreter([false, 0L]), Is.EqualTo(false));
+        Assert.That(shortCircuit.CompareWithInterpreter([false, 0L]), Is.False);
     }
 
     [Test]
@@ -134,8 +134,8 @@ internal sealed class FrontendLoweringTests
             """
         );
 
-        Assert.That(compiled.CompareWithInterpreter([uint.MaxValue, uint.MinValue]), Is.EqualTo(true));
-        Assert.That(compiled.CompareWithInterpreter([uint.MinValue, uint.MaxValue]), Is.EqualTo(false));
+        Assert.That(compiled.CompareWithInterpreter([uint.MaxValue, uint.MinValue]), Is.True);
+        Assert.That(compiled.CompareWithInterpreter([uint.MinValue, uint.MaxValue]), Is.False);
     }
 
     [Test]
@@ -437,7 +437,7 @@ internal sealed class FrontendLoweringTests
 
     private static void AssertClassification(string members, FrontendSubsetDecision decision, FrontendAbstention abstention)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         using var compiled = CompiledMethod.Create(members);
         var result = compiled.Lower();
         Assert.That(result.Classification.Decision, Is.EqualTo(decision), result.Classification.Abstention.ToString());
@@ -450,7 +450,7 @@ internal sealed class FrontendLoweringTests
         FrontendAbstention abstention
     )
     {
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(result);
         Assert.That(result.Term, Is.TypeOf<IrOpaqueTerm>());
         Assert.That(((IrOpaqueTerm)result.Term).Purity, Is.EqualTo(purity));
         Assert.That(result.Classification.Decision, Is.EqualTo(FrontendSubsetDecision.ClosedAbstention));
@@ -459,7 +459,7 @@ internal sealed class FrontendLoweringTests
 
     private static int MeasureOperationDepth(IOperation operation, int depth)
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
         var children = operation.ChildOperations.ToImmutableArray();
         return children.Length == 0 ? depth : children.Max(child => MeasureOperationDepth(child, depth + 1));
     }
@@ -478,10 +478,10 @@ internal sealed class FrontendLoweringTests
             IOperation targetExpression
         )
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
-            System.ArgumentNullException.ThrowIfNull(methodSymbol);
-            System.ArgumentNullException.ThrowIfNull(targetExpression);
-            System.ArgumentNullException.ThrowIfNull(targetRoot);
+            ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(methodSymbol);
+            ArgumentNullException.ThrowIfNull(targetExpression);
+            ArgumentNullException.ThrowIfNull(targetRoot);
             _assembly = assembly;
             _method = method;
             _methodSymbol = methodSymbol;
@@ -496,7 +496,7 @@ internal sealed class FrontendLoweringTests
 
         internal static CompiledMethod Create(string members, bool returnExpressionOnly = true, bool allowUnsafe = false)
         {
-            System.ArgumentNullException.ThrowIfNull(members);
+            ArgumentNullException.ThrowIfNull(members);
             var source = FrontendTestHelpers.WrapSubjectMembers(members);
             var syntaxTree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
             var compilation = CSharpCompilation.Create(
@@ -535,7 +535,7 @@ internal sealed class FrontendLoweringTests
 
             using var stream = new MemoryStream();
             var emit = compilation.Emit(stream);
-            Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine, emit.Diagnostics));
+            CompilationAssert.EmitSucceeded(emit);
             var assembly = AssemblyLoadContextHandle.Load(
                 ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length)))
             );
@@ -592,7 +592,7 @@ internal sealed class FrontendLoweringTests
             {
                 throw new System.ArgumentNullException(nameof(arguments));
             }
-            System.ArgumentNullException.ThrowIfNull(lowering);
+            ArgumentNullException.ThrowIfNull(lowering);
             var values = ImmutableDictionary.CreateBuilder<IrVarId, IrValue>();
             foreach (var binding in lowering.Variables)
             {
@@ -619,7 +619,7 @@ internal sealed class FrontendLoweringTests
 
         private static IOperation FindReturnExpression(SemanticModel model, MethodDeclarationSyntax method)
         {
-            System.ArgumentNullException.ThrowIfNull(model);
+            ArgumentNullException.ThrowIfNull(model);
             if (method.ExpressionBody != null)
             {
                 return GetExpressionOperation(model, method.ExpressionBody.Expression);
@@ -641,7 +641,7 @@ internal sealed class FrontendLoweringTests
             {
                 throw new System.ArgumentOutOfRangeException(nameof(type));
             }
-            System.ArgumentNullException.ThrowIfNull(factory);
+            ArgumentNullException.ThrowIfNull(factory);
             var info = factory.GetTypeInfo(type);
             if (value == null)
             {
@@ -671,8 +671,8 @@ internal sealed class FrontendLoweringTests
 
         private AssemblyLoadContextHandle(System.Runtime.Loader.AssemblyLoadContext context, Assembly assembly)
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
-            System.ArgumentNullException.ThrowIfNull(context);
+            ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(context);
             _context = context;
             Assembly = assembly;
         }

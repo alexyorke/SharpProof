@@ -28,36 +28,30 @@ internal sealed class ProtocolJsonTests
             new ProtocolArrayJsonConverter().CreateConverter(typeof(ImmutableArray<string>), options);
 
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     var input = incomplete ? "["u8 : "0"u8;
                     var reader = new Utf8JsonReader(input, isFinalBlock: !incomplete, state: default);
                     Assert.That(reader.Read(), Is.True);
                     _ = intConverter.Read(ref reader, typeof(ImmutableArray<int>), options);
                 }
-            )
         );
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     var input = incomplete ? "["u8 : "0"u8;
                     var reader = new Utf8JsonReader(input, isFinalBlock: !incomplete, state: default);
                     Assert.That(reader.Read(), Is.True);
                     _ = stringConverter.Read(ref reader, typeof(ImmutableArray<string>), options);
                 }
-            )
         );
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     var reader = new Utf8JsonReader("[\"bad\"]"u8, isFinalBlock: true, state: default);
                     Assert.That(reader.Read(), Is.True);
                     _ = intConverter.Read(ref reader, typeof(ImmutableArray<int>), options);
                 }
-            )
         );
     }
 
@@ -73,9 +67,9 @@ internal sealed class ProtocolJsonTests
     {
         ImmutableArray<byte> bytes = default;
 
-        var protocolException = Assert.Throws<ArgumentNullException>((Action)(() => WorkerProtocolJson.ComputeSha256(bytes)));
-        var sharedException = Assert.Throws<ArgumentNullException>((Action)(() => ProtocolHashEncoding.ComputeSha256Hex(bytes)));
-        var artifactException = Assert.Throws<ArgumentNullException>((Action)(() => ArtifactDigest.Compute(bytes)));
+        var protocolException = Assert.Throws<ArgumentNullException>(() => WorkerProtocolJson.ComputeSha256(bytes));
+        var sharedException = Assert.Throws<ArgumentNullException>(() => ProtocolHashEncoding.ComputeSha256Hex(bytes));
+        var artifactException = Assert.Throws<ArgumentNullException>(() => ArtifactDigest.Compute(bytes));
         Assert.That(protocolException!.ParamName, Is.EqualTo(nameof(bytes)));
         Assert.That(sharedException!.ParamName, Is.EqualTo(nameof(bytes)));
         Assert.That(artifactException!.ParamName, Is.EqualTo("canonicalArtifactBytes"));
@@ -151,7 +145,7 @@ internal sealed class ProtocolJsonTests
         node.Remove("model");
 
         Assert.Throws<JsonException>(
-            (Action)(() => JsonSerializer.Deserialize<WorkerClaimResult>(node.ToJsonString(), WorkerProtocolJson.SharedOptions))
+            () => JsonSerializer.Deserialize<WorkerClaimResult>(node.ToJsonString(), WorkerProtocolJson.SharedOptions)
         );
 
         node["model"] = null;
@@ -298,10 +292,10 @@ internal sealed class ProtocolJsonTests
 
         presentation["parameterNames"] = "value";
 
-        Assert.Throws<JsonException>((Action)(() => WorkerProtocolJson.DeserializeResponse(root.ToJsonString())));
+        Assert.Throws<JsonException>(() => WorkerProtocolJson.DeserializeResponse(root.ToJsonString()));
         presentation.Remove("parameterNames");
 
-        Assert.Throws<JsonException>((Action)(() => WorkerProtocolJson.DeserializeResponse(root.ToJsonString())));
+        Assert.Throws<JsonException>(() => WorkerProtocolJson.DeserializeResponse(root.ToJsonString()));
     }
 
     [TestCase(WorkerClaimOutcome.Proven)]
@@ -569,7 +563,7 @@ internal sealed class ProtocolJsonTests
         using (var reader = OpenReader())
         {
             AppendByte();
-            Assert.Throws<InvalidDataException>((Action)(() => reader.ReadToEnd()));
+            Assert.Throws<InvalidDataException>(() => reader.ReadToEnd());
         }
 
         await File.WriteAllBytesAsync(path, new byte[WorkerProtocolJson.MaximumJsonBytes], TestContext.CurrentContext.CancellationToken);
@@ -706,20 +700,16 @@ internal sealed class ProtocolJsonTests
             Assert.That(WorkerProtocolJson.Validate(roundTrip).IsValid, Is.True);
         }
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                     WorkerProtocolJson.DeserializeRequest(
                         json.Replace("\"verifyPolicy\":\"Advisory\"", "\"verifyPolicy\":1", StringComparison.Ordinal)
                     )
-            )
         );
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                     WorkerProtocolJson.DeserializeRequest(
                         json.Replace("\"verifyPolicy\":\"Advisory\",", string.Empty, StringComparison.Ordinal)
                     )
-            )
         );
 
         {
@@ -753,8 +743,8 @@ internal sealed class ProtocolJsonTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<JsonException>((Action)(() => WorkerProtocolJson.DeserializeRequest(nestedRequestDuplicate)));
-            Assert.Throws<JsonException>((Action)(() => WorkerProtocolJson.DeserializeResponse(nestedArrayObjectDuplicate)));
+            Assert.Throws<JsonException>(() => WorkerProtocolJson.DeserializeRequest(nestedRequestDuplicate));
+            Assert.Throws<JsonException>(() => WorkerProtocolJson.DeserializeResponse(nestedArrayObjectDuplicate));
         }
     }
 
@@ -811,8 +801,7 @@ internal sealed class ProtocolJsonTests
             Assert.That(WorkerProtocolJson.ManifestsEqual(roundTrip.Manifest, manifest), Is.True);
         }
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerManifestArtifactJson.Deserialize(
                         json.Replace(
                             $"\"schemaVersion\":{CompilerManifestArtifactVersions.Current}",
@@ -821,16 +810,13 @@ internal sealed class ProtocolJsonTests
                         ),
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerManifestArtifactJson.Deserialize(
                         json.Replace("\"features\":\"All\"", "\"features\":1", StringComparison.Ordinal),
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
 
         roundTrip = roundTrip with
@@ -849,13 +835,11 @@ internal sealed class ProtocolJsonTests
 
         Assert.That(WorkerProtocolJson.ManifestsEqual(roundTrip.Manifest, manifest), Is.False);
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerManifestArtifactJson.Deserialize(
                         CompilerManifestArtifactJson.Serialize(roundTrip, cancellationToken: TestContext.CurrentContext.CancellationToken),
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -915,7 +899,7 @@ internal sealed class ProtocolJsonTests
         hashBuilder.Add(
             ManifestHashAfter(static manifest =>
             {
-                System.ArgumentNullException.ThrowIfNull(manifest);
+                ArgumentNullException.ThrowIfNull(manifest);
                 manifest = manifest with
                 {
                     Callables = manifest.Callables.ReplaceAt(
@@ -932,7 +916,7 @@ internal sealed class ProtocolJsonTests
         hashBuilder.Add(
             ManifestHashAfter(static manifest =>
             {
-                System.ArgumentNullException.ThrowIfNull(manifest);
+                ArgumentNullException.ThrowIfNull(manifest);
                 manifest = manifest with
                 {
                     Callables = manifest.Callables.ReplaceAt(
@@ -949,7 +933,7 @@ internal sealed class ProtocolJsonTests
         hashBuilder.Add(
             ManifestHashAfter(static manifest =>
             {
-                System.ArgumentNullException.ThrowIfNull(manifest);
+                ArgumentNullException.ThrowIfNull(manifest);
                 manifest = manifest with
                 {
                     Callables = manifest.Callables.ReplaceAt(
@@ -974,7 +958,7 @@ internal sealed class ProtocolJsonTests
         hashBuilder.Add(
             ManifestHashAfter(static manifest =>
             {
-                System.ArgumentNullException.ThrowIfNull(manifest);
+                ArgumentNullException.ThrowIfNull(manifest);
                 manifest = manifest with
                 {
                     Claims = manifest.Claims.ReplaceAt(0, manifest.Claims[0] with { Kind = WorkerClaimKind.Effect }),
@@ -985,7 +969,7 @@ internal sealed class ProtocolJsonTests
         hashBuilder.Add(
             ManifestHashAfter(static manifest =>
             {
-                System.ArgumentNullException.ThrowIfNull(manifest);
+                ArgumentNullException.ThrowIfNull(manifest);
                 manifest = manifest with
                 {
                     Claims = manifest.Claims.ReplaceAt(0, manifest.Claims[0] with { Evidence = WorkerClaimEvidence.CompanionClause }),
@@ -996,7 +980,7 @@ internal sealed class ProtocolJsonTests
         hashBuilder.Add(
             ManifestHashAfter(static manifest =>
             {
-                System.ArgumentNullException.ThrowIfNull(manifest);
+                ArgumentNullException.ThrowIfNull(manifest);
                 manifest = manifest with
                 {
                     Claims = manifest.Claims.ReplaceAt(
@@ -1904,7 +1888,7 @@ internal sealed class ProtocolJsonTests
     [TestCase(nameof(WorkerBudgets.MaximumExpressionDepth))]
     public void RequestValidationBindsEverySummaryBudget(string propertyName)
     {
-        System.ArgumentNullException.ThrowIfNull(propertyName);
+        ArgumentNullException.ThrowIfNull(propertyName);
 
         var request = CreateRequest();
         var response = CreateResponse(CreateManifest());
@@ -1936,20 +1920,16 @@ internal sealed class ProtocolJsonTests
         using (Assert.EnterMultipleScope())
         {
             Assert.Throws<JsonException>(
-                (Action)(
-                    () =>
+                () =>
                         WorkerProtocolJson.DeserializeResponse(
                             json.Replace("\"outcome\":\"Proven\",", string.Empty, StringComparison.Ordinal)
                         )
-                )
             );
             Assert.Throws<JsonException>(
-                (Action)(
-                    () =>
+                () =>
                         WorkerProtocolJson.DeserializeResponse(
                             json.Replace("\"outcome\":\"Proven\"", "\"outcome\":1", StringComparison.Ordinal)
                         )
-                )
             );
         }
     }
@@ -1976,12 +1956,10 @@ internal sealed class ProtocolJsonTests
         var json = WorkerProtocolJson.SerializeResponse(CreateResponse(CreateManifest()));
 
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                     WorkerProtocolJson.DeserializeResponse(
                         json.Replace($"\"schemaVersion\":{WorkerManifestVersions.Current},", string.Empty, StringComparison.Ordinal)
                     )
-            )
         );
     }
 
@@ -2022,7 +2000,7 @@ internal sealed class ProtocolJsonTests
             {
                 var root = JsonNode.Parse(item.Json)!.AsObject();
                 Assert.That(item.Select(root).Remove(item.Property), Is.True);
-                Assert.Throws<JsonException>((Action)(() => DeserializeByRoot(root.ToJsonString())));
+                Assert.Throws<JsonException>(() => DeserializeByRoot(root.ToJsonString()));
             }
         }
     }
@@ -2046,7 +2024,7 @@ internal sealed class ProtocolJsonTests
         {
             foreach (var invalid in ImmutableArray.Create(caseVariant, numericString, extra.ToJsonString(), arraySwap.ToJsonString()))
             {
-                Assert.Throws<JsonException>((Action)(() => WorkerProtocolJson.DeserializeResponse(invalid)));
+                Assert.Throws<JsonException>(() => WorkerProtocolJson.DeserializeResponse(invalid));
             }
         }
     }
@@ -2069,12 +2047,10 @@ internal sealed class ProtocolJsonTests
 
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.False);
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                     WorkerProtocolJson.DeserializeResponse(
                         responseJson.Insert(1, $"\"protocolVersion\":\"{WorkerProtocolVersions.Current}\",")
                     )
-            )
         );
     }
 
@@ -2501,7 +2477,7 @@ internal sealed class ProtocolJsonTests
     [TestCase("response.claim_set", WorkerRunFailureReason.InfrastructureFailure)]
     public void FailureReasonMustMatchProtocolErrorIdentity(string code, WorkerRunFailureReason reason)
     {
-        System.ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(code);
 
         var response = CreateResponse(CreateManifest());
         {
@@ -2945,7 +2921,7 @@ internal sealed class ProtocolJsonTests
     [TestCase("containment.unavailable", WorkerRunFailureReason.ContainmentFailure)]
     public void ExactRunProjectionAcceptsKnownFailureEvidence(string code, WorkerRunFailureReason reason)
     {
-        System.ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(code);
 
         var manifest = CreateManifest();
         manifest.Callables = [];
@@ -3014,7 +2990,7 @@ internal sealed class ProtocolJsonTests
     [TestCase("worker.canceled", WorkerRunStatus.Canceled)]
     public void EmptyManifestInterruptionRequiresExactEvidence(string code, WorkerRunStatus status)
     {
-        System.ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(code);
 
         var manifest = CreateManifest();
         manifest.Callables = [];
@@ -3091,7 +3067,7 @@ internal sealed class ProtocolJsonTests
         response.CallableResults = [null!];
         response.Errors = [null!];
 
-        Assert.DoesNotThrow((Action)(() => WorkerProtocolJson.Canonicalize(response)));
+        Assert.DoesNotThrow(() => WorkerProtocolJson.Canonicalize(response));
 
         var codes = WorkerProtocolJson.Validate(response).Errors.Select(static error => error.Code).ToImmutableArray();
 
@@ -3178,7 +3154,7 @@ internal sealed class ProtocolJsonTests
         {
             AssertErrorCode(request, ["request.null"]);
             AssertErrorCode(response, ["response.null"]);
-            Assert.Throws<JsonException>((Action)(() => WorkerProtocolJson.DeserializeRequest("[]")));
+            Assert.Throws<JsonException>(() => WorkerProtocolJson.DeserializeRequest("[]"));
         }
     }
 
@@ -3246,8 +3222,7 @@ internal sealed class ProtocolJsonTests
         }
 
         var nullError = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                     WorkerProtocolJson.ValidateForRequest(
                         response,
                         response.RequestHash,
@@ -3256,7 +3231,6 @@ internal sealed class ProtocolJsonTests
                         request,
                         CreateExpectedVersions()
                     )
-            )
         );
 
         {
@@ -3410,7 +3384,7 @@ internal sealed class ProtocolJsonTests
         request.Budgets.ProjectWallTimeMilliseconds = int.MaxValue;
         request.Budgets.MethodWallTimeMilliseconds = int.MaxValue;
 
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => WorkerExecutionEnvelope.MaximumElapsedMilliseconds(request, 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => WorkerExecutionEnvelope.MaximumElapsedMilliseconds(request, 0));
         Assert.That(
             WorkerExecutionEnvelope.MaximumElapsedMilliseconds(request, WorkerExecutionEnvelope.CleanupReserveMilliseconds),
             Is.EqualTo((long)int.MaxValue + 1)
@@ -3427,7 +3401,7 @@ internal sealed class ProtocolJsonTests
         request.Budgets.MethodWallTimeMilliseconds = 0;
 
         Assert.That(
-            Assert.Throws<ArgumentException>((Action)(() => WorkerExecutionEnvelope.MaximumElapsedMilliseconds(request, 1000)))!.ParamName,
+            Assert.Throws<ArgumentException>(() => WorkerExecutionEnvelope.MaximumElapsedMilliseconds(request, 1000))!.ParamName,
             Is.EqualTo("request")
         );
     }
@@ -3458,9 +3432,7 @@ internal sealed class ProtocolJsonTests
         Assert.That(
             Assert
                 .Throws<ArgumentException>(
-                    (Action)(
-                        () => WorkerProtocolJson.ValidateForRequest(response, requestHash, response.InputHash, manifest, request, versions)
-                    )
+                    () => WorkerProtocolJson.ValidateForRequest(response, requestHash, response.InputHash, manifest, request, versions)
                 )!
                 .ParamName,
             Is.EqualTo(invalidRuntime ? "expectedVersions" : "expectedRequest")
@@ -3814,9 +3786,9 @@ internal sealed class ProtocolJsonTests
             };
         }
 
-        Assert.Throws<JsonException>((Action)(() => WorkerProtocolJson.ComputeManifestHash(unknownEnum)));
+        Assert.Throws<JsonException>(() => WorkerProtocolJson.ComputeManifestHash(unknownEnum));
         var hashError = Assert.Throws<ArgumentException>(
-            (Action)(() => WorkerProtocolJson.Validate(CreateResponse(CreateManifest()), "not-a-hash"))
+            () => WorkerProtocolJson.Validate(CreateResponse(CreateManifest()), "not-a-hash")
         );
 
         using (Assert.EnterMultipleScope())
@@ -3995,7 +3967,7 @@ internal sealed class ProtocolJsonTests
         {
             throw new ArgumentNullException(nameof(expected));
         }
-        System.ArgumentNullException.ThrowIfNull(validation);
+        ArgumentNullException.ThrowIfNull(validation);
         var actual = validation.Errors.Select(static error => error.Code).ToImmutableArray();
         Assert.That(actual, Is.EquivalentTo(expected));
     }
@@ -4006,7 +3978,7 @@ internal sealed class ProtocolJsonTests
         {
             throw new ArgumentNullException(nameof(expected));
         }
-        System.ArgumentNullException.ThrowIfNull(validation);
+        ArgumentNullException.ThrowIfNull(validation);
         var actual = validation.Errors.Select(static error => error.Code).ToImmutableArray();
         using (Assert.EnterMultipleScope())
         {
@@ -4019,7 +3991,7 @@ internal sealed class ProtocolJsonTests
 
     private static TimeSpan MeasureCanonicalization(WorkerVerifyResponse response)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         var stopwatch = Stopwatch.StartNew();
         WorkerProtocolJson.Canonicalize(response);
         stopwatch.Stop();
@@ -4106,7 +4078,7 @@ internal sealed class ProtocolJsonTests
 
     private static string ManifestHashAfter(Func<WorkerClaimManifest, WorkerClaimManifest> mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
         var manifest = CreateManifest();
         manifest = mutation(manifest);
         WorkerProtocolJson.SealManifest(manifest);
@@ -4188,7 +4160,7 @@ internal sealed class ProtocolJsonTests
 
     private static WorkerVerifyResponse CreateResponse(WorkerClaimManifest manifest)
     {
-        System.ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(manifest);
         var response = new WorkerVerifyResponse
         {
             InputHash = InputHash,
@@ -4236,7 +4208,7 @@ internal sealed class ProtocolJsonTests
 
     private static ImmutableArray<WorkerAssumptionEvidence> CopyAssumptions(IEnumerable<WorkerAssumptionEvidence> assumptions)
     {
-        System.ArgumentNullException.ThrowIfNull(assumptions);
+        ArgumentNullException.ThrowIfNull(assumptions);
         return
         [
             .. assumptions.Select(static assumption => new WorkerAssumptionEvidence
@@ -4294,7 +4266,7 @@ internal sealed class ProtocolJsonTests
 
     private static void DeserializeByRoot(string json)
     {
-        System.ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(json);
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.TryGetProperty("compilerManifest", out _))
         {
@@ -4308,7 +4280,7 @@ internal sealed class ProtocolJsonTests
 
     private static ArgumentNullException CreateArgumentNullException(string parameterName)
     {
-        System.ArgumentNullException.ThrowIfNull(parameterName);
+        ArgumentNullException.ThrowIfNull(parameterName);
         return new ArgumentNullException(parameterName);
     }
 
@@ -4319,7 +4291,7 @@ internal sealed class ProtocolJsonTests
             throw new System.ArgumentException("Value must be initialized.", nameof(index));
         }
 
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         return response with
         {
             ClaimResults = response.ClaimResults.ReplaceAt(
@@ -4377,7 +4349,7 @@ internal sealed class ProtocolJsonTests
 
     private static WorkerEffectViolationWitness CreateEffectWitness(WorkerSourceLocation location)
     {
-        System.ArgumentNullException.ThrowIfNull(location);
+        ArgumentNullException.ThrowIfNull(location);
         return new()
         {
             Kind = "explicit-throw",

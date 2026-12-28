@@ -43,7 +43,7 @@ public sealed class CompilerOrdinaryParameterAttributeSelectionTests
         );
         var provider = new CompilerTotalIlBodyProvider(subject.Compilation, references);
 
-        Assert.Throws<OperationCanceledException>((Action)(() => provider.Resolve(method, new CancellationToken(true))));
+        Assert.Throws<OperationCanceledException>(() => provider.Resolve(method, new CancellationToken(true)));
 
         var decoded = provider.Resolve(method, TestContext.CurrentContext.CancellationToken);
 

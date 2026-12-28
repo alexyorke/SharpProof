@@ -146,8 +146,8 @@ public sealed class RuntimeTypeRelationsTests
         object? expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(runtime);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(target);
 
         Assert.That(Converts(runtime, box, target, kind), Is.EqualTo((bool?)expected));
     }

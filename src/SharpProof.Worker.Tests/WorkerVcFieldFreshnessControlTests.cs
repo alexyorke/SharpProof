@@ -20,8 +20,8 @@ public sealed class WorkerVcFieldFreshnessControlTests
     [TestCase("box != null && box.Item != null && box.Item.Value == 7", "var fresh = new Cell(); return box.Item.Value;", 7)]
     public async Task FreshAllocationsPreservePriorFieldsAndAllowLaterFieldReplacement(string requires, string body, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(requires);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; "

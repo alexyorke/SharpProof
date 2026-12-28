@@ -40,12 +40,12 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(dependency.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(dependency);
 
         using var dependencyImage = new MemoryStream();
         var dependencyEmit = dependency.Emit(dependencyImage);
 
-        Assert.That(dependencyEmit.Success, Is.True, string.Join(Environment.NewLine, dependencyEmit.Diagnostics));
+        CompilationAssert.EmitSucceeded(dependencyEmit);
 
         var reference = dependency.ToMetadataReference();
 
@@ -65,7 +65,7 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         Assert.That(compilation.ContainsSyntaxTree(rootCompanionTree), Is.True);
         Assert.That(dependency.ContainsSyntaxTree(rootCompanionTree), Is.EqualTo(sharedTree));
         Assert.That(ReferenceEquals(rootCompanionTree, referencedCompanionTree), Is.EqualTo(sharedTree));
@@ -108,7 +108,7 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
                 new AnalyzerOptions([], new OptionsProvider()),
                 (exception, _, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(exception);
+                    ArgumentNullException.ThrowIfNull(exception);
                     lock (exceptions)
                     {
                         exceptions.Add(exception.ToString());
@@ -168,13 +168,13 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return _options;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return _options;
         }
     }

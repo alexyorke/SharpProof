@@ -155,9 +155,9 @@ public sealed class WorkerVcMetadataCallTests
     [TestCase(OverflowSource, int.MaxValue, int.MaxValue)]
     public async Task TypedMetadataProofRefutationUsesOriginalReplayAndValidatedCache(string source, object input, object expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var subject = await MetadataTestSubject.CreateAsync(LibrarySource, source);
 

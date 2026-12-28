@@ -30,7 +30,7 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
         string boundary
     )
     {
-        System.ArgumentNullException.ThrowIfNull(boundary);
+        ArgumentNullException.ThrowIfNull(boundary);
 
         var request = CreateRequest();
         var response = CreateResponse(request, contract, effects);
@@ -150,7 +150,7 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
         WorkerEffectSet effects
     )
     {
-        System.ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request);
         var location = new WorkerSourceLocation
         {
             Path = "Subject.cs",
@@ -226,7 +226,7 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
 
     private static WorkerEffectViolationWitness CreateWitness(WorkerEffectSet effects, WorkerSourceLocation location)
     {
-        System.ArgumentNullException.ThrowIfNull(location);
+        ArgumentNullException.ThrowIfNull(location);
         return new WorkerEffectViolationWitness
         {
             Kind = effects == WorkerEffectSet.Allocates ? "managed-allocation" : "implicit-throw",

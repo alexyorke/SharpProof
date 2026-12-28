@@ -790,7 +790,7 @@ public sealed class ReferenceCallableSolverTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(variable));
         }
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         return Assume(
             factory,
             factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(variable), factory.Null(factory.GetVariableInfo(variable).Type))
@@ -799,16 +799,16 @@ public sealed class ReferenceCallableSolverTests
 
     private static Assumption Assume(IrFactory factory, IrTerm predicate)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(predicate);
         return new(factory, predicate, new LoweredJustification(factory.CreateOperation()));
     }
 
     private static IrTerm Equal(IrFactory factory, IrTerm left, IrTerm right)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
         return factory.Binary(IrBinaryOperator.Equal, left, right);
     }
 
@@ -819,9 +819,9 @@ public sealed class ReferenceCallableSolverTests
         ImmutableArray<IrVarId> variables
     )
     {
-        System.ArgumentNullException.ThrowIfNull(assumptions);
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(goal);
+        ArgumentNullException.ThrowIfNull(assumptions);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(goal);
         if (variables.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(variables));
@@ -831,9 +831,9 @@ public sealed class ReferenceCallableSolverTests
 
     private static void AssertAssumptions(IrFactory factory, VerificationQuery query, ImmutableDictionary<IrVarId, IrValue> model)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(model);
-        System.ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(query);
         var interpreter = new IrInterpreter(factory);
         foreach (var assumption in query.Assumptions)
         {

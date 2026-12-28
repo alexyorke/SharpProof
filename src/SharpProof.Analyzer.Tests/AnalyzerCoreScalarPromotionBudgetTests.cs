@@ -57,7 +57,7 @@ public sealed class AnalyzerCoreScalarPromotionBudgetTests
 
     private static async Task<CompilerObservation> InspectCompilerAsync(FrozenCase testCase)
     {
-        System.ArgumentNullException.ThrowIfNull(testCase);
+        ArgumentNullException.ThrowIfNull(testCase);
         var path = testCase.FileName;
         var source =
             "using SharpProof.Attributes;\npublic static class Fixture\n{\n"
@@ -122,7 +122,7 @@ public sealed class AnalyzerCoreScalarPromotionBudgetTests
 
     private static void AssertCompilerGate(CompilerObservation observation)
     {
-        System.ArgumentNullException.ThrowIfNull(observation);
+        ArgumentNullException.ThrowIfNull(observation);
         Assert.That(observation.SourceHash, Is.EqualTo(observation.TestCase.ExpectedSha256), observation.TestCase.FileName);
         Assert.That(observation.CompilerErrors, Is.Empty, observation.TestCase.FileName);
         Assert.That(observation.EmitBytes, Is.GreaterThan(0), observation.TestCase.FileName);
@@ -143,7 +143,7 @@ public sealed class AnalyzerCoreScalarPromotionBudgetTests
 
     private static int CountOperationNodes(IOperation root)
     {
-        System.ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(root);
         var count = 0;
         var pending = ImmutableStack<IOperation>.Empty;
         pending = pending.Push(root);
@@ -163,7 +163,7 @@ public sealed class AnalyzerCoreScalarPromotionBudgetTests
 
     private static int CountImplicitIntToLongConversions(IOperation root)
     {
-        System.ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(root);
         var count = 0;
         var pending = ImmutableStack<IOperation>.Empty;
         pending = pending.Push(root);

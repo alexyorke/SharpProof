@@ -72,7 +72,7 @@ public sealed class ApiSpecConditionalNullInstantiationTests
 
     private static ApiSpecTemplate CreateTemplate(SpecTermDeclaration postcondition)
     {
-        System.ArgumentNullException.ThrowIfNull(postcondition);
+        ArgumentNullException.ThrowIfNull(postcondition);
         var declaration = new ApiSpecDeclaration(Target, Facets, [new SpecPostconditionDeclaration(postcondition, Evidence)]);
         return ApiSpecTable.Create([declaration]).Templates.Single();
     }

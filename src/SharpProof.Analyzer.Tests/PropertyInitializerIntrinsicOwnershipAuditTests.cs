@@ -162,7 +162,7 @@ public sealed class PropertyInitializerIntrinsicOwnershipAuditTests
 
     private static async Task AssertInitializerOwnerAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var syntax = await tree.GetRootAsync();
         var declaration = syntax.DescendantNodes().OfType<PropertyDeclarationSyntax>().Single();
@@ -211,13 +211,13 @@ public sealed class PropertyInitializerIntrinsicOwnershipAuditTests
 
     private static void AssertNoCompilationErrors(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
     }
 
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         return string.Join(
             "\n",
             diagnostics.Select(static diagnostic =>

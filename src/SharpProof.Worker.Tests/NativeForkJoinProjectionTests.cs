@@ -143,7 +143,7 @@ internal sealed class NativeForkJoinProjectionTests
         var first = (ResourceExpression)method!.Invoke(null, arguments)!;
 
         Assert.That(first.Constant, Is.EqualTo(new System.Numerics.BigInteger(8)));
-        Assert.That(arguments[2], Is.EqualTo(0));
+        Assert.That(arguments[2], Is.Zero);
 
         // Reuse the ref budget across a later expression, just as composition
         // does across the child metrics. A valid prefix cannot reset it.
@@ -349,7 +349,7 @@ internal sealed class NativeForkJoinProjectionTests
             + calls
             + "); static void Child(int count) {}}";
         var compilation = TestCompilation.Create("ActivationBudgetControl", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var lowered = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", token);
         Assert.That(lowered.UnknownReason, Is.Null);
@@ -1606,7 +1606,7 @@ internal sealed class NativeForkJoinProjectionTests
     {
         ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("ForkJoinProjection", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

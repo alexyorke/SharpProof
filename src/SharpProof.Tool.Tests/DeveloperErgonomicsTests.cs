@@ -57,15 +57,15 @@ public sealed class DeveloperErgonomicsTests
         Assert.That(shortProjectAndOutput.Get("output"), Is.EqualTo("out"));
         Assert.That(shortProjectAndOutput.Get("format"), Is.EqualTo("markdown"));
 
-        var switchWithValue = Assert.Throws<ArgumentException>((Action)(() => CommandOptions.Parse(["init", "--apply=true"])));
+        var switchWithValue = Assert.Throws<ArgumentException>(() => CommandOptions.Parse(["init", "--apply=true"]));
         Assert.That(switchWithValue!.Message, Does.Contain("does not take a value"));
 
-        var emptyInline = Assert.Throws<ArgumentException>((Action)(() => CommandOptions.Parse(["init", "--project="])));
+        var emptyInline = Assert.Throws<ArgumentException>(() => CommandOptions.Parse(["init", "--project="]));
         Assert.That(emptyInline!.Message, Does.Contain("Missing value for --project"));
 
         var typoOptions = CommandOptions.Parse(["doctor", "--formta", "json"]);
 
-        var typo = Assert.Throws<ArgumentException>((Action)(() => typoOptions.Allow("project", "verification", "format")));
+        var typo = Assert.Throws<ArgumentException>(() => typoOptions.Allow("project", "verification", "format"));
         Assert.That(typo!.Message, Does.Contain("Unknown option --formta").And.Contain("Did you mean --format?"));
     }
 
@@ -76,7 +76,7 @@ public sealed class DeveloperErgonomicsTests
         Directory.CreateDirectory(root);
         try
         {
-            var missing = Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.DiscoverUniqueResultPath(root)));
+            var missing = Assert.Throws<ArgumentException>(() => DeveloperCommands.DiscoverUniqueResultPath(root));
             Assert.That(missing!.Message, Does.Contain("Required option --result"));
 
             var objResult = Path.Combine(root, "obj", "Debug", "net10.0", "SharpProof", "result.json");
@@ -87,7 +87,7 @@ public sealed class DeveloperErgonomicsTests
             var artifactResult = Path.Combine(root, "artifacts", "sharpproof", "result.json");
             Directory.CreateDirectory(Path.GetDirectoryName(artifactResult)!);
             await File.WriteAllTextAsync(artifactResult, "{}", TestContext.CurrentContext.CancellationToken);
-            var multiple = Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.DiscoverUniqueResultPath(root)));
+            var multiple = Assert.Throws<ArgumentException>(() => DeveloperCommands.DiscoverUniqueResultPath(root));
             Assert.That(multiple!.Message, Does.Contain("Multiple result.json files were found"));
         }
         finally
@@ -119,16 +119,16 @@ public sealed class DeveloperErgonomicsTests
     {
         ArgumentNullException.ThrowIfNull(raw);
 
-        Assert.Throws<ArgumentException>((Action)(() => ExplainFilter.ParseOutcomes(raw, onlyFailures: false)));
+        Assert.Throws<ArgumentException>(() => ExplainFilter.ParseOutcomes(raw, onlyFailures: false));
     }
 
     [Test]
     public void ExplainFilterAndVerificationReportFilterByOutcomeAndMethod()
     {
-        var conflict = Assert.Throws<ArgumentException>((Action)(() => ExplainFilter.ParseOutcomes("refuted", onlyFailures: true)));
+        var conflict = Assert.Throws<ArgumentException>(() => ExplainFilter.ParseOutcomes("refuted", onlyFailures: true));
         Assert.That(conflict!.Message, Does.Contain("Cannot combine --only-failures with --outcome"));
 
-        var invalid = Assert.Throws<ArgumentException>((Action)(() => ExplainFilter.ParseOutcomes("bogus", onlyFailures: false)));
+        var invalid = Assert.Throws<ArgumentException>(() => ExplainFilter.ParseOutcomes("bogus", onlyFailures: false));
         Assert.That(invalid!.Message, Does.Contain("proven, refuted, or unknown"));
 
         Assert.That(ExplainFilter.ParseOutcomes(null, onlyFailures: false), Is.Empty);
@@ -161,11 +161,9 @@ public sealed class DeveloperErgonomicsTests
 
         Assert.That(claimWriter.ToString(), Does.Contain("claim-refuted").And.Not.Contain("claim-proven"));
 
-        Assert.Throws<ArgumentException>((Action)(() => VerificationReport.Write(claimWriter, response, "missing-claim")));
+        Assert.Throws<ArgumentException>(() => VerificationReport.Write(claimWriter, response, "missing-claim"));
         Assert.Throws<ArgumentException>(
-            (Action)(
-                () => CommandPresentation.CreateExplainFiltered(response, new ExplainFilter(ClaimId: "missing-claim"), 0, string.Empty)
-            )
+            () => CommandPresentation.CreateExplainFiltered(response, new ExplainFilter(ClaimId: "missing-claim"), 0, string.Empty)
         );
 
         using var noMatchWriter = new StringWriter(CultureInfo.InvariantCulture);
@@ -179,7 +177,7 @@ public sealed class DeveloperErgonomicsTests
     {
         var response = CreateSampleResponse();
 
-        var error = Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.ResolveExportClaimId(response, null, "Int32")));
+        var error = Assert.Throws<ArgumentException>(() => DeveloperCommands.ResolveExportClaimId(response, null, "Int32"));
         Assert.That(error!.Message, Does.Contain("No refuted claim matched"));
         Assert.That(DeveloperCommands.ResolveExportClaimId(response, null, "search.mid"), Is.EqualTo("claim-refuted"));
     }
@@ -217,9 +215,9 @@ public sealed class DeveloperErgonomicsTests
 
         Assert.That(DeveloperCommands.ResolveExportClaimId(response, "claim-refuted", null), Is.EqualTo("claim-refuted"));
         Assert.That(DeveloperCommands.ResolveExportClaimId(response, null, "Midpoint"), Is.EqualTo("claim-refuted"));
-        Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.ResolveExportClaimId(response, "claim-refuted", "Midpoint")));
-        Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.ResolveExportClaimId(response, null, null)));
-        Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.ResolveExportClaimId(response, null, "NonExistent")));
+        Assert.Throws<ArgumentException>(() => DeveloperCommands.ResolveExportClaimId(response, "claim-refuted", "Midpoint"));
+        Assert.Throws<ArgumentException>(() => DeveloperCommands.ResolveExportClaimId(response, null, null));
+        Assert.Throws<ArgumentException>(() => DeveloperCommands.ResolveExportClaimId(response, null, "NonExistent"));
 
         // Multiple refuted claims matching --method should report ambiguity
         var twoRefuted = response with
@@ -228,7 +226,7 @@ public sealed class DeveloperErgonomicsTests
         };
 
         var ambiguous = Assert.Throws<ArgumentException>(
-            (Action)(() => DeveloperCommands.ResolveExportClaimId(twoRefuted, null, "Search"))
+            () => DeveloperCommands.ResolveExportClaimId(twoRefuted, null, "Search")
         );
         Assert.That(ambiguous!.Message, Does.Contain("Multiple refuted claims matched"));
 
@@ -236,7 +234,7 @@ public sealed class DeveloperErgonomicsTests
         Assert.That(NUnitExporter.ParseTestFramework("nunit"), Is.EqualTo(RegressionTestFramework.NUnit));
         Assert.That(NUnitExporter.ParseTestFramework("xunit"), Is.EqualTo(RegressionTestFramework.XUnit));
         Assert.That(NUnitExporter.ParseTestFramework("mstest"), Is.EqualTo(RegressionTestFramework.MSTest));
-        Assert.Throws<ArgumentException>((Action)(() => NUnitExporter.ParseTestFramework("invalid")));
+        Assert.Throws<ArgumentException>(() => NUnitExporter.ParseTestFramework("invalid"));
 
         Assert.That(NUnitExporter.FormatFrameworkLabel(RegressionTestFramework.NUnit), Is.EqualTo("NUnit"));
         Assert.That(NUnitExporter.FormatFrameworkLabel(RegressionTestFramework.XUnit), Is.EqualTo("xUnit"));
@@ -247,7 +245,7 @@ public sealed class DeveloperErgonomicsTests
         Assert.That(NUnitExporter.ResolveTestHostTargetFramework("net9.0"), Is.EqualTo("net9.0"));
         Assert.That(NUnitExporter.ResolveTestHostTargetFramework("net10.0"), Is.EqualTo("net10.0"));
         Assert.That(NUnitExporter.ResolveTestHostTargetFramework("net48"), Is.EqualTo("net48"));
-        Assert.Throws<InvalidOperationException>((Action)(() => NUnitExporter.ResolveTestHostTargetFramework("netcoreapp3.1")));
+        Assert.Throws<InvalidOperationException>(() => NUnitExporter.ResolveTestHostTargetFramework("netcoreapp3.1"));
 
         var nunitSource = NUnitExporter.RenderRegressionSource(
             "c1",

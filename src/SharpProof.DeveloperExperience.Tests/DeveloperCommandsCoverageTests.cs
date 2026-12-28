@@ -569,13 +569,13 @@ internal sealed class DeveloperCommandsCoverageTests
             arguments.ToImmutableArray(),
             output,
             error,
-            UnexpectedDiscovery,
+            UnexpectedDiscoveryAsync,
             TestContext.CurrentContext.CancellationToken
         );
         return new(exitCode, output.ToString(), error.ToString());
     }
 
-    private static Task<string> UnexpectedDiscovery(CancellationToken cancellationToken)
+    private static Task<string> UnexpectedDiscoveryAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         throw new AssertionException("SDK discovery must not start for evidence commands.");

@@ -37,7 +37,7 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
     {
         var directory = EvidenceDirectory("disposed-owned-metadata");
         var producer = CreateCompilation("OwnedStorageProducer", OrdinarySource, TestMetadataReferences.Platform);
-        AssertNoErrors(producer);
+        CompilationAssert.NoErrors(producer);
         using var image = new MemoryStream();
         var emitted = producer.Emit(image);
 
@@ -55,7 +55,7 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
             "public sealed class Consumer { }\n",
             TestMetadataReferences.Platform.Add(reference)
         );
-        AssertNoErrors(consumer);
+        CompilationAssert.NoErrors(consumer);
         var owner = consumer.GetTypeByMetadataName("Cell");
 
         Assert.That(owner, Is.Not.Null);
@@ -120,7 +120,7 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
             Assert.That(beforeWrite, Is.False);
         }
 
-        await Save(
+        await SaveAsync(
             directory,
             "live-metadata-binding.json",
             new
@@ -163,7 +163,7 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
 
         var actualRead = CSharpOperationSemantics.IsSupportedFieldRead(field);
         var actualWrite = CSharpOperationSemantics.IsSupportedFieldWrite(field, consumer.Assembly);
-        await Save(
+        await SaveAsync(
             directory,
             "admission-observation.json",
             new
@@ -262,7 +262,7 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         var actualRead = CSharpOperationSemantics.IsSupportedFieldRead(field);
         var actualWrite = CSharpOperationSemantics.IsSupportedFieldWrite(field, compilation.Assembly);
         await File.WriteAllTextAsync(Path.Combine(directory, "producer-source.cs"), UnresolvedAttributeSource);
-        await Save(
+        await SaveAsync(
             directory,
             "admission-observation.json",
             new
@@ -297,8 +297,8 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
 
     private static CSharpCompilation CreateCompilation(string name, string source, ImmutableArray<MetadataReference> references)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(source);
         if (references.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(references));
@@ -315,19 +315,9 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         );
     }
 
-    private static void AssertNoErrors(Compilation compilation)
-    {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        var errors = compilation
-            .GetDiagnostics()
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToImmutableArray();
-        Assert.That(errors, Is.Empty, string.Join("\n", errors.Select(static diagnostic => diagnostic.ToString())));
-    }
-
     private static string EvidenceDirectory(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
         var directory = Path.Combine(
@@ -343,15 +333,15 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
 
     private static string Hash(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value));
     }
 }

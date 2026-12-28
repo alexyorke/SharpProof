@@ -123,7 +123,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task NamedVersionBindsByParameter()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Endpoint("Version(deprecateAt: 5, version: 2); Get(\"/items/{Id}\");"),
             "Id",
             "get",
@@ -137,7 +137,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task ASuffixVersionFollowsTheRoute()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Endpoints.RoutePrefix = \"api\";") + Endpoint("Version(1); Get(\"/items/{Id}\");"),
             "Id",
             "get",
@@ -152,7 +152,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task APrependedVersionPrecedesTheRoute()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.PrependToRoute = true;")
                 + Endpoint("Version(1); Get(\"/items/{Id}\");"),
             "Id",
@@ -168,7 +168,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task ARouteTemplateIsReplacedByTheVersion()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.RouteTemplate = \"{version}\";")
                 + Endpoint("Version(2); Get(\"/items/{version}/{Id}\");"),
             "Id",
@@ -184,7 +184,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task TheDefaultVersionAppliesToAnEndpointWithoutAVersionCall()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.DefaultVersion = 3;") + Endpoint("Get(\"/items/{Id}\");"),
             "Id",
             "get",
@@ -199,7 +199,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task DontVersionOmitsTheVersionSegment()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.DefaultVersion = 3;")
                 + Endpoint("DontVersion(); Get(\"/items/{Id}\");"),
             "Id",
@@ -215,7 +215,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task AVersionThatIsNotAConstantLeavesTheRouteUnread()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Endpoints.RoutePrefix = \"api\";")
                 + Endpoint("Version(Number); Get(\"/items/{Id}\");", "private static readonly int Number = 1;"),
             "Id",
@@ -230,7 +230,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task AVersioningOptionThatIsNotAConstantLeavesEveryRouteUnread()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.Prefix = Prefix;") + Endpoint("Version(1); Get(\"/items/{Id}\");"),
             "Id",
             "get",
@@ -244,7 +244,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task TheGlobalRoutePrefixIsPartOfEveryRoute()
     {
-        var diagnostics = await Analyze(Startup("c.Endpoints.RoutePrefix = \"api\";") + GetItem, "Id", "get", "/api/items/{Id}", 1000);
+        var diagnostics = await AnalyzeAsync(Startup("c.Endpoints.RoutePrefix = \"api\";") + GetItem, "Id", "get", "/api/items/{Id}", 1000);
 
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{Id},");
@@ -258,7 +258,7 @@ public sealed class DocumentedValidationEndpointTests
             "Get(\"/items/{Id}\"); RoutePrefixOverride(\"v2\"); }",
             StringComparison.Ordinal
         );
-        var diagnostics = await Analyze(Startup("c.Endpoints.RoutePrefix = \"api\";") + endpoint, "Id", "get", "/v2/items/{Id}", 1000);
+        var diagnostics = await AnalyzeAsync(Startup("c.Endpoints.RoutePrefix = \"api\";") + endpoint, "Id", "get", "/v2/items/{Id}", 1000);
 
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /v2/items/{Id},");
@@ -272,7 +272,7 @@ public sealed class DocumentedValidationEndpointTests
             "Get(\"/items/{Id}\"); RoutePrefixOverride(\"\"); }",
             StringComparison.Ordinal
         );
-        var diagnostics = await Analyze(Startup("c.Endpoints.RoutePrefix = \"api\";") + endpoint, "Id", "get", "/items/{Id}", 1000);
+        var diagnostics = await AnalyzeAsync(Startup("c.Endpoints.RoutePrefix = \"api\";") + endpoint, "Id", "get", "/items/{Id}", 1000);
 
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /items/{Id},");
@@ -281,7 +281,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task AGlobalPrefixThatIsNotAConstantLeavesTheRoutesUnread()
     {
-        var diagnostics = await Analyze(Startup("c.Endpoints.RoutePrefix = Prefix;") + GetItem, "Id", "get", "/api/items/{Id}", 1000);
+        var diagnostics = await AnalyzeAsync(Startup("c.Endpoints.RoutePrefix = Prefix;") + GetItem, "Id", "get", "/api/items/{Id}", 1000);
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -311,7 +311,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task RouteParameterIsComparedWithTheGuardedRangeOfItsRequestProperty()
     {
-        var diagnostics = await Analyze(GetItem, "Id", "get", "/items/{Id}", 1000);
+        var diagnostics = await AnalyzeAsync(GetItem, "Id", "get", "/items/{Id}", 1000);
 
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(
@@ -335,7 +335,7 @@ public sealed class DocumentedValidationEndpointTests
                 public override Task HandleAsync(PutItemRequest req, CancellationToken ct) => Task.CompletedTask;
             }
             """;
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Validation.EnableDataAnnotationsSupport = true;") + put,
             "Id",
             "put",
@@ -367,7 +367,7 @@ public sealed class DocumentedValidationEndpointTests
                 public override Task HandleAsync(PutItemRequest req, CancellationToken ct) => Task.CompletedTask;
             }
             """;
-        var diagnostics = await Analyze(put, "Id", "put", "/items/{Id}", 500);
+        var diagnostics = await AnalyzeAsync(put, "Id", "put", "/items/{Id}", 500);
 
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(
@@ -399,7 +399,7 @@ public sealed class DocumentedValidationEndpointTests
                 }
             }
             """;
-        var diagnostics = await Analyze(source, "Id", "get", "/items/{Id}", 500);
+        var diagnostics = await AnalyzeAsync(source, "Id", "get", "/items/{Id}", 500);
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -426,7 +426,7 @@ public sealed class DocumentedValidationEndpointTests
                 }
             }
             """;
-        var diagnostics = await Analyze(source, "Id", "get", "/items/{Id}", 500);
+        var diagnostics = await AnalyzeAsync(source, "Id", "get", "/items/{Id}", 500);
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -480,7 +480,7 @@ public sealed class DocumentedValidationEndpointTests
                 public override Task HandleAsync(CancellationToken ct) => Task.CompletedTask;
             }
             """;
-        var diagnostics = await Analyze(source, "Id", "get", "/items/{Id}", 500);
+        var diagnostics = await AnalyzeAsync(source, "Id", "get", "/items/{Id}", 500);
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -488,7 +488,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task APropertyTheDocumentDoesNotDeclareIsNotCompared()
     {
-        var diagnostics = await Analyze(GetItem, "Other", "get", "/items/{Id}", 1000);
+        var diagnostics = await AnalyzeAsync(GetItem, "Other", "get", "/items/{Id}", 1000);
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -504,7 +504,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task AVersioningPrefixNamesTheVersionSegment()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.Prefix = \"ver\";") + Endpoint("Version(1); Get(\"/items/{Id}\");"),
             "Id",
             "get",
@@ -520,7 +520,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task ARouteWithoutTheVersionTemplateContributesNoRoute()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.RouteTemplate = \"{version}\";")
                 + Endpoint("Version(2); Get(\"/items/{Id}\");"),
             "Id",
@@ -535,7 +535,7 @@ public sealed class DocumentedValidationEndpointTests
     [Test]
     public async Task AnOverrideThatIsNotAConstantLeavesTheRoutesUnread()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Endpoints.RoutePrefix = \"api\";")
                 + Endpoint("Get(\"/items/{Id}\"); RoutePrefixOverride(Override);", "private static readonly string Override = \"x\";"),
             "Id",
@@ -562,7 +562,7 @@ public sealed class DocumentedValidationEndpointTests
                 public override Task HandleAsync(PutItemRequest req, CancellationToken ct) => Task.CompletedTask;
             }
             """;
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup(
                 "int[] values = new int[1]; values[0] = 1; var validation = new ValidationStub { EnableDataAnnotationsSupport = true };"
             ) + put,
@@ -601,7 +601,7 @@ public sealed class DocumentedValidationEndpointTests
                 public override Task HandleAsync(PutItemRequest req, CancellationToken ct) => Task.CompletedTask;
             }
             """;
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Startup("c.Validation.EnableDataAnnotationsSupport = true;") + put,
             "Id",
             "put",
@@ -616,7 +616,7 @@ public sealed class DocumentedValidationEndpointTests
         );
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(string endpoint, string parameter, string verb, string route, int maximum)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string endpoint, string parameter, string verb, string route, int maximum)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(
             Stubs + endpoint,

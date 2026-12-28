@@ -76,7 +76,7 @@ public sealed class AsyncLocalFunctionReturnTests
     )]
     public async Task ARemainingFactAboutWhatTheLocalFunctionMayChangeIsNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -109,7 +109,7 @@ public sealed class AsyncLocalFunctionReturnTests
     )]
     public async Task AFactItCannotChangeIsStillProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -138,7 +138,7 @@ public sealed class AsyncLocalFunctionReturnTests
     )]
     public async Task OtherUsesOfTheTaskAreNotAdmitted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -151,7 +151,7 @@ public sealed class AsyncLocalFunctionReturnTests
     )]
     public async Task APreconditionOfTheLocalFunctionIsNotAssumed(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic sealed class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
@@ -162,7 +162,7 @@ public sealed class AsyncLocalFunctionReturnTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic sealed class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

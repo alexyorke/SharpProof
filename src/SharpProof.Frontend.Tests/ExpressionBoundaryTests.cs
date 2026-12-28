@@ -22,7 +22,7 @@ public sealed class ExpressionBoundaryTests
     [TestCase("int[] Target(int x) => new[] { x, (int)(double?)x };")]
     public void TheExpressionIsNotExact(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -37,7 +37,7 @@ public sealed class ExpressionBoundaryTests
     )]
     public void AnAwaitLowersInEveryMode(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members, admitsAsync: true);
 
@@ -58,7 +58,7 @@ public sealed class ExpressionBoundaryTests
     )]
     public void TheShapeNeverReplaysWrongly(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);

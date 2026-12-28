@@ -15,12 +15,10 @@ public sealed class ArrayValueOverlayTests
         var observations = ImmutableDictionary<int, IrValue>.Empty.Add(index, factory.CreateBooleanValue(true));
 
         Assert.Throws<UnsupportedIrEncodingException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = SmtNativeUtilities.WithArrayObservations(factory, factory.BooleanType, elements, observations);
                 }
-            )
         );
         Assert.That(elements, Has.Length.EqualTo(1));
         Assert.That(elements[0], Is.SameAs(initial));
@@ -44,7 +42,7 @@ public sealed class ArrayValueOverlayTests
         IrValue[] buffer = [initial];
 
         var exception = Assert.Throws<ArgumentException>(
-            (Action)(() => SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, default))
+            () => SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, default)
         );
         Assert.That(exception!.ParamName, Is.EqualTo("observed"));
         Assert.That(buffer[0], Is.SameAs(initial));
@@ -116,7 +114,7 @@ public sealed class ArrayValueOverlayTests
         var value = factory.CreateBooleanValue(true);
 
         Assert.Throws<UnsupportedIrEncodingException>(
-            (Action)(() => SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, [new(index, value)]))
+            () => SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, [new(index, value)])
         );
         Assert.That(buffer.All(element => ReferenceEquals(element, initial)), Is.True);
     }
@@ -129,9 +127,9 @@ public sealed class ArrayValueOverlayTests
         IrValue[] buffer = [factory.CreateBooleanValue(false)];
         ImmutableArray<KeyValuePair<int, IrValue>> entries = [new(0, first), new(1, factory.CreateBooleanValue(false))];
 
-        Assert.That(entries.First().Key, Is.EqualTo(0));
+        Assert.That(entries.First().Key, Is.Zero);
         Assert.Throws<UnsupportedIrEncodingException>(
-            (Action)(() => SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, entries))
+            () => SmtNativeUtilities.ApplyArrayObservations(factory, factory.BooleanType, buffer, entries)
         );
         Assert.That(buffer[0], Is.SameAs(first));
     }

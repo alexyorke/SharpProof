@@ -40,13 +40,13 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(body);
 
         const string helper = "static T Copy<T>(System.Collections.Generic.Stack<T> data, T item) { data.Push(item); return data.Pop(); }";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven,
             members: helper
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + (expected + 1) + "); " + body,
             WorkerClaimOutcome.Unknown,
@@ -57,7 +57,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task IncomingStackSharesCountAndPushedValue()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Stack<int> data",
             "Contract.Requires(data != null && data.Count < int.MaxValue); Contract.Ensures(Contract.Result<int>() == 17); var before = data.Count; data.Push(17); var item = data.Pop(); return data.Count == before ? item : 0;",
             WorkerClaimOutcome.Proven
@@ -72,7 +72,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(value);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.Stack<"
                 + type
@@ -93,7 +93,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "System.Collections.Generic.Stack<int> data",
             body,
@@ -106,7 +106,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task MixedIncomingStackJoinUsesActualReceiver()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose, System.Collections.Generic.Stack<int> other",
             "Contract.Requires(other != null && other.Count < int.MaxValue); Contract.Ensures(Contract.Result<int>() == 17); var fresh = new System.Collections.Generic.Stack<int>(); var data = choose ? fresh : other; data.Push(17); return data.Pop();",
             WorkerClaimOutcome.Proven
@@ -116,7 +116,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task StackRefRebindingDoesNotKeepThePreviousReceiver()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Stack<int>(); var other = new System.Collections.Generic.Stack<int>(); data.Push(17); other.Push(23); Replace(ref data, other); return data.Pop();",
             WorkerClaimOutcome.Unknown,
@@ -127,7 +127,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task BoundBaseStackMembersIgnoreHiddenDerivedMethods()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 17); System.Collections.Generic.Stack<int> data = new Derived(); data.Push(17); return data.Pop();",
             WorkerClaimOutcome.Proven,
@@ -138,7 +138,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task UnmodeledEnumerableConstructionDoesNotGainEmptyState()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.Stack<int>(new[] { 17 }); return data.Count;",
             WorkerClaimOutcome.Unknown
@@ -148,7 +148,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task UnknownWriterInvalidatesStackContents()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Stack<int>(); data.Push(17); Mutator.Change(data); return data.Pop();",
             WorkerClaimOutcome.Unknown,
@@ -159,7 +159,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DistinctClosedGenericStacksDoNotShareCountAfterPop()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Stack<int> first, System.Collections.Generic.Stack<string> second",
             "Contract.Requires(first != null && second != null && first.Count > 0); Contract.Ensures(Contract.Result<int>() == 0); var before = second.Count; first.Pop(); return second.Count - before;",
             WorkerClaimOutcome.Proven
@@ -169,7 +169,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task IncompatibleClosedGenericStackFieldsCannotRefuteCountAfterPop()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "Holder holder",
             "Contract.Requires(holder != null && holder.First != null && holder.Second != null && holder.First.Count > 0); Contract.Ensures(Contract.Result<int>() == 0); var before = holder.Second.Count; holder.First.Pop(); return holder.Second.Count - before;",
             WorkerClaimOutcome.Unknown,

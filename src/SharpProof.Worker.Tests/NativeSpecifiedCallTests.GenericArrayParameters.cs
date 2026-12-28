@@ -11,7 +11,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         const string helper = "static T Read<T>(T[] list, int index) => list[index];";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + "[] values, int index",
             "Contract.Requires(values != null && index >= 0 && index < values.Length); "
                 + "Contract.Ensures(Contract.Result<"
@@ -39,7 +39,7 @@ internal sealed partial class NativeSpecifiedCallTests
         var expected = correct
             ? "(read == first ? Contract.Old(values[second]) : read == second ? Contract.Old(values[first]) : Contract.Old(values[read]))"
             : "Contract.Old(values[read])";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + "[] values, int first, int second, int read",
             "Contract.Requires(values != null && first >= 0 && first < values.Length && second >= 0 && second < values.Length && read >= 0 && read < values.Length); "
                 + "Contract.Ensures(Contract.Result<"
@@ -61,7 +61,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(false)]
     public async Task GenericArrayParameterRebindingUsesTheNewReceiver(bool correct)
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int[] other",
             "Contract.Requires(values != null && values.Length > 0 && other != null && other.Length > 0 && values[0] == 17 && other[0] == 23); "
                 + "Contract.Ensures(Contract.Result<int>() == "
@@ -75,7 +75,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task GenericArrayParameterStoresAfterRebindingPreserveTheOriginalArray()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int[] other",
             "Contract.Requires(values != null && values.Length > 0 && other != null && other.Length > 1 && values != other); "
                 + "Contract.Ensures(Contract.Result<int>() == Contract.Old(values[0])); Change<int>(values, other); return values[0]; "
@@ -89,7 +89,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         const string read = "return Read<int>(values, index); static T Read<T>(T[] list, int at) => list[at];";
         const string requires = "Contract.Requires(values != null && index >= 0 && index < values.Length); ";
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int[] values, int index",
             requires + read,
@@ -97,8 +97,8 @@ internal sealed partial class NativeSpecifiedCallTests
             true,
             true
         );
-        await CheckInterfaceArrayEffects("[DoesNotThrow]", "int[] values, int index", read, false, null, null);
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow]", "int[] values, int index", read, false, null, null);
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int[] values, int index",
             requires + "Write<int>(values, index); return values[index]; static void Write<T>(T[] list, int at) { list[at] = list[at]; }",

@@ -43,7 +43,7 @@ public sealed class SourceSessionArgumentBoundaryCoverageTests
         var helperGraph = ControlFlowGraph.Create(helperSyntax, subject.Compilation.GetSemanticModel(tree))!;
         bool PrepareCallee(TotalLoweringContext candidate)
         {
-            System.ArgumentNullException.ThrowIfNull(candidate);
+            ArgumentNullException.ThrowIfNull(candidate);
             Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, invocation.TargetMethod), Is.True);
             Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target.ContainingAssembly, subject.Compilation.Assembly), Is.True);
             Assert.That(candidate.Factory, Is.SameAs(subject.Factory));

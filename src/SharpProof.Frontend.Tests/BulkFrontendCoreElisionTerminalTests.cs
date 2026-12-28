@@ -37,7 +37,7 @@ public sealed class BulkFrontendCoreElisionTerminalTests
 
     private static async Task CheckAsync(string shape, bool partial, bool enabled)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
         var expression = shape switch
         {
             "coalesce-before-both-terminal" => "(value ?? throw new System.ArgumentNullException(nameof(value))).Length > 0 ? "
@@ -76,10 +76,10 @@ public sealed class BulkFrontendCoreElisionTerminalTests
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -209,10 +209,10 @@ public sealed class BulkFrontendCoreElisionTerminalTests
         IEnumerable<IInvocationOperation> owningInvocations
     )
     {
-        System.ArgumentNullException.ThrowIfNull(graph);
-        System.ArgumentNullException.ThrowIfNull(owningInvocations);
-        System.ArgumentNullException.ThrowIfNull(scenario);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(owningInvocations);
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(source);
         var regionsBuilder = ImmutableArray.CreateBuilder<ControlFlowRegion>();
         var pending = ImmutableStack<ControlFlowRegion>.Empty;
         pending = pending.Push(graph.Root);

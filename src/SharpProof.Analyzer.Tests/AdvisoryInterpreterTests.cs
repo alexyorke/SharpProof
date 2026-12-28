@@ -398,7 +398,7 @@ public sealed class CoreIrAdvisoryAdmissionLimitTests
     [TestCase("variables")]
     public void OversizedInputReportsBoundedAdmissionGap(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var f = new IrFactory();
         var variables = Enumerable
@@ -528,8 +528,8 @@ public sealed class CoreIrAdvisoryResourceTests
 
     private static void AssertRejected(CoreIrAdvisoryResult result, string gap)
     {
-        System.ArgumentNullException.ThrowIfNull(gap);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(gap);
+        ArgumentNullException.ThrowIfNull(result);
         Assert.That(result.Accepted, Is.False);
         Assert.That(result.Gaps, Does.Contain(gap));
         Assert.That(result.Inputs, Is.Empty);
@@ -612,7 +612,7 @@ public sealed class CoreIrAdvisorySourceAdmissionTests
     [TestCase("if (value < 0) return 0; return value;", -2L, 2L)]
     public async Task DetachedFrontendExceptionalExitDoesNotRejectOrdinarySource(string body, long lower, long upper)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var compilation = AnalyzerTestHost.CreateCompilation(
             "static class Subject { public static int Target(int value) { " + body + " } }",

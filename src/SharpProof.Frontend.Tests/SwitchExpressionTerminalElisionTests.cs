@@ -31,7 +31,7 @@ public sealed class SwitchExpressionTerminalElisionTests
     [TestCase("local", true, TestName = "SwitchTerminal_Local_Enabled")]
     public async Task SwitchArgumentsPreserveOmissionAndEnabledFaults(string shape, bool enabled)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var expression = Expression(shape);
         var body = "int result = 11; Log(" + expression + "); result += 6; return result;";
@@ -61,12 +61,12 @@ public sealed class SwitchExpressionTerminalElisionTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -261,8 +261,8 @@ public sealed class SwitchExpressionTerminalElisionTests
 
     private static void AssertSameOwner(IInvocationOperation? actual, IInvocationOperation expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(actual);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(actual);
         Assert.That(actual, Is.Not.Null);
         Assert.That(actual!.Syntax.SyntaxTree, Is.SameAs(expected.Syntax.SyntaxTree));
         Assert.That(actual.Syntax.Span, Is.EqualTo(expected.Syntax.Span));

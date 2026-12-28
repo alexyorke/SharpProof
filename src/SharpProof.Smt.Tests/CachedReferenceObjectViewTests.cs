@@ -14,7 +14,7 @@ public sealed class CachedReferenceObjectViewTests
 
         var factory = new IrFactory();
         var literal = factory.String(text);
-        await AssertObjectView(factory, literal, factory.GetString(literal.Value));
+        await AssertObjectViewAsync(factory, literal, factory.GetString(literal.Value));
     }
 
     [Test]
@@ -22,14 +22,14 @@ public sealed class CachedReferenceObjectViewTests
     {
         var factory = new IrFactory();
         var type = factory.GetOrCreateSequenceType(factory.IntegerType);
-        await AssertObjectView(factory, factory.EmptyArray(type), factory.CreateEmptyArrayValue(type));
+        await AssertObjectViewAsync(factory, factory.EmptyArray(type), factory.CreateEmptyArrayValue(type));
     }
 
-    private static async Task AssertObjectView(IrFactory factory, IrTerm original, object identity)
+    private static async Task AssertObjectViewAsync(IrFactory factory, IrTerm original, object identity)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(identity);
-        System.ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(original);
         var view = factory.CreateVariable("view", factory.ObjectType);
         var predicate = factory.Binary(IrBinaryOperator.Equal, factory.Variable(view), factory.Cast(factory.ObjectType, original));
         var query = new VerificationQuery(

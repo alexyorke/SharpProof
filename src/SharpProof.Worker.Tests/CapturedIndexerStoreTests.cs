@@ -47,7 +47,7 @@ public sealed class CapturedIndexerStoreTests
     )]
     public async Task AnIndexerStoreWithABranchingValueIsStoredAfterTheBranches(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -74,7 +74,7 @@ public sealed class CapturedIndexerStoreTests
     [TestCase("[DoesNotThrow] public void M(int[] a, bool x) { a[0] = x ? 1 : 2; }")]
     public async Task AnIndexerStoreWithABranchingValueIsNotMoreThanItIs(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -83,7 +83,7 @@ public sealed class CapturedIndexerStoreTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public sealed class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

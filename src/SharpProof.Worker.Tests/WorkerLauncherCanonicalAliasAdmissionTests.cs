@@ -11,7 +11,7 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(TautologySource);
         var compilation = await project.CreateCompilationAsync();
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 

@@ -26,8 +26,8 @@ public sealed class OrdinaryExceptionSourceWorkflowTests
     [TestCase("int", "System.Exception exception = new System.DivideByZeroException(); throw exception;")]
     public async Task RealSourceRefutationsReplayWithTheDeclaredParameterType(string parameterType, string body, bool concrete = true)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(parameterType);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameterType);
 
         var source = $"public static class C {{ public static int Target({parameterType} value) {{ {body} }} }}";
         var report = await ObserveSourceAsync(source);
@@ -69,8 +69,8 @@ public sealed class OrdinaryExceptionSourceWorkflowTests
         bool concrete = true
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(source);
 
         var report = await ObserveSourceAsync(source);
 
@@ -87,7 +87,7 @@ public sealed class OrdinaryExceptionSourceWorkflowTests
 
     private static async Task<NativeEffectOracleReport> ObserveSourceAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = declaration.GetLocation().GetLineSpan();

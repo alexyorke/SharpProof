@@ -436,7 +436,7 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
 
     private static ImmutableArray<ContractInvocationCandidate> Candidates(EffectiveContractSourceResolution resolution)
     {
-        System.ArgumentNullException.ThrowIfNull(resolution);
+        ArgumentNullException.ThrowIfNull(resolution);
         return
         [
             .. resolution
@@ -459,8 +459,8 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
 
     private static IInvocationOperation FindOrdinaryInvocation(EffectiveContractSourceResolution resolution, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(resolution);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(resolution);
         return resolution
             .Inventory.ImplementationBody!.DescendantsAndSelf()
             .OfType<IInvocationOperation>()
@@ -469,9 +469,9 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
 
     private static IMethodSymbol Method(CSharpCompilation compilation, string typeName, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(typeName);
         var method = compilation.GetTypeByMetadataName(typeName)!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
         Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly), Is.True);
         return method;
@@ -479,12 +479,12 @@ public sealed class TotalContractInvocationMaterializationAdditionalMatrixTests
 
     private static CSharpCompilation Compile(string sourceText)
     {
-        System.ArgumentNullException.ThrowIfNull(sourceText);
+        ArgumentNullException.ThrowIfNull(sourceText);
         var compilation = TestCompilation.Create("TotalContractInvocationMaterializationAdditionalMatrix", sourceText);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         return compilation;
     }
 }

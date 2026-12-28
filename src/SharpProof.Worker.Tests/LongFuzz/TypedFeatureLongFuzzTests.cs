@@ -63,9 +63,9 @@ public sealed class TypedFeatureLongFuzzTests
             var generatedSource = "// Seed " + seed;
             try
             {
-                await RunCase(session, seed, family, source =>
+                await RunCaseAsync(session, seed, family, source =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(source);
+                    ArgumentNullException.ThrowIfNull(source);
                     generatedSource = source;
                 });
             }
@@ -81,11 +81,11 @@ public sealed class TypedFeatureLongFuzzTests
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
 
-    private static async Task RunCase(LongFuzzSession session, int seed, string family, Action<string> rememberSource)
+    private static async Task RunCaseAsync(LongFuzzSession session, int seed, string family, Action<string> rememberSource)
     {
-        System.ArgumentNullException.ThrowIfNull(family);
-        System.ArgumentNullException.ThrowIfNull(rememberSource);
-        System.ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(family);
+        ArgumentNullException.ThrowIfNull(rememberSource);
+        ArgumentNullException.ThrowIfNull(session);
         var random = new Random(seed);
         var anchor = s_anchors[random.Next(s_anchors.Length)];
         var body = Body(family, random);
@@ -284,7 +284,7 @@ public sealed class TypedFeatureLongFuzzTests
 
     private static string Body(string family, Random random)
     {
-        System.ArgumentNullException.ThrowIfNull(random);
+        ArgumentNullException.ThrowIfNull(random);
         var offset = random.Next(-4, 5);
         var shift = random.Next(0, 35);
         return family switch
@@ -312,8 +312,8 @@ public sealed class TypedFeatureLongFuzzTests
 
     private static string Source(string claim, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(claim);
         var attribute = claim == "[DoesNotThrow]" ? claim + " " : "";
         var inlineClaim = attribute.Length == 0 ? claim : "";
         return "using System; using SharpProof.Attributes; public static class C { "
@@ -330,7 +330,7 @@ public sealed class TypedFeatureLongFuzzTests
 
     private static CSharpCompilation Compile(string source, bool contractsEnabled)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         ImmutableArray<string> symbols = contractsEnabled ? [Contract.ConditionalSymbol] : [];
         var tree = CSharpSyntaxTree.ParseText(
             source,
@@ -363,7 +363,7 @@ public sealed class TypedFeatureLongFuzzTests
         {
             throw new ArgumentException("Array must be initialized.", nameof(inputs));
         }
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source, contractsEnabled: false);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)

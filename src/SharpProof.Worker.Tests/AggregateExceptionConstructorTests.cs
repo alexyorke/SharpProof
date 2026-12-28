@@ -14,7 +14,7 @@ public sealed class AggregateExceptionConstructorTests
     [TestCase("innerException: (System.Exception)null, message: \"outer\"")]
     public async Task NullInnerExceptionCannotProveOnlyAggregateExceptionEscapes(string arguments)
     {
-        System.ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentNullException.ThrowIfNull(arguments);
 
         var source =
             "using SharpProof.Attributes; public static class Subject { "
@@ -57,7 +57,7 @@ public sealed class AggregateExceptionConstructorTests
     [TestCase("new System.AggregateException(innerException: new System.Exception(), message: \"outer\")", true)]
     public async Task AggregateConstructionSeparatesResourceAndExplicitMessageProofs(string expression, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var source =
             "using SharpProof.Attributes; public static class Subject { "
@@ -108,7 +108,7 @@ public sealed class AggregateExceptionConstructorTests
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
@@ -124,10 +124,10 @@ public sealed class AggregateExceptionConstructorTests
     private static void AssertRuntimeException<TException>(string source, ImmutableArray<object?> arguments = default)
         where TException : Exception
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         WithRuntimeTarget(source, target =>
         {
-            System.ArgumentNullException.ThrowIfNull(target);
+            ArgumentNullException.ThrowIfNull(target);
             var error = Assert.Throws<System.Reflection.TargetInvocationException>(
                 new Action(() => target.Invoke(null, arguments.IsDefault ? null : arguments.ToArray()))
             );
@@ -137,18 +137,18 @@ public sealed class AggregateExceptionConstructorTests
 
     private static void AssertRuntimeReturnsException(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         WithRuntimeTarget(source, target =>
         {
-            System.ArgumentNullException.ThrowIfNull(target);
+            ArgumentNullException.ThrowIfNull(target);
             Assert.That(target.Invoke(null, null), Is.TypeOf<Exception>());
         });
     }
 
     private static void WithRuntimeTarget(string source, Action<System.Reflection.MethodInfo> check)
     {
-        System.ArgumentNullException.ThrowIfNull(check);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(check);
+        ArgumentNullException.ThrowIfNull(source);
         using var image = new MemoryStream();
         var emission = TestCompilation.Create("AggregateExceptionConstructorOracle", source).Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));

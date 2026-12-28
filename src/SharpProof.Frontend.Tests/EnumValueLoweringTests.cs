@@ -36,7 +36,7 @@ public sealed class EnumValueLoweringTests
     [TestCase("int Target(int x) => (int)~(Half)x;", 0x8000, 0x7FFF)]
     public void EnumValuesReplayLikeTheRuntime(string members, int input, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members, Enums);
 
@@ -61,7 +61,7 @@ public sealed class EnumValueLoweringTests
     [TestCase("int Target(int x) { checked { return (int)(Signed)x; } }", 200)]
     public void CheckedEnumConversionOverflowsLikeTheRuntime(string members, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members, Enums);
 
@@ -92,7 +92,7 @@ public sealed class EnumValueLoweringTests
     [TestCase("int Target(int x) { var e = (Small)x; e += 1; return (int)e; }")]
     public void UnmodeledEnumOperationsClose(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members, Enums);
 

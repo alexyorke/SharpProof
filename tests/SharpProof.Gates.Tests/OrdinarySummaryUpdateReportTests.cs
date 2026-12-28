@@ -19,7 +19,7 @@ public sealed class OrdinarySummaryUpdateReportTests
     [TestCase("value.Value++;")]
     public async Task ActualModeledInstanceUpdateKeepsItsRuntimeGapVisible(string update)
     {
-        System.ArgumentNullException.ThrowIfNull(update);
+        ArgumentNullException.ThrowIfNull(update);
 
         var source =
             "public class SummaryInvocation { public int Value; public static void Target([global::SharpProof.Attributes.NonNull] SummaryInvocation value) { "
@@ -92,7 +92,7 @@ public sealed class OrdinarySummaryUpdateReportTests
 
     private static async Task<CSharpCompilation> PrepareAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = await CSharpSyntaxTree.ParseText(source).GetRootAsync();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = declaration.GetLocation().GetLineSpan();
@@ -119,7 +119,7 @@ public sealed class OrdinarySummaryUpdateReportTests
             TestContext.CurrentContext.CancellationToken,
             summary: true
         );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 }

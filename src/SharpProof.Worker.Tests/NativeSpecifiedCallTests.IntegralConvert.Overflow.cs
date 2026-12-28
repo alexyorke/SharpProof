@@ -8,7 +8,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task IntegralToInt64OverflowResourceCallbacksInvalidateCallerMemory()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length > 0); Contract.Ensures(Contract.Result<int>() == 17); values[0] = 17; try { System.Convert.ToInt64(ulong.MaxValue); } catch (System.OverflowException) { return values[0]; } return 0;",
             WorkerClaimOutcome.Unknown

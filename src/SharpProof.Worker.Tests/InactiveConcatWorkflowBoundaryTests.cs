@@ -11,7 +11,7 @@ internal sealed class InactiveConcatWorkflowBoundaryTests
     [TestCase("Contract.Result<bool>() == false", WorkerClaimOutcome.Refuted)]
     public async Task UntakenConcatenationCannotProveAnEntryLengthSumBound(string postcondition, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(postcondition);
+        ArgumentNullException.ThrowIfNull(postcondition);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { "

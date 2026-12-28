@@ -124,7 +124,7 @@ public sealed class ContractApiIdentityResolverTests
 
         var rejected = attributes.Select(attribute =>
         {
-            System.ArgumentNullException.ThrowIfNull(attribute);
+            ArgumentNullException.ThrowIfNull(attribute);
             Assert.That(resolver.TryGetRejectedAttributeMetadataName(attribute, out var metadataName), Is.True);
             return metadataName;
         });
@@ -146,7 +146,7 @@ public sealed class ContractApiIdentityResolverTests
 
     private static CSharpCompilation CreateConsumer(PortableExecutableReference contractReference, bool duplicateReference = false)
     {
-        System.ArgumentNullException.ThrowIfNull(contractReference);
+        ArgumentNullException.ThrowIfNull(contractReference);
         var tree = CSharpSyntaxTree.ParseText(
             """
             public static class Target {
@@ -173,7 +173,7 @@ public sealed class ContractApiIdentityResolverTests
                 : TestMetadataReferences.WithoutSharpProof.Add(contractReference),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
-        AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
@@ -266,7 +266,7 @@ public sealed class ContractApiIdentityResolverTests
             TestMetadataReferences.WithoutSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
-        AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         Assert.That(
@@ -275,15 +275,5 @@ public sealed class ContractApiIdentityResolverTests
             string.Join(Environment.NewLine, result.Diagnostics.Select(static diagnostic => diagnostic.ToString()))
         );
         return ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length)));
-    }
-
-    private static void AssertNoErrors(Compilation compilation)
-    {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        var errors = compilation
-            .GetDiagnostics()
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToImmutableArray();
-        Assert.That(errors, Is.Empty, string.Join(Environment.NewLine, errors.Select(static diagnostic => diagnostic.ToString())));
     }
 }

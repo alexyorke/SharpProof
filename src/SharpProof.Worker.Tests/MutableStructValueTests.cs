@@ -180,7 +180,7 @@ public sealed class MutableStructValueTests
     )]
     public async Task CopySemanticsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -206,7 +206,7 @@ public sealed class MutableStructValueTests
     )]
     public async Task WrongPostconditionsAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -224,7 +224,7 @@ public sealed class MutableStructValueTests
     [TestCase("[EnforcePure] public static int M() { Loud s = default; s.P = 1; return s.P; }")]
     public async Task InPlaceMutationsAreNotIgnored(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -262,7 +262,7 @@ public sealed class MutableStructValueTests
     [TestCase("[ZeroAllocations] public static int M(int x) { Counter a = default; a.Count = x; return a.Count; }")]
     public async Task UnsupportedMutationsStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
@@ -277,7 +277,7 @@ public sealed class MutableStructValueTests
     [TestCase("Fixed.Same")]
     public async Task ReceiverStorageIsNotProven(string callable)
     {
-        System.ArgumentNullException.ThrowIfNull(callable);
+        ArgumentNullException.ThrowIfNull(callable);
 
         Assert.That((await ResultAsync("", callable: callable)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -294,7 +294,7 @@ public sealed class MutableStructValueTests
     )]
     public async Task ParameterCopiesAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -311,8 +311,8 @@ public sealed class MutableStructValueTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, string callable = "C.M")
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(callable);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(callable);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -17,26 +17,26 @@ public sealed class TargetTypedNewWorkflowTests
     [TestCase("return Read(new(-1));", "return Read(new Box(-1));", -1)]
     public async Task TargetTypedConstructionMatchesExplicitConstruction(string targetTyped, string explicitly, int result)
     {
-        System.ArgumentNullException.ThrowIfNull(explicitly);
-        System.ArgumentNullException.ThrowIfNull(targetTyped);
+        ArgumentNullException.ThrowIfNull(explicitly);
+        ArgumentNullException.ThrowIfNull(targetTyped);
 
-        var actual = await Verify(targetTyped, result);
-        var expected = await Verify(explicitly, result);
+        var actual = await VerifyAsync(targetTyped, result);
+        var expected = await VerifyAsync(explicitly, result);
 
         Assert.That(actual, Is.EqualTo(expected));
         Assert.That(actual.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         if (result < 0)
         {
-            var falseTargetTyped = await Verify(targetTyped, result + 1);
-            var falseExplicit = await Verify(explicitly, result + 1);
+            var falseTargetTyped = await VerifyAsync(targetTyped, result + 1);
+            var falseExplicit = await VerifyAsync(explicitly, result + 1);
             Assert.That(falseTargetTyped, Is.EqualTo(falseExplicit));
             Assert.That(falseTargetTyped.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         }
     }
 
-    private static async Task<(WorkerClaimOutcome Outcome, string Reason)> Verify(string body, int result)
+    private static async Task<(WorkerClaimOutcome Outcome, string Reason)> VerifyAsync(string body, int result)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { "
                 + "public sealed class Box { public int Value; public Box(int value) { Contract.Requires(value > 0); Value = value; } } "

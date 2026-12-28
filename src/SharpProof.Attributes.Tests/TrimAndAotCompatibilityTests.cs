@@ -61,36 +61,32 @@ internal sealed class TrimAndAotCompatibilityTests
             Assert.That(runtimeBound.Quantity, Is.EqualTo(ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation));
             Assert.That(deployment.DeploymentManifestSha256, Is.EqualTo(new string('a', 64)));
 
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new EffectContractAttribute((SharpProofEffect)(1L << 60))));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = new EffectContractAttribute((SharpProofEffect)(1L << 60)));
             Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() => _ = new AllowedCapabilitiesAttribute((SharpProofCapability)(1 << 30)))
+                () => _ = new AllowedCapabilitiesAttribute((SharpProofCapability)(1 << 30))
             );
-            Assert.Throws<ArgumentNullException>((Action)(() => _ = new AllowedExceptionsAttribute(null!)));
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new ResourceUpperBoundAttribute((ResourceMetric)999, 1)));
+            Assert.Throws<ArgumentNullException>(() => _ = new AllowedExceptionsAttribute(null!));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = new ResourceUpperBoundAttribute((ResourceMetric)999, 1));
             Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() => _ = new ResourceUpperBoundAttribute(ResourceMetric.LoopBodyEntries, -1))
-            );
-            Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() => _ = new ResourceUpperBoundAttribute(ResourceMetric.LoopBodyEntries, 0, "n", -1))
+                () => _ = new ResourceUpperBoundAttribute(ResourceMetric.LoopBodyEntries, -1)
             );
             Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() => _ = new ResourceTaskRuntimeUpperBoundAttribute((ResourceTaskRuntimeQuantity)999, 1, "e"))
+                () => _ = new ResourceUpperBoundAttribute(ResourceMetric.LoopBodyEntries, 0, "n", -1)
             );
             Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(
-                    () =>
+                () => _ = new ResourceTaskRuntimeUpperBoundAttribute((ResourceTaskRuntimeQuantity)999, 1, "e")
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () =>
                         _ = new ResourceTaskRuntimeUpperBoundAttribute(ResourceTaskRuntimeQuantity.TotalFaultEpisodesPerInvocation, -1, "e")
-                )
             );
             Assert.Throws<ArgumentNullException>(
-                (Action)(
-                    () =>
+                () =>
                         _ = new ResourceTaskDeploymentAttribute(
                             ResourceTaskDeploymentProfile.CoreClr8032LinuxX64OrdinaryJitStockClosed,
                             null!,
                             "e"
                         )
-                )
             );
         }
     }

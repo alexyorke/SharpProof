@@ -19,7 +19,7 @@ public sealed class AdvisoryBooleanDominanceRegressionTests
     [TestCase("true || flag", false)]
     public async Task DecisiveBooleanOperandControlsPreconditionDiagnostic(string clause, bool violation)
     {
-        System.ArgumentNullException.ThrowIfNull(clause);
+        ArgumentNullException.ThrowIfNull(clause);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "

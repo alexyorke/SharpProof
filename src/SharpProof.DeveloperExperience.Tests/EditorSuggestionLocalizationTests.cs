@@ -50,6 +50,6 @@ public sealed class EditorSuggestionLocalizationTests
     [Test]
     public void EditorSuggestionResourceHelperRejectsNullKey()
     {
-        Assert.Throws<ArgumentNullException>((Action)(() => EditorSuggestionResources.Localizable(null!)));
+        Assert.Throws<ArgumentNullException>(() => EditorSuggestionResources.Localizable(null!));
     }
 }

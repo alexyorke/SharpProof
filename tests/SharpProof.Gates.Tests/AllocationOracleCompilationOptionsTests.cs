@@ -187,7 +187,7 @@ public sealed class AllocationOracleCompilationOptionsTests
 
     private static async Task<CSharpCompilation> PrepareAsync(string source, bool allocations, bool release)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
             await DocumentAsync(source),
             TestContext.CurrentContext.CancellationToken,
@@ -200,7 +200,7 @@ public sealed class AllocationOracleCompilationOptionsTests
 
     private static async Task<OpenSourceCorpusDocument> DocumentAsync(string source, bool positiveFirst = true)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source);
         var methods = ImmutableArray.CreateBuilder<OpenSourceCorpusMethod>();
         foreach (
@@ -239,8 +239,8 @@ public sealed class AllocationOracleCompilationOptionsTests
         string owner
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(owner);
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;
@@ -284,9 +284,9 @@ public sealed class AllocationOracleCompilationOptionsTests
 
     private static Task LogAsync(string shape, long bytes, string il, NativeEffectOracleRow row)
     {
-        System.ArgumentNullException.ThrowIfNull(il);
-        System.ArgumentNullException.ThrowIfNull(row);
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(il);
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(shape);
         return TestContext.Progress.WriteLineAsync(
             $"{shape}; directBytes32={bytes}; directIL={il}; native={row.NativeOutcome}; oracle={row.RuntimeOracle}; oracleBytes32={row.AllocatedBytes}; ILOracle={row.AllocationIlOracle}"
         );

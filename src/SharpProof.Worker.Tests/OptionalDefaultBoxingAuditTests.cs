@@ -22,7 +22,7 @@ public sealed class OptionalDefaultBoxingAuditTests
     [TestCase("default-null", false)]
     public async Task MetadataDefaultsKeepCallerBoxingEffects(string scenario, bool allocates)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var parameter = scenario switch
         {
@@ -60,7 +60,7 @@ public sealed class OptionalDefaultBoxingAuditTests
             external.References.Append(MetadataReference.CreateFromFile(path)),
             external.Options
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var syntax = (await tree.GetRootAsync()).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
 
@@ -202,7 +202,7 @@ public sealed class OptionalDefaultBoxingAuditTests
 
     private static (object? Value, long Bytes) Measure(Func<object?> target)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         object? value = null;
         for (var repeat = 0; repeat < 1000; repeat++)
         {
@@ -220,7 +220,7 @@ public sealed class OptionalDefaultBoxingAuditTests
 
     private static string Describe(IOperation operation)
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
         var constant = operation.ConstantValue.HasValue
             ? Convert.ToString(operation.ConstantValue.Value, CultureInfo.InvariantCulture) ?? "null"
             : "<none>";

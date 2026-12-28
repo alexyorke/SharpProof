@@ -62,7 +62,7 @@ public sealed class PortableTotalExecutionTests
     [TestCase("length")]
     public void MissingSemanticWireFieldsFailClosed(string field)
     {
-        System.ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(field);
 
         var json = JsonSerializer.SerializeToNode(CreateGraph(), WorkerProtocolJson.SharedOptions)!;
         var row = field switch
@@ -75,12 +75,10 @@ public sealed class PortableTotalExecutionTests
 
         Assert.That(row.AsObject().Remove(field), Is.True);
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = JsonSerializer.Deserialize<PortableIrGraph>(json.ToJsonString(), WorkerProtocolJson.SharedOptions);
                 }
-            )
         );
     }
 
@@ -94,7 +92,7 @@ public sealed class PortableTotalExecutionTests
     [TestCase("throw-target")]
     public void MalformedSemanticMetadataIsRejected(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var graph = CreateGraph();
         var instructions = graph.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
@@ -154,8 +152,7 @@ public sealed class PortableTotalExecutionTests
         }
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = PortableIrGraphCodec.Decode(
                         graph,
@@ -163,7 +160,6 @@ public sealed class PortableTotalExecutionTests
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     );
                 }
-            )
         );
     }
 

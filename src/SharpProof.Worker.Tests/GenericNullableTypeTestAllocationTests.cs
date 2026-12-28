@@ -115,8 +115,8 @@ public sealed class GenericNullableTypeTestAllocationTests
 
     private static string Source(string members, string run)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(run);
         return "using SharpProof.Attributes; public enum E { A, B } public struct S { public int A; } "
             + "public static class C { [ZeroAllocations] "
             + members
@@ -127,10 +127,10 @@ public sealed class GenericNullableTypeTestAllocationTests
 
     private static CompilerCallablePreparation Prepare(string source, OptimizationLevel optimization)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact("GenericNullableTypeTest", [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
@@ -154,7 +154,7 @@ public sealed class GenericNullableTypeTestAllocationTests
 
     private static long AllocatedBytes(string source, OptimizationLevel optimization, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("GenericNullableTypeTestRuntime", source);
         using var image = new MemoryStream();
         var emission = compilation.WithOptions(compilation.Options.WithOptimizationLevel(optimization)).Emit(image);

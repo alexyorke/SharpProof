@@ -56,7 +56,7 @@ public sealed class OrdinaryObservationComparisonWorkflowTests
 
     private static async Task<CorpusObservation> ObserveVersionAsync(string className, bool allocate)
     {
-        System.ArgumentNullException.ThrowIfNull(className);
+        ArgumentNullException.ThrowIfNull(className);
         var source = $$"""
             public static class {{className}} {
                 [SharpProof.Attributes.ZeroAllocations]
@@ -67,7 +67,7 @@ public sealed class OrdinaryObservationComparisonWorkflowTests
             }
             """;
         var compilation = AnalyzerGateHost.CreateCompilation(source, "OrdinaryObservationVersion");
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var symbol = compilation.GetTypeByMetadataName(className)!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var identity = symbol.GetDocumentationCommentId()!;
         Assert.That(identity, Is.EqualTo($"M:{className}.Target(System.Int32)"));

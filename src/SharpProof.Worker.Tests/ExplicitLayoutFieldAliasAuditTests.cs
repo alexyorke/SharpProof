@@ -58,7 +58,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
     [TestCase("sequential-control")]
     public async Task FieldPostconditionMatchesEmittedStorage(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var settings = Settings(scenario);
         var source = Source(settings);
@@ -78,10 +78,10 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source);
         var compilation = TestCompilation.CreateExact("ExplicitLayoutFieldAlias_" + scenario, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "emission.json",
             new
@@ -217,7 +217,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             actualReturn = execute();
             var finalObserved = (int)observed.GetValue(receiver)!;
             var finalWritten = (int)written.GetValue(receiver)!;
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "clr-layout-binding.json",
                 new
@@ -259,8 +259,8 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             );
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(initialObserved, Is.EqualTo(0));
-                Assert.That(initialWritten, Is.EqualTo(0));
+                Assert.That(initialObserved, Is.Zero);
+                Assert.That(initialWritten, Is.Zero);
                 Assert.That(actualReturn, Is.EqualTo(settings.RuntimeValue));
                 Assert.That(finalObserved, Is.EqualTo(settings.RuntimeValue));
                 Assert.That(finalWritten, Is.EqualTo(settings.StoredValue));
@@ -339,7 +339,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             );
             Assert.That(assignment.Value.ConstantValue.Value, Is.EqualTo(settings.StoredValue));
             Assert.That(observationRequirement.OperatorKind, Is.EqualTo(BinaryOperatorKind.Equals));
-            Assert.That(observationRequirement.RightOperand.ConstantValue.Value, Is.EqualTo(0));
+            Assert.That(observationRequirement.RightOperand.ConstantValue.Value, Is.Zero);
             Assert.That(
                 requirements.All(requirement =>
                     requirement.TargetMethod.Name == "Requires"
@@ -354,7 +354,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             Assert.That(observedSymbol.ContainingType.StaticConstructors, Is.Empty);
             Assert.That(syntaxRoot.DescendantNodes().OfType<ConstructorDeclarationSyntax>(), Is.Empty);
         }
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "source-field-binding.json",
             new
@@ -419,7 +419,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         var manifestClaim = artifact.Manifest.Claims.Single();
         var claim = response.ClaimResults.Single();
         var coverage = response.CallableResults.Single();
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "native-observations.json",
             new
@@ -522,7 +522,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
 
     private static string Source(CaseSettings settings)
     {
-        System.ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(settings);
         var layout = settings.Layout switch
         {
             "explicit" => "[StructLayout(LayoutKind.Explicit)]",
@@ -552,11 +552,11 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
-    private static async Task Save(string directory, string fileName, object value)
+    private static async Task SaveAsync(string directory, string fileName, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(fileName);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(value);
         await File.WriteAllTextAsync(Path.Combine(directory, fileName), JsonSerializer.Serialize(value) + "\n");
     }
 

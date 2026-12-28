@@ -47,9 +47,9 @@ public sealed class WorkerHostErrorProjectionTests
 
     private static void AssertProjection(Exception exception, WorkerRunFailureReason reason, string code, string prefix)
     {
-        System.ArgumentNullException.ThrowIfNull(code);
-        System.ArgumentNullException.ThrowIfNull(exception);
-        System.ArgumentNullException.ThrowIfNull(prefix);
+        ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(prefix);
         var budgets = new WorkerBudgets();
         var response = WorkerHost.Failure(exception, budgets);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));

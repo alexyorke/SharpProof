@@ -59,13 +59,13 @@ public sealed class IrPurityWriteWitnessTests
             {
                 WritePrefixObserver = (write, approximate) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(write, nameof(write));
+                    ArgumentNullException.ThrowIfNull(write, nameof(write));
                     Assert.That(approximate, Is.False);
                     writes.Add(write.Operation);
                 },
                 NonFreshWritePrefixObserver = (write, approximate) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(write, nameof(write));
+                    ArgumentNullException.ThrowIfNull(write, nameof(write));
                     Assert.That(approximate, Is.False);
                     witnesses.Add(write.Operation);
                 },
@@ -114,7 +114,7 @@ public sealed class IrPurityWriteWitnessTests
             {
                 NonFreshWritePrefixObserver = (write, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(write);
+                    ArgumentNullException.ThrowIfNull(write);
                     witnesses.Add(write.Operation);
                 },
             }

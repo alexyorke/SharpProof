@@ -83,7 +83,7 @@ public sealed class EmptyCollectionLoweringTests
 
         using var subject = TypedProgramSubject.Create("bool Target(int x) { " + body + " }");
 
-        Assert.That(subject.Invoke([0]), Is.EqualTo(true));
+        Assert.That(subject.Invoke([0]), Is.True);
 
         var lowering = subject.LowerSourceCalls(true, opaqueCalls: true);
 

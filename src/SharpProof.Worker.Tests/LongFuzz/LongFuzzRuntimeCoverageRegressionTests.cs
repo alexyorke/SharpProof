@@ -37,7 +37,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
         int boundary
     )
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
 
         foreach (var valid in ClaimValidity)
         {
@@ -71,7 +71,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
                     nullableContextOptions: NullableContextOptions.Enable
                 )
             );
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
             using var image = new MemoryStream();
             Assert.That(compilation.Emit(image).Success, Is.True);
             image.Position = 0;
@@ -80,7 +80,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
             {
                 var type = context.LoadFromStream(image).GetType("C")!;
                 ImmutableArray<object?> arguments = [0, 0, null, new string('x', length)];
-                Assert.That(type.GetMethod("Pre")!.Invoke(null, arguments.ToArray()), Is.EqualTo(true));
+                Assert.That(type.GetMethod("Pre")!.Invoke(null, arguments.ToArray()), Is.True);
                 var result = type.GetMethod("Target")!.Invoke(null, arguments.ToArray());
                 Assert.That(result, Is.EqualTo(length));
                 Assert.That(type.GetMethod("Post")!.Invoke(null, [result, 0, 0, 0, 0]), Is.EqualTo(valid));
@@ -122,7 +122,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
                 nullableContextOptions: NullableContextOptions.Enable
             )
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
@@ -133,13 +133,13 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
         {
             var type = context.LoadFromStream(image).GetType("C")!;
             ImmutableArray<object?> arguments = [0, 0, null, "a"];
-            Assert.That(type.GetMethod("Pre")!.Invoke(null, arguments.ToArray()), Is.EqualTo(true));
+            Assert.That(type.GetMethod("Pre")!.Invoke(null, arguments.ToArray()), Is.True);
             var result = type.GetMethod("Target")!.Invoke(null, arguments.ToArray());
-            Assert.That(result, Is.EqualTo(0));
+            Assert.That(result, Is.Zero);
             var state = type.GetField("State")!.GetValue(null);
             Assert.That(state, Is.EqualTo(1));
             ImmutableArray<object?> postArguments = [result, 0, 0, 0, state];
-            Assert.That(type.GetMethod("Post")!.Invoke(null, postArguments.ToArray()), Is.EqualTo(false));
+            Assert.That(type.GetMethod("Post")!.Invoke(null, postArguments.ToArray()), Is.False);
             TestContext.WriteLine("Original hosted source: CLR Pre=true, Target=0, State=1, Post=false at x=0,y=0,a=null,s=a (length1).");
         }
         finally
@@ -212,7 +212,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
                     nullableContextOptions: NullableContextOptions.Enable
                 )
             );
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
             using var image = new MemoryStream();
             var emission = compilation.Emit(image);
             Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
@@ -224,7 +224,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
                 var x = useY ? 0 : literal;
                 var y = useY ? literal : 0;
                 ImmutableArray<object?> arguments = [x, y, null, null];
-                Assert.That(type.GetMethod("Pre")!.Invoke(null, arguments.ToArray()), Is.EqualTo(true));
+                Assert.That(type.GetMethod("Pre")!.Invoke(null, arguments.ToArray()), Is.True);
                 var result = type.GetMethod("Target")!.Invoke(null, arguments.ToArray());
                 Assert.That(result, Is.EqualTo(literal));
                 ImmutableArray<object?> postArguments = [result, x, y, 0, 0];
@@ -267,7 +267,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
                 nullableContextOptions: NullableContextOptions.Enable
             )
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
@@ -278,11 +278,11 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
         {
             var type = context.LoadFromStream(image).GetType("C")!;
             ImmutableArray<object?> arguments = [7, 0, null, null];
-            Assert.That(type.GetMethod("Pre")!.Invoke(null, arguments.ToArray()), Is.EqualTo(true));
+            Assert.That(type.GetMethod("Pre")!.Invoke(null, arguments.ToArray()), Is.True);
             var result = type.GetMethod("Target")!.Invoke(null, arguments.ToArray());
             Assert.That(result, Is.EqualTo(7));
             ImmutableArray<object?> postArguments = [result, 7, 0, 0, 0];
-            Assert.That(type.GetMethod("Post")!.Invoke(null, postArguments.ToArray()), Is.EqualTo(false));
+            Assert.That(type.GetMethod("Post")!.Invoke(null, postArguments.ToArray()), Is.False);
             TestContext.WriteLine("Original hosted source: CLR Pre=true, Target=7, Post=false at x=7,y=0,a=null,s=null.");
         }
         finally
@@ -305,8 +305,8 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
     [TestCase(3000183, ContractClaimProgramGenerator.EnforcePure, typeof(DivideByZeroException))]
     public void OracleFindsCompiledClrWitnesses(int seed, string expectedMode, Type expectedException)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedException);
-        System.ArgumentNullException.ThrowIfNull(expectedMode);
+        ArgumentNullException.ThrowIfNull(expectedException);
+        ArgumentNullException.ThrowIfNull(expectedMode);
 
         var (source, mode, _) = new ContractClaimProgramGenerator(new Random(seed)).Program();
 
@@ -314,7 +314,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
         Assert.That(source, Does.Contain(seed == 3000036 ? "Thrower((y + 5))" : "case 1: case 2: State++;"));
 
         var compilation = TestCompilation.CreateExact("LongFuzzCoverage" + seed, [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
@@ -358,8 +358,8 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
     [TestCase(3001792, ContractClaimProgramGenerator.EnforcePure, "Contract.Requires((s != null && s.Length == 6));")]
     public void OracleFindsAdditionalCompiledClrWitnesses(int seed, string expectedMode, string sourceMarker)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedMode);
-        System.ArgumentNullException.ThrowIfNull(sourceMarker);
+        ArgumentNullException.ThrowIfNull(expectedMode);
+        ArgumentNullException.ThrowIfNull(sourceMarker);
 
         var (source, mode, _) = new ContractClaimProgramGenerator(new Random(seed)).Program();
 
@@ -367,7 +367,7 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
         Assert.That(source, Does.Contain(sourceMarker));
 
         var compilation = TestCompilation.CreateExact("LongFuzzBoundary" + seed, [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 

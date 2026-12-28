@@ -14,7 +14,7 @@ public sealed class OpaqueTypeTestDescriptorApiCoverageTests
     [TestCase("discard-declaration")]
     public async Task ActualGenericTypeTestShapesShareOperandAndTestedTypeAdmission(string route)
     {
-        System.ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(route);
 
         var expression = route switch
         {

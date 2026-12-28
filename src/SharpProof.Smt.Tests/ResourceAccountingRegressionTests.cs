@@ -154,7 +154,7 @@ public sealed class ResourceAccountingRegressionTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(operation));
         }
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         var assumptions = Enumerable
             .Range(0, assumptionCount)
             .Select(index => new Assumption(

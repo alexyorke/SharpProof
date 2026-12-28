@@ -50,7 +50,7 @@ public sealed class ResolvedApiSpecNullabilityContractTests
         Assert.That(returnValue.GetMethod, Is.Not.Null);
         Assert.That(returnValue.GetMethod!.IsPublic, Is.True);
         Assert.That(returnValue.SetMethod, Is.Null);
-        Assert.That(returnValue.GetValue(annotation), Is.EqualTo(true));
+        Assert.That(returnValue.GetValue(annotation), Is.True);
 
         var usage = attributeType.GetCustomAttribute<AttributeUsageAttribute>();
 
@@ -66,7 +66,7 @@ public sealed class ResolvedApiSpecNullabilityContractTests
     {
         var compilation = TestCompilation.Create("ResolvedApiSpecNullability", "public class C { public void Missing() {} }");
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var table = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
 

@@ -13,8 +13,7 @@ public sealed class HornClauseBoundaryTests
         var factory = new IrFactory();
 
         var failure = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = HornInvariantSearch.Propose(
                         factory,
@@ -24,7 +23,6 @@ public sealed class HornClauseBoundaryTests
                         TestContext.CurrentContext.CancellationToken
                     );
                 }
-            )
         );
         Assert.That(failure!.ParamName, Is.EqualTo("clauses"));
     }
@@ -248,9 +246,9 @@ public sealed class HornClauseBoundaryTests
 
     private static VerificationQuery Query(IrFactory factory, IEnumerable<IrTerm> assumptions, IrTerm goal)
     {
-        System.ArgumentNullException.ThrowIfNull(assumptions);
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(goal);
+        ArgumentNullException.ThrowIfNull(assumptions);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(goal);
         return new(
             factory,
             assumptions.Select(predicate => new Assumption(factory, predicate, new LoweredJustification(factory.CreateOperation()))),

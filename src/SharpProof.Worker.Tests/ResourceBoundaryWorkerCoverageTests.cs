@@ -167,7 +167,7 @@ public sealed class ResourceBoundaryWorkerCoverageTests
         }
 
         Assert.Throws<ResourceExpressionLimitException>(
-            (Action)(() => NativeResourceAccountingVerifier.Evidence(program, TestContext.CurrentContext.CancellationToken))
+            () => NativeResourceAccountingVerifier.Evidence(program, TestContext.CurrentContext.CancellationToken)
         );
     }
 
@@ -318,7 +318,7 @@ public sealed class ResourceBoundaryWorkerCoverageTests
         ArgumentNullException.ThrowIfNull(arguments);
         var method = type.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static);
         Assert.That(method, Is.Not.Null);
-        var exception = Assert.Throws<TargetInvocationException>((Action)(() => method!.Invoke(null, arguments)));
+        var exception = Assert.Throws<TargetInvocationException>(() => method!.Invoke(null, arguments));
         Assert.That(exception!.InnerException, Is.Not.Null);
         return exception.InnerException!;
     }

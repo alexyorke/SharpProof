@@ -136,7 +136,7 @@ internal sealed class CallPreconditionReportingTests
         WorkerVerifyPolicy policy
     )
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         using var temporary = new TempDirectory("sharpproof-call-precondition-", TestContext.CurrentContext.WorkDirectory);
         var resultPath = Path.Combine(temporary.FullName, "result.json");
         await File.WriteAllTextAsync(
@@ -242,7 +242,7 @@ internal sealed class CallPreconditionReportingTests
 
     private static IEnumerable<JsonElement> Diagnostics(string error)
     {
-        System.ArgumentNullException.ThrowIfNull(error);
+        ArgumentNullException.ThrowIfNull(error);
         return error
             .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
             .Where(static line => line.StartsWith(VerifierDiagnosticTransport.Prefix, StringComparison.Ordinal))
@@ -251,8 +251,8 @@ internal sealed class CallPreconditionReportingTests
 
     private static List<string?> Property(IEnumerable<JsonElement> elements, string name)
     {
-        System.ArgumentNullException.ThrowIfNull(elements);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(elements);
+        ArgumentNullException.ThrowIfNull(name);
         var values = new List<string?>();
         foreach (var element in elements)
         {
@@ -297,7 +297,7 @@ internal sealed class CallPreconditionReportingTests
     [TestCase(WorkerVerifyPolicy.WarnOnUnknown, "warning")]
     public async Task TimedOutCallReportsAtItsPolicyLevel(WorkerVerifyPolicy policy, string severity)
     {
-        System.ArgumentNullException.ThrowIfNull(severity);
+        ArgumentNullException.ThrowIfNull(severity);
 
         var (exitCode, output, error) = await ReportAsync(
             CreateResponse(WorkerClaimOutcome.Unknown, WorkerClaimReason.MethodTimeout),
@@ -368,9 +368,9 @@ internal sealed class CallPreconditionReportingTests
     [TestCase(WorkerClaimOutcome.Unknown, WorkerVerifyPolicy.Advisory, "SharpProof.Unknown", "review", "none")]
     public void SarifReportsTheCall(WorkerClaimOutcome outcome, WorkerVerifyPolicy policy, string rule, string kind, string level)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
-        System.ArgumentNullException.ThrowIfNull(level);
-        System.ArgumentNullException.ThrowIfNull(rule);
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(level);
+        ArgumentNullException.ThrowIfNull(rule);
 
         using var document = JsonDocument.Parse(
             SarifProjection.Serialize(new WorkerVerifyRequest { VerifyPolicy = policy }, CreateResponse(outcome), "/workspace/consumer")

@@ -23,7 +23,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         const string helper = "static int Compare<T>() => System.Collections.Generic.Comparer<T>.Default.Compare(default(T), default(T));";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); return Compare<" + element + ">(); " + (local ? helper : ""),
             WorkerClaimOutcome.Proven,

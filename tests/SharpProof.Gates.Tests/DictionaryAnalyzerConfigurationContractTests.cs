@@ -64,12 +64,10 @@ public sealed class DictionaryAnalyzerConfigurationContractTests
     public void DefaultTupleOptionsRejectBeforeCapturingEntries()
     {
         var failure = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = new DictionaryAnalyzerConfigOptions(default(ImmutableArray<(string Key, string Value)>));
                 }
-            )
         );
         Assert.That(failure!.ParamName, Is.EqualTo("values"));
     }
@@ -78,12 +76,10 @@ public sealed class DictionaryAnalyzerConfigurationContractTests
     public void TupleOptionsRejectIdenticalCaseInsensitiveDuplicates()
     {
         Assert.Throws<ArgumentException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = new DictionaryAnalyzerConfigOptions([("key", "value"), ("KEY", "value")]);
                 }
-            )
         );
     }
 

@@ -133,9 +133,9 @@ public sealed class NullableReceiverOrderTests
     // `C.M`, claiming that it returns `claimed`.
     private static string Member(object claimed, string parameters, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(claimed);
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(claimed);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
         var (type, ensures) = claimed is bool truth
             ? ("bool", truth ? "Contract.Result<bool>()" : "!Contract.Result<bool>()")
             : ("int", "Contract.Result<int>() == " + ((int)claimed).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -144,14 +144,14 @@ public sealed class NullableReceiverOrderTests
 
     private static string Source(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         return Types + "\npublic static class C { " + member + " }\n";
     }
 
     // What `C.M` returns when run, with the contract calls compiled out.
     private static object? Execute(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         var source = Source(member);
         using var image = new MemoryStream();
         var emission = TestCompilation
@@ -178,7 +178,7 @@ public sealed class NullableReceiverOrderTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Source(member));
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

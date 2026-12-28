@@ -30,7 +30,7 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
     [TestCase("unix-absolute-literal-map", TestName = "AbsoluteUnixMappedBackslashTargetsExistingLiteralFile")]
     public async Task CompilerAndPublishedLocationsFollowPathContract(string caseName)
     {
-        System.ArgumentNullException.ThrowIfNull(caseName);
+        ArgumentNullException.ThrowIfNull(caseName);
 
         var input = Input(caseName);
         var source = Header + (input.MappedPath is null ? string.Empty : "#line 73 \"" + input.MappedPath + "\"\n") + Tail;
@@ -79,7 +79,7 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics.Select(static item => item.ToString())));
         RuntimeAssemblyTestHost.WithRuntimeAssembly("DiagnosticTransportPathMappingAudit", image, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             var target = assembly.GetType("Subject")!.GetMethod("Target")!.CreateDelegate<Func<int, int>>();
             Assert.That(target(-1), Is.EqualTo(-1));
         });
@@ -356,7 +356,7 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
 
     private static string EvidenceDirectory(string caseName)
     {
-        System.ArgumentNullException.ThrowIfNull(caseName);
+        ArgumentNullException.ThrowIfNull(caseName);
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
         var directory = Path.Combine(

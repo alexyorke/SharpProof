@@ -22,7 +22,7 @@ public sealed class FrontendPublicLoweringBoundaryTests
     [TestCase("int Target(ref int x) => Read(ref (x)); static int Read(ref int value) => value;")]
     public void ParenthesizedReferenceUsesRemainOutsideReadOnlyParameterAdmission(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var subject = TypedProgramSubject.Create(source);
 

@@ -15,10 +15,10 @@ public sealed class AdvisoryEffectDiagnosticsTests
     [TestCase("[EffectContract(SharpProofEffect.None, Complete = true)]", "State = x; return x;", "SP0052", "WritesStaticState")]
     public async Task ReportsTheFirstSiteThatCouldViolateAClaim(string attribute, string body, string id, string detail)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(detail);
-        System.ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(detail);
+        ArgumentNullException.ThrowIfNull(id);
 
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Source(attribute, body), "effects", [id], new SharpProofAnalyzer(factory));
@@ -169,8 +169,8 @@ public sealed class AdvisoryEffectDiagnosticsTests
     [TestCase("System.InvalidOperationException", "System.InvalidOperationException", false, true)]
     public async Task ExplicitThrowsRespectAllowedExceptionTypes(string allowed, string thrown, bool warns, bool explicitMessage = false)
     {
-        System.ArgumentNullException.ThrowIfNull(allowed);
-        System.ArgumentNullException.ThrowIfNull(thrown);
+        ArgumentNullException.ThrowIfNull(allowed);
+        ArgumentNullException.ThrowIfNull(thrown);
 
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
@@ -201,8 +201,8 @@ public sealed class AdvisoryEffectDiagnosticsTests
     [TestCase("System.InvalidOperationException", "throw new System.InvalidOperationException(\"message\");", false)]
     public async Task EffectContractChecksExceptionTypesAfterPermittingThrows(string allowed, string body, bool warns)
     {
-        System.ArgumentNullException.ThrowIfNull(allowed);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(allowed);
+        ArgumentNullException.ThrowIfNull(body);
 
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
@@ -269,7 +269,7 @@ public sealed class AdvisoryEffectDiagnosticsTests
     [TestCase("SharpProofEffect.Throws, ThrownExceptions = new[] { typeof(System.InvalidOperationException) }", false)]
     public async Task ATrustedBoundaryDecidesTheClaimsItsContractSatisfies(string effects, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(effects);
+        ArgumentNullException.ThrowIfNull(effects);
 
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
@@ -291,8 +291,8 @@ public sealed class AdvisoryEffectDiagnosticsTests
 
     private static string Source(string attribute, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(body);
         return "using SharpProof.Attributes; public static class Fixture { public static int State; "
             + attribute
             + " public static int Target(int x, object gate) { "

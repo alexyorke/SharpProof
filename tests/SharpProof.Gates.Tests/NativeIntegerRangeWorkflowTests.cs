@@ -21,9 +21,9 @@ public sealed class NativeIntegerRangeWorkflowTests
     [TestCase("ulong", "0", "18446744073709551615")]
     public void ActualCompilerAndRuntimeParameterTypesKeepBothIntegerBoundaries(string keyword, string minimumText, string maximumText)
     {
-        System.ArgumentNullException.ThrowIfNull(keyword);
-        System.ArgumentNullException.ThrowIfNull(maximumText);
-        System.ArgumentNullException.ThrowIfNull(minimumText);
+        ArgumentNullException.ThrowIfNull(keyword);
+        ArgumentNullException.ThrowIfNull(maximumText);
+        ArgumentNullException.ThrowIfNull(minimumText);
 
         var compilation = AnalyzerGateHost.CreateCompilation(
             $"public static class C {{ public static void Target({keyword} value) {{ }} }}",

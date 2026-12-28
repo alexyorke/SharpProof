@@ -54,7 +54,7 @@ public sealed class ContractNestedShortCircuitRegressionTests
     [TestCase("(flag || false) || SideEffectFalse()", false)]
     public async Task NestedBooleanControlsCallPrecondition(string clause, bool violation)
     {
-        System.ArgumentNullException.ThrowIfNull(clause);
+        ArgumentNullException.ThrowIfNull(clause);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "

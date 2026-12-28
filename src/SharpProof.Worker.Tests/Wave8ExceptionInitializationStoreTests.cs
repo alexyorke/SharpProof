@@ -113,7 +113,7 @@ internal sealed class Wave8ExceptionInitializationStoreTests
 
     private static async Task CheckBoundStoreAsync(CSharpCompilation compilation, string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         if (scenario == "module-empty-return")
         {
             return;
@@ -151,8 +151,8 @@ internal sealed class Wave8ExceptionInitializationStoreTests
 
     private static void RunCompiledInvocation(CSharpCompilation compilation, string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(scenario);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));

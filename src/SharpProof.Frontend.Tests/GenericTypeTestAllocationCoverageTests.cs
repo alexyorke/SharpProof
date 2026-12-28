@@ -13,7 +13,7 @@ public sealed class GenericTypeTestAllocationCoverageTests
     [TestCase("System.Collections.Generic.List<dynamic>", false)]
     public async Task CompiledGenericTypeTestsDistinguishOpenAndClosedTestedTypes(string testedType, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(testedType);
+        ArgumentNullException.ThrowIfNull(testedType);
 
         var tree = CSharpSyntaxTree.ParseText(
             "public static class Subject { public static bool Target<T, U>(T value) => value is " + testedType + "; }"
@@ -25,7 +25,7 @@ public sealed class GenericTypeTestAllocationCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

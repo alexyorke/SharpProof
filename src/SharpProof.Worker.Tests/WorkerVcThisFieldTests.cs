@@ -123,7 +123,7 @@ internal sealed class WorkerVcThisFieldTests
     [TestCase("SameAs", WorkerClaimOutcome.Proven)]
     public void FieldsOfThisAreModeled(string method, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         var claim = Claim(method);
 
@@ -140,7 +140,7 @@ internal sealed class WorkerVcThisFieldTests
 
     private static WorkerClaimResult Claim(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var name = "M:Counter." + method;
         var callable = response.Manifest.Callables.Single(callable =>

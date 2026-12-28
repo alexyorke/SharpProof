@@ -21,7 +21,7 @@ public sealed class PerformanceOptimizationCoverageTests
             TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
@@ -51,7 +51,7 @@ public sealed class PerformanceOptimizationCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var callerSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -432,7 +432,7 @@ public sealed class PerformanceOptimizationCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees[0];
         var model = compilation.GetSemanticModel(tree);

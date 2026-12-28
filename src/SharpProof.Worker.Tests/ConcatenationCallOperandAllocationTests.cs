@@ -139,13 +139,13 @@ public sealed class ConcatenationCallOperandAllocationTests
 
     private static string Source(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         return "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int Target(int x) { " + body + " } }";
     }
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(
             CompilerTotalCallableArtifactTests.CreateArtifact(source),
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -160,7 +160,7 @@ public sealed class ConcatenationCallOperandAllocationTests
 
     private static long AllocatedBytes(string source, OptimizationLevel optimization, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("ConcatCallOperandRuntime", source);
         using var image = new MemoryStream();
         var emission = compilation.WithOptions(compilation.Options.WithOptimizationLevel(optimization)).Emit(image);

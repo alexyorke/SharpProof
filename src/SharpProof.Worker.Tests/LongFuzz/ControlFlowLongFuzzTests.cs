@@ -239,7 +239,7 @@ public sealed class ControlFlowLongFuzzTests
             session.Count("selected:" + generated.Family);
             try
             {
-                await RunCase(session, seed, mode, generated);
+                await RunCaseAsync(session, seed, mode, generated);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -341,11 +341,11 @@ public sealed class ControlFlowLongFuzzTests
         return "for (int __flowExit = 0; __flowExit < 1; __flowExit++) { %% " + leaf + " x++; }";
     }
 
-    private static async Task RunCase(LongFuzzSession session, int seed, string mode, GeneratedBody generated)
+    private static async Task RunCaseAsync(LongFuzzSession session, int seed, string mode, GeneratedBody generated)
     {
-        System.ArgumentNullException.ThrowIfNull(generated);
-        System.ArgumentNullException.ThrowIfNull(mode);
-        System.ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(generated);
+        ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(session);
         var template = generated.Body;
         var parts = mode.Split('-').ToImmutableArray();
         var kind = parts[0];
@@ -520,7 +520,7 @@ public sealed class ControlFlowLongFuzzTests
 
     private static string Verified(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         return body.Replace("%% ", "", StringComparison.Ordinal);
     }
 
@@ -528,22 +528,22 @@ public sealed class ControlFlowLongFuzzTests
     {
         // The generated lock wrapper always locks a fresh object. Count a
         // reached lock only in the CLR copy; verification keeps the original.
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         return body.Replace("%%", "R.F();", StringComparison.Ordinal)
             .Replace("lock (new object())", "lock (R.TrackLock(new object()))", StringComparison.Ordinal);
     }
 
     internal static string Source(string state, string header, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(header);
-        System.ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(header);
+        ArgumentNullException.ThrowIfNull(state);
         return Prelude.Replace("STATE", state, StringComparison.Ordinal) + header + body + " } }";
     }
 
     private static string TypeName(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
         return type switch
         {
             "void" => "void",
@@ -556,7 +556,7 @@ public sealed class ControlFlowLongFuzzTests
 
     internal static async Task<string> RetypeAsync(string body, string type)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         if (type is not ("void" or "bool"))
         {
             return body;
@@ -602,13 +602,13 @@ public sealed class ControlFlowLongFuzzTests
 
     private static bool HasErrors(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
     internal static CSharpCompilation Compile(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(
             source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol])

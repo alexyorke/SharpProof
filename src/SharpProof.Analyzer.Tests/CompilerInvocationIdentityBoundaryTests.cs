@@ -40,7 +40,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
             [],
             filePath: "query-arity-identity.cs"
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var declaration = tree.GetRoot()
@@ -100,7 +100,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
     [TestCase(" \t")]
     public async Task NestedIdentityRejectsBlankParentForAnEmittedLocalMethod(string parent)
     {
-        System.ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(parent);
 
         var compilation = AnalyzerTestHost.CreateCompilation(
             """
@@ -115,7 +115,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
             filePath: "nested-identity.cs"
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
@@ -182,9 +182,9 @@ public sealed class CompilerInvocationIdentityBoundaryTests
 
     private static async Task<string> FingerprintAsync(int arity, string parameter, string target, string arguments, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(arguments);
-        System.ArgumentNullException.ThrowIfNull(parameter);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(target);
         var parameters = arity switch
         {
             0 => "",
@@ -209,7 +209,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
             [],
             filePath: "invocation-identity.cs"
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

@@ -124,7 +124,7 @@ public sealed class WorkerResultAssemblerTests
 
     private static TimeSpan MeasureCreateIncomplete(WorkerClaimManifest manifest, int expectedSize)
     {
-        System.ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(manifest);
         var stopwatch = Stopwatch.StartNew();
         var response = WorkerResultAssembler.CreateIncomplete(
             WorkerProtocolVersions.EmptySha256,

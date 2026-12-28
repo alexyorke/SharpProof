@@ -46,7 +46,7 @@ public sealed class CompilerSpecificationSignatureDomainWorkflowTests
             .CreateCompilation("public static class SignatureProbe { public static " + declaration + "; }", [])
             .WithAssemblyName("SignatureDomain_" + scenario);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var image = AnalyzerTestHost.EmitImage(compilation);
 

@@ -39,7 +39,7 @@ public sealed class NativeEffectOracleSelectionTests
     {
         ArgumentNullException.ThrowIfNull(methodId);
 
-        await CheckCorpusObservableViolation(methodId);
+        await CheckCorpusObservableViolationAsync(methodId);
     }
 
     [TestCase("OSS0059")]
@@ -48,16 +48,16 @@ public sealed class NativeEffectOracleSelectionTests
     {
         ArgumentNullException.ThrowIfNull(methodId);
 
-        await CheckCorpusObservableViolation(methodId);
+        await CheckCorpusObservableViolationAsync(methodId);
     }
 
     [Test]
     public async Task ResourceConstructorWithUnsupportedEntryInitializationRemainsUnknown()
     {
-        await CheckCorpusObservableViolation("OSS0139", unknownEntryInitialization: true);
+        await CheckCorpusObservableViolationAsync("OSS0139", unknownEntryInitialization: true);
     }
 
-    private static async Task CheckCorpusObservableViolation(string methodId, bool unknownEntryInitialization = false)
+    private static async Task CheckCorpusObservableViolationAsync(string methodId, bool unknownEntryInitialization = false)
     {
         ArgumentNullException.ThrowIfNull(methodId);
         var root = RepositoryLayout.FindRoot();

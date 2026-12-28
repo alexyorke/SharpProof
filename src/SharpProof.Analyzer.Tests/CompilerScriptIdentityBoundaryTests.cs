@@ -30,7 +30,7 @@ public sealed class CompilerScriptIdentityBoundaryTests
 
     private static async Task<string> FingerprintAsync(string variable, int offset)
     {
-        System.ArgumentNullException.ThrowIfNull(variable);
+        ArgumentNullException.ThrowIfNull(variable);
         var regular = AnalyzerTestHost.CreateCompilation("", []);
         var tree = CSharpSyntaxTree.ParseText(
             $$"""
@@ -51,7 +51,7 @@ public sealed class CompilerScriptIdentityBoundaryTests
             regular.Options,
             returnType: typeof(object)
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var model = compilation.GetSemanticModel(tree);
         var root = await tree.GetRootAsync();
         var syntax = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();

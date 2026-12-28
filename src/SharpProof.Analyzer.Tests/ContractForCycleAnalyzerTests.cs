@@ -207,7 +207,7 @@ public sealed class ContractForCycleAnalyzerTests
 
     private static Task<System.Collections.Immutable.ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return AnalyzerTestHost.AnalyzeAsync(source, mode: "CONTRACTS", enabledIds: DiagnosticIds);
     }
 }

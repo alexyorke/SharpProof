@@ -55,7 +55,7 @@ public sealed class TypedWidthLongFuzzTests
             session.Count("selected:" + variant);
             try
             {
-                await RunCase(session, seed, item, family, type, variant);
+                await RunCaseAsync(session, seed, item, family, type, variant);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -69,12 +69,12 @@ public sealed class TypedWidthLongFuzzTests
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
 
-    private static async Task RunCase(LongFuzzSession session, int seed, GeneratedCase item, string family, string type, string variant)
+    private static async Task RunCaseAsync(LongFuzzSession session, int seed, GeneratedCase item, string family, string type, string variant)
     {
-        System.ArgumentNullException.ThrowIfNull(family);
-        System.ArgumentNullException.ThrowIfNull(session);
-        System.ArgumentNullException.ThrowIfNull(type);
-        System.ArgumentNullException.ThrowIfNull(variant);
+        ArgumentNullException.ThrowIfNull(family);
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(variant);
         var compilation = Compile(item.Source);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)
@@ -253,7 +253,7 @@ public sealed class TypedWidthLongFuzzTests
 
     private static CSharpCompilation Compile(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "/project/Subject.cs");
         return CSharpCompilation.Create(
             "WidthFuzz_" + Guid.NewGuid().ToString("N"),
@@ -269,7 +269,7 @@ public sealed class TypedWidthLongFuzzTests
 
     private static Observation Observe(CSharpCompilation compilation, GeneratedCase item)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         if (!emission.Success)
@@ -469,7 +469,7 @@ public sealed class TypedWidthLongFuzzTests
                 Assert.That(outside, Is.Not.Empty, $"{source}->{target} needs an overflowing witness.");
                 ImmutableArray<object> Box(IEnumerable<BigInteger> values)
                 {
-                    System.ArgumentNullException.ThrowIfNull(values);
+                    ArgumentNullException.ThrowIfNull(values);
                     return values.Select(value => source == "long" ? (object)(long)value : (ulong)value).ToImmutableArray();
                 }
                 var requires =
@@ -519,10 +519,10 @@ public sealed class TypedWidthLongFuzzTests
         {
             throw new ArgumentException("Array must be initialized.", nameof(values));
         }
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(requires);
-        System.ArgumentNullException.ThrowIfNull(sourceType);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(sourceType);
+        ArgumentNullException.ThrowIfNull(target);
         var source = $$"""
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;
@@ -545,8 +545,8 @@ public sealed class TypedWidthLongFuzzTests
 
     private static string ShiftSource(string type, string shift, int count, int mask, bool identity)
     {
-        System.ArgumentNullException.ThrowIfNull(shift);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(shift);
+        ArgumentNullException.ThrowIfNull(type);
         var shifted = $"unchecked(({type})(value {shift} count))";
         var predicate = identity ? shifted + " == value" : shifted + $" == unchecked(({type})(value {shift} (count & {mask})))";
         return $$"""

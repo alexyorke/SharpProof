@@ -29,8 +29,8 @@ public sealed class AnalyzerCoreCalleeNameCoverageTests
             )
             .WithAssemblyName("AnalyzerCoreCalleeNameCaller");
 
-        Assert.That(origin.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        Assert.That(caller.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(origin);
+        CompilationAssert.NoErrors(caller);
 
         var location = Location.None;
         if (referenced)

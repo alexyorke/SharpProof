@@ -233,7 +233,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     public void ShadowSourceCallsRemainFiniteAndCannotClaimExecutableExactness(string members, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.LowerShadowSourceCalls();
@@ -252,7 +252,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) => Helper(); static int Helper(params int[] x) => x.Length;")]
     public void UnsupportedShadowSourceCallsRemainExplicitlyIncomplete(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var lowered = subject.LowerShadowSourceCalls();
@@ -266,7 +266,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Pack(second: x++, first: x)", 4, 3)]
     public void ShadowSourceCallArgumentsCaptureReadsInSourceOrder(string invocation, int first, int second)
     {
-        System.ArgumentNullException.ThrowIfNull(invocation);
+        ArgumentNullException.ThrowIfNull(invocation);
 
         using var subject = TypedProgramSubject.Create(
             "int Target(int x) => " + invocation + "; static int Pack(int first, int second) => first * 10 + second;"
@@ -394,7 +394,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { return Generic<int>(x); } static int Generic<T>(int value) => value * 2;", 3, 6)]
     public void SourceCallsHaveIndependentCompiledResults(string members, int input, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -415,7 +415,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("return Capture() == new int[0] ? 1 : 0;", 0)]
     public void EmptyParamsPreserveCompiledCacheIdentity(string body, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         using var subject = TypedProgramSubject.Create(
             "int Target(int x) { "
@@ -531,9 +531,9 @@ public sealed class TypedSourceCallLoweringTests
     )]
     public void ScalarFramesPreserveWidthsAndDefaultConstants(string members, object input, object expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -618,7 +618,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) => Compare(ref x); static int Compare(ref int y) => y.CompareTo(y > 0 ? (y = 0) : (y = 1));", 5, 0)]
     public void ReferenceArgumentsReplayLikeTheRuntime(string members, int input, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -644,7 +644,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     public void UnadmittedReferenceArgumentsClose(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -928,7 +928,7 @@ public sealed class TypedSourceCallLoweringTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -1028,7 +1028,7 @@ public sealed class TypedSourceCallLoweringTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -3781,8 +3781,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { return System.Math.Abs(x); }")]
     public void UnsupportedSourceCallShapesClose(string members, string additionalSource = "")
     {
-        System.ArgumentNullException.ThrowIfNull(additionalSource);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(additionalSource);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members, additionalSource);
 
@@ -3804,7 +3804,7 @@ public sealed class TypedSourceCallLoweringTests
     )]
     public void ParamsElementsReplayLikeTheRuntime(string members, int input, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 

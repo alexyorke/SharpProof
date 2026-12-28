@@ -23,7 +23,7 @@ internal sealed class RecordingSessionFactory : IAnalyzerSessionFactory
 
     internal AnalyzerSemanticOutcome GetNamedOutcome(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
         return _methodOutcomes.Single(pair => string.Equals(pair.Key.Name, name, StringComparison.Ordinal)).Value;
     }
 
@@ -36,12 +36,12 @@ internal sealed class RecordingSessionFactory : IAnalyzerSessionFactory
 
     public AnalyzerSession Create(Compilation compilation, CompilerConfiguration configuration, CancellationToken cancellationToken)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(configuration);
         Interlocked.Increment(ref _createCount);
         Session = new AnalyzerSession(compilation, configuration, cancellationToken, (method, outcome) =>
         {
-            System.ArgumentNullException.ThrowIfNull(method);
+            ArgumentNullException.ThrowIfNull(method);
             ImmutableInterlocked.AddOrUpdate(ref _methodOutcomes, MethodIdentity.Create(method), outcome, (_, current) =>
                 AnalyzerSemanticOutcomes.Combine(current, outcome)
             );
@@ -57,7 +57,7 @@ internal sealed class RecordingSessionFactory : IAnalyzerSessionFactory
     {
         internal static MethodIdentity Create(IMethodSymbol method)
         {
-            System.ArgumentNullException.ThrowIfNull(method);
+            ArgumentNullException.ThrowIfNull(method);
             return new(method.MethodKind, method.Name, method.DeclaringSyntaxReferences.FirstOrDefault()?.Span.Start ?? -1);
         }
 

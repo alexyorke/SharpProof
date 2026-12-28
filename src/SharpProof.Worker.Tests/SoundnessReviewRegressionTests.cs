@@ -24,7 +24,7 @@ internal sealed class SoundnessReviewRegressionTests
     [TestCase("return object.ReferenceEquals(a + b, a + b);")]
     public async Task SeparateConcatenationsAreDistinctObjects(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         Assert.That(Run(StringTarget + body + " } }", "Subject", ["x", "y"]), Is.False);
 
@@ -123,7 +123,7 @@ internal sealed class SoundnessReviewRegressionTests
     [TestCase("System.Exception")]
     public async Task NegativeStringLengthReachesBaseHandlers(string handler)
     {
-        System.ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(handler);
 
         var body = "try { return new string('x', n).Length; } catch (" + handler + ") { return -1; } } }";
 
@@ -253,7 +253,7 @@ internal sealed class SoundnessReviewRegressionTests
     [TestCase("if (n > 0) { Stored = Stored + 1; }")]
     public async Task AllowedReceiverWriteIsNeverAWitness(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source =
             "public sealed class C { public int Stored; "
@@ -268,9 +268,9 @@ internal sealed class SoundnessReviewRegressionTests
 
     private static object? Run(string source, string typeName, object?[] arguments, Type? typeArgument = null)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(typeName);
-        System.ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(arguments);
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("SoundnessReview", Usings + source).Emit(image).Success, Is.True);
         image.Position = 0;
@@ -293,7 +293,7 @@ internal sealed class SoundnessReviewRegressionTests
 
     private static async Task<WorkerClaimResult> VerifyWithFrameworkAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await WorkerTests.TestProject.CreateAsync(Usings + source);
         project.UseNetCoreReferencePack();
         var request = await project.CreateRequestAsync(cacheEnabled: false, targetFramework: "net9.0");
@@ -305,7 +305,7 @@ internal sealed class SoundnessReviewRegressionTests
 
     private static async Task<WorkerClaimResult> VerifyAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(Usings + source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

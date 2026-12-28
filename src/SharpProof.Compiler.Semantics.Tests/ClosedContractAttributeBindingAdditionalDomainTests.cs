@@ -267,8 +267,8 @@ internal sealed class ClosedContractAttributeBindingAdditionalDomainTests
 
     private static CSharpCompilation CreateParameterCompilation(string attributeText, string sourceType)
     {
-        System.ArgumentNullException.ThrowIfNull(attributeText);
-        System.ArgumentNullException.ThrowIfNull(sourceType);
+        ArgumentNullException.ThrowIfNull(attributeText);
+        ArgumentNullException.ThrowIfNull(sourceType);
         return TestCompilation.Create(
             "ClosedAttributeParameterDomain",
             $$"""
@@ -341,15 +341,15 @@ internal sealed class ClosedContractAttributeBindingAdditionalDomainTests
         var consumer = TestCompilation
             .Create("ClosedAttributeMetadataConsumer", "public static class Consumer {}")
             .AddReferences(MetadataReference.CreateFromImage(ImmutableArray.Create(image.GetBuffer(), 0, checked((int)image.Length))));
-        TestCompilation.AssertNoErrors(consumer);
+        CompilationAssert.NoErrors(consumer);
         var method = consumer.GetTypeByMetadataName("Library")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         return (consumer, method);
     }
 
     private static IMethodSymbol GetMethod(CSharpCompilation compilation, string name)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(name);
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         var method = compilation.GetTypeByMetadataName("Target")!.GetMembers(name).OfType<IMethodSymbol>().Single();

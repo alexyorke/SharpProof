@@ -106,7 +106,7 @@ public sealed class CoalesceCaptureAdmissionTests
 
     private static async Task<WorkerClaimResult> VerifyAsync(string body, string parameters, string members)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         var source =
             """
                 #undef SHARPPROOF_CONTRACTS
@@ -124,7 +124,7 @@ public sealed class CoalesceCaptureAdmissionTests
                 StringComparison.Ordinal
             ).Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
         var compilation = TestCompilation.CreateExact("CoalesceCaptureAdmission", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

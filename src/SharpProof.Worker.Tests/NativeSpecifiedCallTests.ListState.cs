@@ -42,7 +42,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven
@@ -69,7 +69,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(requires);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             parameters,
             requires + "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Unknown
@@ -110,8 +110,8 @@ internal sealed partial class NativeSpecifiedCallTests
             + " && alias[1] == "
             + high
             + " ? 1 : 0;";
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 0); " + body, WorkerClaimOutcome.Unknown);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 0); " + body, WorkerClaimOutcome.Unknown);
     }
 
     [TestCase(-1)]
@@ -119,7 +119,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(int.MaxValue)]
     public async Task ListBoundsFaultsDoNotReturnAnOutOfRangeElement(int index)
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 71); "
                 + "var data = new System.Collections.Generic.List<int>(); data.Add(17); "
@@ -133,7 +133,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ListGrowthAndInitializationRetainEffectUncertainty()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "",
             "var data = new System.Collections.Generic.List<int>(); data.Add(17); return data.Count;",
@@ -146,7 +146,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task AListSubclassDoesNotSupplyKnownInterfaceDispatch()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); "
                 + "System.Collections.Generic.ICollection<int> data = new Strange(); return data.Count;",

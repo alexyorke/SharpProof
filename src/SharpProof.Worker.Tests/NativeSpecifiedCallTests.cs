@@ -52,7 +52,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("var text = value.ToString();")]
     public async Task UnspecifiedOrDispatchedCallsMayUseAnyCapability(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(
             "[AllowedCapabilities(SharpProofCapability.None)] public static void Target(object value) { "
@@ -74,8 +74,8 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("SharpProofCapability.Synchronization", typeof(ProvenOutcome))]
     public async Task LocksUseSynchronization(string allowed, Type outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(allowed);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(allowed);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var preparation = Prepare("[AllowedCapabilities(" + allowed + ")] public static void Target() { lock (new object()) { } }");
         var result = await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(
@@ -89,7 +89,7 @@ internal sealed partial class NativeSpecifiedCallTests
 
     private static CompilerCallablePreparation Prepare(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { " + method + " }"
         );

@@ -24,7 +24,7 @@ public sealed class NativeMetadataReferenceOwnerTests
     [TestCase("object", true, true)]
     public async Task RealReferenceEntryAndReturnPreserveIdentityAndOwnedRequires(string type, bool isNull, bool guarded)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ public static {type} Target([NonNull] {type} value) => value; }}",
@@ -63,8 +63,8 @@ public sealed class NativeMetadataReferenceOwnerTests
             {
                 AssignmentObserver = (instruction, value, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
-                    System.ArgumentNullException.ThrowIfNull(value, nameof(value));
+                    ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
+                    ArgumentNullException.ThrowIfNull(value, nameof(value));
                     if (instruction.Id == marker)
                     {
                         observationBuilder.Add(value.Boolean);
@@ -147,7 +147,7 @@ public sealed class NativeMetadataReferenceOwnerTests
             {
                 AssignmentObserver = (instruction, _, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
+                    ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
                     if (instruction.Id == marker)
                     {
                         observations++;
@@ -167,7 +167,7 @@ public sealed class NativeMetadataReferenceOwnerTests
     [TestCase("ValueToken")]
     public async Task UnqualifiedReferenceOwnerDomainsRemainExplicitGaps(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             "using SharpProof.Attributes; public static class Library { public static object Target([NonNull] object value) => value; }",
@@ -182,7 +182,7 @@ public sealed class NativeMetadataReferenceOwnerTests
 
     private static ImmutableArray<CompilerReferenceSnapshot> Capture(MetadataTestSubject subject)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         return CompilerCompilationCapture.CaptureReferences(
             subject.Compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default,
@@ -200,7 +200,7 @@ public sealed class NativeMetadataReferenceOwnerTests
         {
             throw new System.ArgumentNullException(nameof(references));
         }
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         return CompilerTotalCallableLowerer.PrepareShadowCallers(
             subject.Compilation,
             WorkerFeatureSet.All,
@@ -221,7 +221,7 @@ public sealed class NativeMetadataReferenceOwnerTests
         {
             throw new System.ArgumentNullException(nameof(references));
         }
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         return CompilerDecodedShadowBody.Decode(
             body.CallableId,
             JsonSerializer.Deserialize<CompilerTotalCallableArtifact>(

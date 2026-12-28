@@ -214,7 +214,7 @@ public sealed class ReadonlyStructValueTests
     [TestCase("[EnforcePure] public static long M(long x) { var s = new Span(x); s += new Span(1); return s.Ticks; }")]
     public async Task ModeledStructClaimsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -241,7 +241,7 @@ public sealed class ReadonlyStructValueTests
     )]
     public async Task WrongPostconditionsAreNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -285,7 +285,7 @@ public sealed class ReadonlyStructValueTests
     [TestCase("[ZeroAllocations] public static long M() { return Limits.Wide.High; }")]
     public async Task AllocationSensitiveClaimsStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
@@ -305,7 +305,7 @@ public sealed class ReadonlyStructValueTests
     [TestCase("[EnforcePure] public static void M(ref Span s) { s += new Span(1); }")]
     public async Task RealEffectsAreNotProvenPure(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -321,7 +321,7 @@ public sealed class ReadonlyStructValueTests
     [TestCase("[EnforcePure] public static void M(Span[] a, long x) { a[0] = new Span(x); }", true)]
     public async Task ElementStoresAreRefutedOnlyForTheCallersArrays(string member, bool refuted)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var outcome = (await ResultAsync(member)).Outcome;
 
@@ -353,8 +353,8 @@ public sealed class ReadonlyStructValueTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, string outside = "")
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(outside);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outside);
         using var project = await ShadowTestProject.CreateAsync(
             Types + "\npublic static class C { public static int State; " + member + " }\n" + outside + "\n"
         );

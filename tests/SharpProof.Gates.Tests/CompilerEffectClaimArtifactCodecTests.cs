@@ -11,7 +11,7 @@ public sealed class CompilerEffectClaimArtifactCodecTests
     [Test]
     public void SealRejectsNullArtifact()
     {
-        Assert.That((Action)(() => CompilerEffectClaimArtifactCodec.Seal(null!)), Throws.ArgumentNullException);
+        Assert.That((Action)(() => CompilerEffectClaimArtifactCodec.Seal(null!)), Throws.TypeOf<ArgumentNullException>());
     }
 
     [Test]

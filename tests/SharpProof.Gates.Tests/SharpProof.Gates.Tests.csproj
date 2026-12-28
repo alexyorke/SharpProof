@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\CompilationAssert.cs" />
     <Compile Include="..\Shared\ParameterGuardContractTests.cs" />
     <Compile Include="..\Shared\TempDirectory.cs" />
   </ItemGroup>

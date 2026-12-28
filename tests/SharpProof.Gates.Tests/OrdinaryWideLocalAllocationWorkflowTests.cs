@@ -30,7 +30,7 @@ public sealed class OrdinaryWideLocalAllocationWorkflowTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         image.Position = 0;
         var context = new AssemblyLoadContext("OrdinaryWideLocalAllocation" + declaredLocals, isCollectible: true);
         try

@@ -14,7 +14,7 @@ public sealed class ControlFlowCaptureCoverageTests
 {
     private static IEnumerable<IOperation> DescendantsAndSelf(IOperation operation)
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
         yield return operation;
         foreach (var child in operation.ChildOperations)
         {

@@ -26,12 +26,12 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + result + "); " + body,
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + (result + 1) + "); " + body,
             WorkerClaimOutcome.Unknown
@@ -43,14 +43,12 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task DictionaryCapacityConstructionCannotReturnNormallyForNegativeCapacity(int capacity)
     {
         Assert.Throws<ArgumentOutOfRangeException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = new Dictionary<int, int>(capacity);
                 }
-            )
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); "
                 + "var data = new System.Collections.Generic.Dictionary<int, int>("
@@ -63,7 +61,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryCapacityConstructionRetainsUncertainEffects()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int capacity",
             "var data = new System.Collections.Generic.Dictionary<int, int>(capacity); return data.Count;",
@@ -118,7 +116,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryConstructorOpaqueInitializerCannotRetainEmptyState()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); "
                 + "var data = new System.Collections.Generic.Dictionary<int, decimal> { { 17, 23m } }; return data.Count;",
@@ -178,7 +176,7 @@ internal sealed partial class NativeSpecifiedCallTests
         {
             image.Position = 0;
             var actual = runtime.LoadFromStream(image).GetType("C")!.GetMethod("Target")!.Invoke(null, null);
-            Assert.That(actual, Is.EqualTo(0));
+            Assert.That(actual, Is.Zero);
         }
         finally
         {

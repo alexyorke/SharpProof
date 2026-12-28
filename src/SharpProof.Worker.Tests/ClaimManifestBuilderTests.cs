@@ -98,9 +98,9 @@ public sealed class ClaimManifestBuilderTests
         bool moduleInitializer = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(calleeInitialization);
-        System.ArgumentNullException.ThrowIfNull(expectedReason);
-        System.ArgumentNullException.ThrowIfNull(ownerInitialization);
+        ArgumentNullException.ThrowIfNull(calleeInitialization);
+        ArgumentNullException.ThrowIfNull(expectedReason);
+        ArgumentNullException.ThrowIfNull(ownerInitialization);
 
         var module = moduleInitializer
             ? """
@@ -313,7 +313,7 @@ public sealed class ClaimManifestBuilderTests
 
     private static CompilerShadowPreparationBatch PrepareShadowBatch(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return CompilerTotalCallableLowerer.PrepareShadowCallers(
             compilation,
             WorkerFeatureSet.All,
@@ -793,9 +793,9 @@ public sealed class ClaimManifestBuilderTests
     {
         MetadataReference Library(string assemblyName, string alias, string body)
         {
-            System.ArgumentNullException.ThrowIfNull(alias);
-            System.ArgumentNullException.ThrowIfNull(assemblyName);
-            System.ArgumentNullException.ThrowIfNull(body);
+            ArgumentNullException.ThrowIfNull(alias);
+            ArgumentNullException.ThrowIfNull(assemblyName);
+            ArgumentNullException.ThrowIfNull(body);
             var compilation = CSharpCompilation.Create(
                 assemblyName,
                 [
@@ -812,7 +812,7 @@ public sealed class ClaimManifestBuilderTests
             }
             using var stream = new MemoryStream();
             var emitted = compilation.Emit(stream);
-            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+            CompilationAssert.EmitSucceeded(emitted);
             return MetadataReference.CreateFromImage(
                 ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))),
                 new MetadataReferenceProperties(aliases: [alias])
@@ -834,7 +834,7 @@ public sealed class ClaimManifestBuilderTests
             """;
         ClaimManifestBuildResult Compile(string alias)
         {
-            System.ArgumentNullException.ThrowIfNull(alias);
+            ArgumentNullException.ThrowIfNull(alias);
             var tree = CSharpSyntaxTree.ParseText(
                 source.Replace("CALLEE", alias, StringComparison.Ordinal),
                 new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol]),
@@ -846,7 +846,7 @@ public sealed class ClaimManifestBuilderTests
                 references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
             );
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             var syntax = tree.GetRoot()
                 .DescendantNodes()
                 .OfType<InvocationExpressionSyntax>()
@@ -879,7 +879,7 @@ public sealed class ClaimManifestBuilderTests
             """;
         ClaimManifestBuildResult Compile(string name)
         {
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(name);
             var tree = CSharpSyntaxTree.ParseText(
                 source.Replace("MEMBER", name, StringComparison.Ordinal),
                 new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol]),
@@ -891,7 +891,7 @@ public sealed class ClaimManifestBuilderTests
                 TestMetadataReferences.WithSharpProof,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
             );
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             var syntax = tree.GetRoot()
                 .DescendantNodes()
                 .OfType<IdentifierNameSyntax>()
@@ -1079,8 +1079,8 @@ public sealed class ClaimManifestBuilderTests
     [TestCase("global using Z = SharpProof.Attributes.ZeroAllocationsAttribute;", "\\u005A")]
     public void GlobalAttributeAliasSelectsASeparateTokenFreeTree(string alias, string attribute)
     {
-        System.ArgumentNullException.ThrowIfNull(alias);
-        System.ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(alias);
+        ArgumentNullException.ThrowIfNull(attribute);
 
         var result = Build([
             ("Aliases.cs", alias),
@@ -1154,8 +1154,8 @@ public sealed class ClaimManifestBuilderTests
     [TestCase("SharpProofSuppressAttribute", "nested")]
     public void RejectedControlScopesSelectTokenFreeDeclarationsWithoutGrantingTrust(string attribute, string scope)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(scope);
 
         var shadow = $$"""
             namespace SharpProof.Attributes {
@@ -1172,7 +1172,7 @@ public sealed class ClaimManifestBuilderTests
                 : "public static partial class Subject { public static int Target() => 0; }";
         var compilation = GetCompilation([("Shadow.cs", shadow), ("Boundary.cs", boundary), ("Implementation.cs", implementation)]);
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var result = new ClaimManifestBuilder(compilation).Build();
         var target = result.Targets.Values.Single(static target => target.Method.Name == "Target");
@@ -2473,8 +2473,8 @@ public sealed class ClaimManifestBuilderTests
 
     private static string TwoClaims(string first, string second)
     {
-        System.ArgumentNullException.ThrowIfNull(first);
-        System.ArgumentNullException.ThrowIfNull(second);
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
         return $$"""
             using SharpProof.Attributes;
             public static class Subject {
@@ -2498,7 +2498,7 @@ public sealed class ClaimManifestBuilderTests
         {
             throw new ArgumentNullException(nameof(expectedNames));
         }
-        System.ArgumentNullException.ThrowIfNull(targets);
+        ArgumentNullException.ThrowIfNull(targets);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(targets, Has.Count.EqualTo(expectedNames.Length));
@@ -2520,8 +2520,8 @@ public sealed class ClaimManifestBuilderTests
 
     private static string LocalReferenceSource(string firstName, string predicateName)
     {
-        System.ArgumentNullException.ThrowIfNull(firstName);
-        System.ArgumentNullException.ThrowIfNull(predicateName);
+        ArgumentNullException.ThrowIfNull(firstName);
+        ArgumentNullException.ThrowIfNull(predicateName);
         return $$"""
             using SharpProof.Attributes;
             public static class Subject {
@@ -2701,9 +2701,9 @@ public sealed class ClaimManifestBuilderTests
         ClaimManifestBuildResult discovery
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(discovery);
-        TestCompilation.AssertNoErrors(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(discovery);
+        CompilationAssert.NoErrors(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",

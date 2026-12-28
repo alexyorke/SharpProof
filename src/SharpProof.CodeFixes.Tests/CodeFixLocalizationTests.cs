@@ -23,7 +23,7 @@ public sealed class CodeFixLocalizationTests
     [Test]
     public void CodeFixResourceHelperRejectsNullKey()
     {
-        Assert.Throws<ArgumentNullException>((Action)(() => CodeFixResources.GetString(null!)));
+        Assert.Throws<ArgumentNullException>(() => CodeFixResources.GetString(null!));
     }
 
     [Test]

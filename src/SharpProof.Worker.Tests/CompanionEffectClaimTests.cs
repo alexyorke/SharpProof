@@ -14,9 +14,9 @@ public sealed class CompanionEffectClaimTests
     [TestCase("Contract.Requires(x != 0);", true, TestName = "UnderThePreconditionTheTargetDoesNotThrow")]
     public async Task DoesNotThrowOnACompanionChecksTheTarget(string requires, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(requires);
 
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class Target { public static int F(int x) => 10 / x; }
@@ -47,7 +47,7 @@ public sealed class CompanionEffectClaimTests
     [Test]
     public async Task CompanionWithoutEffectAttributesDeclaresNoEffectClaim()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class Target { public static int F(int x) => 10 / x; }
@@ -61,9 +61,9 @@ public sealed class CompanionEffectClaimTests
         Assert.That(response.Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.Effect), Is.Empty);
     }
 
-    private static async Task<WorkerVerifyResponse> Verify(string source)
+    private static async Task<WorkerVerifyResponse> VerifyAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -66,10 +66,10 @@ public sealed class SynchronizedBodiedGetterCallerPurityAuditTests
 
         var compilation = TestCompilation.CreateExact("SynchronizedBodiedGetterCallerPurity_" + caseName, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "emission.json",
             new
@@ -142,7 +142,7 @@ public sealed class SynchronizedBodiedGetterCallerPurityAuditTests
                 Assert.That(target.GetMethodImplementationFlags(), Is.EqualTo((MethodImplAttributes)0));
                 Assert.That(closedReceiversMatch.All(static same => same), Is.True);
             }
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "getter-call-binding.json",
                 new
@@ -189,7 +189,7 @@ public sealed class SynchronizedBodiedGetterCallerPurityAuditTests
                 Convert.ToHexStringLower(getterIl.AsSpan()),
                 subject.Module.ModuleVersionId.ToString("D")
             );
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "runtime-observations.json",
                 new
@@ -272,7 +272,7 @@ public sealed class SynchronizedBodiedGetterCallerPurityAuditTests
             Assert.That(selectedTarget.EffectClaims, Has.Length.EqualTo(1));
             Assert.That(selectedTarget.EffectClaims.Single().HasValidConstraint, Is.True);
         }
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "source-call-binding.json",
             new
@@ -343,7 +343,7 @@ public sealed class SynchronizedBodiedGetterCallerPurityAuditTests
             project.Request,
             await Program.ExpectedVersionsAsync()
         );
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "native-observations.json",
             new
@@ -441,11 +441,11 @@ public sealed class SynchronizedBodiedGetterCallerPurityAuditTests
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 

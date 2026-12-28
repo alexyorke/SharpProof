@@ -109,7 +109,7 @@ public sealed class ExceptionIdentityReplayTests
 
         WorkerClaimResult Replay(string allowedExceptionType)
         {
-            System.ArgumentNullException.ThrowIfNull(allowedExceptionType);
+            ArgumentNullException.ThrowIfNull(allowedExceptionType);
             const string claimId = "constructed-generic-exception";
             var evidence = new CompilerEffectClaimArtifact
             {
@@ -140,9 +140,9 @@ public sealed class ExceptionIdentityReplayTests
 
     private static PortableExecutableReference CreateExceptionReference(string assemblyName, Version version, string alias)
     {
-        System.ArgumentNullException.ThrowIfNull(alias);
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(alias);
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(version);
         var tree = CSharpSyntaxTree.ParseText(
             $$"""
             using System.Reflection;

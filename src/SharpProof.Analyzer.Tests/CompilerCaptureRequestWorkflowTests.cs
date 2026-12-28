@@ -75,7 +75,7 @@ public sealed class CompilerCaptureRequestWorkflowTests
     [TestCase("00112233-4455-6677-8899-aabbccddeeff")]
     public async Task InvalidInvocationReportsFailureWithoutPublishing(string invocation)
     {
-        System.ArgumentNullException.ThrowIfNull(invocation);
+        ArgumentNullException.ThrowIfNull(invocation);
 
         var directory = CreateDirectory();
         try
@@ -283,9 +283,9 @@ public sealed class CompilerCaptureRequestWorkflowTests
         ImmutableArray<AdditionalText> additionalFiles = default
     )
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(request);
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(path);
         return AnalyzeAsync(path, request, TestContext.CurrentContext.CancellationToken, packs, source, additionalFiles);
     }
 
@@ -298,9 +298,9 @@ public sealed class CompilerCaptureRequestWorkflowTests
         ImmutableArray<AdditionalText> additionalFiles = default
     )
     {
-        System.ArgumentNullException.ThrowIfNull(path);
-        System.ArgumentNullException.ThrowIfNull(request);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(source);
         var options = ImmutableDictionary.CreateBuilder<string, string>();
         options["build_property.SharpProofProfile"] = "advisory";
         options["build_property.SharpProofFeatures"] = "all";

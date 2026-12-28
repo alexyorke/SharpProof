@@ -104,7 +104,7 @@ public sealed class CSharpPreprocessorSymbolsTests
         {
             throw new ArgumentNullException(nameof(symbols));
         }
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: symbols));
     }
 }

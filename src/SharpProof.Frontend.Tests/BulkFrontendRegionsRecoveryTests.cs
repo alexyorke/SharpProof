@@ -16,8 +16,8 @@ public sealed class BulkFrontendRegionsRecoveryTests
     [TestCase("if (x == 0) throw; return x;", "CS0156", ControlFlowBranchSemantics.Rethrow)]
     public async Task CompilerRecoveryTerminalOutsideCatchIsRejected(string body, string diagnosticId, ControlFlowBranchSemantics semantics)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(diagnosticId);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(diagnosticId);
 
         var source = FrontendTestHelpers.WrapSubjectMembers("public static int Target(int x) { try { " + body + " } finally { x++; } }");
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "region-recovery.cs");

@@ -14,7 +14,7 @@ public sealed class ContractApiIdentityAnalyzerTests
     {
         var source = ContractIntrinsicValidationFixtures.SourceShadowedRuntimeContract("Subject");
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         AssertRejected(diagnostics, "Read");
     }
@@ -37,7 +37,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         AssertRejected(diagnostics, "Read");
     }
@@ -61,7 +61,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
 
-        var diagnostics = await Analyze(source, features: "effects");
+        var diagnostics = await AnalyzeAsync(source, features: "effects");
 
         AssertRejected(diagnostics, "Read");
     }
@@ -81,7 +81,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -97,7 +97,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -118,7 +118,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var subject = compilation.GetTypeByMetadataName("Subject")!;
         var read = subject.GetMembers("Read").OfType<IMethodSymbol>().Single();
@@ -137,7 +137,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             Is.EqualTo("System.Diagnostics.CodeAnalysis.NotNullAttribute")
         );
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         Assert.That(diagnostics, Is.Empty);
     }
@@ -190,7 +190,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             }
             """;
 
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
 
         using (Assert.EnterMultipleScope())
         {
@@ -250,7 +250,7 @@ public sealed class ContractApiIdentityAnalyzerTests
     [Test]
     public async Task ExactAndGeneratedControlAttributePoliciesRemainStable()
     {
-        var exact = await Analyze(
+        var exact = await AnalyzeAsync(
             """
             using SharpProof.Attributes;
             [assembly: SharpProofTrusted("assembly")]
@@ -336,16 +336,16 @@ public sealed class ContractApiIdentityAnalyzerTests
         );
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string features = "contracts")
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string features = "contracts")
     {
-        System.ArgumentNullException.ThrowIfNull(features);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(source);
         return AnalyzerTestHost.AnalyzeAsync(source, mode: null, enabledIds: ["SP0047"], profile: "advisory", features: features);
     }
 
     private static void AssertRejected(ImmutableArray<Diagnostic> diagnostics, string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         if (diagnostics.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(diagnostics));

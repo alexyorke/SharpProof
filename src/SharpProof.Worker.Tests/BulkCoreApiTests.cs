@@ -504,7 +504,7 @@ public sealed class BulkCoreApiTests
 
     private static AnalyzerSession NewSession(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return new AnalyzerSession(compilation, CompilerConfiguration.AdvisoryAll, TestContext.CurrentContext.CancellationToken);
     }
 
@@ -514,19 +514,19 @@ public sealed class BulkCoreApiTests
         MetadataReference? additionalReference = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create(assemblyName, source);
         if (additionalReference is not null)
         {
             compilation = compilation.AddReferences(additionalReference);
         }
 
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var emit = compilation.Emit(stream);
         Assert.That(emit.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine, emit.Diagnostics));
+        CompilationAssert.EmitSucceeded(emit);
         return (compilation, ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
     }
 
@@ -536,9 +536,9 @@ public sealed class BulkCoreApiTests
         string methodName
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(session);
         var method = GetMethod(compilation, methodName);
         var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var diagnosticBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
@@ -554,8 +554,8 @@ public sealed class BulkCoreApiTests
 
     private static IMethodSymbol GetMethod(CSharpCompilation compilation, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(methodName);
         return compilation.GetTypeByMetadataName("Fixture")!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
     }
 
@@ -565,8 +565,8 @@ public sealed class BulkCoreApiTests
         string message
     )
     {
-        System.ArgumentNullException.ThrowIfNull(id);
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(message);
         Assert.That(result.Outcome, Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
         Assert.That(result.Diagnostics, Has.Length.EqualTo(1));
         Assert.That(result.Diagnostics[0].Id, Is.EqualTo(id));
@@ -581,8 +581,8 @@ public sealed class BulkCoreApiTests
 
     private static void AssertArgumentNull(string parameterName, Action action)
     {
-        System.ArgumentNullException.ThrowIfNull(action);
-        System.ArgumentNullException.ThrowIfNull(parameterName);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(parameterName);
         var exception = Assert.Throws<ArgumentNullException>(action);
         Assert.That(exception!.ParamName, Is.EqualTo(parameterName));
     }

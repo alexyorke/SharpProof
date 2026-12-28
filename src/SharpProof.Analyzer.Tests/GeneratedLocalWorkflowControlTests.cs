@@ -13,9 +13,9 @@ public sealed class GeneratedLocalWorkflowControlTests
         [Values("selected-mutation", "selected-pure", "unselected-mutation")] string scenario
     )
     {
-        System.ArgumentNullException.ThrowIfNull(generatedBy);
-        System.ArgumentNullException.ThrowIfNull(profile);
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(generatedBy);
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var selected = scenario != "unselected-mutation";
         var mutates = scenario != "selected-pure";
@@ -60,7 +60,7 @@ public sealed class GeneratedLocalWorkflowControlTests
     [TestCase("lambda")]
     public async Task GeneratedSelectedMalformedEffectAttributeIsDiagnosed(string callable)
     {
-        System.ArgumentNullException.ThrowIfNull(callable);
+        ArgumentNullException.ThrowIfNull(callable);
 
         const string attribute = "[EnforcePure, EffectContract((SharpProofEffect)(1L << 40), Complete = true)] ";
         var nested =
@@ -81,7 +81,7 @@ public sealed class GeneratedLocalWorkflowControlTests
     [TestCase("lambda")]
     public async Task GeneratedRejectedEffectAttributeIsVisiblyIncomplete(string callable)
     {
-        System.ArgumentNullException.ThrowIfNull(callable);
+        ArgumentNullException.ThrowIfNull(callable);
 
         var nested =
             callable == "local"

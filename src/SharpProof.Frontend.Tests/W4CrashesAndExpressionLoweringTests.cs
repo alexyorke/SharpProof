@@ -519,7 +519,7 @@ public sealed class W4CrashesAndExpressionLoweringTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(comp.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(comp);
 
         var model = comp.GetSemanticModel(tree);
         foreach (
@@ -592,7 +592,7 @@ public sealed class W4CrashesAndExpressionLoweringTests
         var lowering = LowerClaim(subject);
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        Assert.That(subject.Execute(lowering, [0]).ReturnValue?.IntegerData.SignedValue, Is.EqualTo(0));
+        Assert.That(subject.Execute(lowering, [0]).ReturnValue?.IntegerData.SignedValue, Is.Zero);
         Assert.That(subject.Execute(lowering, [-1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.InvalidCast));
         Assert.That(subject.Execute(lowering, [1]).Status, Is.Not.EqualTo(IrProgramExecutionStatus.Exception));
     }

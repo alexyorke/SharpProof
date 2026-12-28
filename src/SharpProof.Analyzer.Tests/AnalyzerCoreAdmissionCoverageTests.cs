@@ -26,7 +26,7 @@ public sealed class AnalyzerCoreAdmissionCoverageTests
         Assert.That(accepted.Accepted, Is.True);
         Assert.That(accepted.Gaps, Is.Empty);
         Assert.That(accepted.Markers, Has.Length.EqualTo(1));
-        Assert.That(accepted.RequireOutput(0).Values[value].SingletonValue, Is.EqualTo(0));
+        Assert.That(accepted.RequireOutput(0).Values[value].SingletonValue, Is.Zero);
     }
 
     [TestCase(0, 8192)]
@@ -145,7 +145,7 @@ public sealed class AnalyzerCoreAdmissionCoverageTests
 
     private static (IrProgram Program, IrVarId Value, IrAssignInstruction Assignment) Program(IrFactory factory, bool boolean = false)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         var value = factory.CreateVariable("value", boolean ? factory.BooleanType : factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
@@ -156,8 +156,8 @@ public sealed class AnalyzerCoreAdmissionCoverageTests
 
     private static void Rejected(CoreIrAdvisoryResult result, string reason)
     {
-        System.ArgumentNullException.ThrowIfNull(reason);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(reason);
+        ArgumentNullException.ThrowIfNull(result);
         Assert.That(result.Accepted, Is.False);
         Assert.That(result.Gaps, Does.Contain(reason));
         Assert.That(result.Outputs, Is.Empty);

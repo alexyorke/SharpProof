@@ -16,6 +16,6 @@ public sealed class BuildTaskLocalizationTests
     [Test]
     public void BuildTaskResourceHelperRejectsNullKey()
     {
-        Assert.Throws<ArgumentNullException>((Action)(() => BuildTaskResources.GetString(null!)));
+        Assert.Throws<ArgumentNullException>(() => BuildTaskResources.GetString(null!));
     }
 }

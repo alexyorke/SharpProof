@@ -18,7 +18,7 @@ public sealed class TypeParameterOwnerDisplayCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var left = compilation.GetTypeByMetadataName("Left`1")!.TypeParameters.Single();
         var right = compilation.GetTypeByMetadataName("Right`1")!.TypeParameters.Single();

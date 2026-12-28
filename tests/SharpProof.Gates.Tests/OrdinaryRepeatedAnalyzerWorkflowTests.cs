@@ -23,7 +23,7 @@ public sealed class OrdinaryRepeatedAnalyzerWorkflowTests
             includeExternalEffectsFixture: false
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var factory = new RecordingFactory(compilation);
         var first = await AnalyzerGateHost.AnalyzeAsync(
@@ -64,7 +64,7 @@ public sealed class OrdinaryRepeatedAnalyzerWorkflowTests
 
         protected override void Record(IMethodSymbol method, AnalyzerSemanticOutcome outcome)
         {
-            System.ArgumentNullException.ThrowIfNull(method);
+            ArgumentNullException.ThrowIfNull(method);
             RecordCount++;
             // Separate Roslyn analyzer runs own separate symbol instances. Resolve
             // their unchanged source declarations through the original compiler model.

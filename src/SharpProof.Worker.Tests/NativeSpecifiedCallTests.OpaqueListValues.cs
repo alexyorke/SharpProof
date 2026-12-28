@@ -24,13 +24,13 @@ internal sealed partial class NativeSpecifiedCallTests
             + ">(data); return data.Count;";
         const string helper =
             "static void Swap<T>(System.Collections.Generic.IList<T> data) { var item = data[0]; data[0] = data[1]; data[1] = item; }";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + " first, " + element + " second",
             "Contract.Ensures(Contract.Result<int>() == 2); " + body,
             WorkerClaimOutcome.Proven,
             members: helper
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + " first, " + element + " second",
             "Contract.Ensures(Contract.Result<int>() == 3); " + body,
             WorkerClaimOutcome.Unknown,
@@ -72,7 +72,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             parameters,
             "Contract.Ensures(Contract.Result<int>() == 17); " + body,
             WorkerClaimOutcome.Unknown,
@@ -88,7 +88,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "System.Collections.Generic.List<" + element + "> data",
             "Contract.Requires(data != null && data.Count > 0); return data[0];",
@@ -97,7 +97,7 @@ internal sealed partial class NativeSpecifiedCallTests
             pure: true,
             result: element
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "System.Collections.Generic.List<" + element + "> data, " + element + " item",
             "Contract.Requires(data != null); data.Add(item); return data.Count;",
@@ -132,7 +132,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task OpaqueICollectionAddSharesTheConcreteListState()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "decimal first, decimal second",
             "Contract.Ensures(Contract.Result<int>() == 2); var data = new System.Collections.Generic.List<decimal>(); System.Collections.Generic.ICollection<decimal> alias = data; alias.Add(first); data.Add(second); return alias.Count;",
             WorkerClaimOutcome.Proven
@@ -147,7 +147,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[ZeroAllocations]",
             "System.Collections.Generic.List<" + element + "> data",
             "Contract.Requires(data != null && data.Count > 0); return data[0];",

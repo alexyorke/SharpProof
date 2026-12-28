@@ -550,7 +550,7 @@ internal sealed class WorkerTcbEdgeCaseTests
 
     private static async Task<WorkerClaimResult> VerifyNativeSourceAsync(ShadowTestProject project)
     {
-        System.ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(project);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
@@ -590,7 +590,7 @@ internal sealed class WorkerTcbEdgeCaseTests
 
     private static void RejectMalformedArtifact(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         Assert.Throws<JsonException>(
             new Action(() =>
             {
@@ -713,9 +713,9 @@ internal sealed class WorkerTcbEdgeCaseTests
         {
             throw new ArgumentNullException(nameof(claimResults));
         }
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(inputHash);
-        System.ArgumentNullException.ThrowIfNull(manifestHash);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(inputHash);
+        ArgumentNullException.ThrowIfNull(manifestHash);
         var entry = JsonSerializer.Serialize(
             new
             {
@@ -744,9 +744,9 @@ internal sealed class WorkerTcbEdgeCaseTests
         Func<long>? readConsumedResources = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(backend);
-        System.ArgumentNullException.ThrowIfNull(budgets);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(backend);
+        ArgumentNullException.ThrowIfNull(budgets);
+        ArgumentNullException.ThrowIfNull(target);
         using var projectBoundary = new CancellationTokenSource();
         var result = await CallableVerificationPolicy.VerifyNativeTargetAsync(
             backend,
@@ -776,7 +776,7 @@ internal sealed class WorkerTcbEdgeCaseTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(_result);
         }
@@ -792,7 +792,7 @@ internal sealed class WorkerTcbEdgeCaseTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             Interlocked.Increment(ref _callCount);
             _consume();
@@ -811,7 +811,7 @@ internal sealed class WorkerTcbEdgeCaseTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             Interlocked.Increment(ref _callCount);
             _results = _results.Dequeue(out var result);

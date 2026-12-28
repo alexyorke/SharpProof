@@ -51,7 +51,7 @@ public sealed class CompilerBodyAbstractionTests
             project.Request.Budgets,
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 checkBuilder[check.ClaimId] = check;
             },
             TestContext.CurrentContext.CancellationToken
@@ -76,7 +76,7 @@ public sealed class CompilerBodyAbstractionTests
     [TestCase("missing-marker")]
     public void AbstractBodyWireCannotNarrowMutableState(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(Source);
         var total = artifact.Callables.Single().Total!;
@@ -198,7 +198,7 @@ public sealed class CompilerBodyAbstractionTests
     {
         // A reference passes through an opaque call exactly; no body
         // abstraction is needed to preserve its heap.
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -217,7 +217,7 @@ public sealed class CompilerBodyAbstractionTests
     [TestCase("Value = 1;")]
     public async Task OnlyCapturedEmptyInitializersPermitExactIlReplay(string initialization)
     {
-        System.ArgumentNullException.ThrowIfNull(initialization);
+        ArgumentNullException.ThrowIfNull(initialization);
 
         using var metadata = await MetadataTestSubject.CreateAsync(
             $$"""
@@ -243,7 +243,7 @@ public sealed class CompilerBodyAbstractionTests
             project.Request.Budgets,
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 checkBuilder[check.ClaimId] = check;
             },
             TestContext.CurrentContext.CancellationToken

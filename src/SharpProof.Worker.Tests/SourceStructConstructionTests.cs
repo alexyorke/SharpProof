@@ -26,7 +26,7 @@ public sealed class SourceStructConstructionTests
     )]
     public async Task ConstructingASourceStructKeepsTheLocalsItDoesNotTouch(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -52,7 +52,7 @@ public sealed class SourceStructConstructionTests
     [TestCase("public static int M(double n) { Contract.Ensures(Contract.Result<int>() == 1); var created = new Late(n); return 1; }")]
     public async Task ConstructingASourceStructIsAnUnknownCall(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -88,7 +88,7 @@ public sealed class SourceStructConstructionTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

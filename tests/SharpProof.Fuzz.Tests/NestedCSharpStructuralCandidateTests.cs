@@ -10,8 +10,8 @@ internal sealed class NestedCSharpStructuralCandidateTests
     [TestCaseSource(nameof(NestedExpressions))]
     public void ActualNestedCandidatesRetainCompiledCSharpAndIrAgreement(string name, GeneratedCSharpExpression expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(name);
 
         var candidates = CSharpStructuralShrinker.GetCandidates(expression);
 
@@ -114,8 +114,8 @@ internal sealed class NestedCSharpStructuralCandidateTests
 
     private static TestCaseData Case(string name, GeneratedCSharpExpression expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(name);
         return new TestCaseData(name, expression).SetName(name);
     }
 }

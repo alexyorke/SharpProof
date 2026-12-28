@@ -76,7 +76,7 @@ public sealed class MetadataCompanionRequiresTests
     public void SourceTargetIsRejected()
     {
         var compilation = TestCompilation.Create("CompanionSource", "public static class Local { public static int M(int n) => n; }");
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var target = compilation.GetTypeByMetadataName("Local")!.GetMembers("M").OfType<IMethodSymbol>().Single();
         var factory = new IrFactory();
         var result = new TotalContractBinder(compilation, factory).BindTotalCompanionRequires(
@@ -100,10 +100,10 @@ public sealed class MetadataCompanionRequiresTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(library);
+        CompilationAssert.NoErrors(library);
         using var image = new MemoryStream();
         var emitted = library.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var placeholder = TestCompilation.Create("CompanionConsumer", "public static class Placeholder {}");
         var compilation = placeholder
             .AddReferences(MetadataReference.CreateFromImage(ImmutableArray.Create(image.GetBuffer(), 0, checked((int)image.Length))))
@@ -114,7 +114,7 @@ public sealed class MetadataCompanionRequiresTests
                     path: "Consumer.cs"
                 )
             );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var target = compilation.GetTypeByMetadataName("Remote")!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
         Assert.That(target.DeclaringSyntaxReferences, Is.Empty);
         return (compilation, target);

@@ -120,7 +120,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("return ((string)null + (x == 0 ? \"\" : \"x\")).Length;", true)]
     public async Task CapturedAllocationSitesQualifyAndMatchCompiledRuntime(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source =
             "using SharpProof.Attributes; public static class C { public static int State; private static void Sink() {} "
@@ -167,8 +167,8 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("", "try { return 10 / x; } catch (System.DivideByZeroException) { return x; }")]
     public async Task MissingImplicitAllocationOrInitializationRowsAbstain(string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
 
         var preparation = Prepare(
             "using SharpProof.Attributes; public static class C { "
@@ -412,7 +412,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("wrong-length-type")]
     public void ArrayAllocationDecoderRejectsMalformedStorageAndDimensions(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { "
@@ -517,7 +517,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("expression")]
     public void ArrayInitializerDecoderRejectsMalformedConstants(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { "
@@ -575,7 +575,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("System.Action action = new System.Action(Generic<int>);")]
     public async Task CachedCapturingAndReceiverDependentDelegatesStayUnmodeled(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(
             "using SharpProof.Attributes; public class Receiver { public virtual void VirtualSink() {} } public static class C { "
@@ -735,7 +735,7 @@ internal sealed class NativeAllocationEffectTests
             var receiverType = assembly.GetType("Receiver")!;
             var method = assembly.GetType("C")!.GetMethod("Target")!;
             Assert.That(method.Invoke(null, [Activator.CreateInstance(receiverType), 7]), Is.EqualTo(7));
-            Assert.That(receiverType.GetField("State")!.GetValue(null), Is.EqualTo(0));
+            Assert.That(receiverType.GetField("State")!.GetValue(null), Is.Zero);
             if (!requireNonnull)
             {
                 var failure = Assert.Throws<System.Reflection.TargetInvocationException>(new Action(() => method.Invoke(null, [null, 7])));
@@ -807,7 +807,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("result")]
     public void ConditionalDelegateChoicesCannotReplaceParametersOrResult(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public class Receiver { public void Sink() {} } "
@@ -997,7 +997,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("scalar-type")]
     public void AllocationDecoderRejectsUnownedClaimsAndMalformedEvents(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { "
@@ -1131,7 +1131,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("unused-slot")]
     public void AllocationValueDecoderRejectsMalformedTargets(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { "
@@ -1284,7 +1284,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("foreign-site")]
     public void AllocationEventsRequireAnOwnedReferenceTypeAndSite(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var factory = new IrFactory();
         var foreign = new IrFactory();
@@ -1301,7 +1301,7 @@ internal sealed class NativeAllocationEffectTests
 
     private static long AllocatedBytes(string source, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("NativeAllocationRuntime", source).Emit(image).Success, Is.True);
         image.Position = 0;
@@ -1340,7 +1340,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("new object()")]
     public async Task AllocationValuesHaveFreshNonnullIdentitiesAndMatchRuntime(string value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
 
         var source =
             "using SharpProof.Attributes; public static class C { [EnforcePure, ZeroAllocations] "
@@ -1463,7 +1463,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("int[] values = new int[] { 1, -2 };")]
     public async Task SourceHelperAllocationSurvivesExpansionAndMatchesRuntime(string allocation)
     {
-        System.ArgumentNullException.ThrowIfNull(allocation);
+        ArgumentNullException.ThrowIfNull(allocation);
 
         var source =
             "using SharpProof.Attributes; public static class C { "
@@ -1492,7 +1492,7 @@ internal sealed class NativeAllocationEffectTests
     [TestCase("return Capture() == new int[0] ? 1 : 0;", false, 0)]
     public async Task ParamsArraysMatchCompiledAllocationsAndContents(string body, bool cachedEmpty, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var ensures = "Contract.Ensures(Contract.Result<int>() == " + expected + "); ";
         var source =
@@ -1547,7 +1547,7 @@ internal sealed class NativeAllocationEffectTests
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(
             CompilerTotalCallableArtifactTests.CreateArtifact(source),
             cancellationToken: TestContext.CurrentContext.CancellationToken

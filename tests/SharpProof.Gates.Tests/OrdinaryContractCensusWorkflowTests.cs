@@ -31,7 +31,7 @@ public sealed class OrdinaryContractCensusWorkflowTests
             includeExternalEffectsFixture: false
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(
             compilation,
@@ -85,8 +85,8 @@ public sealed class OrdinaryContractCensusWorkflowTests
     [TestCase("Contract.Old(value) > 0", "OldOutsideEnsures")]
     public void ActualRequiresIntrinsicPlacementReportsTheSameCensusAndCoverageDiagnostic(string expression, string expectedFailure)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedFailure);
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expectedFailure);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var compilation = AnalyzerGateHost.CreateCompilation(
             $$"""
@@ -105,7 +105,7 @@ public sealed class OrdinaryContractCensusWorkflowTests
             includeExternalEffectsFixture: false
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var census = CorpusGate.CensusContractCalls(compilation);
         var coverage = CorpusGate.MatchNativeContractCalls(

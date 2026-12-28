@@ -15,7 +15,7 @@ public sealed class PartialDefinitionMetadataWorkflowAuditTests
     [TestCase("strict", true)]
     public async Task HandwrittenPartialContractSurvivesGeneratedImplementation(string profile, bool generatedImplementation)
     {
-        System.ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(profile);
 
         var compilation = AnalyzerTestHost.CreateCompilation(
             """
@@ -56,7 +56,7 @@ public sealed class PartialDefinitionMetadataWorkflowAuditTests
             AnalyzerTestHost.EmitImage(compilation),
             assembly =>
             {
-                System.ArgumentNullException.ThrowIfNull(assembly);
+                ArgumentNullException.ThrowIfNull(assembly);
                 var method = assembly.GetType("Subject", throwOnError: true)!.GetMethod("Run", BindingFlags.Static | BindingFlags.Public)!;
                 var emittedAttribute = method.CustomAttributes.Single(item =>
                     item.AttributeType == typeof(SharpProof.Attributes.EffectContractAttribute)

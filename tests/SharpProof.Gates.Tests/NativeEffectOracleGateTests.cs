@@ -59,8 +59,8 @@ internal sealed class NativeEffectOracleGateTests
     [TestCase("int[] x", "return x.Length;")]
     public async Task SourceProbeRoundTripAndCompiledRuntimeConfirmConcreteWitnesses(string parameter, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameter);
 
         var document = await DocumentAsync("public static class C { public static int Target(" + parameter + ") { " + body + " } }");
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken);
@@ -183,7 +183,7 @@ internal sealed class NativeEffectOracleGateTests
 
     private static NativeEffectOracleRow Row(string id, WorkerClaimOutcome native)
     {
-        System.ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(id);
         return new(
             id,
             id,
@@ -198,7 +198,7 @@ internal sealed class NativeEffectOracleGateTests
 
     private static async Task<OpenSourceCorpusDocument> DocumentAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source);
         var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -247,8 +247,8 @@ internal sealed class NativeEffectOracleGateTests
         string allocationIlOracle = "NoReachableAllocationOpcode"
     )
     {
-        System.ArgumentNullException.ThrowIfNull(allocationIlOracle);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(allocationIlOracle);
+        ArgumentNullException.ThrowIfNull(body);
 
         var document = await DocumentAsync("public static class C { public static int Target(int x) { " + body + " } }");
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
@@ -330,10 +330,10 @@ internal sealed class NativeEffectOracleGateTests
         int checks
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(generic);
-        System.ArgumentNullException.ThrowIfNull(owner);
-        System.ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(generic);
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(requires);
 
         var document = await DocumentAsync(owner + " { public static int Target" + generic + "() { " + requires + " return 1; } }");
         var report = await NativeEffectOracleGate.ObserveAsync(
@@ -386,7 +386,7 @@ internal sealed class NativeEffectOracleGateTests
     [TestCase(nameof(FilteredHandlerAllocation), true)]
     public void IlOracleIncludesExceptionFilterHandlers(string name, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         var method = typeof(NativeEffectOracleGateTests).GetMethod(
             name,
@@ -413,7 +413,7 @@ internal sealed class NativeEffectOracleGateTests
     [TestCase("bool")]
     public async Task AllocationOracleInvokesExactScalarArgumentTypesWithoutHarnessAllocations(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var document = await DocumentAsync("public static class C { public static " + type + " Target(" + type + " x) { return x; } }");
         var report = await NativeEffectOracleGate.ObserveAsync(
@@ -507,7 +507,7 @@ internal sealed class NativeEffectOracleGateTests
     [TestCase("return ((x == 0 ? \"a\" : \"b\") + \"c\").Length;", WorkerClaimOutcome.Proven)]
     public async Task PurityOracleUsesProductionArtifactRoundTrip(string body, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var document = await DocumentAsync("public static class C { public static int Target(int x) { " + body + " } }");
         var report = await NativeEffectOracleGate.ObserveAsync(

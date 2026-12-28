@@ -8,7 +8,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task IncompatibleClosedGenericQueueFieldsCannotRefuteIdentity()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "Holder holder",
             "Contract.Requires(holder != null && holder.First != null && holder.Second != null); Contract.Ensures(Contract.Result<int>() == 1); return object.ReferenceEquals(holder.First, holder.Second) ? 0 : 1;",
             WorkerClaimOutcome.Unknown,
@@ -23,7 +23,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(family);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic." + family + "<int> first, System.Collections.Generic." + family + "<string> second",
             "Contract.Requires(first != null && second != null); Contract.Ensures(Contract.Result<int>() == 1); return object.ReferenceEquals(first, second) ? 0 : 1;",
             WorkerClaimOutcome.Proven

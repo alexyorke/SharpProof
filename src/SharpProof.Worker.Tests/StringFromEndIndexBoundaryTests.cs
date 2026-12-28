@@ -46,7 +46,7 @@ internal sealed class StringFromEndIndexBoundaryTests
     [TestCase("value != null && value.Length == 0", WorkerClaimOutcome.Refuted)]
     public async Task FromEndIndexRespectsStringLengthGuard(string precondition, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(precondition);
+        ArgumentNullException.ThrowIfNull(precondition);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { [DoesNotThrow] "

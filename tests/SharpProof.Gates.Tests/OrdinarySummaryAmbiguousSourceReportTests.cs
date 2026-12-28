@@ -26,7 +26,7 @@ public sealed class OrdinarySummaryAmbiguousSourceReportTests
         );
 
         Assert.That(compilation.SyntaxTrees.Count(tree => tree.FilePath == targetTree.FilePath), Is.EqualTo(2));
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.Effects).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
@@ -80,7 +80,7 @@ public sealed class OrdinarySummaryAmbiguousSourceReportTests
 
     private static async Task<CSharpCompilation> PrepareAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = await CSharpSyntaxTree.ParseText(source).GetRootAsync();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = declaration.GetLocation().GetLineSpan();
@@ -107,7 +107,7 @@ public sealed class OrdinarySummaryAmbiguousSourceReportTests
             TestContext.CurrentContext.CancellationToken,
             summary: true
         );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 }

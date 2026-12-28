@@ -31,7 +31,7 @@ public sealed class AdvisoryCapturedScalarBoundRegressionTests
     [TestCase("int saved = input; if (saved < 1) return Need(input); return 0;", Violation)]
     public async Task CapturedBoundPreservesDefinitePreconditionViolation(string body, string? message)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "

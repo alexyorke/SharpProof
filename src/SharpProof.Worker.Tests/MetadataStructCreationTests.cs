@@ -26,7 +26,7 @@ public sealed class MetadataStructCreationTests
     )]
     public async Task CreatingAFrameworkStructKeepsTheLocalsItDoesNotTouch(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -48,7 +48,7 @@ public sealed class MetadataStructCreationTests
     )]
     public async Task CreatingAFrameworkStructIsAnUnknownCall(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -57,7 +57,7 @@ public sealed class MetadataStructCreationTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -55,7 +55,7 @@ public sealed class CompilerCaptureFreshnessControlTests
     [TestCase("RunAnalyzersDuringBuild")]
     public async Task FreshBuildRequiresExecutedCollector(string disabledProperty)
     {
-        System.ArgumentNullException.ThrowIfNull(disabledProperty);
+        ArgumentNullException.ThrowIfNull(disabledProperty);
 
         using var consumer = await ConsumerProject.CreateAsync(PureSource);
         var build = await consumer.BuildWithAnalyzersAsync([(disabledProperty, "false")]);
@@ -108,7 +108,7 @@ public sealed class CompilerCaptureFreshnessControlTests
     [TestCase("RunAnalyzersDuringBuild")]
     public async Task ReenabledCollectorRecoversAfterRejectedChangedBuild(string disabledProperty)
     {
-        System.ArgumentNullException.ThrowIfNull(disabledProperty);
+        ArgumentNullException.ThrowIfNull(disabledProperty);
 
         using var consumer = await ConsumerProject.CreateAsync(PureSource);
         var first = await consumer.BuildWithAnalyzersAsync([]);
@@ -162,8 +162,8 @@ public sealed class CompilerCaptureFreshnessControlTests
     [TestCase("SharpProofCompilerManifestFile", "compiler-capture.request.completed")]
     public async Task PublicationCannotOverwriteCaptureSidecars(string property, string fileName)
     {
-        System.ArgumentNullException.ThrowIfNull(fileName);
-        System.ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(property);
 
         using var consumer = await ConsumerProject.CreateAsync(PureSource);
         var first = await consumer.BuildWithAnalyzersAsync([]);

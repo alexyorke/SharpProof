@@ -27,8 +27,8 @@ public sealed class OrdinarySummaryUnsupportedReportTests
     )]
     public async Task ActualUnsupportedWriteReportsAnUnperformedRuntimeGap(string member, string expectedRuntime)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedRuntime);
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(expectedRuntime);
+        ArgumentNullException.ThrowIfNull(member);
 
         var compilation = await PrepareAsync("public class SummaryUnsupported { " + member + " }");
         var evidence = await EvidenceAsync(compilation);
@@ -91,7 +91,7 @@ public sealed class OrdinarySummaryUnsupportedReportTests
 
     private static async Task<PassiveCallableCheckResult> EvidenceAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.Effects).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
@@ -163,7 +163,7 @@ public sealed class OrdinarySummaryUnsupportedReportTests
 
     private static async Task<CSharpCompilation> PrepareAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = await CSharpSyntaxTree.ParseText(source).GetRootAsync();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = declaration.GetLocation().GetLineSpan();
@@ -204,7 +204,7 @@ public sealed class OrdinarySummaryUnsupportedReportTests
             );
         }
         compilation = compilation.RemoveAllSyntaxTrees().AddSyntaxTrees(trees.ToImmutable());
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 }

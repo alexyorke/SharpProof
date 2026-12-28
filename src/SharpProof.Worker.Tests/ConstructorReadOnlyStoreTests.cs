@@ -49,7 +49,7 @@ public sealed class ConstructorReadOnlyStoreTests
     [TestCase("[EnforcePure] public static int M(int x) { return new Named(x).Id; }")]
     public async Task StoredValueIsReadBack(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -60,7 +60,7 @@ public sealed class ConstructorReadOnlyStoreTests
     [TestCase("public static long M(long x, long y) { Contract.Ensures(Contract.Result<long>() == x); return new Box(x, y).Ticks; }")]
     public async Task AWrongPostconditionIsNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -71,7 +71,7 @@ public sealed class ConstructorReadOnlyStoreTests
     [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s != null); return new Picked(s).Name; }")]
     public async Task ABranchingStoreLowers(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -86,7 +86,7 @@ public sealed class ConstructorReadOnlyStoreTests
     [TestCase("[DoesNotThrow] public static string M(string s) { return new Picked(s).Name; }")]
     public async Task ABranchingStoreProvesNothingFalse(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -97,7 +97,7 @@ public sealed class ConstructorReadOnlyStoreTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return new Initialized { Size = 2 }.Size; }")]
     public async Task AnInitAccessorStoreProvesNothingFalse(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -109,7 +109,7 @@ public sealed class ConstructorReadOnlyStoreTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

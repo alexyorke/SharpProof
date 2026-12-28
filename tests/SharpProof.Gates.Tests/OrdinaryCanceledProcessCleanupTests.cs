@@ -92,7 +92,7 @@ public sealed class OrdinaryCanceledProcessCleanupTests
 
     private static async Task<string> CreateBlockingExecutableAsync(string directory)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(directory);
         var executable = Path.Combine(directory, "blocking-git.sh");
         await File.WriteAllTextAsync(
             executable,

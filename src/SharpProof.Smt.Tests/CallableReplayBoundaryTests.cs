@@ -42,7 +42,7 @@ public sealed class CallableReplayBoundaryTests
             postconditionGuard: readInGuard ? heapRead : factory.Boolean(true),
             replayOptions: null
         );
-        var outcome = await Replay(
+        var outcome = await ReplayAsync(
             factory,
             [KeyValuePair.Create(owner, factory.CreateSequenceValue(type, [factory.CreateIntegerValue(3)]))],
             context,
@@ -72,9 +72,9 @@ public sealed class CallableReplayBoundaryTests
         var program = builder.Build();
         var bindings = ImmutableDictionary<IrVarId, IrVarId>.Empty.Add(body, entry);
 
-        var noProgram = await Replay(factory, [], Context(factory, null, false), []);
-        var missingEntry = await Replay(factory, [], Context(factory, program, false, parameterBindings: bindings), []);
-        var valid = await Replay(
+        var noProgram = await ReplayAsync(factory, [], Context(factory, null, false), []);
+        var missingEntry = await ReplayAsync(factory, [], Context(factory, program, false, parameterBindings: bindings), []);
+        var valid = await ReplayAsync(
             factory,
             [KeyValuePair.Create(entry, factory.CreateIntegerValue(1))],
             Context(factory, program, false, parameterBindings: bindings),
@@ -95,9 +95,9 @@ public sealed class CallableReplayBoundaryTests
         var block = builder.CreateBlock();
         builder.Return(block, factory.CreateOperation());
 
-        AssertReplayFailed(await Replay(factory, [], Context(factory, builder.Build(), true), []));
+        AssertReplayFailed(await ReplayAsync(factory, [], Context(factory, builder.Build(), true), []));
 
-        Assert.That(await Replay(factory, [], Context(factory, null, true), []), Is.TypeOf<RefutedOutcome>());
+        Assert.That(await ReplayAsync(factory, [], Context(factory, null, true), []), Is.TypeOf<RefutedOutcome>());
     }
 
     [Test]
@@ -117,9 +117,9 @@ public sealed class CallableReplayBoundaryTests
         );
         var localContext = Context(factory, null, true, preStateBindings: ImmutableDictionary<IrVarId, IrVarId?>.Empty.Add(old, entry));
 
-        AssertReplayFailed(await Replay(factory, model, foreignContext, [entry]));
+        AssertReplayFailed(await ReplayAsync(factory, model, foreignContext, [entry]));
 
-        Assert.That(await Replay(factory, model, localContext, [entry]), Is.TypeOf<RefutedOutcome>());
+        Assert.That(await ReplayAsync(factory, model, localContext, [entry]), Is.TypeOf<RefutedOutcome>());
     }
 
     [Test]
@@ -134,10 +134,10 @@ public sealed class CallableReplayBoundaryTests
         var valueBlock = withValue.CreateBlock();
         withValue.Return(valueBlock, factory.CreateOperation(), factory.Integer(1));
 
-        AssertReplayFailed(await Replay(factory, [], Context(factory, noValue.Build(), false, resultVariables: [result]), []));
+        AssertReplayFailed(await ReplayAsync(factory, [], Context(factory, noValue.Build(), false, resultVariables: [result]), []));
 
         Assert.That(
-            await Replay(factory, [], Context(factory, withValue.Build(), false, resultVariables: [result]), []),
+            await ReplayAsync(factory, [], Context(factory, withValue.Build(), false, resultVariables: [result]), []),
             Is.TypeOf<RefutedOutcome>()
         );
     }
@@ -157,9 +157,9 @@ public sealed class CallableReplayBoundaryTests
         );
         var model = ImmutableArray.Create(KeyValuePair.Create(divisor, factory.CreateIntegerValue(0)));
 
-        var falsePostcondition = await Replay(factory, model, Context(factory, null, true), [divisor]);
-        var truePostcondition = await Replay(factory, model, Context(factory, null, true, postcondition: factory.Boolean(true)), [divisor]);
-        var exceptionalPostcondition = await Replay(factory, model, Context(factory, null, true, postcondition: divisionByZero), [divisor]);
+        var falsePostcondition = await ReplayAsync(factory, model, Context(factory, null, true), [divisor]);
+        var truePostcondition = await ReplayAsync(factory, model, Context(factory, null, true, postcondition: factory.Boolean(true)), [divisor]);
+        var exceptionalPostcondition = await ReplayAsync(factory, model, Context(factory, null, true, postcondition: divisionByZero), [divisor]);
 
         Assert.That(falsePostcondition, Is.TypeOf<RefutedOutcome>());
         AssertReplayFailed(truePostcondition);
@@ -178,7 +178,7 @@ public sealed class CallableReplayBoundaryTests
         IrTerm? postcondition = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         return new CallableReplayContext(
             program,
             isTrivial,
@@ -194,7 +194,7 @@ public sealed class CallableReplayBoundaryTests
         );
     }
 
-    private static async Task<ProofOutcome> Replay(
+    private static async Task<ProofOutcome> ReplayAsync(
         IrFactory factory,
         ImmutableArray<KeyValuePair<IrVarId, IrValue>> assignments,
         CallableReplayContext context,
@@ -209,8 +209,8 @@ public sealed class CallableReplayBoundaryTests
         {
             throw new ArgumentNullException(nameof(assignments));
         }
-        System.ArgumentNullException.ThrowIfNull(context);
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(factory);
         var query = new VerificationQuery(
             factory,
             [],
@@ -226,7 +226,7 @@ public sealed class CallableReplayBoundaryTests
 
     private static void AssertReplayFailed(ProofOutcome outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(outcome);
         Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
         Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.CounterexampleReplayFailed));
     }
@@ -237,7 +237,7 @@ public sealed class CallableReplayBoundaryTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(BackendCheckResult.Satisfiable(_guarded_model));
         }

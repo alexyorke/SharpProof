@@ -39,7 +39,7 @@ public sealed class OrdinaryClrInvocationObservationTests
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+        CompilationAssert.EmitSucceeded(emission);
         image.Position = 0;
         var context = new AssemblyLoadContext("SharpProof.ActualClrInvocation." + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
@@ -48,7 +48,7 @@ public sealed class OrdinaryClrInvocationObservationTests
             var owner = assembly.GetType("InvocationSourceProbe", throwOnError: true)!;
             var method = owner.GetMethod("Target", BindingFlags.Public | BindingFlags.Static)!;
             var counter = owner.GetField("Counter", BindingFlags.Public | BindingFlags.Static)!;
-            Assert.That(counter.GetValue(null), Is.EqualTo(0));
+            Assert.That(counter.GetValue(null), Is.Zero);
             var observed = NativeExceptionWitnessOracle.ObserveInvocationException(method, [fail]);
             Assert.That(counter.GetValue(null), Is.EqualTo(1));
             if (fail)
@@ -102,7 +102,7 @@ public sealed class OrdinaryClrInvocationObservationTests
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+        CompilationAssert.EmitSucceeded(emission);
         image.Position = 0;
         var context = new AssemblyLoadContext("SharpProof.AsyncInvocation." + Guid.NewGuid().ToString("N"), isCollectible: true);
         try

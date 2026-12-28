@@ -26,10 +26,10 @@ public sealed class CompilerImplicitSliceSourceCoverageTests
                 "public class ExternalBase { public int Length => 3; public ExternalBase Slice(int start,int length) => this; }",
                 includeSharpProofReference: false
             );
-            TestCompilation.AssertNoErrors(dependency);
+            CompilationAssert.NoErrors(dependency);
             using var dependencyImage = new MemoryStream();
             var emittedDependency = dependency.Emit(dependencyImage);
-            Assert.That(emittedDependency.Success, Is.True, string.Join(Environment.NewLine, emittedDependency.Diagnostics));
+            CompilationAssert.EmitSucceeded(emittedDependency);
             Assert.That(dependencyImage.Length, Is.GreaterThan(0));
             var dependencyPath = Path.Combine(directory, "dependency.dll");
             await File.WriteAllBytesAsync(
@@ -48,10 +48,10 @@ public sealed class CompilerImplicitSliceSourceCoverageTests
                 TestMetadataReferences.WithSharpProof.Add(reference),
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
             );
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
             using var image = new MemoryStream();
             var emitted = compilation.Emit(image);
-            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+            CompilationAssert.EmitSucceeded(emitted);
             Assert.That(image.Length, Is.GreaterThan(0));
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);

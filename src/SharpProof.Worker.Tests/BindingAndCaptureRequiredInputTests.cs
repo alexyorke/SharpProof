@@ -20,7 +20,7 @@ public sealed class BindingAndCaptureRequiredInputTests
         var packs = CompilerSpecificationPackProvider.ResolveConfiguration(null);
 
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(() => CompilerReachableSourceCollector.Collect(compilation, targets, default, packs, default))
+            () => CompilerReachableSourceCollector.Collect(compilation, targets, default, packs, default)
         );
         Assert.That(error!.ParamName, Is.EqualTo("trees"));
     }
@@ -50,7 +50,7 @@ public sealed class BindingAndCaptureRequiredInputTests
     [Test]
     public void SuccessfulBindingRequiresItsBoundContracts()
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => ContractBindingResult.Success(null!)));
+        var error = Assert.Throws<ArgumentNullException>(() => ContractBindingResult.Success(null!));
 
         Assert.That(error!.ParamName, Is.EqualTo("contracts"));
     }
@@ -80,7 +80,7 @@ public sealed class BindingAndCaptureRequiredInputTests
         var partialTrees = trees.Take(trees.Count - 1).ToImmutableArray();
 
         var error = Assert.Throws<ArgumentException>(
-            (Action)(() => CompilerReachableSourceCollector.Collect(compilation, targets, partialTrees, packs, default))
+            () => CompilerReachableSourceCollector.Collect(compilation, targets, partialTrees, packs, default)
         );
 
         Assert.That(error!.ParamName, Is.EqualTo("trees"));
@@ -112,6 +112,6 @@ public sealed class BindingAndCaptureRequiredInputTests
 
         Assert.That(target.Method.MethodKind, Is.EqualTo(MethodKind.PropertyGet));
         Assert.That(target.VerifierSemanticModel, Is.Not.Null);
-        Assert.Throws<InvalidOperationException>((Action)(() => _ = target.VerifierDeclaration));
+        Assert.Throws<InvalidOperationException>(() => _ = target.VerifierDeclaration);
     }
 }

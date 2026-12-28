@@ -43,7 +43,7 @@ public sealed class LinuxHostContractTests
 
         var contract = new LinuxHostContract(linux, host, process, runtimeIdentifier: rid);
 
-        Assert.Throws<PlatformNotSupportedException>((Action)(() => contract.ValidateRequired()));
+        Assert.Throws<PlatformNotSupportedException>(() => contract.ValidateRequired());
     }
 
     [Test]
@@ -51,11 +51,11 @@ public sealed class LinuxHostContractTests
     {
         var missing = new LinuxHostContract(openToolchain: static () => null);
 
-        Assert.Throws<InvalidDataException>((Action)(() => missing.ValidateRequired()));
+        Assert.Throws<InvalidDataException>(() => missing.ValidateRequired());
 
         var malformed = new LinuxHostContract(openToolchain: static () => new MemoryStream(Encoding.UTF8.GetBytes("{")));
 
-        Assert.Catch<JsonException>((Action)(() => malformed.ValidateRequired()));
+        Assert.Catch<JsonException>(() => malformed.ValidateRequired());
     }
 
     [TestCase("libraryBytes", "0")]
@@ -73,7 +73,7 @@ public sealed class LinuxHostContractTests
         catalog["z3"]![property] = JsonNode.Parse(jsonValue);
         payload.Catalog = catalog.ToJsonString();
 
-        Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ValidateRequired()));
+        Assert.Throws<InvalidDataException>(() => payload.Contract.ValidateRequired());
     }
 
     [TestCase("")]
@@ -86,7 +86,7 @@ public sealed class LinuxHostContractTests
 
         var contract = new LinuxHostContract(assemblyLocation: location);
 
-        Assert.Throws<InvalidDataException>((Action)(() => contract.ResolveZ3LibraryRequired()));
+        Assert.Throws<InvalidDataException>(() => contract.ResolveZ3LibraryRequired());
     }
 
     [TestCase(Architecture.X64, false)]
@@ -108,7 +108,7 @@ public sealed class LinuxHostContractTests
         using var payload = await Payload.CreateAsync();
         File.Delete(managed ? payload.ManagedPath : payload.NativePath);
 
-        var error = Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ResolveZ3LibraryRequired()));
+        var error = Assert.Throws<InvalidDataException>(() => payload.Contract.ResolveZ3LibraryRequired());
         Assert.That(error!.Message, Does.Contain("payload is missing"));
     }
 
@@ -118,7 +118,7 @@ public sealed class LinuxHostContractTests
         using var payload = await Payload.CreateAsync();
         Directory.Delete(Path.GetDirectoryName(payload.NativePath)!, recursive: true);
 
-        Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ResolveZ3LibraryRequired()));
+        Assert.Throws<InvalidDataException>(() => payload.Contract.ResolveZ3LibraryRequired());
     }
 
     [TestCase(false, false)]
@@ -140,7 +140,7 @@ public sealed class LinuxHostContractTests
         }
         await File.WriteAllBytesAsync(path, bytes, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.LoadZ3LibraryRequired()));
+        var error = Assert.Throws<InvalidDataException>(() => payload.Contract.LoadZ3LibraryRequired());
         Assert.That(error!.Message, Does.Contain("pinned digest"));
     }
 
@@ -202,9 +202,9 @@ public sealed class LinuxHostContractTests
             Assert.That(ContainerContract.ValidateRequired().Platform, Is.EqualTo("linux-x64"));
             Assert.That(LinuxHostContract.Current.ValidateRequired().Platform, Is.EqualTo("linux-x64"));
             // The test host is not installed under a package tools/net10 closure.
-            Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.ResolveZ3LibraryRequired()));
-            Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.GetZ3LibrarySha256Required()));
-            Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.LoadZ3LibraryRequired()));
+            Assert.Throws<InvalidDataException>(() => ContainerContract.ResolveZ3LibraryRequired());
+            Assert.Throws<InvalidDataException>(() => ContainerContract.GetZ3LibrarySha256Required());
+            Assert.Throws<InvalidDataException>(() => ContainerContract.LoadZ3LibraryRequired());
         }
         finally
         {

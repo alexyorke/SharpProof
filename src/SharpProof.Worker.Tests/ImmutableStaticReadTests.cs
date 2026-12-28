@@ -48,7 +48,7 @@ public sealed class ImmutableStaticReadTests
     )]
     public async Task CachedResultKeepsInitializationAndReadEffectsSeparate(string members, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var result = await ResultAsync(members, CachedResult);
 
@@ -73,7 +73,7 @@ public sealed class ImmutableStaticReadTests
     )]
     public async Task MutableStorageAndReferenceAliasesKeepCacheReadsUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var wrapper = CachedResult.Replace("public bool CanContinue", member + " public bool CanContinue", StringComparison.Ordinal);
         var result = await ResultAsync("[EnforcePure] public static CachedResult<int> M() => CachedResult<int>.Empty;", wrapper);
@@ -85,7 +85,7 @@ public sealed class ImmutableStaticReadTests
     [TestCase("new int[1]", false)]
     public async Task ReadonlyFieldCacheRequiresAnImmutableConstructorArgument(string value, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
 
         const string type = "public sealed class Box<T> { private readonly T _value; public Box(T value) { _value = value; } }";
         var cached = proven ? "Box<int>" : "Box<int[]>";
@@ -176,7 +176,7 @@ public sealed class ImmutableStaticReadTests
     [TestCase("[DoesNotThrow] public static object M() { return Other.Zero; }")]
     public async Task ReadsOfImmutableStaticsAreProven(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var result = await ResultAsync(members);
 
@@ -221,7 +221,7 @@ public sealed class ImmutableStaticReadTests
     )]
     public async Task OtherStaticReadsStayUnknown(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var result = await ResultAsync(members);
 
@@ -230,8 +230,8 @@ public sealed class ImmutableStaticReadTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string members, string additionalTypes = "")
     {
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(additionalTypes);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(additionalTypes);
         using var project = await ShadowTestProject.CreateAsync(Types + additionalTypes + "\npublic static class C { " + members + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

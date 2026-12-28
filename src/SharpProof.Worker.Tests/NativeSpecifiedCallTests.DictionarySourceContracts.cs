@@ -55,13 +55,13 @@ internal sealed partial class NativeSpecifiedCallTests
             + postcondition
             + "); "
             + "var before = data[key]; data[key] = item; return before; } }";
-        await CheckDictionaryContractTarget(source, WorkerClaimOutcome.Proven);
+        await CheckDictionaryContractTargetAsync(source, WorkerClaimOutcome.Proven);
     }
 
     [Test]
     public async Task DictionaryCountContractSharesCallerStorageAfterSourceMutation()
     {
-        await CheckDictionaryContractTarget(
+        await CheckDictionaryContractTargetAsync(
             "using SharpProof.Attributes; public static class C { public static int Target() { "
                 + "Contract.Ensures(Contract.Result<int>() == 2); var data = new System.Collections.Generic.Dictionary<int, int>(); data.Add(1, 17); return Append(data); } "
                 + "static int Append(System.Collections.Generic.Dictionary<int, int> data) { Contract.Requires(data != null && data.Count == 1); "
@@ -84,13 +84,13 @@ internal sealed partial class NativeSpecifiedCallTests
             + (writerInsideHelper ? "change.Change(data);" : "")
             + " data[1] = 23; data[3] = 99; return data[1]; } "
             + "public abstract class Mutator { public abstract void Change(System.Collections.Generic.Dictionary<int, int> data); } }";
-        await CheckDictionaryContractTarget(source, WorkerClaimOutcome.Unknown);
+        await CheckDictionaryContractTargetAsync(source, WorkerClaimOutcome.Unknown);
     }
 
     [Test]
     public async Task DictionarySourceContractsDoNotInventCustomComparerSemantics()
     {
-        await CheckDictionaryContractTarget(
+        await CheckDictionaryContractTargetAsync(
             "using SharpProof.Attributes; public static class C { public static int Target(System.Collections.Generic.IEqualityComparer<int> comparer) { "
                 + "Contract.Ensures(Contract.Result<int>() == 23); var data = new System.Collections.Generic.Dictionary<int, int>(comparer); return ReadAndSet(data); } "
                 + "static int ReadAndSet(System.Collections.Generic.Dictionary<int, int> data) { Contract.Requires(data != null && data.Count == 0); "
@@ -99,7 +99,7 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
-    private static async Task CheckDictionaryContractTarget(string source, WorkerClaimOutcome expected)
+    private static async Task CheckDictionaryContractTargetAsync(string source, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(source);
         using var project = await WorkerTests.TestProject.CreateAsync(source);

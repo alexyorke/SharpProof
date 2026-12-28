@@ -12,7 +12,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(normalization);
 
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             "int",
             "return Compare<int>(null, left, right); static int Compare<T>(System.Collections.Generic.Comparer<T> comparer, T x, T y) { "
                 + normalization
@@ -28,7 +28,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(normalization);
 
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             "int",
             "return Compare<int>(System.Collections.Generic.Comparer<int>.Default, left, right); "
                 + "static int Compare<T>(System.Collections.Generic.Comparer<T> comparer, T x, T y) { "
@@ -41,7 +41,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task NormalizedDefaultComparerRejectsAnIncorrectContract()
     {
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             "int",
             "return Compare<int>(null, left, right); static int Compare<T>(System.Collections.Generic.Comparer<T> comparer, T x, T y) { "
                 + "comparer ??= System.Collections.Generic.Comparer<T>.Default; return comparer.Compare(x, y); }",
@@ -53,7 +53,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task AComparerThatRemainsNullRetainsItsNullReceiverFault()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<bool>()); try { Compare<int>(null, 1, 2); } catch (System.NullReferenceException) { return true; } return false; "
                 + "static int Compare<T>(System.Collections.Generic.Comparer<T> comparer, T x, T y) { return comparer.Compare(x, y); }",
@@ -68,7 +68,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(normalization);
 
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             "int",
             "return Compare<int>(System.Collections.Generic.Comparer<int>.Create((a, b) => 42), left, right); "
                 + "static int Compare<T>(System.Collections.Generic.Comparer<T> comparer, T x, T y) { "
@@ -87,7 +87,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(mutation);
 
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             "int",
             "return Compare(System.Collections.Generic.Comparer<int>.Default, left, right); "
                 + "static int Compare(System.Collections.Generic.Comparer<int> comparer, int x, int y) { "
@@ -100,7 +100,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task NullableComparerReceiverCheckFollowsArgumentSideEffects()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length > 0); Contract.Ensures(Contract.Result<int>() == 19); "
                 + "try { Compare(null, values); } catch (System.NullReferenceException) { return values[0]; } return 0; "
@@ -112,7 +112,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConditionalDefaultAssignmentRetainsConservativeGetterFaults()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool initialize",
             "Contract.Ensures(Contract.Result<bool>() == !initialize); "
                 + "try { Compare(null, initialize); } catch (System.NullReferenceException) { return true; } return false; "
@@ -125,7 +125,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConditionalDefaultAssignmentPreservesAnUninitializedNullReceiver()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool initialize",
             "Contract.Requires(!initialize); Contract.Ensures(Contract.Result<bool>()); "
                 + "try { Compare(null, initialize); } catch (System.NullReferenceException) { return true; } return false; "
@@ -145,7 +145,7 @@ internal sealed partial class NativeSpecifiedCallTests
         var expected = element is "char" or "sbyte" or "byte" or "short" or "ushort"
             ? "(int)left - (int)right"
             : "left < right ? -1 : left > right ? 1 : 0";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + " left, " + element + " right",
             "Contract.Ensures(Contract.Result<int>() == ("
                 + expected
@@ -166,7 +166,7 @@ internal sealed partial class NativeSpecifiedCallTests
 
         const string helper =
             "static int Compare<T>(System.Collections.Generic.Comparer<T> comparer, T x, T y) { comparer ??= System.Collections.Generic.Comparer<T>.Default; return comparer.Compare(x, y); }";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + " left, " + element + " right",
             "Contract.Ensures(Contract.Result<int>() == 42); return Compare<" + element + ">(null, left, right); " + (local ? helper : ""),
             WorkerClaimOutcome.Refuted,
@@ -178,7 +178,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task NullableComparerNormalizationPreservesProvenanceThroughNestedHelpers()
     {
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             "int",
             "return Compare<int>(null, left, right); "
                 + "static int Compare<T>(System.Collections.Generic.Comparer<T> comparer, T x, T y) { comparer ??= System.Collections.Generic.Comparer<T>.Default; return Next(comparer, x, y); } "
@@ -190,7 +190,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ComparerAliasBeforeParameterResetRetainsUnknownEntryDispatch()
     {
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             "int",
             "return Compare(System.Collections.Generic.Comparer<int>.Create((a, b) => 42), left, right); "
                 + "static int Compare(System.Collections.Generic.Comparer<int> value, int x, int y) { var before = value; value = System.Collections.Generic.Comparer<int>.Default; return before.Compare(x, y); }",
@@ -201,7 +201,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task InterfaceAliasBeforeParameterResetRetainsUnknownEntryRepresentation()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.IList<int> value",
             "Contract.Ensures(Contract.Result<int>() == 1); " + "var before = value; value = new int[] { 1 }; return before[0];",
             WorkerClaimOutcome.Unknown
@@ -211,7 +211,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task NullableComparerNormalizationModelsAnOmittedOptionalArgument()
     {
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             "int",
             "return Compare(left, right); static int Compare<T>(T x, T y, System.Collections.Generic.Comparer<T> comparer = null) { "
                 + "comparer ??= System.Collections.Generic.Comparer<T>.Default; return comparer.Compare(x, y); }",

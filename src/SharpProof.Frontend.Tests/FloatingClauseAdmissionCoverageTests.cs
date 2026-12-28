@@ -13,7 +13,7 @@ public sealed class FloatingClauseAdmissionCoverageTests
     [TestCase("int", true)]
     public async Task ActualParameterClauseKeepsFloatingClosureAndIntegerControl(string valueType, bool expectedExact)
     {
-        System.ArgumentNullException.ThrowIfNull(valueType);
+        ArgumentNullException.ThrowIfNull(valueType);
 
         using var subject = TypedProgramSubject.Create("bool Target(" + valueType + " left, " + valueType + " right) => left == right;");
         ImmutableArray<object> arguments =

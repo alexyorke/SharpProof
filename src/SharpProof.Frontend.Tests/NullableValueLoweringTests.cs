@@ -294,7 +294,7 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { Flag? d = x < 0 ? null : (Flag)x; return d.ToString().Length; } enum Flag : byte { A, B }")]
     public void FormattingAPresentValueIsAnUnknownCall(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         AssertAgrees(members, [-1]);
         using var subject = TypedProgramSubject.Create(members);
@@ -323,7 +323,7 @@ public sealed class NullableValueLoweringTests
     [TestCase("System.Guid? Target(System.Guid value) => new System.Guid?(value);")]
     public void OpaqueNullableConstructionDoesNotCallAConstructor(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -343,7 +343,7 @@ public sealed class NullableValueLoweringTests
     [TestCase("bool Target(Cell? c) => c is { Visible: true } value && value.Visible; public struct Cell { public bool Visible; }")]
     public void NullablePropertyPatternsBranchBeforeReadingMembers(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -363,7 +363,7 @@ public sealed class NullableValueLoweringTests
     )]
     public void LiftedMemberUpdatesReadOnceAndRecordTheReceiverWrite(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);

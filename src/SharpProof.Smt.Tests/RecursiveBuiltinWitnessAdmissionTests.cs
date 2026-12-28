@@ -24,7 +24,7 @@ public sealed class RecursiveBuiltinWitnessAdmissionTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var root = await tree.GetRootAsync().ConfigureAwait(false);
         var syntax = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();

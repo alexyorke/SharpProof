@@ -60,7 +60,7 @@ public sealed class AsyncLoweringTests
     [TestCase("async System.Threading.Tasks.Task Target(int x) { if (x == 0) { throw new System.InvalidOperationException(\"x\"); } }")]
     public void AdmittedAsyncRootsLowerExactly(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, Helpers, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -98,7 +98,7 @@ public sealed class AsyncLoweringTests
     )]
     public void AsyncDynamicResultsCarryObjectReferences(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -136,7 +136,7 @@ public sealed class AsyncLoweringTests
     )]
     public void DynamicResultDoesNotAdmitRuntimeBindingOrAnAwaitedCallee(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
 
@@ -157,7 +157,7 @@ public sealed class AsyncLoweringTests
     )]
     public void AsyncJaggedResultsCarryTheOuterReference(string member, bool awaitsUnknown)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(
             member,
@@ -197,7 +197,7 @@ public sealed class AsyncLoweringTests
     [TestCase("async System.Threading.Tasks.Task<byte[]> Target(System.Collections.Generic.List<byte[]> rows) => rows.ToArray()[0];")]
     public void JaggedResultsDoNotOpenNestedAccess(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
 
@@ -213,7 +213,7 @@ public sealed class AsyncLoweringTests
     )]
     public void DetachedCallsAndCompletedTasksLowerExactly(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, Helpers, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -240,7 +240,7 @@ public sealed class AsyncLoweringTests
     [TestCase("async void Target(System.Threading.Tasks.Task task) { await task; }")]
     public void AsyncVoidRootsRetainBuilderEffectsAtEntryAndEveryExit(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -336,8 +336,8 @@ public sealed class AsyncLoweringTests
     )]
     public void AsyncDisposalIsAnUnknownCallThatIsAwaited(string member, string called)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(called);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(called);
 
         using var subject = TypedProgramSubject.Create(member, Helpers, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -378,7 +378,7 @@ public sealed class AsyncLoweringTests
     [TestCase("async void Target(int x) { }", false, true)]
     public void UnadmittedAsyncShapesDoNotLowerExactly(string member, bool admitsAsync, bool opaqueCalls)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, Helpers, admitsAsync: admitsAsync);
 
@@ -400,7 +400,7 @@ public sealed class AsyncLoweringTests
     [TestCase("async System.Collections.Generic.IAsyncEnumerable<T> Target<T>(T x) { yield return x; }", false)]
     public void AnAsyncIteratorLowersAsOneAllocation(string member, bool admitsAsync)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, admitsAsync: admitsAsync);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: admitsAsync);
@@ -421,7 +421,7 @@ public sealed class AsyncLoweringTests
     )]
     public void OtherAsyncShapesAreNotAsyncIterators(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
 
@@ -434,7 +434,7 @@ public sealed class AsyncLoweringTests
     [TestCase("StepAfterAwait")]
     public async Task AsyncStructRootsOwnTheirReceiverCopy(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         using var subject = TypedProgramSubject.Create("int Target() => 0;", Helpers);
         var method = subject.Compilation.GetTypeByMetadataName("Counter")!.GetMembers(name).OfType<IMethodSymbol>().Single();
@@ -469,8 +469,8 @@ public sealed class AsyncLoweringTests
     )]
     public async Task AnAwaitedDynamicHandlerKeepsBothUnknownCalls(string body, bool opaque, bool exact, string additionalMember = "")
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(additionalMember);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(additionalMember);
 
         var source =
             """
@@ -524,8 +524,8 @@ public sealed class AsyncLoweringTests
     [TestCase("dynamic command = value; await Commands.Execute((string)command);", true, false)]
     public void AnAwaitedStaticCommandUsesDynamicObjectStorage(string body, bool opaque, bool exact, string additionalMember = "")
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(additionalMember);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(additionalMember);
 
         var source =
             """
@@ -559,7 +559,7 @@ public sealed class AsyncLoweringTests
     [TestCase("var c = new Counter(); c.N = x; return await c.Read();", 3)]
     public async Task AsyncCallsReadTheReceiverAfterArgumentsAndNeverWriteItBack(string body, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         using var subject = TypedProgramSubject.Create(
             "async System.Threading.Tasks.Task<int> Target(int x) { " + body + " }",
@@ -604,8 +604,8 @@ public sealed class AsyncLoweringTests
     [TestCase("Pooled", "OverrideTask")]
     public void AsyncMembersWithAnotherReceiverOrBuilderAreNotAdmitted(string type, string name)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(name);
 
         using var subject = TypedProgramSubject.Create("int Target() { return 0; }", Helpers);
         var method = subject.Compilation.GetTypeByMetadataName(type)!.GetMembers(name).OfType<IMethodSymbol>().Single();
@@ -618,7 +618,7 @@ public sealed class AsyncLoweringTests
     [TestCase("Read")]
     public async Task APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         var call = name == "Run" ? "Pooled.Run()" : "Pooled.Read(1)";
         using var subject = TypedProgramSubject.Create(

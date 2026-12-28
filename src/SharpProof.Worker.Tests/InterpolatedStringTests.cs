@@ -73,7 +73,7 @@ public sealed class InterpolatedStringTests
     )]
     public async Task AdmittedInterpolationsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -117,7 +117,7 @@ public sealed class InterpolatedStringTests
     [TestCase("[EnforcePure] public static string M(object o) { return $\"{(dynamic)o}\"; }")]
     public async Task UnmodeledFormattingStaysUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -159,7 +159,7 @@ public sealed class InterpolatedStringTests
     )]
     public async Task ValueHolesAreNotProvenAway(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -211,7 +211,7 @@ public sealed class InterpolatedStringTests
     )]
     public async Task AllocationsAndLaterFaultsAreNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -251,11 +251,11 @@ public sealed class InterpolatedStringTests
             var method = runtime.LoadFromStream(image).GetType("C")!.GetMethod("M")!;
             if (strings)
             {
-                Assert.Throws<InvalidOperationException>((Action)(() => method.CreateDelegate<Func<string, string>>()("x")));
+                Assert.Throws<InvalidOperationException>(() => method.CreateDelegate<Func<string, string>>()("x"));
             }
             else
             {
-                Assert.Throws<InvalidOperationException>((Action)(() => method.CreateDelegate<Func<int, string>>()(1)));
+                Assert.Throws<InvalidOperationException>(() => method.CreateDelegate<Func<int, string>>()(1));
             }
         }
         finally
@@ -297,8 +297,8 @@ public sealed class InterpolatedStringTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, string declarations = "")
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(declarations);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(declarations);
         using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n" + declarations);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

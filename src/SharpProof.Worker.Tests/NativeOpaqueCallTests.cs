@@ -33,7 +33,7 @@ internal sealed class NativeOpaqueCallTests
     [TestCase(true, true, "guard")]
     public async Task TrustedWriterCannotRefuteUsingStaleHeap(bool array, bool writer, string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         using var directory = new TempDirectory("sharpproof-trusted-writer");
         var external = TestCompilation.Create(
@@ -116,7 +116,7 @@ internal sealed class NativeOpaqueCallTests
             external.References.Append(MetadataReference.CreateFromFile(path)),
             external.Options
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -172,7 +172,7 @@ internal sealed class NativeOpaqueCallTests
     [TestCase("System.Environment.TickCount")]
     public async Task UnknownResultsDoNotBlockUnrelatedPostconditions(string call)
     {
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(call);
 
         var preparation = Prepare(
             "public static int Target(System.Version version, int value) { "
@@ -200,7 +200,7 @@ internal sealed class NativeOpaqueCallTests
     public async Task OpaqueCallsOnlyInvalidateSubsequentElementReads(string body, WorkerClaimOutcome expected)
     {
         // The callee may write any array. Reads before the call keep their captured values.
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(
             "public static int Target(int[] items) { "
@@ -257,7 +257,7 @@ internal sealed class NativeOpaqueCallTests
     [TestCase("Contract.Requires(version != null); return version.GetHashCode();", false)]
     public async Task ReachableOpaqueCallsBlockAllocationAndPurityProofs(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(
             "[ZeroAllocations, EnforcePure] public static int Target(System.Version version, int x) { " + body + " }"
@@ -299,7 +299,7 @@ internal sealed class NativeOpaqueCallTests
         // Only opaque calls read a struct, so mutation through `this` is
         // unobservable. Constructing one is an unknown call that builds an
         // unknown value, and nothing it holds is known.
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(
             "public static int Target(System.DateTime time, int value) { "
@@ -354,7 +354,7 @@ internal sealed class NativeOpaqueCallTests
 
     private static async Task<PassiveCallableCheckResult> ExceptionsAsync(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         var preparation = Prepare("[DoesNotThrow] public static int Target(System.Version version) { " + body + " }");
         return await NativeExceptionEffectVerifier.VerifyAsync(
             preparation,
@@ -365,14 +365,14 @@ internal sealed class NativeOpaqueCallTests
 
     private static async Task<WorkerClaimOutcome> PostconditionAsync(CompilerCallablePreparation preparation)
     {
-        System.ArgumentNullException.ThrowIfNull(preparation);
+        ArgumentNullException.ThrowIfNull(preparation);
         var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
         await TotalCallableVerifier.VerifyAsync(
             preparation,
             new WorkerBudgets(),
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check));
             },
             null,
@@ -384,7 +384,7 @@ internal sealed class NativeOpaqueCallTests
 
     private static CompilerCallablePreparation Prepare(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { " + method + " }"
         );

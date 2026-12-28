@@ -113,7 +113,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
         );
 
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
         var targetSyntax = root.DescendantNodes()
@@ -304,8 +304,8 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
 
     private static (long Bytes, int Result) Measure(Func<decimal, object, int> target, decimal value, object sentinel)
     {
-        System.ArgumentNullException.ThrowIfNull(sentinel);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(sentinel);
+        ArgumentNullException.ThrowIfNull(target);
         var result = 0;
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var repeat = 0; repeat < MeasuredIterations; repeat++)
@@ -320,7 +320,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
 
     private static void AssertNoInliningOnly(MethodInfo method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var flags = method.GetMethodImplementationFlags();
         Assert.That(flags & MethodImplAttributes.NoInlining, Is.EqualTo(MethodImplAttributes.NoInlining));
         Assert.That(flags & MethodImplAttributes.NoOptimization, Is.EqualTo((MethodImplAttributes)0));
@@ -328,7 +328,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
 
     private static IlObservation DescribeIl(MethodInfo method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var bytes = method.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
         var rows = ImmutableArray.CreateBuilder<IlInstruction>();
         var offset = 0;

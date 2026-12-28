@@ -92,9 +92,9 @@ public sealed class AnalyzerPipelineLongFuzzTests
 
     internal static async Task<CaseResult> RunCase(string source, string mode, Action<string> count)
     {
-        System.ArgumentNullException.ThrowIfNull(count);
-        System.ArgumentNullException.ThrowIfNull(mode);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(count);
+        ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(
             source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: []),
@@ -139,8 +139,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
                 new AnalyzerOptions([], new OptionsProvider(options)),
                 (exception, analyzer, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(exception);
-                    System.ArgumentNullException.ThrowIfNull(analyzer);
+                    ArgumentNullException.ThrowIfNull(exception);
+                    ArgumentNullException.ThrowIfNull(analyzer);
                     ImmutableInterlocked.Push(ref exceptions, analyzer.GetType().Name + ": " + exception);
                 },
                 concurrentAnalysis: false,
@@ -339,8 +339,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
             bool sampleWidely
         )
         {
-            System.ArgumentNullException.ThrowIfNull(mode);
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(mode);
+            ArgumentNullException.ThrowIfNull(source);
             var trackWrites = mode == ContractClaimProgramGenerator.EnforcePure;
             var runtimeSource = source;
             if (trackWrites)
@@ -607,8 +607,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
 
         private static IEnumerable<int> SourceStringLengths(SyntaxTree tree, SemanticModel model)
         {
-            System.ArgumentNullException.ThrowIfNull(model);
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(model);
+            ArgumentNullException.ThrowIfNull(tree);
             var maximumLength = s_strings
                 .Concat(s_boundaryInputs.Select(static input => input.Text))
                 .OfType<string>()
@@ -655,8 +655,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
 
         private static IEnumerable<int> SourceArrayLengths(SyntaxTree tree, SemanticModel model)
         {
-            System.ArgumentNullException.ThrowIfNull(model);
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(model);
+            ArgumentNullException.ThrowIfNull(tree);
             var maximumLength = s_arrays
                 .Concat(s_boundaryInputs.Select(static input => input.Array))
                 .OfType<int[]>()
@@ -697,7 +697,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
 
         private static bool IsArrayLength(ExpressionSyntax expression, SemanticModel model)
         {
-            System.ArgumentNullException.ThrowIfNull(model);
+            ArgumentNullException.ThrowIfNull(model);
             while (true)
             {
                 switch (expression)
@@ -728,9 +728,9 @@ public sealed class AnalyzerPipelineLongFuzzTests
 
         private static bool IsIntArrayLength(ExpressionSyntax receiver, ExpressionSyntax member, SemanticModel model)
         {
-            System.ArgumentNullException.ThrowIfNull(member);
-            System.ArgumentNullException.ThrowIfNull(model);
-            System.ArgumentNullException.ThrowIfNull(receiver);
+            ArgumentNullException.ThrowIfNull(member);
+            ArgumentNullException.ThrowIfNull(model);
+            ArgumentNullException.ThrowIfNull(receiver);
             return model.GetTypeInfo(receiver).Type is IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Int32 }
                 && model.GetSymbolInfo(member).Symbol
                     is IPropertySymbol { Name: "Length", ContainingType.SpecialType: SpecialType.System_Array };
@@ -738,8 +738,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
 
         private static bool IsZero(ExpressionSyntax expression, SemanticModel model)
         {
-            System.ArgumentNullException.ThrowIfNull(expression);
-            System.ArgumentNullException.ThrowIfNull(model);
+            ArgumentNullException.ThrowIfNull(expression);
+            ArgumentNullException.ThrowIfNull(model);
             return model.GetConstantValue(expression) is { HasValue: true, Value: int value } && value == 0;
         }
 
@@ -767,7 +767,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
             {
                 throw new ArgumentException("Array must be initialized.", nameof(stringLengths));
             }
-            System.ArgumentNullException.ThrowIfNull(type);
+            ArgumentNullException.ThrowIfNull(type);
             var target = type.GetMethod("Target", BindingFlags.Public | BindingFlags.Static)!;
             var pre = type.GetMethod("Pre", BindingFlags.Public | BindingFlags.Static)!;
             var post = type.GetMethod("Post", BindingFlags.Public | BindingFlags.Static)!;
@@ -998,8 +998,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
             int y
         )
         {
-            System.ArgumentNullException.ThrowIfNull(input);
-            System.ArgumentNullException.ThrowIfNull(measure);
+            ArgumentNullException.ThrowIfNull(input);
+            ArgumentNullException.ThrowIfNull(measure);
             if (args.IsDefault)
             {
                 throw new ArgumentNullException(nameof(args));
@@ -1034,8 +1034,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
 
         private static long Measure(MethodInfo target, int x, int y, int[]? a, string? s, Action reset)
         {
-            System.ArgumentNullException.ThrowIfNull(reset);
-            System.ArgumentNullException.ThrowIfNull(target);
+            ArgumentNullException.ThrowIfNull(reset);
+            ArgumentNullException.ThrowIfNull(target);
             var call = target.CreateDelegate<Func<int, int, int[]?, string?, int>>();
             reset();
             _ = call(x, y, a?.ToArray(), s);
@@ -1062,13 +1062,13 @@ public sealed class AnalyzerPipelineLongFuzzTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return _options;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return _options;
         }
     }

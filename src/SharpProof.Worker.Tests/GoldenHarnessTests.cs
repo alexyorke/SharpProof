@@ -10,7 +10,7 @@ public sealed class GoldenHarnessTests
     [TestCase("true")]
     public async Task NormalComparisonNeverWritesOriginalFiles(string updateFlag)
     {
-        System.ArgumentNullException.ThrowIfNull(updateFlag);
+        ArgumentNullException.ThrowIfNull(updateFlag);
 
         using var copy = await CreateRepositoryAsync();
         using var original = await CreateRepositoryAsync();
@@ -47,7 +47,7 @@ public sealed class GoldenHarnessTests
     [TestCase("expected")]
     public async Task OriginalFilesMustMatchTheTestedCopyBeforeUpdating(string changed)
     {
-        System.ArgumentNullException.ThrowIfNull(changed);
+        ArgumentNullException.ThrowIfNull(changed);
 
         using var copy = await CreateRepositoryAsync();
         using var original = await CreateRepositoryAsync();
@@ -112,7 +112,7 @@ public sealed class GoldenHarnessTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.Throws<InvalidDataException>((Action)(() => GoldenTest.Cases("worker", copy.FullName).ToImmutableArray()));
+        Assert.Throws<InvalidDataException>(() => GoldenTest.Cases("worker", copy.FullName).ToImmutableArray());
     }
 
     [Test]
@@ -146,13 +146,13 @@ public sealed class GoldenHarnessTests
 
     private static string Source(TempDirectory directory)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(directory);
         return Path.Combine(directory.FullName, "tests", "golden", "worker", "sample.cs");
     }
 
     private static string Expected(TempDirectory directory)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(directory);
         return Path.ChangeExtension(Source(directory), ".expected");
     }
 
@@ -163,7 +163,7 @@ public sealed class GoldenHarnessTests
 
         internal GoldenEnvironment(string update, string? root)
         {
-            System.ArgumentNullException.ThrowIfNull(update);
+            ArgumentNullException.ThrowIfNull(update);
             Environment.SetEnvironmentVariable("SHARPPROOF_UPDATE_GOLDEN", update);
             Environment.SetEnvironmentVariable("SHARPPROOF_GOLDEN_SOURCE_ROOT", root);
         }

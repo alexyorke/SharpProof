@@ -156,8 +156,8 @@ public sealed class CoreRequiredInputTests
 
     private static void AssertArgumentNull(string parameterName, Action action)
     {
-        System.ArgumentNullException.ThrowIfNull(action);
-        System.ArgumentNullException.ThrowIfNull(parameterName);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(parameterName);
         var exception = Assert.Throws<ArgumentNullException>(action);
         Assert.That(exception!.ParamName, Is.EqualTo(parameterName));
     }

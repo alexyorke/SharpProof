@@ -23,7 +23,7 @@ internal sealed class PassiveLoopCutterTests
     [TestCase("old-input")]
     public void HeapIndependentReceiverRetainsFixedCellCut(string shape)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var subject = new PassiveCallableVcTests.ScalarSubject();
         var factory = subject.Factory;
@@ -34,7 +34,7 @@ internal sealed class PassiveLoopCutterTests
             {
                 throw new System.ArgumentOutOfRangeException(nameof(type));
             }
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(name);
             return new(
                 factory.CreateVariable(name + ":entry", type),
                 factory.CreateVariable(name + ":current", type),
@@ -290,7 +290,7 @@ internal sealed class PassiveLoopCutterTests
         var builder = subject.Builder;
         PassiveParameterBinding Parameter(string name)
         {
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(name);
             return new(
                 factory.CreateVariable(name + ":entry", factory.ObjectType),
                 factory.CreateVariable(name + ":current", factory.ObjectType),
@@ -790,7 +790,7 @@ internal sealed class PassiveLoopCutterTests
     [TestCase("approximation-overwritten")]
     public async Task OriginalLoopHavocRetainsEntryIdentityAndApproximationReadRules(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var subject = new PassiveCallableVcTests.ScalarSubject();
         var factory = subject.Factory;

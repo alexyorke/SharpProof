@@ -152,7 +152,7 @@ internal sealed class IrTypedIntegerTests
     [TestCaseSource(nameof(BoxedIntegers))]
     public void UnboxingRetainsExactClrWidthSignAndHighBits(int width, bool isSigned, object boxed, ulong expected)
     {
-        System.ArgumentNullException.ThrowIfNull(boxed);
+        ArgumentNullException.ThrowIfNull(boxed);
 
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(width, isSigned);

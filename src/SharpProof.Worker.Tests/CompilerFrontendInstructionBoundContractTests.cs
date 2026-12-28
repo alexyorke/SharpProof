@@ -107,7 +107,7 @@ public sealed class CompilerFrontendInstructionBoundContractTests
             """;
         var compilation = Compile(source);
 
-        Assert.That(Invoke(compilation, "Subject", static type => type.GetMethod("Root")!.Invoke(null, null)), Is.EqualTo(0));
+        Assert.That(Invoke(compilation, "Subject", static type => type.GetMethod("Root")!.Invoke(null, null)), Is.Zero);
 
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").Single();
         var identity = SemanticClaimIdentity.CreateCallableId(method);
@@ -172,7 +172,7 @@ public sealed class CompilerFrontendInstructionBoundContractTests
 
     private static void CheckAbstraction(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source);
         AssertEmits(compilation);
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").Single();
@@ -189,11 +189,11 @@ public sealed class CompilerFrontendInstructionBoundContractTests
 
     private static void CheckAccessor(string source, bool getter)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source);
         Assert.That(Invoke(compilation, "C", static type =>
             {
-                System.ArgumentNullException.ThrowIfNull(type);
+                ArgumentNullException.ThrowIfNull(type);
                 var instance = Activator.CreateInstance(type);
                 var property = type.GetProperty("Value")!;
                 property.SetValue(instance, 12);
@@ -215,16 +215,16 @@ public sealed class CompilerFrontendInstructionBoundContractTests
 
     private static CSharpCompilation Compile(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact("InstructionBoundContract", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
     private static CompilerCallablePreparation Prepare(CSharpCompilation compilation, IMethodSymbol method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -245,14 +245,14 @@ public sealed class CompilerFrontendInstructionBoundContractTests
 
     private static long Count(IrProgram program)
     {
-        System.ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(program);
         return program.Blocks.Sum(static block => (long)block.Instructions.Length);
     }
 
     private static void Observe(string source, CompilerTotalCallablePreparation total, long count)
     {
-        System.ArgumentNullException.ThrowIfNull(total);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(total);
+        ArgumentNullException.ThrowIfNull(source);
         TestContext.WriteLine(
             JsonSerializer.Serialize(
                 new
@@ -271,20 +271,20 @@ public sealed class CompilerFrontendInstructionBoundContractTests
 
     private static void AssertEmits(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
     }
 
     private static object? Invoke(CSharpCompilation compilation, string typeName, Func<Type, object?> action)
     {
-        System.ArgumentNullException.ThrowIfNull(action);
-        System.ArgumentNullException.ThrowIfNull(typeName);
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("InstructionBoundContract", isCollectible: true);
         try

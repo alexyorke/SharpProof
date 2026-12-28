@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\tests\Shared\CompilationAssert.cs" />
     <Compile Include="..\..\tests\Shared\AllocationWitnessKinds.cs" />
     <Compile Include="..\..\tests\Shared\ContainerNativeLibrarySetup.cs" />
     <Compile Include="..\..\tests\Shared\ExtensionsValueTaskStub.cs" />

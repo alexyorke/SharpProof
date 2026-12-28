@@ -204,7 +204,7 @@ public sealed class EmissionBoundaryCompilerCollectorCoverageTests
     {
         var fixture = CreateFixture(true);
         var source = TestCompilation.Create(nameof(EmissionBoundaryCompilerCollectorCoverageTests), Source(true, 3));
-        TestCompilation.AssertNoErrors(source);
+        CompilationAssert.NoErrors(source);
         var method = source.GetTypeByMetadataName("Subject")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var sourcePlan = ResourceForkJoinPlan.TryCreate(method, source, TestContext.CurrentContext.CancellationToken);
 
@@ -233,8 +233,7 @@ public sealed class EmissionBoundaryCompilerCollectorCoverageTests
         await canceled.CancelAsync();
 
         Assert.Throws<OperationCanceledException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerTaskCarrierCollector.ReadSourceBodies(
                         [],
                         fixture.Activations,
@@ -243,11 +242,9 @@ public sealed class EmissionBoundaryCompilerCollectorCoverageTests
                         fixture.Framework,
                         canceled.Token
                     )
-            )
         );
         Assert.Throws<OperationCanceledException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerTaskCarrierCollector.ReadCallbackActivations(
                         fixture.Method,
                         fixture.Plan,
@@ -257,11 +254,9 @@ public sealed class EmissionBoundaryCompilerCollectorCoverageTests
                         "root",
                         canceled.Token
                     )
-            )
         );
         Assert.Throws<OperationCanceledException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerTaskCarrierCollector.ReadExceptionBoundary(
                         fixture.Assembly,
                         [],
@@ -272,11 +267,9 @@ public sealed class EmissionBoundaryCompilerCollectorCoverageTests
                         2,
                         canceled.Token
                     )
-            )
         );
         Assert.Throws<OperationCanceledException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerTaskCarrierCollector.CaptureEmittedCarriers(
                         fixture.Method,
                         fixture.Plan,
@@ -285,7 +278,6 @@ public sealed class EmissionBoundaryCompilerCollectorCoverageTests
                         "root",
                         canceled.Token
                     )
-            )
         );
     }
 
@@ -353,10 +345,10 @@ public sealed class EmissionBoundaryCompilerCollectorCoverageTests
     {
         ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create(nameof(EmissionBoundaryCompilerCollectorCoverageTests), source);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics));
+        CompilationAssert.EmitSucceeded(result);
         var image = stream.ToArray();
         var reference = MetadataReference.CreateFromImage(image);
         var inspection = CSharpCompilation.Create(

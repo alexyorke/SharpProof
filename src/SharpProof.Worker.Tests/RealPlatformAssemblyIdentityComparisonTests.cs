@@ -26,7 +26,7 @@ public sealed class RealPlatformAssemblyIdentityComparisonTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -42,7 +42,7 @@ public sealed class RealPlatformAssemblyIdentityComparisonTests
         using var emittedImage = new MemoryStream();
         var emission = compilation.Emit(emittedImage);
 
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+        CompilationAssert.EmitSucceeded(emission);
 
         var image = ImmutableArray.Create<byte>(emittedImage.GetBuffer().AsSpan(0, checked((int)emittedImage.Length)));
         using var pe = new PEReader(image);

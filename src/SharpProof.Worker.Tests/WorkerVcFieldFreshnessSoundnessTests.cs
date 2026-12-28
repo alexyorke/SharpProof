@@ -10,7 +10,7 @@ public sealed class WorkerVcFieldFreshnessSoundnessTests
     [TestCase("if (replace) box.Data = fresh;")]
     public async Task AFieldReplacedAfterAllocationCanAliasThatAllocation(string replacement)
     {
-        System.ArgumentNullException.ThrowIfNull(replacement);
+        ArgumentNullException.ThrowIfNull(replacement);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public sealed class Box { public int[] Data; } "

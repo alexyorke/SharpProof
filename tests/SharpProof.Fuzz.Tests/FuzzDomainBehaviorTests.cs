@@ -83,13 +83,11 @@ internal sealed class FuzzDomainBehaviorTests
         foreach (var incomplete in incompleteCases)
         {
             var exception = Assert.Throws<ArgumentException>(
-                (Action)(
-                    () =>
+                () =>
                         FrontendDifferentialOracle.CompareSemanticEdges(
                             [incomplete],
                             cancellationToken: TestContext.CurrentContext.CancellationToken
                         )
-                )
             );
             Assert.That(exception!.ParamName, Is.EqualTo("cases"));
             Assert.That(exception.Message, Does.Contain("incomplete"));

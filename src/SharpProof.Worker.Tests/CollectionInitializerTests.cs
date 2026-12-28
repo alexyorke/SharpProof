@@ -69,7 +69,7 @@ public sealed class CollectionInitializerTests
     [TestCase("private static readonly " + Generic + "List<object> Gates = new() { new object(), \"name\", 3, null };")]
     public async Task FreshCollectionsProvePurityButNotAllocation(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
         var capabilities = await VerifyAsync(
@@ -150,7 +150,7 @@ public sealed class CollectionInitializerTests
     [TestCase("[System.ThreadStatic] private static " + Generic + "List<int> items = new();")]
     public async Task OtherCollectionsLeavePurityUnknown(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
 
@@ -166,7 +166,7 @@ public sealed class CollectionInitializerTests
     [TestCase("public static void Target(int x) { Items.Add(x); }")]
     public async Task ReadsOfTheCollectionsAreNotProven(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var purity = await VerifyAsync(
             "private static readonly "
@@ -233,21 +233,21 @@ public sealed class CollectionInitializerTests
                 {
                     _ = new Dictionary<int, int> { { 1, 2 }, { 1, 3 } };
                 }),
-                Throws.ArgumentException
+                Throws.TypeOf<ArgumentException>()
             );
             Assert.That(
                 new Action(() =>
                 {
                     _ = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { { "a", 1 }, { "A", 2 } };
                 }),
-                Throws.ArgumentException
+                Throws.TypeOf<ArgumentException>()
             );
             Assert.That(
                 new Action(() =>
                 {
                     _ = new Dictionary<string, int> { { null!, 1 } };
                 }),
-                Throws.ArgumentNullException
+                Throws.TypeOf<ArgumentNullException>()
             );
             Assert.That(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["a"] = 1, ["A"] = 2 }["a"], Is.EqualTo(2));
             Assert.That(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Class", "class" }, Has.Count.EqualTo(1));
@@ -295,10 +295,10 @@ public sealed class CollectionInitializerTests
         string body = Body
     )
     {
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(verify);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(verify);
+        ArgumentNullException.ThrowIfNull(body);
         var source =
             "using SharpProof.Attributes; "
             + "public sealed class Key { public int Id { get; set; } public override bool Equals(object other) => true; public override int GetHashCode() => Id; } "
@@ -325,7 +325,7 @@ public sealed class CollectionInitializerTests
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(

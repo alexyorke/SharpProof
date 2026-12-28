@@ -57,7 +57,7 @@ public sealed class ApiSpecContentDigestTests
         );
         ApiSpecTable Create(SpecTermDeclaration completion)
         {
-            System.ArgumentNullException.ThrowIfNull(completion);
+            ArgumentNullException.ThrowIfNull(completion);
             return ApiSpecTable.Create([
                 new ApiSpecDeclaration(
                     target,

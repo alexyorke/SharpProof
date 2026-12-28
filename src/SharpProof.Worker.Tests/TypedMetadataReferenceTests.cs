@@ -29,9 +29,9 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("ulong", "InRange(-1, 9223372036854775807)", "9223372036854775807", true)]
     public async Task MetadataRequiresUseTypedEntryValuesWithoutSourceSyntax(string type, string attribute, string input, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ [return: Positive] public static int Target([{attribute}] {type} value) => 1; }}",
@@ -79,7 +79,7 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("string", true)]
     public async Task MetadataRequiresNotNullPreservesReferenceDomain(string type, bool nonnull)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ public static int Target([NonNull] {type} value) => 1; }}",
@@ -113,7 +113,7 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("[System.Runtime.InteropServices.In] int value", true, 0)]
     public async Task MetadataRequiresBindingIsTransactional(string parameters, bool success, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(parameters);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             $"using SharpProof.Attributes; public static class Library {{ public static int Target({parameters}) => 1; }}",
@@ -210,9 +210,9 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("string", "string", "string local = value; if (local != null) local = null; return local;")]
     public async Task ReferenceTransfersMatchCompiledIdentity(string type, string resultType, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(resultType);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(resultType);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             $"public static class Library {{ public static {resultType} Target({type} value) {{ {body} }} private static {type} Again({type} value) {{ return value; }} }}",
@@ -285,7 +285,7 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("Bgt_un")]
     public void ReferenceArithmeticAndOrderingRemainClosed(string opcode)
     {
-        System.ArgumentNullException.ThrowIfNull(opcode);
+        ArgumentNullException.ThrowIfNull(opcode);
 
         var result =
             opcode == "Conv_i4" ? "int"
@@ -310,9 +310,9 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("string", "bool", "return value == \"x\";")]
     public async Task ReferenceConversionsAndContentCallsRemainClosed(string parameter, string result, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(parameter);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(result);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             $"public static class Library {{ public static {result} Target({parameter} value) {{ {body} }} }}",
@@ -329,7 +329,7 @@ public sealed class TypedMetadataReferenceTests
     [TestCase("string", false)]
     public async Task NativeNullGoalsProveAndRefuteThroughOwnedMetadataReplay(string type, bool equal)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         var comparison = equal ? "==" : "!=";
@@ -489,7 +489,7 @@ public sealed class MetadataClosedAttributeEvidenceTests
     [TestCase("reversed-range", 0)]
     public async Task CapturesOwnedRowsFromAuthenticatedImage(string mode, int expectedCount)
     {
-        System.ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(mode);
 
         using var directory = new TempDirectory("sharpproof-evidence-prototype-");
         var bytes = CreateImage(mode);
@@ -501,7 +501,7 @@ public sealed class MetadataClosedAttributeEvidenceTests
             TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(path)),
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("MetadataTarget")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         if (mode == "duplicate")
         {
@@ -558,7 +558,7 @@ public sealed class MetadataClosedAttributeEvidenceTests
 
     internal static ImmutableArray<byte> CreateImage(string mode)
     {
-        System.ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(mode);
         var metadata = new MetadataBuilder();
         metadata.AddModule(0, metadata.GetOrAddString("MetadataTarget.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
         metadata.AddAssembly(
@@ -810,8 +810,8 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
         string source
     )
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(source);
         var library = TestCompilation.Create("EvidencePairingLibrary", source);
         using var image = new MemoryStream();
         var emitted = library.Emit(image);
@@ -825,7 +825,7 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
             TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(path)),
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         return (compilation, method, bytes);
     }
@@ -844,7 +844,7 @@ public sealed class MetadataClosedAttributeEvidenceIdentityTests
     [TestCase("empty-public-key", false)]
     public void AssemblyReferenceFlagsAndKeyLengthsAreCheckedBeforeCopy(string mode, bool accepted)
     {
-        System.ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(mode);
 
         var compilation = TestCompilation.Create("AssemblyIdentityProbe", "public static class Subject { }");
         var expected = compilation.GetTypeByMetadataName("SharpProof.Attributes.PositiveAttribute")!.ContainingAssembly.Identity;

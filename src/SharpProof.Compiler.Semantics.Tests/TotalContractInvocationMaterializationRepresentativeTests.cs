@@ -224,7 +224,7 @@ public sealed class TotalContractInvocationMaterializationRepresentativeTests
 
     private static void AssertTruth(IrFactory factory, TotalLoweringContext context, ImmutableArray<BoundTotalContractClause> clauses)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         Assert.That(
             clauses.Select(clause => clause.Kind),
             Is.EqualTo(ImmutableArray.Create(BoundContractKind.Requires, BoundContractKind.Assume, BoundContractKind.Ensures))
@@ -262,7 +262,7 @@ public sealed class TotalContractInvocationMaterializationRepresentativeTests
 
     private static ImmutableArray<ContractInvocationCandidate> Candidates(EffectiveContractSourceResolution resolution)
     {
-        System.ArgumentNullException.ThrowIfNull(resolution);
+        ArgumentNullException.ThrowIfNull(resolution);
         return
         [
             .. resolution
@@ -273,8 +273,8 @@ public sealed class TotalContractInvocationMaterializationRepresentativeTests
 
     private static IMethodSymbol Method(CSharpCompilation compilation, string typeName, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(typeName);
         ArgumentNullException.ThrowIfNull(compilation);
         var method = compilation.GetTypeByMetadataName(typeName)!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
         Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly), Is.True);
@@ -284,10 +284,10 @@ public sealed class TotalContractInvocationMaterializationRepresentativeTests
     private static CSharpCompilation Compile()
     {
         var compilation = TestCompilation.Create("TotalRawMaterializationRepresentatives", SourceText);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         return compilation;
     }
 }

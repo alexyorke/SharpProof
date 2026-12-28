@@ -16,12 +16,12 @@ public sealed class CompilerDiagnosticAdmissionTests
     [TestCase("[{\"isSource\":false,\"code\":null,\"message\":\"error\"}]")]
     public void MalformedDiagnosticArraysRejectAsJsonErrors(string diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
 
         var json = MalformedArtifact(diagnostics);
 
         Assert.Throws<JsonException>(
-            (Action)(() => CompilerManifestArtifactJson.Deserialize(json, cancellationToken: TestContext.CurrentContext.CancellationToken))
+            () => CompilerManifestArtifactJson.Deserialize(json, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
     }
 
@@ -30,7 +30,7 @@ public sealed class CompilerDiagnosticAdmissionTests
     [TestCase("[{\"isSource\":false,\"code\":null,\"message\":\"error\"}]")]
     public async Task MalformedDiagnosticArraysReturnManifestMismatch(string diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
 
         using var directory = new TempDirectory("SharpProof.DiagnosticAdmission-");
         var path = Path.Combine(directory.FullName, "manifest.json");
@@ -56,7 +56,7 @@ public sealed class CompilerDiagnosticAdmissionTests
 
     private static string MalformedArtifact(string diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("public static class Subject { }");
         var document = JsonNode.Parse(
             CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)

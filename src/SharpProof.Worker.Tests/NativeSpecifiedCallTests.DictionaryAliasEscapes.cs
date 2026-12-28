@@ -11,7 +11,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(declaration);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "Mutator change",
             "Contract.Requires(change != null); Contract.Ensures(Contract.Result<int>() == 23); "
                 + "var data = new System.Collections.Generic.Dictionary<int, int>(); "

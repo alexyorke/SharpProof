@@ -127,7 +127,7 @@ public sealed class SarifAndBaselineTests
         try
         {
             var refutedResponse = CreateResponse("C.cs", [("c-ref", WorkerClaimOutcome.Refuted, WorkerClaimReason.None, [])]);
-            Assert.Throws<InvalidOperationException>((Action)(() => BaselineRatchet.Create(refutedResponse)));
+            Assert.Throws<InvalidOperationException>(() => BaselineRatchet.Create(refutedResponse));
 
             var initial = CreateResponse(
                 "C.cs",
@@ -197,11 +197,11 @@ public sealed class SarifAndBaselineTests
             }
 
             // Invalid baseline JSON & missing files
-            Assert.Throws<InvalidDataException>((Action)(() => BaselineRatchet.Deserialize("null")));
+            Assert.Throws<InvalidDataException>(() => BaselineRatchet.Deserialize("null"));
             Assert.Throws<InvalidDataException>(
-                (Action)(() => BaselineRatchet.Deserialize("{\"schemaVersion\": 99, \"unknownClaims\": [], \"provenClaimIds\": []}"))
+                () => BaselineRatchet.Deserialize("{\"schemaVersion\": 99, \"unknownClaims\": [], \"provenClaimIds\": []}")
             );
-            Assert.Throws<InvalidDataException>((Action)(() => BaselineRatchet.Deserialize("{\"schemaVersion\": 1}")));
+            Assert.Throws<InvalidDataException>(() => BaselineRatchet.Deserialize("{\"schemaVersion\": 1}"));
             await Assert.ThatAsync(
                 async () => await BaselineRatchet.ReadAsync(Path.Combine(root, "missing.json"), ct),
                 Throws.TypeOf<FileNotFoundException>()

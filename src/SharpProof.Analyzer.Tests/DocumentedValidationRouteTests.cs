@@ -19,7 +19,7 @@ public sealed class DocumentedValidationRouteTests
             var groups = new System.Collections.Generic.Dictionary<string, object> { ["api"] = app.MapGroup("api") };
             if (groups.TryGetValue("api", out var g)) g.MapGet("/items/{id}", Handlers.Act);
             """;
-        await AssertSilent(registration, "get", "/items/{id}");
+        await AssertSilentAsync(registration, "get", "/items/{id}");
     }
 
     [Test]
@@ -31,29 +31,29 @@ public sealed class DocumentedValidationRouteTests
             if (TryGet(out g) || (g = app.MapGroup("fallback")) != null)
                 g.MapGet("/items/{id}", Handlers.Act);
             """;
-        await AssertSilent(registration, "get", "/fallback/items/{id}");
+        await AssertSilentAsync(registration, "get", "/fallback/items/{id}");
     }
 
     [Test]
     public async Task GroupAssignmentInAnIfConditionPrecedesItsBranches()
     {
-        await AssertSilent(
+        await AssertSilentAsync(
             "var g = app.MapGroup(\"old\"); if (app == null || (g = app.MapGroup(\"new\")) != null) g.MapGet(\"/items/{id}\", Handlers.Act);",
             "get",
             "/old/items/{id}"
         );
         const string registration =
             "var g = app.MapGroup(\"old\"); if ((g = app.MapGroup(\"new\")) != null) g.MapGet(\"/items/{id}\", Handlers.Act);";
-        await AssertSilent(registration, "get", "/old/items/{id}");
-        await AssertRoute(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
+        await AssertSilentAsync(registration, "get", "/old/items/{id}");
+        await AssertRouteAsync(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
     }
 
     [Test]
     public async Task RouteGroupCanBeAssignedAfterDeclaration()
     {
         const string registration = "object g; g = app.MapGroup(\"api\"); g.MapGet(\"/items/{id}\", Handlers.Act);";
-        await AssertSilent(registration, "get", "/items/{id}");
-        await AssertRoute(registration, "get", "/api/items/{id}", "GET /api/items/{id}");
+        await AssertSilentAsync(registration, "get", "/items/{id}");
+        await AssertRouteAsync(registration, "get", "/api/items/{id}", "GET /api/items/{id}");
     }
 
     [Test]
@@ -96,8 +96,8 @@ public sealed class DocumentedValidationRouteTests
     {
         const string registration =
             "var g = app.MapGroup(\"old\"); if (Environment.TickCount < 0) g = app.MapGroup(\"new\"); else g.MapGet(\"/items/{id}\", Handlers.Act);";
-        await AssertSilent(registration, "get", "/new/items/{id}");
-        await AssertRoute(registration, "get", "/old/items/{id}", "GET /old/items/{id}");
+        await AssertSilentAsync(registration, "get", "/new/items/{id}");
+        await AssertRouteAsync(registration, "get", "/old/items/{id}", "GET /old/items/{id}");
     }
 
     [Test]
@@ -105,8 +105,8 @@ public sealed class DocumentedValidationRouteTests
     {
         const string registration =
             "object g = app.MapGroup(\"old\"); { g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act); }";
-        await AssertSilent(registration, "get", "/old/items/{id}");
-        await AssertRoute(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
+        await AssertSilentAsync(registration, "get", "/old/items/{id}");
+        await AssertRouteAsync(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
     }
 
     [Test]
@@ -249,7 +249,7 @@ public sealed class DocumentedValidationRouteTests
                 }
                 """;
 
-        AnalyzerTestHost.AssertIds(await Analyze(source, "get", "/items/{id}"), []);
+        AnalyzerTestHost.AssertIds(await AnalyzeAsync(source, "get", "/items/{id}"), []);
     }
 
     [Test]
@@ -278,13 +278,13 @@ public sealed class DocumentedValidationRouteTests
     {
         ArgumentNullException.ThrowIfNull(pattern);
 
-        await AssertController("", "[Microsoft.AspNetCore.Mvc.HttpGet(\"" + pattern + "\")]", "get", "/items/{id}", "GET /Items/{id}");
+        await AssertControllerAsync("", "[Microsoft.AspNetCore.Mvc.HttpGet(\"" + pattern + "\")]", "get", "/items/{id}", "GET /Items/{id}");
     }
 
     [Test]
     public async Task DelegateFactoryIsNotTheRegisteredHandler()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Stubs
                 + "public static class Factory { public static Func<int,object> Make(int id) => x => x; }"
                 + Program("app.MapGet(\"/items/{id}\", Factory.Make(42));"),
@@ -301,7 +301,7 @@ public sealed class DocumentedValidationRouteTests
     {
         ArgumentNullException.ThrowIfNull(handler);
 
-        await AssertRoute("app.MapGet(\"/items/{id}\", " + handler + ");", "get", "/items/{id}", "GET /items/{id}");
+        await AssertRouteAsync("app.MapGet(\"/items/{id}\", " + handler + ");", "get", "/items/{id}", "GET /items/{id}");
     }
 
     [TestCase("(app.MapGroup(\"api\"))")]
@@ -310,16 +310,16 @@ public sealed class DocumentedValidationRouteTests
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        await AssertRoute(builder + ".MapGet(\"/items/{id}\", Handlers.Act);", "get", "/api/items/{id}", "GET /api/items/{id}");
+        await AssertRouteAsync(builder + ".MapGet(\"/items/{id}\", Handlers.Act);", "get", "/api/items/{id}", "GET /api/items/{id}");
     }
 
     [Test]
     public async Task ReassignedGroupDoesNotUseThePreviousRoute()
     {
         const string registration = "object g = app.MapGroup(\"old\"); g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act);";
-        await AssertSilent(registration, "get", "/old/items/{id}");
-        await AssertRoute(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
-        await AssertSilent(
+        await AssertSilentAsync(registration, "get", "/old/items/{id}");
+        await AssertRouteAsync(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
+        await AssertSilentAsync(
             "object g = app.MapGroup(\"old\"); if (app != null) g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act);",
             "get",
             "/old/items/{id}"
@@ -334,13 +334,13 @@ public sealed class DocumentedValidationRouteTests
     {
         ArgumentNullException.ThrowIfNull(segment);
 
-        await AssertRoute("app.MapGet(\"/items/" + segment + "\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
+        await AssertRouteAsync("app.MapGet(\"/items/" + segment + "\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
     }
 
     [Test]
     public async Task RouteBindingUsesTheWireName()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             ControllerStubs
                 + """
                 namespace Microsoft.AspNetCore.Mvc {
@@ -409,43 +409,43 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task MapPostWithAMethodGroupIsAnEntry()
     {
-        await AssertRoute("app.MapPost(\"/items/{id}\", Handlers.Act);", "post", "/items/{id}", "POST /items/{id}");
+        await AssertRouteAsync("app.MapPost(\"/items/{id}\", Handlers.Act);", "post", "/items/{id}", "POST /items/{id}");
     }
 
     [Test]
     public async Task MapGetBindsAHandlerBeforeTheNamedPattern()
     {
-        await AssertRoute("app.MapGet(handler: Handlers.Act, pattern: \"/items/{id}\");", "get", "/items/{id}", "GET /items/{id}");
+        await AssertRouteAsync("app.MapGet(handler: Handlers.Act, pattern: \"/items/{id}\");", "get", "/items/{id}", "GET /items/{id}");
     }
 
     [Test]
     public async Task MapPutWithAMethodGroupIsAnEntry()
     {
-        await AssertRoute("app.MapPut(\"/items/{id}\", Handlers.Act);", "put", "/items/{id}", "PUT /items/{id}");
+        await AssertRouteAsync("app.MapPut(\"/items/{id}\", Handlers.Act);", "put", "/items/{id}", "PUT /items/{id}");
     }
 
     [Test]
     public async Task MapDeleteWithAMethodGroupIsAnEntry()
     {
-        await AssertRoute("app.MapDelete(\"/items/{id}\", Handlers.Act);", "delete", "/items/{id}", "DELETE /items/{id}");
+        await AssertRouteAsync("app.MapDelete(\"/items/{id}\", Handlers.Act);", "delete", "/items/{id}", "DELETE /items/{id}");
     }
 
     [Test]
     public async Task MapPatchWithAMethodGroupIsAnEntry()
     {
-        await AssertRoute("app.MapPatch(\"/items/{id}\", Handlers.Act);", "patch", "/items/{id}", "PATCH /items/{id}");
+        await AssertRouteAsync("app.MapPatch(\"/items/{id}\", Handlers.Act);", "patch", "/items/{id}", "PATCH /items/{id}");
     }
 
     [Test]
     public async Task RouteConstraintsAreNotPartOfTheOpenApiPath()
     {
-        await AssertRoute("app.MapGet(\"/items/{id:int}\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
+        await AssertRouteAsync("app.MapGet(\"/items/{id:int}\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
     }
 
     [Test]
     public async Task MapPostBehindAMapGroupPrefixIsAnEntry()
     {
-        await AssertRoute(
+        await AssertRouteAsync(
             "object group = app.MapGroup(\"api\");\n            group.MapPost(\"/items/{id}\", Handlers.Act);",
             "post",
             "/api/items/{id}",
@@ -503,7 +503,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task ConditionalAccessRetainsTheGroupPrefix()
     {
-        await AssertRoute(
+        await AssertRouteAsync(
             "object group = app.MapGroup(\"api\"); group?.MapGet(\"/items/{id}\", Handlers.Act);",
             "get",
             "/api/items/{id}",
@@ -514,13 +514,13 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task StaticExtensionCallsBindTheBuilderAndPattern()
     {
-        await AssertRoute(
+        await AssertRouteAsync(
             "EndpointRouteBuilderExtensions.MapGet(app, \"/items/{id}\", Handlers.Act);",
             "get",
             "/items/{id}",
             "GET /items/{id}"
         );
-        await AssertRoute(
+        await AssertRouteAsync(
             "EndpointRouteBuilderExtensions.MapGet(EndpointRouteBuilderExtensions.MapGroup(app, \"api\"), \"/items/{id}\", Handlers.Act);",
             "get",
             "/api/items/{id}",
@@ -571,13 +571,13 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task ALambdaHandlerWithoutAGuardIsCheckedAgainstOpenApi()
     {
-        await AssertRoute("app.MapGet(\"/items/{id}\", (int id) => id);", "get", "/items/{id}", "GET /items/{id}");
+        await AssertRouteAsync("app.MapGet(\"/items/{id}\", (int id) => id);", "get", "/items/{id}", "GET /items/{id}");
     }
 
     [Test]
     public async Task ALambdaHandlersGuardIsComparedWithOpenApi()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Stubs
                 + Program(
                     "app.MapGet(\"/items/{id}\", (int id) => { if (id < 1 || id > 90) throw new ArgumentOutOfRangeException(nameof(id)); return id; });"
@@ -596,13 +596,13 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task ARouteBuiltAtRunTimeIsNotRecognized()
     {
-        await AssertSilent("string route = \"/items/{id}\";\n            app.MapGet(route, Handlers.Act);", "get", "/items/{id}");
+        await AssertSilentAsync("string route = \"/items/{id}\";\n            app.MapGet(route, Handlers.Act);", "get", "/items/{id}");
     }
 
     [Test]
     public async Task AGroupPrefixBuiltAtRunTimeIsNotRecognized()
     {
-        await AssertSilent(
+        await AssertSilentAsync(
             "string prefix = \"api\";\n            object group = app.MapGroup(prefix);\n            group.MapGet(\"/items/{id}\", Handlers.Act);",
             "get",
             "/api/items/{id}"
@@ -612,7 +612,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task EveryControllerAndActionTemplateIsCompared()
     {
-        await AssertController(
+        await AssertControllerAsync(
             "[Microsoft.AspNetCore.Mvc.Route(\"items/{id:int:min(1)}\"), Microsoft.AspNetCore.Mvc.Route(\"Items/{id:int:max(0)}\")]",
             "[Microsoft.AspNetCore.Mvc.HttpGet]",
             "get",
@@ -623,9 +623,9 @@ public sealed class DocumentedValidationRouteTests
             "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\"), Microsoft.AspNetCore.Mvc.Route(\"v2/[Controller]\")]";
         const string action =
             "[Microsoft.AspNetCore.Mvc.HttpGet, Microsoft.AspNetCore.Mvc.Route(\"[action]/{id}\"), Microsoft.AspNetCore.Mvc.Route(\"legacy/{id}\")]";
-        await AssertController(controller, action, "get", "/api/items/act/{id}", "GET /api/Items/Act/{id}");
-        await AssertController(controller, action, "get", "/v2/items/legacy/{id}", "GET /v2/Items/legacy/{id}");
-        await AssertController(
+        await AssertControllerAsync(controller, action, "get", "/api/items/act/{id}", "GET /api/Items/Act/{id}");
+        await AssertControllerAsync(controller, action, "get", "/v2/items/legacy/{id}", "GET /v2/Items/legacy/{id}");
+        await AssertControllerAsync(
             controller,
             "[Microsoft.AspNetCore.Mvc.HttpGet(\"[action]/{id}\"), Microsoft.AspNetCore.Mvc.ActionName(\"read\")]",
             "get",
@@ -637,7 +637,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task ControllerPostWithAClassRouteIsAnEntry()
     {
-        await AssertController(
+        await AssertControllerAsync(
             "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
             "[Microsoft.AspNetCore.Mvc.HttpPost(\"{id}\")]",
             "post",
@@ -649,7 +649,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task ControllerPutIsAnEntry()
     {
-        await AssertController(
+        await AssertControllerAsync(
             "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
             "[Microsoft.AspNetCore.Mvc.HttpPut(\"{id}\")]",
             "put",
@@ -661,7 +661,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task ControllerDeleteWithAnAbsoluteTemplateIsAnEntry()
     {
-        await AssertController(
+        await AssertControllerAsync(
             "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
             "[Microsoft.AspNetCore.Mvc.HttpDelete(\"~/legacy/items/{id}\")]",
             "delete",
@@ -673,7 +673,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task ControllerPatchIsAnEntry()
     {
-        await AssertController(
+        await AssertControllerAsync(
             "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
             "[Microsoft.AspNetCore.Mvc.HttpPatch(\"{id}\")]",
             "patch",
@@ -936,7 +936,7 @@ public sealed class DocumentedValidationRouteTests
     [TestCase(true, "FromQuery", false)]
     public async Task ControllerQueryModelPropertiesUseParameterSchemas(bool api, string binding, bool derived)
     {
-        System.ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(binding);
 
         var source =
             ControllerStubs
@@ -981,7 +981,7 @@ public sealed class DocumentedValidationRouteTests
     [TestCase("new", true, 50, 1)]
     public async Task QueryPropertyValidationUsesTheVisibleMember(string modifier, bool rangeOnBase, int maximum, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(modifier);
+        ArgumentNullException.ThrowIfNull(modifier);
 
         const string range = "[System.ComponentModel.DataAnnotations.Range(1, 50)]";
         var baseRange = rangeOnBase ? range : "";
@@ -1219,7 +1219,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task WebApiControllerWithARoutePrefixIsAnEntry()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             WebApiStubs
                 + """
 
@@ -1244,7 +1244,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task WebApiMethodRouteWithoutAVerbTemplateIsAnEntry()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             WebApiStubs
                 + """
 
@@ -1278,7 +1278,7 @@ public sealed class DocumentedValidationRouteTests
                 """
             + Program("app.MapGet(\"/items/{id}\", Handlers.Act);");
 
-        AnalyzerTestHost.AssertIds(await Analyze(source, "get", "/items/{id}"), [OpenApiRule]);
+        AnalyzerTestHost.AssertIds(await AnalyzeAsync(source, "get", "/items/{id}"), [OpenApiRule]);
     }
 
     [Test]
@@ -1286,13 +1286,13 @@ public sealed class DocumentedValidationRouteTests
     {
         var source = FunctionSource().Replace("\"get\", Route", "null, Route", StringComparison.Ordinal);
 
-        AnalyzerTestHost.AssertIds(await Analyze(source, "get", "/items/{id}"), []);
+        AnalyzerTestHost.AssertIds(await AnalyzeAsync(source, "get", "/items/{id}"), []);
     }
 
     [Test]
     public async Task AzureFunctionHttpTriggerIsAnEntry()
     {
-        var diagnostics = await Analyze(FunctionSource(), "get", "/items/{id}");
+        var diagnostics = await AnalyzeAsync(FunctionSource(), "get", "/items/{id}");
 
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /items/{id},");
@@ -1301,7 +1301,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task AzureFunctionRouteUnderTheDefaultApiPrefixIsAnEntry()
     {
-        var diagnostics = await Analyze(FunctionSource(), "get", "/api/items/{id}");
+        var diagnostics = await AnalyzeAsync(FunctionSource(), "get", "/api/items/{id}");
 
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id},");
@@ -1324,7 +1324,7 @@ public sealed class DocumentedValidationRouteTests
                     }
                 }
                 """;
-        var diagnostics = await Analyze(source, "get", "/items/{id}");
+        var diagnostics = await AnalyzeAsync(source, "get", "/items/{id}");
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -1375,7 +1375,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task AFluentCallOnAGroupKeepsItsPrefix()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Stubs
                 + FluentStubs
                 + Program(
@@ -1392,7 +1392,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task AGroupNestedInAGroupBuiltAtRunTimeIsNotRecognized()
     {
-        await AssertSilent(
+        await AssertSilentAsync(
             "string prefix = \"api\";\n            object group = app.MapGroup(prefix).MapGroup(\"v1\");\n            group.MapGet(\"/items/{id}\", Handlers.Act);",
             "get",
             "/api/v1/items/{id}"
@@ -1403,7 +1403,7 @@ public sealed class DocumentedValidationRouteTests
     public async Task AGroupChainBeyondTheDepthLimitIsNotRecognized()
     {
         var chain = string.Concat(Enumerable.Repeat(".WithTags(\"t\")", 20));
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Stubs
                 + FluentStubs
                 + Program("object group = app.MapGroup(\"api\")" + chain + ";\n            group.MapGet(\"/items/{id}\", Handlers.Act);"),
@@ -1417,13 +1417,13 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task ARegistrationThroughAConditionalAccessHasNoPrefix()
     {
-        await AssertRoute("app?.MapGet(\"/items/{id}\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
+        await AssertRouteAsync("app?.MapGet(\"/items/{id}\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
     }
 
     [Test]
     public async Task ARegistrationOnACallResultIsNotRecognized()
     {
-        await AssertSilent(
+        await AssertSilentAsync(
             "object Make() { return app; }\n            Make().MapGet(\"/items/{id}\", Handlers.Act);",
             "get",
             "/items/{id}"
@@ -1433,7 +1433,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task ARegistrationOnAParameterHasNoPrefix()
     {
-        await AssertRoute(
+        await AssertRouteAsync(
             "void Register(object builder) { builder.MapGet(\"/items/{id}\", Handlers.Act); }\n            Register(app);",
             "get",
             "/items/{id}",
@@ -1444,7 +1444,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task ARegistrationOnAParameterGroupHasTheGroupsPrefix()
     {
-        await AssertRoute(
+        await AssertRouteAsync(
             "object group = app.MapGroup(\"api\");\n            void Register(object builder) { builder.MapGet(\"/items/{id}\", Handlers.Act); }\n            Register(group);",
             "get",
             "/items/{id}",
@@ -1455,7 +1455,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task AGroupWithoutAPrefixIsNotRecognized()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             Stubs + FluentStubs + Program("object group = app.MapGroup();\n            group.MapGet(\"/items/{id}\", Handlers.Act);"),
             "get",
             "/items/{id}"
@@ -1481,26 +1481,26 @@ public sealed class DocumentedValidationRouteTests
                     }
                 }
                 """;
-        var diagnostics = await Analyze(source, "get", "/api/items/{id}");
+        var diagnostics = await AnalyzeAsync(source, "get", "/api/items/{id}");
 
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id},");
     }
 
-    private static async Task AssertRoute(string registration, string verb, string route, string expected)
+    private static async Task AssertRouteAsync(string registration, string verb, string route, string expected)
     {
-        var diagnostics = await Analyze(Stubs + Program(registration), verb, route);
+        var diagnostics = await AnalyzeAsync(Stubs + Program(registration), verb, route);
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of " + expected + ",");
     }
 
-    private static async Task AssertSilent(string registration, string verb, string route)
+    private static async Task AssertSilentAsync(string registration, string verb, string route)
     {
-        var diagnostics = await Analyze(Stubs + Program(registration), verb, route);
+        var diagnostics = await AnalyzeAsync(Stubs + Program(registration), verb, route);
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    private static async Task AssertController(string classAttribute, string methodAttribute, string verb, string route, string expected)
+    private static async Task AssertControllerAsync(string classAttribute, string methodAttribute, string verb, string route, string expected)
     {
         var source =
             ControllerStubs
@@ -1516,7 +1516,7 @@ public sealed class DocumentedValidationRouteTests
                     }
                 }
                 """;
-        var diagnostics = await Analyze(source, verb, route);
+        var diagnostics = await AnalyzeAsync(source, verb, route);
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of " + expected + ",");
     }
@@ -1536,7 +1536,7 @@ public sealed class DocumentedValidationRouteTests
 
     // The OpenAPI document declares the route's id parameter as 1 through 1000, while the
     // handler admits 1 through 90, so the route, when recognized, is reported.
-    private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string verb, string route)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string verb, string route)
     {
         var openApi = OpenApi(verb, route, 1000);
         return DocumentedValidationSidecar.AnalyzeAsync(

@@ -34,7 +34,7 @@ public sealed class AnonymousStaticLocalFunctionTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class C { static int field; " + member + " }"
         );

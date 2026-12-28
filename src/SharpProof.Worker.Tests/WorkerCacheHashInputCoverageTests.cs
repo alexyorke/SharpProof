@@ -10,7 +10,7 @@ internal sealed partial class WorkerTests
     [TestCase("gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg")]
     public async Task CacheReadRejectsAnInvalidHashAndPreservesTheRealCachedResult(string inputHash)
     {
-        System.ArgumentNullException.ThrowIfNull(inputHash);
+        ArgumentNullException.ThrowIfNull(inputHash);
 
         using var project = await TestProject.CreateAsync(RefutationSource);
         var request = await project.CreateRequestAsync(cacheEnabled: true);

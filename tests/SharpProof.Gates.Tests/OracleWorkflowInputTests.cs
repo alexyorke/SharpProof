@@ -28,7 +28,7 @@ public sealed class OracleWorkflowInputTests
     [TestCase("larger-than-universe", 0)]
     public async Task OracleRejectsInvalidSelectedMethodIdentities(string selection, int universeCount)
     {
-        System.ArgumentNullException.ThrowIfNull(selection);
+        ArgumentNullException.ThrowIfNull(selection);
 
         ImmutableArray<string> methods = selection switch
         {

@@ -22,8 +22,8 @@ public sealed class CorpusCallableWorkflowTests
     )]
     public async Task CorpusCaseRequiresExactlyOneOrdinaryPublicCallable(string source, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(source);
 
         var item = new CorpusCase(
             "ordinary-cardinality",

@@ -59,8 +59,8 @@ public sealed class CallPreconditionRefusalTests
     [TestCase("claim-depth", "")]
     public async Task AnUndecidedCallClaimIsUnknown(string limit, string callerContract)
     {
-        System.ArgumentNullException.ThrowIfNull(limit);
-        System.ArgumentNullException.ThrowIfNull(callerContract);
+        ArgumentNullException.ThrowIfNull(limit);
+        ArgumentNullException.ThrowIfNull(callerContract);
 
         var token = TestContext.CurrentContext.CancellationToken;
         var artifact = Artifact(callerContract, token);
@@ -108,7 +108,7 @@ public sealed class CallPreconditionRefusalTests
 
     private static CompilerManifestArtifact Artifact(string callerContract, CancellationToken token)
     {
-        System.ArgumentNullException.ThrowIfNull(callerContract);
+        ArgumentNullException.ThrowIfNull(callerContract);
         var compilation = CSharpCompilation.Create(
             "Refusals",
             [

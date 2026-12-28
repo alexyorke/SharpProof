@@ -81,7 +81,7 @@ public sealed class BulkFrontendIlNullOperandOrderTests
                 TestMetadataReferences.WithSharpProof.Add(imageReference),
                 TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
             );
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
             var library = compilation.GetTypeByMetadataName("Library")!;
             var metadataMethod = library.GetMembers("IsNull").OfType<IMethodSymbol>().Single();
             var metadataAssembly = compilation.GetAssemblyOrModuleSymbol(imageReference);
@@ -118,7 +118,7 @@ public sealed class BulkFrontendIlNullOperandOrderTests
             Assert.That(body.Instructions.Single(instruction => instruction.Code == "Ldarg").Operand, Is.Zero);
             bool PrepareSourceCallee(TotalLoweringContext frame)
             {
-                System.ArgumentNullException.ThrowIfNull(frame);
+                ArgumentNullException.ThrowIfNull(frame);
                 Assert.That(frame.Target.DeclaringSyntaxReferences, Has.Length.EqualTo(1));
                 var sourceDeclaration = frame.Target.DeclaringSyntaxReferences.Single().GetSyntax();
                 Assert.That(sourceDeclaration, Is.InstanceOf<MethodDeclarationSyntax>());

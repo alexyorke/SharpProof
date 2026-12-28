@@ -18,8 +18,8 @@ internal sealed class WorkerVcAllocationIdentityProbeTests
         WorkerClaimOutcome expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(first);
-        System.ArgumentNullException.ThrowIfNull(second);
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
 
         var body = "object first = " + first + "; object second = " + second + "; return first == second;";
         const string declaration = "public static class Subject { public static bool Target() { ";

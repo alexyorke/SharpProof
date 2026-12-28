@@ -40,12 +40,12 @@ public sealed class SourceCallImportBudgetSweepTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+        CompilationAssert.EmitSucceeded(emission);
 
         var load = new AssemblyLoadContext("SourceCallBudgetSweep", isCollectible: true);
         try

@@ -184,7 +184,7 @@ public sealed class FuzzTotalSourceCompletionControls
 
         FrontendTotalLoweringResult LowerActual(string name)
         {
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(name);
             var syntax = methods[name];
             var symbol = model.GetDeclaredSymbol(syntax);
             Assert.That(symbol, Is.Not.Null);

@@ -40,25 +40,25 @@ public sealed class FrontendRequiredInputTests
         var attributeType = ValidCompilation.GetTypeByMetadataName(ContractApiMetadata.EnforcePure)!;
 
         var tryCatchCompilationError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = CSharpOperationSemantics.TryCatchKinds(null!, exceptionType, out _))
+            () => _ = CSharpOperationSemantics.TryCatchKinds(null!, exceptionType, out _)
         );
         var thrownTypeCompilationError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = CSharpOperationSemantics.ThrownType(null!, creation))
+            () => _ = CSharpOperationSemantics.ThrownType(null!, creation)
         );
         var thrownTypeOperandError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = CSharpOperationSemantics.ThrownType(ValidCompilation, null!))
+            () => _ = CSharpOperationSemantics.ThrownType(ValidCompilation, null!)
         );
         var exceptionCreationError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = CSharpOperationSemantics.IsCoreExceptionCreation(null!))
+            () => _ = CSharpOperationSemantics.IsCoreExceptionCreation(null!)
         );
         var candidateNameError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = ContractApiMetadata.IsContractMethodCandidateName(null!))
+            () => _ = ContractApiMetadata.IsContractMethodCandidateName(null!)
         );
         var attributeError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = ContractApiMetadata.IsAttribute(null!, attributeType))
+            () => _ = ContractApiMetadata.IsAttribute(null!, attributeType)
         );
-        var sameSiteLeftError = Assert.Throws<ArgumentNullException>((Action)(() => _ = SyntaxSite.IsSame(null!, method)));
-        var sameSiteRightError = Assert.Throws<ArgumentNullException>((Action)(() => _ = SyntaxSite.IsSame(method, null!)));
+        var sameSiteLeftError = Assert.Throws<ArgumentNullException>(() => _ = SyntaxSite.IsSame(null!, method));
+        var sameSiteRightError = Assert.Throws<ArgumentNullException>(() => _ = SyntaxSite.IsSame(method, null!));
 
         Assert.That(tryCatchCompilationError!.ParamName, Is.EqualTo("compilation"));
         Assert.That(thrownTypeCompilationError!.ParamName, Is.EqualTo("compilation"));

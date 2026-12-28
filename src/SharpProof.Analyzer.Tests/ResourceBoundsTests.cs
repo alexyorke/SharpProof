@@ -17,7 +17,7 @@ public sealed partial class ResourceBoundsTests
             $"public static class C {{ public static void M({parameters}) {{ {body} }} }}",
             []
         );
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);

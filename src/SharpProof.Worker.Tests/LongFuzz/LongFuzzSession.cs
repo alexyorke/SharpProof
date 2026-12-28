@@ -58,7 +58,7 @@ internal sealed class LongFuzzSession
             throw new System.ArgumentException("Value must be initialized.", nameof(harnessCount));
         }
 
-        System.ArgumentNullException.ThrowIfNull(harness);
+        ArgumentNullException.ThrowIfNull(harness);
         Harness = harness;
         SeedStart = ReadInt(SeedStartVariable, 1);
         SeedEnd = ReadInt(SeedEndVariable, int.MaxValue);
@@ -110,19 +110,19 @@ internal sealed class LongFuzzSession
 
     internal void Count(string key)
     {
-        System.ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(key);
         Count(key, 1);
     }
 
     internal void Count(string key, int increment)
     {
-        System.ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(key);
         _counts[key] = _counts.GetValueOrDefault(key) + increment;
     }
 
     internal void RecordHit(LongFuzzHit hit)
     {
-        System.ArgumentNullException.ThrowIfNull(hit);
+        ArgumentNullException.ThrowIfNull(hit);
         _hitKinds[hit.Kind] = _hitKinds.GetValueOrDefault(hit.Kind) + 1;
         var stem = Harness + "-seed" + hit.Seed.ToString(CultureInfo.InvariantCulture) + "-" + hit.Kind;
         var header = new StringBuilder();
@@ -256,7 +256,7 @@ internal sealed class LongFuzzSession
     // every progress line is also appended to events.log for `tail -F`.
     internal void Progress(string line)
     {
-        System.ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(line);
         TestContext.Progress.WriteLine(line);
         lock (s_sync)
         {
@@ -266,7 +266,7 @@ internal sealed class LongFuzzSession
 
     private static string OneLine(string text)
     {
-        System.ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(text);
         var single = text.Replace("\r", "", StringComparison.Ordinal).Replace("\n", " | ", StringComparison.Ordinal);
         return single.Length > 600 ? single[..600] + "..." : single;
     }
@@ -274,7 +274,7 @@ internal sealed class LongFuzzSession
     // GitHub workflow command data must stay on one line.
     private static string Escape(string text)
     {
-        System.ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(text);
         return text.Replace("%", "%25", StringComparison.Ordinal)
             .Replace("\r", "%0D", StringComparison.Ordinal)
             .Replace("\n", "%0A", StringComparison.Ordinal);
@@ -293,14 +293,14 @@ internal sealed class LongFuzzSession
 
     private static int ReadInt(string name, int fallback)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
         var text = Environment.GetEnvironmentVariable(name);
         return string.IsNullOrWhiteSpace(text) ? fallback : int.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
     }
 
     private static double ReadDouble(string name, double fallback)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
         var text = Environment.GetEnvironmentVariable(name);
         return string.IsNullOrWhiteSpace(text) ? fallback : double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
     }

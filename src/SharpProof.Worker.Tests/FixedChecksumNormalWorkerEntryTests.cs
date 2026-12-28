@@ -615,7 +615,7 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             var parseOptions = (CSharpParseOptions)controlCompilation.SyntaxTrees.Single().Options;
             var compilationOptions = (CSharpCompilationOptions)controlCompilation.Options;
             var ownedCompilation = await project.CreateCompilationAsync(parseOptions, compilationOptions);
-            TestCompilation.AssertNoErrors(ownedCompilation);
+            CompilationAssert.NoErrors(ownedCompilation);
             using var image = new MemoryStream();
             var emitted = ownedCompilation.Emit(image);
             Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));

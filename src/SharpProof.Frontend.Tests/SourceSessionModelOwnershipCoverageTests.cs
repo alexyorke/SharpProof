@@ -32,7 +32,7 @@ public sealed class SourceSessionModelOwnershipCoverageTests
             compilation = compilation.AddReferences(dependency.ToMetadataReference());
         }
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = CompilationModelProvider.GetRootSemanticModel(compilation, tree);
         var targetSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -59,7 +59,7 @@ public sealed class SourceSessionModelOwnershipCoverageTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var runtime = new AssemblyLoadContext("OwnedSessionRoot", isCollectible: true);
         try

@@ -12,12 +12,12 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task ArrayBackedCollectionCountProvesLengthAndEffectClaims(string collection)
     {
         var expression = "((System.Collections.Generic." + collection + "<int>)values).Count";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null); Contract.Ensures(Contract.Result<int>() == values.Length); return " + expression + ";",
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int[] values",
             "Contract.Requires(values != null); return " + expression + ";",
@@ -39,7 +39,7 @@ internal sealed partial class NativeSpecifiedCallTests
             + "return ((System.Collections.Generic.IList<"
             + element
             + ">)values)[index];";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + "[] values, int index",
             body.Replace(
                 "return ",
@@ -49,7 +49,7 @@ internal sealed partial class NativeSpecifiedCallTests
             WorkerClaimOutcome.Proven,
             result
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             element + "[] values, int index",
             body,
@@ -70,13 +70,13 @@ internal sealed partial class NativeSpecifiedCallTests
         var store = "((System.Collections.Generic.IList<" + element + ">)values)[index] = replacement;";
         const string requires = "Contract.Requires(values != null && index >= 0 && index < values.Length); ";
         var parameters = element + "[] values, int index, " + element + " replacement";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             parameters,
             requires + "Contract.Ensures(Contract.Result<" + element + ">() == replacement); " + store + " return values[index];",
             WorkerClaimOutcome.Proven,
             element
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             parameters,
             requires + store + " return values[index];",
@@ -90,14 +90,14 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ArrayBackedListReadAndStoreKeepEvaluationOrder()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length > 0); "
                 + "Contract.Ensures(Contract.Result<int>() == unchecked(values[0] + 100)); "
                 + "int index = 0; return unchecked(((System.Collections.Generic.IList<int>)values)[index++] + index * 100);",
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length > 0); Contract.Ensures(Contract.Result<int>() == 101); "
                 + "int index = 0; ((System.Collections.Generic.IList<int>)values)[index++] = index; return values[0] * 100 + index;",
@@ -108,7 +108,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task InterfaceArrayStoresDoNotRetroactivelyChangeEarlierReads()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int[] alias, int replacement",
             "Contract.Requires(values != null && values.Length > 0 && alias == values); "
                 + "Contract.Ensures(Contract.Result<int>() == Contract.Old(values[0])); "
@@ -123,13 +123,13 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("((System.Collections.Generic.IList<int>)values)[int.MaxValue]")]
     public async Task ArrayBackedInterfaceNullAndBoundsFaultsAreNotErased(string expression)
     {
-        await CheckInterfaceArrayEffects("[DoesNotThrow]", "int[] values", "return " + expression + ";", false, null, null);
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow]", "int[] values", "return " + expression + ";", false, null, null);
     }
 
     [Test]
     public async Task ArrayBackedInterfaceRejectsAnIncorrectResultClaim()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null); Contract.Ensures(Contract.Result<int>() == -1); "
                 + "return ((System.Collections.Generic.ICollection<int>)values).Count;",
@@ -142,7 +142,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("string[]", "((System.Collections.Generic.IList<object>)values)[0] == null ? 0 : 1")]
     public async Task UnknownDispatchAndCovariantArraysRemainConservative(string type, string expression)
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow]",
             type + " values",
             "Contract.Requires(values != null); return " + expression + ";",
@@ -155,7 +155,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task InterfaceArrayStoreEvaluatesItsValueBeforeTheNullCheck()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values == null); Contract.Ensures(Contract.Result<int>() == 1); int evaluated = 0; "
                 + "try { ((System.Collections.Generic.IList<int>)values)[0] = ++evaluated; } "
@@ -167,7 +167,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task InterfaceArrayStoreUsesTheReceiverCapturedBeforeItsValue()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int[] other",
             "Contract.Requires(values != null && values.Length > 0 && other != null && other.Length > 0); "
                 + "Contract.Ensures(Contract.Result<int>() == other[0]); var original = values; "
@@ -179,7 +179,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task InterfaceArrayReadRemainsUnknownAcrossAnOpaqueMutation()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, System.Action<int[]> mutate",
             "Contract.Requires(values != null && values.Length > 0 && mutate != null); "
                 + "Contract.Ensures(Contract.Result<int>() == values[0]); int before = ((System.Collections.Generic.IList<int>)values)[0]; "
@@ -191,14 +191,14 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ArrayBackedInterfaceGettersWorkInContractClauses()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null); "
                 + "Contract.Ensures(Contract.Result<int>() == ((System.Collections.Generic.ICollection<int>)values).Count); "
                 + "return values.Length;",
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int index",
             "Contract.Requires(values != null && index >= 0 && index < values.Length); "
                 + "Contract.Ensures(Contract.Result<int>() == ((System.Collections.Generic.IList<int>)values)[index]); "
@@ -247,7 +247,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task KnownNonWritingCallsPreserveArrayContents()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, string text",
             "Contract.Requires(values != null && values.Length > 0); Contract.Ensures(Contract.Result<int>() == 0); "
                 + "int before = values[0]; _ = string.IsNullOrEmpty(text); return unchecked(values[0] - before);",
@@ -280,7 +280,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("System.ArgumentNullException", false)]
     public async Task InterfaceArrayBoundsRetainResourceCallbackExceptionUncertainty(string allowed, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(allowed);
+        ArgumentNullException.ThrowIfNull(allowed);
 
         foreach (
             var access in ImmutableArray.Create(
@@ -341,9 +341,9 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("System.Exception")]
     public async Task ExactArrayInterfaceBoundsDispatchToTheirRuntimeCatchHierarchy(string exception)
     {
-        System.ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(exception);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null); Contract.Ensures(Contract.Result<int>() == 37); try { return ((System.Collections.Generic.IList<int>)values)[-1]; } catch ("
                 + exception
@@ -355,7 +355,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task OpaqueMutationsPreserveEarlierScalarSnapshots()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, System.Action<int[]> mutate",
             "Contract.Requires(values != null && values.Length > 0 && mutate != null); "
                 + "Contract.Ensures(Contract.Result<int>() == Contract.Old(values[0])); int before = values[0]; "
@@ -367,7 +367,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task UntakenOpaqueMutationsPreserveArrayContents()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, System.Action<int[]> mutate, bool change",
             "Contract.Requires(values != null && values.Length > 0 && mutate != null && !change); "
                 + "Contract.Ensures(Contract.Result<int>() == Contract.Old(values[0])); "
@@ -379,7 +379,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ExplicitStoresRestoreCellsAfterOpaqueMutations()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, System.Action<int[]> mutate, int replacement",
             "Contract.Requires(values != null && values.Length > 0 && mutate != null); "
                 + "Contract.Ensures(Contract.Result<int>() == replacement); "
@@ -391,7 +391,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task BoundsCallbackFailuresCanReachDifferentCatchHandlers()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null); Contract.Ensures(Contract.Result<int>() == 37); "
                 + "try { return ((System.Collections.Generic.IList<int>)values)[-1]; } "
@@ -406,9 +406,9 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("mutate(cell); cell.Value = 17; return cell.Value;", true)]
     public async Task OpaqueFieldMutationsRespectProgramOrderAndBranchReach(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "Cell cell, System.Action<Cell> mutate, bool change",
             "Contract.Requires(cell != null && cell.Value == 17 && mutate != null && !change); "
                 + "Contract.Ensures(Contract.Result<int>() == 17); "
@@ -428,14 +428,14 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("int", "", "--", "-1")]
     public async Task InterfaceArrayIncrementsPreserveExpressionAndStoredValues(string type, string prefix, string postfix, string delta)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
-        System.ArgumentNullException.ThrowIfNull(prefix);
-        System.ArgumentNullException.ThrowIfNull(postfix);
-        System.ArgumentNullException.ThrowIfNull(delta);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(prefix);
+        ArgumentNullException.ThrowIfNull(postfix);
+        ArgumentNullException.ThrowIfNull(delta);
 
         const string previous = "Contract.Old(values[0])";
         var updated = "unchecked((" + type + ")(" + previous + " + (" + delta + ")))";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             type + "[] values",
             "Contract.Requires(values != null && values.Length > 0); "
                 + "Contract.Ensures(Contract.Result<"
@@ -469,13 +469,13 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(">>>=", ">>>")]
     public async Task InterfaceArrayCompoundOperatorsProveTheirStoredResult(string assignment, string binary)
     {
-        System.ArgumentNullException.ThrowIfNull(assignment);
-        System.ArgumentNullException.ThrowIfNull(binary);
+        ArgumentNullException.ThrowIfNull(assignment);
+        ArgumentNullException.ThrowIfNull(binary);
 
         var divisionGuard = assignment is "/=" or "%="
             ? "Contract.Requires(replacement != 0 && !(values[0] == int.MinValue && replacement == -1)); "
             : "";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int replacement",
             "Contract.Requires(values != null && values.Length > 0); "
                 + divisionGuard
@@ -492,21 +492,21 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task InterfaceArrayCompoundReadPrecedesRhsMutationAndRebinding()
     {
         const string requires = "Contract.Requires(values != null && values.Length > 1); ";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int replacement",
             requires
                 + "Contract.Ensures(Contract.Result<int>() == unchecked(Contract.Old(values[0]) + replacement)); "
                 + "((System.Collections.Generic.IList<int>)values)[0] += (values[0] = replacement); return values[0];",
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             requires
                 + "Contract.Ensures(Contract.Result<int>() == unchecked(Contract.Old(values[0]) + 1)); "
                 + "int index = 0; ((System.Collections.Generic.IList<int>)values)[index] += (index = 1); return values[0];",
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int[] other",
             requires
                 + "Contract.Requires(other != null && other.Length > 0); "
@@ -514,7 +514,7 @@ internal sealed partial class NativeSpecifiedCallTests
                 + "var original = values; ((System.Collections.Generic.IList<int>)values)[0] += (values = other)[0]; return original[0];",
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             requires
                 + "Contract.Ensures(Contract.Result<int>() == 1); int index = 0; "
@@ -527,11 +527,11 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("Contract.Requires(values != null);", "System.Exception", "-1")]
     public async Task InterfaceArrayCompoundGetterFaultPrecedesRhsEvaluation(string requires, string exception, string index)
     {
-        System.ArgumentNullException.ThrowIfNull(requires);
-        System.ArgumentNullException.ThrowIfNull(exception);
-        System.ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(index);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             requires
                 + "Contract.Ensures(Contract.Result<int>() == 0); int evaluated = 0; "
@@ -554,12 +554,12 @@ internal sealed partial class NativeSpecifiedCallTests
         string divisor
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(exception);
-        System.ArgumentNullException.ThrowIfNull(initial);
-        System.ArgumentNullException.ThrowIfNull(divisor);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(initial);
+        ArgumentNullException.ThrowIfNull(divisor);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int divisor",
             "Contract.Requires(values != null && values.Length > 0 && values[0] == "
                 + initial
@@ -580,7 +580,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task InterfaceArrayCompoundEffectsAndWrongClaimsRetainControls()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int[] values",
             "Contract.Requires(values != null && values.Length > 0); return unchecked(((System.Collections.Generic.IList<int>)values)[0]++);",
@@ -588,13 +588,13 @@ internal sealed partial class NativeSpecifiedCallTests
             true,
             false
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length > 0 && values[0] == 17); Contract.Ensures(Contract.Result<int>() == 19); "
                 + "return ++((System.Collections.Generic.IList<int>)values)[0];",
             WorkerClaimOutcome.Refuted
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.IList<int> values",
             "Contract.Requires(values != null); Contract.Ensures(Contract.Result<int>() == 18); return ++values[0];",
             WorkerClaimOutcome.Unknown
@@ -642,10 +642,10 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("^=", "^")]
     public async Task InterfaceArrayBooleanCompoundOperatorsPreserveTheirStoredResult(string assignment, string binary)
     {
-        System.ArgumentNullException.ThrowIfNull(assignment);
-        System.ArgumentNullException.ThrowIfNull(binary);
+        ArgumentNullException.ThrowIfNull(assignment);
+        ArgumentNullException.ThrowIfNull(binary);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool[] values, bool replacement",
             "Contract.Requires(values != null && values.Length > 0); "
                 + "Contract.Ensures(Contract.Result<bool>() == (Contract.Old(values[0]) "
@@ -662,13 +662,13 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task CheckedCompoundOverflowRetainsRhsEffectsWithoutPerformingTheSetter()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length > 0 && values[0] == int.MaxValue); Contract.Ensures(Contract.Result<int>() == 1); "
                 + "try { checked { ((System.Collections.Generic.IList<int>)values)[0] += (values[0] = 1); } } catch (System.OverflowException) { return values[0]; } return values[0];",
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "byte[] values, byte replacement",
             "Contract.Requires(values != null && values.Length > 0 && values[0] == byte.MaxValue && replacement == 1); Contract.Ensures(Contract.Result<int>() == byte.MaxValue); "
                 + "try { checked { ((System.Collections.Generic.IList<byte>)values)[0] += replacement; } } catch (System.OverflowException) { return values[0]; } return values[0];",
@@ -676,7 +676,7 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
-    private static async Task CheckInterfaceArrayContract(
+    private static async Task CheckInterfaceArrayContractAsync(
         string parameters,
         string body,
         WorkerClaimOutcome expected,
@@ -684,10 +684,10 @@ internal sealed partial class NativeSpecifiedCallTests
         string members = ""
     )
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(members);
         using var project = await WorkerTests.TestProject.CreateAsync(
             "using SharpProof.Attributes; public static class C { public static "
                 + result
@@ -707,7 +707,7 @@ internal sealed partial class NativeSpecifiedCallTests
         Assert.That(response.DeclaredClaims().Single().Outcome, Is.EqualTo(expected), response.DeclaredClaims().Single().Reason.ToString());
     }
 
-    private static async Task CheckInterfaceArrayEffects(
+    private static async Task CheckInterfaceArrayEffectsAsync(
         string attributes,
         string parameters,
         string body,
@@ -717,10 +717,10 @@ internal sealed partial class NativeSpecifiedCallTests
         string result = "int"
     )
     {
-        System.ArgumentNullException.ThrowIfNull(attributes);
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(attributes);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(result);
         var preparation = Prepare(attributes + " public static " + result + " Target(" + parameters + ") { " + body + " }");
         if (noThrow.HasValue)
         {

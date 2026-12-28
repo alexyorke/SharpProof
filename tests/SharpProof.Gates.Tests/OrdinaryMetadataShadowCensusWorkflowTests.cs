@@ -35,7 +35,7 @@ public sealed class OrdinaryMetadataShadowCensusWorkflowTests
         using (var image = File.Create(libraryPath))
         {
             var emitted = library.Emit(image);
-            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+            CompilationAssert.EmitSucceeded(emitted);
         }
         var compilation = AnalyzerGateHost
             .CreateCompilation(
@@ -49,7 +49,7 @@ public sealed class OrdinaryMetadataShadowCensusWorkflowTests
             )
             .AddReferences(MetadataReference.CreateFromFile(libraryPath));
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var method = compilation.GetTypeByMetadataName("MetadataHelper")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
 

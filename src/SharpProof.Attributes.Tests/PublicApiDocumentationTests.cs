@@ -124,13 +124,13 @@ internal sealed class PublicApiDocumentationTests
 
     private static string GetTypeName(Type type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
         return (type.FullName ?? type.Name).Replace('+', '.');
     }
 
     private static string GetParameterTypeName(Type type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
         // A documentation ID writes a ref or out parameter's type with a
         // trailing @.
         if (type.IsByRef)
@@ -144,16 +144,16 @@ internal sealed class PublicApiDocumentationTests
 
     private static ImmutableArray<ParameterInfo> GetParameters(MemberInfo member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         return member is MethodBase method ? method.GetParameters().ToImmutableArray() : [];
     }
 
     private static void AssertNamedElement(XElement member, string elementName, string name, string id)
     {
-        System.ArgumentNullException.ThrowIfNull(elementName);
-        System.ArgumentNullException.ThrowIfNull(id);
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(elementName);
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(name);
         Assert.That(
             member
                 .Elements(elementName)

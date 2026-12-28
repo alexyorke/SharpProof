@@ -31,7 +31,7 @@ public sealed class VisualBasicProgramTerminationApiTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
 

@@ -11,7 +11,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         const string helper = "static T Identity<T>(T value) => value;";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + " value",
             "Contract.Ensures(Contract.Result<"
                 + element
@@ -33,7 +33,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         const string helper = "static T Replace<T>(T first, T second) { first = second; return first; }";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + " value, " + element + " replacement",
             "Contract.Ensures(Contract.Result<"
                 + element
@@ -53,7 +53,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task GenericScalarParametersRetainReadAndBoxingEffects()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int value",
             "return Identity<int>(value); static T Identity<T>(T input) => input;",
@@ -61,7 +61,7 @@ internal sealed partial class NativeSpecifiedCallTests
             true,
             true
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[ZeroAllocations]",
             "int value",
             "return Box<int>(value); static object Box<T>(T input) => input;",

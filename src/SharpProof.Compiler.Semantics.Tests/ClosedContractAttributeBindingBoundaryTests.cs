@@ -95,7 +95,7 @@ public sealed class ClosedContractAttributeBindingBoundaryTests
             ),
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
         );
-        TestCompilation.AssertNoErrors(consumer);
+        CompilationAssert.NoErrors(consumer);
         var parameter = consumer.GetTypeByMetadataName("Target")!.GetMembers("Read").OfType<IMethodSymbol>().Single().Parameters.Single();
         var attribute = parameter.GetAttributes().Single();
         var symbols = ContractSelectionInventory.ForCompilation(consumer);

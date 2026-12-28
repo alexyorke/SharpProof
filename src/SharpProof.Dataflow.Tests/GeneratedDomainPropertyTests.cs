@@ -8,7 +8,7 @@ internal static class GeneratedDomainLawAssertions
 
     public static void AssertLatticeAndBottomLaws<T>(IAbstractDomain<T> domain, ImmutableArray<T> values, int seed)
     {
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         if (values.IsDefault)
         {
             throw new ArgumentNullException(nameof(values));
@@ -118,7 +118,7 @@ internal static class GeneratedDomainLawAssertions
         {
             throw new ArgumentNullException(nameof(binaryTransfers));
         }
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         if (unaryTransfers.IsDefault)
         {
             throw new ArgumentNullException(nameof(unaryTransfers));
@@ -168,7 +168,7 @@ internal static class GeneratedDomainLawAssertions
         {
             throw new ArgumentNullException(nameof(ascendingChain));
         }
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         Assert.That(ascendingChain, Is.Not.Empty);
         var previousChainValue = domain.Bottom;
         var widened = domain.Bottom;
@@ -213,7 +213,7 @@ internal static class GeneratedDomainLawAssertions
 
     public static void AssertHavocIsConservative<T>(IAbstractDomain<T> domain, ImmutableArray<T> values)
     {
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         if (values.IsDefault)
         {
             throw new ArgumentNullException(nameof(values));
@@ -233,7 +233,7 @@ internal static class GeneratedDomainLawAssertions
 
     private static T Pick<T>(ImmutableArray<T> values, Random random)
     {
-        System.ArgumentNullException.ThrowIfNull(random);
+        ArgumentNullException.ThrowIfNull(random);
         if (values.IsDefault)
         {
             throw new ArgumentNullException(nameof(values));
@@ -331,7 +331,7 @@ internal static class GeneratedDomainSamples
 
     private static long NextSignedValue(Random random)
     {
-        System.ArgumentNullException.ThrowIfNull(random);
+        ArgumentNullException.ThrowIfNull(random);
         return random.Next(24) switch
         {
             0 => long.MinValue,
@@ -342,13 +342,13 @@ internal static class GeneratedDomainSamples
 
     private static long NextLength(Random random)
     {
-        System.ArgumentNullException.ThrowIfNull(random);
+        ArgumentNullException.ThrowIfNull(random);
         return random.Next(24) == 0 ? long.MaxValue : random.NextInt64(0, 513);
     }
 
     private static BigInteger NextModulus(Random random)
     {
-        System.ArgumentNullException.ThrowIfNull(random);
+        ArgumentNullException.ThrowIfNull(random);
         return new(Moduli[random.Next(Moduli.Length)]);
     }
 }

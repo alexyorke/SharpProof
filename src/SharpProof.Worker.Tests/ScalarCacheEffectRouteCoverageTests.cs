@@ -16,7 +16,7 @@ public sealed class ScalarCacheEffectRouteCoverageTests
     [TestCase("string")]
     public async Task RegisteredEmptyArrayRetainsItsCacheAllocationEffect(string elementType)
     {
-        System.ArgumentNullException.ThrowIfNull(elementType);
+        ArgumentNullException.ThrowIfNull(elementType);
 
         var tree = CSharpSyntaxTree.ParseText(
             "public static class Subject { public static int Target() => System.Array.Empty<" + elementType + ">().Length; }"
@@ -28,7 +28,7 @@ public sealed class ScalarCacheEffectRouteCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
 
@@ -39,7 +39,7 @@ public sealed class ScalarCacheEffectRouteCoverageTests
         {
             image.Position = 0;
             var target = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
-            Assert.That(target.Invoke(null, []), Is.EqualTo(0));
+            Assert.That(target.Invoke(null, []), Is.Zero);
         }
         finally
         {

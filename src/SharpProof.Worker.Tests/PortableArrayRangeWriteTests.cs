@@ -65,14 +65,12 @@ public sealed class PortableArrayRangeWriteTests
         var malformedGraph = encoded.Graph.ReplaceRow(row, row with { Items = [] });
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         malformedGraph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -116,14 +114,12 @@ public sealed class PortableArrayRangeWriteTests
         var malformedGraph = encoded.Graph.ReplaceRow(row, malformedRow);
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         malformedGraph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 }

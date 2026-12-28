@@ -27,7 +27,7 @@ public sealed class FuzzBoundaryCoverageTests
     [TestCase("--seed")]
     public void OptionsRejectMissingValues(string option)
     {
-        System.ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(option);
 
         Action parse = () => FuzzOptions.Parse([option]);
 
@@ -40,8 +40,8 @@ public sealed class FuzzBoundaryCoverageTests
     [TestCase("--seed", "2147483648")]
     public void OptionsRejectInvalidNumbers(string option, string value)
     {
-        System.ArgumentNullException.ThrowIfNull(option);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(value);
 
         Action parse = () => FuzzOptions.Parse([option, value]);
 

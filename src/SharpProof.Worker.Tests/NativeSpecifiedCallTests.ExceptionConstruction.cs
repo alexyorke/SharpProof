@@ -10,7 +10,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(false)]
     public async Task ResourceEventsPreserveNormalReturnProofsAndConcreteRefutations(bool correct)
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == "
                 + (correct ? "1" : "2")
@@ -22,7 +22,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task OrdinarySourceLocksStillBlockProofsPastSynchronization()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); lock (new object()) { } return 1;",
             WorkerClaimOutcome.Unknown
@@ -88,7 +88,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(type);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "string message",
             "Contract.Requires(message != null); _ = new " + type + "(message); return 0;",
@@ -96,7 +96,7 @@ internal sealed partial class NativeSpecifiedCallTests
             false,
             true
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "string message",
             "_ = new " + type + "(message); return 0;",
@@ -118,7 +118,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayEffects("[DoesNotThrow, ZeroAllocations, EnforcePure]", "", body, callbackFree, false, callbackFree);
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow, ZeroAllocations, EnforcePure]", "", body, callbackFree, false, callbackFree);
     }
 
     [TestCase("new System.ArgumentNullException()")]
@@ -134,7 +134,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(expression);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "",
             "_ = " + expression + "; return 0;",
@@ -155,7 +155,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(expression);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "",
             "_ = " + expression + "; return 0;",

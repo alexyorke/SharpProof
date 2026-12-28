@@ -18,7 +18,7 @@ public sealed class ContractShortCircuitUnsupportedCallRegressionTests
     [TestCase("flag && SideEffectFalse()", false)]
     public async Task EffectfulRightOperandOnlyMattersWhenReachable(string clause, bool violation)
     {
-        System.ArgumentNullException.ThrowIfNull(clause);
+        ArgumentNullException.ThrowIfNull(clause);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "

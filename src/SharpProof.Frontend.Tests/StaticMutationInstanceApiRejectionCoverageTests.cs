@@ -26,20 +26,20 @@ public sealed class StaticMutationInstanceApiRejectionCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var load = new AssemblyLoadContext("StaticMutationInstanceApi", isCollectible: true);
         try
         {
             image.Position = 0;
             var runtime = load.LoadFromStream(image).GetType("Subject")!;
-            Assert.That(runtime.GetField("State")!.GetValue(null), Is.EqualTo(0));
-            Assert.That(runtime.GetMethod("Target")!.Invoke(null, []), Is.EqualTo(0));
+            Assert.That(runtime.GetField("State")!.GetValue(null), Is.Zero);
+            Assert.That(runtime.GetMethod("Target")!.Invoke(null, []), Is.Zero);
             Assert.That(runtime.GetField("State")!.GetValue(null), Is.EqualTo(1));
             var model = compilation.GetSemanticModel(tree);
             var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

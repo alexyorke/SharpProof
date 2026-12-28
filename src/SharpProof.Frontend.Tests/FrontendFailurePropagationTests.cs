@@ -58,8 +58,8 @@ public sealed class FrontendFailurePropagationTests
         int expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(supportedSource);
-        System.ArgumentNullException.ThrowIfNull(unsupportedSource);
+        ArgumentNullException.ThrowIfNull(supportedSource);
+        ArgumentNullException.ThrowIfNull(unsupportedSource);
 
         using var unsupported = TypedProgramSubject.Create(unsupportedSource);
 
@@ -90,7 +90,7 @@ public sealed class FrontendFailurePropagationTests
     [TestCase("int Target() => new int[] { 7 }[0UL];")]
     public void OrdinaryNativeWidthScalarIndexControlRemainsClosed(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var subject = TypedProgramSubject.Create(source);
 

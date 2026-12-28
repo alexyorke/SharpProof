@@ -98,7 +98,7 @@ public sealed class DelegateEqualityRuntimeTests
         try
         {
             var run = runtime.LoadFromStream(image).GetType("Driver")!.GetMethod("Run")!;
-            Assert.That(run.Invoke(null, null), Is.EqualTo(true));
+            Assert.That(run.Invoke(null, null), Is.True);
         }
         finally
         {
@@ -161,8 +161,8 @@ public sealed class DelegateEqualityRuntimeTests
                     name
                 );
             }
-            Assert.That(subject.GetMethod("NullLeft")!.Invoke(null, [null]), Is.EqualTo(true));
-            Assert.That(subject.GetMethod("NullRight")!.Invoke(null, [first]), Is.EqualTo(true));
+            Assert.That(subject.GetMethod("NullLeft")!.Invoke(null, [null]), Is.True);
+            Assert.That(subject.GetMethod("NullRight")!.Invoke(null, [first]), Is.True);
         }
         finally
         {

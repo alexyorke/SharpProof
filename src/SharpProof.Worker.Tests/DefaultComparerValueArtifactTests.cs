@@ -82,14 +82,12 @@ internal sealed class DefaultComparerValueArtifactTests
         else
         {
             Assert.Throws<JsonException>(
-                (Action)(
-                    () =>
+                () =>
                         CompilerManifestArtifactJson.DeserializePrepared(
                             json,
                             out _,
                             cancellationToken: TestContext.CurrentContext.CancellationToken
                         )
-                )
             );
         }
     }

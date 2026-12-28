@@ -51,7 +51,7 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
         bool sharedSyntaxBoundary = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
         var totalClock = Stopwatch.StartNew();
         var phaseClock = Stopwatch.StartNew();
         var suffix =
@@ -110,7 +110,7 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
         phaseClock.Restart();
         foreach (var compilation in compilations)
         {
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
         }
         var diagnosticsMilliseconds = phaseClock.Elapsed.TotalMilliseconds;
         phaseClock.Restart();

@@ -102,7 +102,7 @@ public sealed class BulkSourceApiDomainCoverageTests
             "int Target() => Read(); static int Read(params int[] values) => values.Length;"
         );
 
-        Assert.That(emptySubject.Invoke([]), Is.EqualTo(0));
+        Assert.That(emptySubject.Invoke([]), Is.Zero);
 
         var emptyArgument = await ArgumentAsync(emptySubject);
 
@@ -135,7 +135,7 @@ public sealed class BulkSourceApiDomainCoverageTests
 
         TotalScalarCallModel? ResolveArrayEmpty(IMethodSymbol method)
         {
-            System.ArgumentNullException.ThrowIfNull(method);
+            ArgumentNullException.ThrowIfNull(method);
             return
                 method.IsStatic
                 && method.ContainingType.SpecialType == SpecialType.System_Array
@@ -155,7 +155,7 @@ public sealed class BulkSourceApiDomainCoverageTests
 
     private static async Task<IArgumentOperation> ArgumentAsync(TypedProgramSubject subject)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var tree = subject.Compilation.SyntaxTrees.Single();
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

@@ -16,12 +16,10 @@ public sealed class FiniteDomainInputBoundaryTests
         var term = factory.Boolean(true);
 
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = IrStructuralShrinker.GetCandidates(missingFactory ? null! : factory, missingFactory ? term : null!);
                 }
-            )
         );
         Assert.That(error!.ParamName, Is.EqualTo(missingFactory ? "factory" : "term"));
         Assert.That(IrStructuralShrinker.GetCandidates(factory, term), Is.Empty);
@@ -32,12 +30,10 @@ public sealed class FiniteDomainInputBoundaryTests
     public void StructuralSizeRejectsMissingTerm()
     {
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = IrStructuralShrinker.StructuralSize(null!);
                 }
-            )
         );
         Assert.That(error!.ParamName, Is.EqualTo("term"));
     }
@@ -50,8 +46,7 @@ public sealed class FiniteDomainInputBoundaryTests
         var formula = factory.Boolean(true);
 
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(
                         missingFactory ? null! : factory,
@@ -59,7 +54,6 @@ public sealed class FiniteDomainInputBoundaryTests
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     );
                 }
-            )
         );
         Assert.That(error!.ParamName, Is.EqualTo(missingFactory ? "factory" : "formula"));
         Assert.That(
@@ -78,8 +72,7 @@ public sealed class FiniteDomainInputBoundaryTests
         var factory = new IrFactory();
 
         var error = Assert.Throws<ArgumentException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = FiniteDomainSmtDifferentialOracle.IsDefinedForAllAssignments(
                         factory,
@@ -87,7 +80,6 @@ public sealed class FiniteDomainInputBoundaryTests
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     );
                 }
-            )
         );
         Assert.That(error!.ParamName, Is.EqualTo("formula"));
         Assert.That(error.Message, Does.Contain("must be Boolean"));

@@ -85,7 +85,7 @@ public sealed class ParamsArrayNaturalBudgetApiCoverageTests
         var helperGraph = ControlFlowGraph.Create(helperSyntax, controlModel)!;
         bool PrepareCallee(TotalLoweringContext candidate)
         {
-            System.ArgumentNullException.ThrowIfNull(candidate);
+            ArgumentNullException.ThrowIfNull(candidate);
             Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, helperSymbol), Is.True);
             Assert.That(candidate.Factory, Is.SameAs(control.Factory));
             Assert.That(helperGraph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(control.Compilation));
@@ -112,8 +112,8 @@ public sealed class ParamsArrayNaturalBudgetApiCoverageTests
 
     private static TotalScalarCallModel ResolveArrayEmpty(IrFactory factory, IMethodSymbol method)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(method);
         Assert.That(method.ContainingType.SpecialType, Is.EqualTo(SpecialType.System_Array));
         Assert.That(method.Name, Is.EqualTo("Empty"));
         Assert.That(method.Parameters, Is.Empty);

@@ -4,7 +4,7 @@ internal static class DomainLawAssertions
 {
     public static void AssertCanonicalTransfers<T>(CanonicalAbstractDomain<T> domain, ImmutableArray<T> samples)
     {
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         if (samples.IsDefault)
         {
             throw new ArgumentNullException(nameof(samples));
@@ -17,7 +17,7 @@ internal static class DomainLawAssertions
 
     public static void AssertOrderAndJoinLaws<T>(IAbstractDomain<T> domain, ImmutableArray<T> samples)
     {
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         if (samples.IsDefault)
         {
             throw new ArgumentNullException(nameof(samples));
@@ -109,12 +109,12 @@ internal static class DomainLawAssertions
 
     public static void AssertMonotone<T>(IAbstractDomain<T> domain, ImmutableArray<T> samples, Func<T, T> transfer)
     {
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         if (samples.IsDefault)
         {
             throw new ArgumentNullException(nameof(samples));
         }
-        System.ArgumentNullException.ThrowIfNull(transfer);
+        ArgumentNullException.ThrowIfNull(transfer);
         foreach (var left in samples)
         {
             foreach (var right in samples)
@@ -133,7 +133,7 @@ internal static class DomainLawAssertions
 
     public static void AssertConservativeHavoc<T>(IAbstractDomain<T> domain, ImmutableArray<T> samples)
     {
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         if (samples.IsDefault)
         {
             throw new ArgumentNullException(nameof(samples));

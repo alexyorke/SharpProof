@@ -76,8 +76,8 @@ public sealed class TypedReferenceProgramLoweringTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var actual = subject.Invoke(arguments);
@@ -184,7 +184,7 @@ public sealed class TypedReferenceProgramLoweringTests
     [TestCase("int[]", true)]
     public void CompiledReferenceReturnsMatchOriginalSourceFrames(string type, bool isNull)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         object? input =
             isNull ? null
@@ -359,8 +359,8 @@ public sealed class TypedReferenceProgramLoweringTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(expected, nameof(expected));
-        System.ArgumentNullException.ThrowIfNull(members, nameof(members));
+        ArgumentNullException.ThrowIfNull(expected, nameof(expected));
+        ArgumentNullException.ThrowIfNull(members, nameof(members));
         AssertArrayExecution(members, arguments, expected, false);
     }
 
@@ -371,8 +371,8 @@ public sealed class TypedReferenceProgramLoweringTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(expected, nameof(expected));
-        System.ArgumentNullException.ThrowIfNull(members, nameof(members));
+        ArgumentNullException.ThrowIfNull(expected, nameof(expected));
+        ArgumentNullException.ThrowIfNull(members, nameof(members));
         AssertArrayExecution(members, arguments, expected, true);
     }
 
@@ -382,8 +382,8 @@ public sealed class TypedReferenceProgramLoweringTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
         var actual = subject.Invoke(arguments);
         Assert.That(
@@ -430,7 +430,7 @@ public sealed class TypedReferenceProgramLoweringTests
     [TestCase("ulong", true)]
     public async Task NativeWidthIndexConversionsRemainClosed(string type, bool isNull)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var subject = TypedProgramSubject.Create($"int Target(int[] x, {type} index) => x[index];");
         object index = type == "long" ? (object)4294967296L : ulong.MaxValue;
@@ -464,8 +464,8 @@ public sealed class TypedReferenceProgramLoweringTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(members);
         return new TestCaseData(members, arguments, expected).SetName(
             "Reference observations: "
                 + members
@@ -486,8 +486,8 @@ public sealed class TypedReferenceProgramLoweringTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(type));
         }
-        System.ArgumentNullException.ThrowIfNull(aliases);
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(aliases);
+        ArgumentNullException.ThrowIfNull(factory);
         if (input == null)
         {
             return factory.CreateNullValue(type);

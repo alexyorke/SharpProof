@@ -269,24 +269,24 @@ public sealed class CompilerClosedParameterCaptureBoundaryTests
 
     private static MethodDefinition Definition(MetadataReader reader, IMethodSymbol method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
-        System.ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(reader);
         return reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
     }
 
     private static ImmutableArray<byte> Emit(string source, bool shipped = true)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = CSharpCompilation.Create(
             "CaptureRows",
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12))],
             shipped ? TestMetadataReferences.WithSharpProof : TestMetadataReferences.WithoutSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var result = compilation.Emit(image);
-        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics));
+        CompilationAssert.EmitSucceeded(result);
         Assert.That(image.Length, Is.GreaterThan(0));
         return ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
     }
@@ -297,7 +297,7 @@ public sealed class CompilerClosedParameterCaptureBoundaryTests
         bool shipped = true
     )
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
         if (image.IsDefault)
         {
             throw new ArgumentNullException(nameof(image));

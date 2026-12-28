@@ -125,7 +125,7 @@ public sealed class ContractMatrixLongFuzzTests
                 session.Count("selected:" + specMax.Name);
                 try
                 {
-                    await RunSpecMaxCase(session, seed, specMax);
+                    await RunSpecMaxCaseAsync(session, seed, specMax);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
@@ -147,7 +147,7 @@ public sealed class ContractMatrixLongFuzzTests
                 session.Count("selected:" + specAbs.Name);
                 try
                 {
-                    await RunSpecAbsCase(session, seed, specAbs);
+                    await RunSpecAbsCaseAsync(session, seed, specAbs);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
@@ -173,7 +173,7 @@ public sealed class ContractMatrixLongFuzzTests
             session.Count("rewrite:" + rewrite);
             try
             {
-                await RunCase(session, seed, item);
+                await RunCaseAsync(session, seed, item);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -190,7 +190,7 @@ public sealed class ContractMatrixLongFuzzTests
                 try
                 {
                     source = RoslynSyntaxMutationRegressionTests.SourceForCase(syntaxCaseId);
-                    await RunSyntaxMutationCase(session, seed, syntaxCaseId);
+                    await RunSyntaxMutationCaseAsync(session, seed, syntaxCaseId);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
@@ -215,9 +215,9 @@ public sealed class ContractMatrixLongFuzzTests
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
 
-    private static async Task RunSyntaxMutationCase(LongFuzzSession session, int seed, int caseId)
+    private static async Task RunSyntaxMutationCaseAsync(LongFuzzSession session, int seed, int caseId)
     {
-        System.ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(session);
         var observed = await RoslynSyntaxMutationRegressionTests.ProbeCase(caseId);
         session.Count("compiled:syntax-mutation");
         session.Count("clr-validated:syntax-mutation");
@@ -330,15 +330,15 @@ public sealed class ContractMatrixLongFuzzTests
             throw new ArgumentOutOfRangeException(nameof(seed), "The seed does not select a BCL Abs slot.");
         }
         var item = BuildSpecAbsCase(seed, slot);
-        var observed = await ProbeSpecAbsCase(item);
+        var observed = await ProbeSpecAbsCaseAsync(item);
         return (observed.Return, observed.State, item.FalseClaim, observed.Claim.Outcome, observed.Claim.Reason);
     }
 
-    private static async Task RunSpecAbsCase(LongFuzzSession session, int seed, SpecAbsCase item)
+    private static async Task RunSpecAbsCaseAsync(LongFuzzSession session, int seed, SpecAbsCase item)
     {
-        System.ArgumentNullException.ThrowIfNull(item);
-        System.ArgumentNullException.ThrowIfNull(session);
-        var observed = await ProbeSpecAbsCase(item);
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(session);
+        var observed = await ProbeSpecAbsCaseAsync(item);
         session.Count("compiled:spec-abs");
         session.Count("clr-validated:spec-abs");
         if (item.FalseClaim)
@@ -399,7 +399,7 @@ public sealed class ContractMatrixLongFuzzTests
         }
     }
 
-    private static async Task<(int Return, int State, WorkerClaimResult Claim)> ProbeSpecAbsCase(SpecAbsCase item)
+    private static async Task<(int Return, int State, WorkerClaimResult Claim)> ProbeSpecAbsCaseAsync(SpecAbsCase item)
     {
         var observed = RunSpecAbsClr(item.Source, item.Anchor);
         if (observed.Return != item.ExpectedReturn || observed.State != item.ExpectedState)
@@ -413,13 +413,13 @@ public sealed class ContractMatrixLongFuzzTests
                     + observed.State
             );
         }
-        var claim = await Verify(item.Source, exactTargetPostcondition: true);
+        var claim = await VerifyAsync(item.Source, exactTargetPostcondition: true);
         return (observed.Return, observed.State, claim);
     }
 
     private static (int Return, int State) RunSpecAbsClr(string source, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source, contractsEnabled: false);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)
@@ -484,7 +484,7 @@ public sealed class ContractMatrixLongFuzzTests
 
     private static string SpecMaxSource(int anchor, string expression, int? claimedValue, bool stateProbe = false)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
         var claim = claimedValue.HasValue
             ? "Contract.Ensures(Contract.Result<int>() == "
                 + claimedValue.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -503,9 +503,9 @@ public sealed class ContractMatrixLongFuzzTests
             + (stateProbe ? "return new[] { maximum, value }; } }" : "return unchecked(maximum * 16 + value); } }");
     }
 
-    private static async Task RunSpecMaxCase(LongFuzzSession session, int seed, SpecMaxCase item)
+    private static async Task RunSpecMaxCaseAsync(LongFuzzSession session, int seed, SpecMaxCase item)
     {
-        System.ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(session);
         var state = ((int[])RunSpecMaxClr(item.StateSource, item.Anchor)).ToImmutableArray();
         var observed = (int)RunSpecMaxClr(item.ProbeSource, item.Anchor);
         if (
@@ -524,7 +524,7 @@ public sealed class ContractMatrixLongFuzzTests
         {
             session.Count("clr-witness:spec-max");
         }
-        var claim = await Verify(item.Source, scalarPack: true);
+        var claim = await VerifyAsync(item.Source, scalarPack: true);
         session.Count("worker:spec-max");
         session.Count("verdict:" + item.Name + ":" + claim.Outcome);
         if (claim.Outcome == WorkerClaimOutcome.Unknown)
@@ -580,7 +580,7 @@ public sealed class ContractMatrixLongFuzzTests
 
     private static object RunSpecMaxClr(string source, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source, contractsEnabled: false);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)
@@ -710,7 +710,7 @@ public sealed class ContractMatrixLongFuzzTests
 
     private static Domain Rewrite(Domain domain, int rewrite)
     {
-        System.ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(domain);
         return new Domain(
             domain.Name,
             domain.Callee.Select(clause => Rewrite(clause, rewrite)).ToImmutableArray(),
@@ -720,7 +720,7 @@ public sealed class ContractMatrixLongFuzzTests
 
     private static string Rewrite(string predicate, int rewrite)
     {
-        System.ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(predicate);
         return rewrite switch
         {
             0 => predicate,
@@ -758,15 +758,15 @@ public sealed class ContractMatrixLongFuzzTests
         var item = BuildCase(slot, rewrite);
         var observed = ObserveClr(item);
         ValidateOracle(item, observed);
-        return (await Verify(item.Source), observed.Witness is not null);
+        return (await VerifyAsync(item.Source), observed.Witness is not null);
     }
 
-    private static async Task RunCase(LongFuzzSession session, int seed, GeneratedCase item)
+    private static async Task RunCaseAsync(LongFuzzSession session, int seed, GeneratedCase item)
     {
-        System.ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(session);
         if (item.Joint)
         {
-            await RunJointCase(session, seed, item);
+            await RunJointCaseAsync(session, seed, item);
             return;
         }
         var observed = ObserveClr(item);
@@ -784,7 +784,7 @@ public sealed class ContractMatrixLongFuzzTests
         ValidateOracle(item, observed);
         session.Count("clr-validated:" + (item.Call ? "call" : "direct"));
 
-        var claim = await Verify(item.Source);
+        var claim = await VerifyAsync(item.Source);
         session.Count("worker:" + (item.Call ? "call" : "direct"));
         session.Count("verdict:" + item.Name + ":" + claim.Outcome);
         session.Count("verdict:rewrite:" + item.Rewrite + ":" + claim.Outcome);
@@ -885,9 +885,9 @@ public sealed class ContractMatrixLongFuzzTests
         string? DoesNotThrowWitness
     );
 
-    private static async Task RunJointCase(LongFuzzSession session, int seed, GeneratedCase item)
+    private static async Task RunJointCaseAsync(LongFuzzSession session, int seed, GeneratedCase item)
     {
-        System.ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(session);
         var observed = ObserveJointClr(item);
         session.Count("compiled:joint");
         session.Count("admitted-inputs", observed.Admitted);
@@ -907,15 +907,15 @@ public sealed class ContractMatrixLongFuzzTests
         }
         session.Count("clr-validated:joint");
 
-        var results = await VerifyJoint(item.Source);
+        var results = await VerifyJointAsync(item.Source);
         session.Count("worker:joint");
         CheckJointClaim("Postcondition", results.Postcondition, observed.PostconditionWitness);
         CheckJointClaim("DoesNotThrow", results.DoesNotThrow, observed.DoesNotThrowWitness);
 
         void CheckJointClaim(string kind, WorkerClaimResult claim, string? witness)
         {
-            System.ArgumentNullException.ThrowIfNull(claim);
-            System.ArgumentNullException.ThrowIfNull(kind);
+            ArgumentNullException.ThrowIfNull(claim);
+            ArgumentNullException.ThrowIfNull(kind);
             session.Count("verdict:joint:" + kind + ":" + claim.Outcome);
             session.Count("verdict:rewrite:" + item.Rewrite + ":" + claim.Outcome);
             if (claim.Outcome == WorkerClaimOutcome.Unknown)
@@ -959,7 +959,7 @@ public sealed class ContractMatrixLongFuzzTests
 
     private static JointObservation ObserveJointClr(GeneratedCase item)
     {
-        System.ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(item);
         var compilation = Compile(item.Source, contractsEnabled: false);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)
@@ -1046,9 +1046,9 @@ public sealed class ContractMatrixLongFuzzTests
         }
     }
 
-    private static async Task<(WorkerClaimResult Postcondition, WorkerClaimResult DoesNotThrow)> VerifyJoint(string source)
+    private static async Task<(WorkerClaimResult Postcondition, WorkerClaimResult DoesNotThrow)> VerifyJointAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source, contractsEnabled: true);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)
@@ -1104,7 +1104,7 @@ public sealed class ContractMatrixLongFuzzTests
 
     private static Observation ObserveClr(GeneratedCase item)
     {
-        System.ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(item);
         var compilation = Compile(item.Source, contractsEnabled: false);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)
@@ -1224,7 +1224,7 @@ public sealed class ContractMatrixLongFuzzTests
 
     private static CSharpCompilation Compile(string source, bool contractsEnabled)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         ImmutableArray<string> symbols = contractsEnabled ? [Contract.ConditionalSymbol] : [];
         var tree = CSharpSyntaxTree.ParseText(
             source,
@@ -1243,9 +1243,9 @@ public sealed class ContractMatrixLongFuzzTests
         );
     }
 
-    private static async Task<WorkerClaimResult> Verify(string source, bool scalarPack = false, bool exactTargetPostcondition = false)
+    private static async Task<WorkerClaimResult> VerifyAsync(string source, bool scalarPack = false, bool exactTargetPostcondition = false)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source, contractsEnabled: true);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)

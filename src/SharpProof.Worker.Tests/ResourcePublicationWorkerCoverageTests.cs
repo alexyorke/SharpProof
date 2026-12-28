@@ -24,7 +24,7 @@ internal sealed partial class NativeResourceContractTests
 
         Assert.That(fallback.ResourceBound!.UnknownReason, Is.EqualTo("ResourceBoundComparisonUnproved"));
 
-        var candidate = await FindBoundaryViolation(target, ResourceExpression.Zero);
+        var candidate = await FindBoundaryViolationAsync(target, ResourceExpression.Zero);
 
         Assert.That(candidate, Is.Not.Null);
         Assert.That(candidate!.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
@@ -204,7 +204,7 @@ internal sealed partial class NativeResourceContractTests
 
         Assert.That(fallback.ResourceBound!.UnknownReason, Is.EqualTo("ResourceBoundComparisonUnproved"));
 
-        var candidate = await FindBoundaryViolation(target, ResourceExpression.Zero);
+        var candidate = await FindBoundaryViolationAsync(target, ResourceExpression.Zero);
 
         Assert.That(candidate, Is.Not.Null);
         Assert.That(candidate!.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
@@ -276,7 +276,7 @@ internal sealed partial class NativeResourceContractTests
         var originalAssumptions = result.Assumptions;
         var originalCore = result.ProofCore;
 
-        var failure = Assert.Throws<ArgumentException>((Action)(() => binding.Project(result)));
+        var failure = Assert.Throws<ArgumentException>(() => binding.Project(result));
 
         Assert.That(failure!.ParamName, Is.EqualTo("result"));
         Assert.That(failure.Message, Does.StartWith("A byte proof requires its owned layout dependency."));

@@ -116,7 +116,7 @@ public sealed class FuzzSourceInputRegressionTests
         const string malformed = "a\ud800b";
 
         Assert.Throws<ArgumentException>(
-            (Action)(() => TotalProgramDifferentialOracle.Value(factory, factory.StringType, malformed, aliases))
+            () => TotalProgramDifferentialOracle.Value(factory, factory.StringType, malformed, aliases)
         );
 
         var abstracted = TotalProgramDifferentialOracle.Value(

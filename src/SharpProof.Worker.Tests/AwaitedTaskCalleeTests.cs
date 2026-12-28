@@ -38,8 +38,8 @@ public sealed class AwaitedTaskCalleeTests
     )]
     public async Task AnAwaitedTaskCalleeWithoutAFrameIsAnUnknownCall(string member, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var expected = Enum.Parse<WorkerClaimOutcome>(outcome);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic sealed class C { " + member + " }\n");

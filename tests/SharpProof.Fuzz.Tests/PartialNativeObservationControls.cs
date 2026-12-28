@@ -137,13 +137,13 @@ public sealed class PartialNativeObservationControls
 
         VerificationQuery Query(IrTerm term, int index)
         {
-            System.ArgumentNullException.ThrowIfNull(term);
+            ArgumentNullException.ThrowIfNull(term);
             return new(factory, [], new Goal(factory, term, ProofDiagnosticKind.InternalConsistency, new SourceLocationId(index)));
         }
 
         FrontendTotalLoweringResult LowerActual(string name)
         {
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(name);
             var syntax = methods[name];
             var symbol = model.GetDeclaredSymbol(syntax);
             Assert.That(symbol, Is.Not.Null);

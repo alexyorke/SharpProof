@@ -26,7 +26,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         internal static async Task<CompilerManifestArtifact> ReadAsync(string path)
         {
-            System.ArgumentNullException.ThrowIfNull(path);
+            ArgumentNullException.ThrowIfNull(path);
             Assert.That(File.Exists(path), Is.True, path);
             var bytes = (await File.ReadAllBytesAsync(path)).ToImmutableArray();
             using var document = JsonDocument.Parse(bytes.AsMemory());
@@ -118,7 +118,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         private ConsumerProject(TempDirectory temporary)
         {
-            System.ArgumentNullException.ThrowIfNull(temporary);
+            ArgumentNullException.ThrowIfNull(temporary);
             _temporary = temporary;
             _root = temporary.FullName;
             var root = _root;
@@ -145,20 +145,20 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         internal string VerifyOutputPath(string framework, string fileName)
         {
-            System.ArgumentNullException.ThrowIfNull(fileName);
-            System.ArgumentNullException.ThrowIfNull(framework);
+            ArgumentNullException.ThrowIfNull(fileName);
+            ArgumentNullException.ThrowIfNull(framework);
             return Path.Combine(_root, "obj", "Release", framework, "SharpProof", fileName);
         }
 
         internal string InvocationRunRoot(string invocationId)
         {
-            System.ArgumentNullException.ThrowIfNull(invocationId);
+            ArgumentNullException.ThrowIfNull(invocationId);
             return Path.Combine(InvocationRunsDirectory, invocationId);
         }
 
         internal async Task<string> CreateInvocationRunRootAsync(string invocationId)
         {
-            System.ArgumentNullException.ThrowIfNull(invocationId);
+            ArgumentNullException.ThrowIfNull(invocationId);
             var path = InvocationRunRoot(invocationId);
             Directory.CreateDirectory(path);
             await File.WriteAllTextAsync(Path.Combine(path, "owned-state.txt"), "owned", TestContext.CurrentContext.CancellationToken);
@@ -184,7 +184,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         internal static Task<ConsumerProject> CreateAsync(string source, bool useSpaces = false)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             return CreateCoreAsync(source, useSpaces, []);
         }
 
@@ -194,7 +194,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             return CreateCoreAsync(source, useSpaces: false, properties);
         }
 
@@ -207,15 +207,15 @@ public sealed partial class WorkerMsBuildIntegrationTests
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             return CreateCoreAsync(source, useSpaces: false, properties, "consumer-%TEMP%-" + Guid.NewGuid().ToString("N"));
         }
 
         // The consumer references a plain SDK library project in Library/.
         internal static async Task<ConsumerProject> CreateWithLibraryAsync(string source, string librarySource)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
-            System.ArgumentNullException.ThrowIfNull(librarySource);
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(librarySource);
             var project = await CreateCoreAsync(
                 source,
                 useSpaces: false,
@@ -269,9 +269,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
             string libraryFrameworks = "net8.0"
         )
         {
-            System.ArgumentNullException.ThrowIfNull(source);
-            System.ArgumentNullException.ThrowIfNull(librarySource);
-            System.ArgumentNullException.ThrowIfNull(libraryFrameworks);
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(librarySource);
+            ArgumentNullException.ThrowIfNull(libraryFrameworks);
             var project = await CreateCoreAsync(
                 source,
                 useSpaces: false,
@@ -304,7 +304,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         internal Task WriteLibrarySourceAsync(string source)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             return File.WriteAllTextAsync(
                 Path.Combine(_root, "Library", "Library.cs"),
                 source,
@@ -320,13 +320,13 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         internal string LibraryContractsExportPath(string framework)
         {
-            System.ArgumentNullException.ThrowIfNull(framework);
+            ArgumentNullException.ThrowIfNull(framework);
             return Path.Combine(_root, "Library", "obj", "Release", framework, "SharpProof", "contracts-export.json");
         }
 
         internal static Task<ConsumerProject> CreateWithLongPathAsync(string source)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             var segment = new string('l', 48);
             return CreateCoreAsync(
                 source,
@@ -355,7 +355,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             var name = explicitName ?? (useSpaces ? "consumer project " + Guid.NewGuid().ToString("N") : Guid.NewGuid().ToString("N"));
             var temporary = TempDirectory.CreateOwned(
                 "SharpProof.Package.Test",
@@ -451,7 +451,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             var properties = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
             foreach (var name in propertyNames)
             {
-                System.ArgumentNullException.ThrowIfNull(name);
+                ArgumentNullException.ThrowIfNull(name);
                 var value = document.RootElement.GetProperty("Properties").GetProperty(name).GetString() ?? string.Empty;
                 if (properties.ContainsKey(name))
                 {
@@ -496,7 +496,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            System.ArgumentNullException.ThrowIfNull(invocationId);
+            ArgumentNullException.ThrowIfNull(invocationId);
             return RunVerificationTargetCoreAsync(invocationId, properties);
         }
 
@@ -509,7 +509,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            System.ArgumentNullException.ThrowIfNull(invocationId);
+            ArgumentNullException.ThrowIfNull(invocationId);
             var arguments = ImmutableArray.CreateBuilder<string>();
             arguments.AddRange(
                 (ImmutableArray<string>)
@@ -533,7 +533,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         internal Task<BuildResult> RunCleanupTargetAsync(string invocationId, string? invocationDirectory = null)
         {
-            System.ArgumentNullException.ThrowIfNull(invocationId);
+            ArgumentNullException.ThrowIfNull(invocationId);
             var arguments = ImmutableArray.CreateBuilder<string>();
             arguments.AddRange(
                 (ImmutableArray<string>)
@@ -556,7 +556,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         internal Task<BuildResult> RunNonBuildingInitializationAsync(string sarifPath)
         {
-            System.ArgumentNullException.ThrowIfNull(sarifPath);
+            ArgumentNullException.ThrowIfNull(sarifPath);
             return RunDotNetAsync([
                 "msbuild",
                 ProjectPath,
@@ -575,7 +575,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         private async Task<BuildResult> RunDotNetAsync(IEnumerable<string> arguments)
         {
-            System.ArgumentNullException.ThrowIfNull(arguments);
+            ArgumentNullException.ThrowIfNull(arguments);
             var startInfo = ProcessRunner.CreateStartInfo(_root, "dotnet", arguments);
             var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
             return new BuildResult(result.ExitCode, result.CombinedOutput);

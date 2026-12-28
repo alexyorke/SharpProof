@@ -84,7 +84,7 @@ public sealed class CompilerTotalCallRetirementTests
             TestMetadataReferences.WithSharpProof,
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single(target => target.Method.Name == "Verify");
         var preparation = new CompilerCallableLowerer(compilation).Prepare(
             target,
@@ -129,7 +129,7 @@ public sealed class CompilerTotalCallRetirementTests
             new WorkerBudgets(),
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check));
             },
             TestContext.CurrentContext.CancellationToken
@@ -150,7 +150,7 @@ public sealed class CompilerTotalCallRetirementTests
         WorkerClaimOutcome expected = WorkerClaimOutcome.Proven
     )
     {
-        System.ArgumentNullException.ThrowIfNull(preparation);
+        ArgumentNullException.ThrowIfNull(preparation);
         Assert.That(preparation.Total, Is.Not.Null);
         var resultBuilder = ImmutableDictionary.CreateBuilder<string, WorkerClaimResult>(StringComparer.Ordinal);
         await TotalCallableVerifier.VerifyAsync(
@@ -158,7 +158,7 @@ public sealed class CompilerTotalCallRetirementTests
             new WorkerBudgets(),
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 resultBuilder[check.ClaimId] = CallableClaimResultAssembler.FromTotal(preparation, check);
             },
             TestContext.CurrentContext.CancellationToken
@@ -265,9 +265,9 @@ public sealed class CompilerTotalCallRetirementTests
 
     private static async Task<IMethodSymbol> GetCallAsync(CSharpCompilation compilation, string callerName, string calledMethodName)
     {
-        System.ArgumentNullException.ThrowIfNull(calledMethodName);
-        System.ArgumentNullException.ThrowIfNull(callerName);
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(calledMethodName);
+        ArgumentNullException.ThrowIfNull(callerName);
+        ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -283,7 +283,7 @@ public sealed class CompilerTotalCallRetirementTests
 
     private static CSharpCompilation CreateCompilation(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return TestCompilation.CreateExact("CompilerRelationalSummaryProviderTests", [("Subject.cs", source)]);
     }
 
@@ -297,8 +297,8 @@ public sealed class CompilerTotalCallRetirementTests
         {
             throw new ArgumentNullException(nameof(additionalReferences));
         }
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(sourcePath);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(sourcePath);
         var compilation = CSharpCompilation.Create(
             "CompilerRelationalSummaryProviderTests",
             [
@@ -311,7 +311,7 @@ public sealed class CompilerTotalCallRetirementTests
             TestMetadataReferences.WithSharpProof.AddRange(additionalReferences),
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 }

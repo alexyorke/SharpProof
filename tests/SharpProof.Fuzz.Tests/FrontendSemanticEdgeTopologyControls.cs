@@ -97,8 +97,8 @@ public sealed class FrontendSemanticEdgeTopologyControls
         {
             throw new ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(returnType);
         return new(returnType, "", expression, arguments, FrontendSubsetDecision.Exact, FrontendAbstention.None);
     }
 

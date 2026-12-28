@@ -60,7 +60,7 @@ public sealed class MetadataRequiresDeclaredBoundsTests
     [TestCase("LateInvalid", 2)]
     public void EmittedInvalidDeclaredBoundsRejectWithoutPublishingPrefix(string methodName, int parameterCount)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(methodName);
 
         var (compilation, target) = Import(methodName);
 
@@ -121,17 +121,17 @@ public sealed class MetadataRequiresDeclaredBoundsTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(library);
+        CompilationAssert.NoErrors(library);
         using var image = new MemoryStream();
         var emitted = library.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var compilation = TestCompilation
             .Create("DeclaredMetadataBoundsConsumer", "public static class Consumer {}")
             .AddReferences(MetadataReference.CreateFromImage(ImmutableArray.Create(image.GetBuffer(), 0, checked((int)image.Length))));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var consumerImage = new MemoryStream();
         var consumerEmit = compilation.Emit(consumerImage);
-        Assert.That(consumerEmit.Success, Is.True, string.Join(Environment.NewLine, consumerEmit.Diagnostics));
+        CompilationAssert.EmitSucceeded(consumerEmit);
         var target = compilation.GetTypeByMetadataName("DeclaredBounds")!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
         Assert.That(target.DeclaringSyntaxReferences, Is.Empty);
         Assert.That(target.IsStatic, Is.True);

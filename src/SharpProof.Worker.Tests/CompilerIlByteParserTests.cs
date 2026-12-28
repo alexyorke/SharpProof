@@ -54,7 +54,7 @@ public sealed class CompilerIlByteParserTests
         var cursor = 0;
 
         Assert.Throws<BadImageFormatException>(
-            (Action)(() => CompilerScalarIlDecoder.TryReadMetadataInstruction(code.AsSpan(), ref cursor, out _))
+            () => CompilerScalarIlDecoder.TryReadMetadataInstruction(code.AsSpan(), ref cursor, out _)
         );
         Assert.That(cursor, Is.EqualTo(1));
     }
@@ -149,7 +149,7 @@ public sealed class CompilerIlByteParserTests
         var cursor = 0;
 
         Assert.Throws<BadImageFormatException>(
-            (Action)(() => CompilerScalarIlDecoder.TryReadInstruction(code.AsSpan(), ref cursor, out _))
+            () => CompilerScalarIlDecoder.TryReadInstruction(code.AsSpan(), ref cursor, out _)
         );
         Assert.That(cursor, Is.EqualTo(1));
     }
@@ -171,7 +171,7 @@ public sealed class CompilerIlByteParserTests
         var cursor = 0;
 
         Assert.Throws<OverflowException>(
-            (Action)(() => CompilerScalarIlDecoder.TryReadInstruction(OverflowTarget.AsSpan(), ref cursor, out _))
+            () => CompilerScalarIlDecoder.TryReadInstruction(OverflowTarget.AsSpan(), ref cursor, out _)
         );
         Assert.That(cursor, Is.EqualTo(5));
     }
@@ -268,9 +268,7 @@ public sealed class CompilerIlByteParserTests
             Is.True
         );
         Assert.Throws<OperationCanceledException>(
-            (Action)(
-                () => CompilerScalarIlDecoder.Decode(body, metadata, assembly, method.ContainingModule.Name, new CancellationToken(true))
-            )
+            () => CompilerScalarIlDecoder.Decode(body, metadata, assembly, method.ContainingModule.Name, new CancellationToken(true))
         );
 
         var provider = new CompilerTotalIlBodyProvider(subject.Compilation, references);

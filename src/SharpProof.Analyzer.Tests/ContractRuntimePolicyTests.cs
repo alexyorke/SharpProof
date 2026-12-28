@@ -32,7 +32,7 @@ public sealed class ContractRuntimePolicyTests
             ((CSharpParseOptions)tree.Options).WithPreprocessorSymbols(Contract.ConditionalSymbol)
         );
 
-        var diagnostics = await Analyze(compilation.ReplaceSyntaxTree(tree, enabled));
+        var diagnostics = await AnalyzeAsync(compilation.ReplaceSyntaxTree(tree, enabled));
 
         AssertReservedSymbolRejected(diagnostics);
     }
@@ -53,8 +53,8 @@ public sealed class ContractRuntimePolicyTests
         );
         var generatedDefined = baseCompilation.AddSyntaxTrees(generatedDefinition);
 
-        var sourceDiagnostics = await Analyze(sourceDefined);
-        var generatedDiagnostics = await Analyze(generatedDefined);
+        var sourceDiagnostics = await AnalyzeAsync(sourceDefined);
+        var generatedDiagnostics = await AnalyzeAsync(generatedDefined);
 
         AssertReservedSymbolRejected(sourceDiagnostics);
         AssertReservedSymbolRejected(generatedDiagnostics);
@@ -72,20 +72,20 @@ public sealed class ContractRuntimePolicyTests
                 + SelectedSource
         );
 
-        var diagnostics = await Analyze(compilation);
+        var diagnostics = await AnalyzeAsync(compilation);
 
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
     }
 
     private static CSharpCompilation CreateCompilation(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return AnalyzerTestHost.CreateCompilation(source, ["SP0002", "SP0025"]);
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(CSharpCompilation compilation)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return AnalyzerTestHost.AnalyzeAsync(compilation, mode: null, features: "effects");
     }
 

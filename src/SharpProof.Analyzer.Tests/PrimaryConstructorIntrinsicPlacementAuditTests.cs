@@ -26,7 +26,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementAuditTests
     {
         var compilation = AnalyzerTestHost.CreateCompilation(Source, []);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var image = AnalyzerTestHost.EmitImage(compilation);
         var tree = compilation.SyntaxTrees.Single();
@@ -100,7 +100,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementAuditTests
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
 
@@ -118,7 +118,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementAuditTests
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
 

@@ -12,7 +12,7 @@ internal sealed class IrMalformedRuntimeValueTests
     [TestCase(IrUnaryOperator.Negate, "Integer negation requires an integer value.")]
     public void UnaryOperatorsRejectMalformedRuntimeKinds(IrUnaryOperator operation, string diagnostic)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostic);
+        ArgumentNullException.ThrowIfNull(diagnostic);
 
         var factory = new IrFactory();
         var boolean = operation == IrUnaryOperator.Not;
@@ -49,7 +49,7 @@ internal sealed class IrMalformedRuntimeValueTests
     [TestCase(IrBinaryOperator.OrElse, false, "Boolean operators require boolean values.")]
     public void BooleanOperatorsRejectMalformedSelectedOperands(IrBinaryOperator operation, bool leftMalformed, string diagnostic)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostic);
+        ArgumentNullException.ThrowIfNull(diagnostic);
 
         var factory = new IrFactory();
         var left = factory.CreateVariable("left", factory.BooleanType);
@@ -68,7 +68,7 @@ internal sealed class IrMalformedRuntimeValueTests
     [TestCase(IrBinaryOperator.StringEquals, "String equality requires string values.")]
     public void StringOperatorsRejectMalformedRuntimeKinds(IrBinaryOperator operation, string diagnostic)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostic);
+        ArgumentNullException.ThrowIfNull(diagnostic);
 
         var factory = new IrFactory();
         var left = factory.CreateVariable("left", factory.StringType);
@@ -140,7 +140,7 @@ internal sealed class IrMalformedRuntimeValueTests
     [TestCase(false, "Sequence access requires an integer index.")]
     public void SequenceAccessRejectsMalformedRuntimeKinds(bool sequenceMalformed, string diagnostic)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostic);
+        ArgumentNullException.ThrowIfNull(diagnostic);
 
         var factory = new IrFactory();
         var type = factory.GetOrCreateSequenceType(factory.IntegerType);
@@ -165,7 +165,7 @@ internal sealed class IrMalformedRuntimeValueTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(declaredType));
         }
-        System.ArgumentNullException.ThrowIfNull(payload);
+        ArgumentNullException.ThrowIfNull(payload);
         return new IrValue(declaredType, payload.Kind, payload.Payload);
     }
 
@@ -176,10 +176,10 @@ internal sealed class IrMalformedRuntimeValueTests
         string diagnostic
     )
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostic);
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(term);
-        System.ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(diagnostic);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(term);
+        ArgumentNullException.ThrowIfNull(values);
         var result = new IrInterpreter(factory).Evaluate(term, values);
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
         Assert.That(result.Unsupported!.Reason, Is.EqualTo(IrUnsupportedReason.InvalidVariableValue));

@@ -17,7 +17,7 @@ internal sealed class WorkerVcStringObjectIdentityTests
         WorkerClaimOutcome expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         const string prefix = "public static class Subject { public static bool Target(string value, string other) { ";
         using var image = new MemoryStream();

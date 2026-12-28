@@ -12,7 +12,7 @@ public sealed class CrossFrameExceptionTypeTests
     [TestCase("catch (System.ArgumentException) when ((State = 1) == 1) { State = 2; }")]
     public async Task ExactCalleeExceptionCannotExecuteSubtypeEffects(string handler)
     {
-        System.ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(handler);
 
         var source =
             "using SharpProof.Attributes; public static class C { public static int State; "
@@ -86,7 +86,7 @@ public sealed class CrossFrameExceptionTypeTests
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
@@ -101,7 +101,7 @@ public sealed class CrossFrameExceptionTypeTests
 
     private static void AssertRuntimeState(string source, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("CrossFrameTypeRuntime", source).Emit(image).Success, Is.True);
         image.Position = 0;

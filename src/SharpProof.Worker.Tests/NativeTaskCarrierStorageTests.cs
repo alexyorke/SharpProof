@@ -150,7 +150,7 @@ public sealed class NativeTaskCarrierStorageTests
             "CarrierShapeControl",
             [("Frame.cs", "using System;using System.Runtime.CompilerServices;" + declarations)]
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var type = compilation.GetTypeByMetadataName(metadataName);
         Assert.That(type, Is.Not.Null);
         return (compilation, type!);
@@ -684,7 +684,7 @@ public sealed class NativeTaskCarrierStorageTests
             + "} }";
         var initial = TestCompilation.Create("SourceBodyControl", [("Subject.cs", source)]);
         var compilation = initial.WithOptions(initial.Options.WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         return (compilation, method);
     }
@@ -1055,7 +1055,7 @@ public sealed class NativeTaskCarrierStorageTests
             + "(0)); static void Child(int n) {} static void Other(int n) {} }";
         var initial = TestCompilation.Create("OverloadCallback", [("Subject.cs", source)]);
         var compilation = initial.WithOptions(initial.Options.WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation
             .GetTypeByMetadataName("C")!
             .GetMembers("Root")
@@ -1777,7 +1777,7 @@ public sealed class NativeTaskCarrierStorageTests
             + " static void Helper() {} } public sealed class CustomException : Exception {}";
         var initial = TestCompilation.Create("BoundaryBodyControl", [("Subject.cs", source)], allowUnsafe: true);
         var compilation = initial.WithOptions(initial.Options.WithAllowUnsafe(true).WithOptimizationLevel(OptimizationLevel.Debug));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var emitted = new MemoryStream();
         var emission = compilation.Emit(emitted, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(emission.Success, Is.True);
@@ -3097,7 +3097,7 @@ public sealed class NativeTaskCarrierStorageTests
             + "} }";
         var initial = TestCompilation.Create("CarrierStorage", [("Subject.cs", source)]);
         var compilation = initial.WithOptions(initial.Options.WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var projection = CompilerForkJoinResourceLowering
             .Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken)

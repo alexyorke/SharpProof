@@ -67,7 +67,7 @@ internal sealed class ExternalEffectBoundaryTests
     [TestCase("[EffectContract(SharpProofEffect.None)][EffectContract(SharpProofEffect.Allocates)]", false, true)]
     public void InconsistentDeclarationsCannotSupplyACompleteSummary(string attributes, bool isStatic, bool hasArgument)
     {
-        System.ArgumentNullException.ThrowIfNull(attributes);
+        ArgumentNullException.ThrowIfNull(attributes);
 
         var (resolver, method) = Boundary(
             attributes + " public " + (isStatic ? "static " : "") + "void M(" + (hasArgument ? "object x" : "") + ") { }"
@@ -91,8 +91,8 @@ internal sealed class ExternalEffectBoundaryTests
     )]
     public void AbsencePartialityAndMatchingDuplicatesRemainDistinct(string attributes, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(attributes);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(attributes);
+        ArgumentNullException.ThrowIfNull(expected);
 
         var (resolver, method) = Boundary(attributes + " public void M() { }");
 
@@ -107,7 +107,7 @@ internal sealed class ExternalEffectBoundaryTests
     [TestCase("[SharpProofTrusted(\" \")]")]
     public void UnreviewedContractsCannotOverrideAnUnknownBoundary(string trust)
     {
-        System.ArgumentNullException.ThrowIfNull(trust);
+        ArgumentNullException.ThrowIfNull(trust);
 
         var (resolver, method) = Boundary("[EffectContract(SharpProofEffect.None, Complete = true)] public void M() { }", trust);
 
@@ -135,7 +135,7 @@ internal sealed class ExternalEffectBoundaryTests
     [TestCase("System.String")]
     public void UnresolvedOrNonExceptionTypesDoNotNarrowTheThrowSet(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         var (resolver, _) = Boundary("public void M() { }");
 
@@ -270,7 +270,7 @@ internal sealed class ExternalEffectBoundaryTests
     private static EffectSummary ResolveFacets(ApiSpecFacets facets)
     {
         // This exercises translation of an already bound table, not reference-family approval.
-        System.ArgumentNullException.ThrowIfNull(facets);
+        ArgumentNullException.ThrowIfNull(facets);
         var compilation = TestCompilation.Create("BoundSpec", "public class C { public string M(object value) { return \"\"; } }");
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
         var target = ApiSpecTable.Default.Templates[0].Target with
@@ -301,8 +301,8 @@ internal sealed class ExternalEffectBoundaryTests
         bool property = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(trust);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(trust);
         var compilation = TestCompilation.Create(
             "EffectBoundary",
             "using System; using SharpProof.Attributes; " + trust + " public class C { " + member + " }"

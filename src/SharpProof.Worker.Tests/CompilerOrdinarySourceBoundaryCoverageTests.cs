@@ -234,17 +234,17 @@ public sealed class CompilerOrdinarySourceBoundaryCoverageTests
 
     private static void EmitAndCheck(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        TestCompilation.AssertNoErrors(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         Assert.That(image.Length, Is.GreaterThan(0));
     }
 
     private static CompilerShadowPreparationBatch Prepare(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return CompilerTotalCallableLowerer.PrepareShadowCallers(
             compilation,
             WorkerFeatureSet.All,

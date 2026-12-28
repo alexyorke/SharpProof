@@ -63,7 +63,7 @@ public sealed class LibraryBuildTests
     [TestCase("", true)]
     public void OnlyRefutationsAndTheSizeLimitAreExpectedStops(string log, bool crashed)
     {
-        System.ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(log);
 
         Assert.That(LibraryBuild.IsCrash(exitCode: 1, timedOut: false, log), Is.EqualTo(crashed));
     }

@@ -71,7 +71,7 @@ public sealed class GenericThrowRegionApiCoverageTests
         var preparationCalls = 0;
         bool PrepareCallee(TotalLoweringContext candidate)
         {
-            System.ArgumentNullException.ThrowIfNull(candidate);
+            ArgumentNullException.ThrowIfNull(candidate);
             preparationCalls++;
             Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, helperSymbol), Is.True);
             Assert.That(candidate.Factory, Is.SameAs(subject.Factory));

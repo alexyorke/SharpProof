@@ -375,7 +375,7 @@ internal sealed class TypeInitializerAdmissionTests
     )]
     public void AdmittedShapes(string members, InitializationEffect expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(expected));
     }
@@ -577,7 +577,7 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly Derived Bad = new(1); private record Base(int X); private sealed record Derived(int X) : Base(X);")]
     public void NearMissesStayEffectful(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(InitializationEffect.Effectful));
     }
@@ -663,7 +663,7 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding();")]
     public void TheFrameworkEncodingsAreFresh(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var source = "public static class C { " + members + " }";
 
@@ -705,7 +705,7 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.ASCIIEncoding Text = new();")]
     public void OtherEncodingValuesStayEffectful(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(InitializationEffect.Effectful));
     }
@@ -838,8 +838,8 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("Bytes = bytes;", "Bytes = bytes > 0 ? bytes : 0;")]
     public void FloatingPointNearMissesStayEffectful(string original, string replacement)
     {
-        System.ArgumentNullException.ThrowIfNull(original);
-        System.ArgumentNullException.ThrowIfNull(replacement);
+        ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(replacement);
 
         Assert.That(
             Classify(Size.Replace(original, replacement, StringComparison.Ordinal), "Size"),
@@ -960,7 +960,7 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("typeof(Constrained<string>)")]
     public void TypeOfAnUnloadableTypeStaysEffectful(string typeOf)
     {
-        System.ArgumentNullException.ThrowIfNull(typeOf);
+        ArgumentNullException.ThrowIfNull(typeOf);
 
         using (Assert.EnterMultipleScope())
         {
@@ -986,7 +986,7 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("typeof(Constrained<int>)")]
     public void TypeOfALoadableSourceTypeIsAdmitted(string typeOf)
     {
-        System.ArgumentNullException.ThrowIfNull(typeOf);
+        ArgumentNullException.ThrowIfNull(typeOf);
 
         Assert.That(
             Classify(Layouts + "public static class C { private static readonly System.Type Key = " + typeOf + "; }", "C"),
@@ -1000,7 +1000,7 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("new int[2]")]
     public void SynchronizedGetterStaysEffectful(string value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
 
         var source =
             "public static class Locked { public static int[] Table { "
@@ -1021,7 +1021,7 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("public static class C { private static readonly System.Type[] Types = Fake::System.Type.EmptyTypes; }")]
     public void AliasedFrameworkLookalikesStayEffectful(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         var token = TestContext.CurrentContext.CancellationToken;
         var fake = CSharpCompilation.Create(

@@ -12,7 +12,7 @@ public sealed class ExactExceptionHandlerEffectTests
     [TestCase("catch (System.ArgumentException) when ((State = 1) == 1) { State = 2; }")]
     public async Task ExactExceptionCannotExecuteSubtypeHandlerEffects(string handler)
     {
-        System.ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(handler);
 
         var source =
             "using SharpProof.Attributes; public static class C { public static int State; "
@@ -48,7 +48,7 @@ public sealed class ExactExceptionHandlerEffectTests
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
@@ -63,7 +63,7 @@ public sealed class ExactExceptionHandlerEffectTests
 
     private static void AssertRuntimeReturnsWithoutWrite(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("ExactHandlerRuntime", source).Emit(image).Success, Is.True);
         image.Position = 0;
@@ -72,7 +72,7 @@ public sealed class ExactExceptionHandlerEffectTests
         {
             var type = context.LoadFromStream(image).GetType("C")!;
             Assert.DoesNotThrow(new Action(() => type.GetMethod("Target")!.Invoke(null, null)));
-            Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(0));
+            Assert.That(type.GetField("State")!.GetValue(null), Is.Zero);
         }
         finally
         {

@@ -37,12 +37,14 @@ public sealed class RepeatedCalleeTests
     [TestCase("var a = Join(\"a\"); var b = Join(\"bb\"); var c = Join(\"ccc\"); return a.Length * 100 + b.Length * 10 + c.Length;", 234)]
     public async Task EachCallKeepsItsOwnVariables(string body, int expected)
     {
-        var proven = await Claim("Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body);
-        var wrong = await Claim("Contract.Ensures(Contract.Result<int>() == " + (expected + 1) + "); " + body);
+        var proven = await ClaimAsync("Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body);
+        var wrong = await ClaimAsync("Contract.Ensures(Contract.Result<int>() == " + (expected + 1) + "); " + body);
 
-        using var scope = Assert.EnterMultipleScope();
-        Assert.That(proven.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
-        Assert.That(wrong.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(proven.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(wrong.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+        }
     }
 
     // Loops and recursion are not proven, and a right claim is never refuted.
@@ -52,7 +54,7 @@ public sealed class RepeatedCalleeTests
     [TestCase("var s = 0; try { s += Fail(1); s += Fail(2); s += Fail(3); } catch (InvalidOperationException) { throw; } return s;", 0)]
     public async Task NoRightClaimIsRefuted(string body, int expected)
     {
-        var claim = await Claim("Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body);
+        var claim = await ClaimAsync("Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body);
 
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Refuted));
     }
@@ -62,7 +64,7 @@ public sealed class RepeatedCalleeTests
     [TestCase("var a = Later(1); var b = Later(1); var c = Later(1); return ReferenceEquals(b, c) ? 1 : 0;")]
     public async Task TwoCopiesDoNotShareAnObject(string body)
     {
-        var claim = await Claim("Contract.Ensures(Contract.Result<int>() == 1); " + body);
+        var claim = await ClaimAsync("Contract.Ensures(Contract.Result<int>() == 1); " + body);
 
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -74,12 +76,12 @@ public sealed class RepeatedCalleeTests
     )]
     public async Task ACopiedThrowReachesTheHandlerOfItsOwnCall(string body, int expected)
     {
-        var claim = await Claim("Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body);
+        var claim = await ClaimAsync("Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body);
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    private static async Task<WorkerClaimResult> Claim(string body)
+    private static async Task<WorkerClaimResult> ClaimAsync(string body)
     {
         var compilation = TestCompilation.CreateExact(
             "Repeated",
@@ -94,7 +96,7 @@ public sealed class RepeatedCalleeTests
                 ),
             ]
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",

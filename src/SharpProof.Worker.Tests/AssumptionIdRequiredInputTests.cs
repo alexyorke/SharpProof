@@ -32,7 +32,7 @@ public sealed class AssumptionIdRequiredInputTests
 
         Assert.That(CallableProofCore.AssumptionIds(core, assumptionIds), Is.Empty);
 
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => CallableProofCore.AssumptionIds(core, null!)));
+        var error = Assert.Throws<ArgumentNullException>(() => CallableProofCore.AssumptionIds(core, null!));
         Assert.That(error!.ParamName, Is.EqualTo("assumptionIds"));
     }
 }

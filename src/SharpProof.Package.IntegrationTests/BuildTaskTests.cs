@@ -35,7 +35,7 @@ public sealed class BuildTaskTests
     [Test]
     public void PresentPathVectorsRejectDefaultAndPreserveNonblankOrderAndDuplicates()
     {
-        var failure = Assert.Throws<ArgumentNullException>((Action)(() => PresentPathsProbe.Capture(default)));
+        var failure = Assert.Throws<ArgumentNullException>(() => PresentPathsProbe.Capture(default));
         Assert.That(failure!.ParamName, Is.EqualTo("paths"));
         Assert.That(PresentPathsProbe.Capture(ImmutableArray<string?>.Empty), Is.Empty);
 
@@ -61,7 +61,7 @@ public sealed class BuildTaskTests
     [Platform("Linux")]
     public async System.Threading.Tasks.Task RuntimePublicationRejectsBeforeRewritingInvocationArguments(string workerIdentity)
     {
-        System.ArgumentNullException.ThrowIfNull(workerIdentity);
+        ArgumentNullException.ThrowIfNull(workerIdentity);
 
         using var directory = new TempDirectory("sharpproof-publication-runtime-");
         var runtime = Path.Combine(directory.FullName, "runtime");
@@ -106,7 +106,7 @@ public sealed class BuildTaskTests
             VerificationPublication.Prepare(invocation, directory.FullName);
         };
 
-        Assert.That(prepare, Throws.ArgumentException);
+        Assert.That(prepare, Throws.TypeOf<ArgumentException>());
         Assert.That(invocation, Is.EqualTo(expectedArguments));
         Assert.That(await File.ReadAllTextAsync(worker, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved worker"));
         Assert.That(
@@ -145,7 +145,7 @@ public sealed class BuildTaskTests
             VerificationPublication.Prepare(arguments, directory.FullName);
         };
 
-        Assert.That(prepare, Throws.ArgumentException);
+        Assert.That(prepare, Throws.TypeOf<ArgumentException>());
         Assert.That(await File.ReadAllTextAsync(request, TestContext.CurrentContext.CancellationToken), Is.EqualTo("baseline"));
         Assert.That(File.Exists(Path.Combine(stable, "manifest.json")), Is.False);
     }
@@ -156,7 +156,7 @@ public sealed class BuildTaskTests
     [Platform("Linux")]
     public async System.Threading.Tasks.Task PublicationValidationKeepsCooperatingWritersAndDeletesOutsideTheLease(string competingAction)
     {
-        System.ArgumentNullException.ThrowIfNull(competingAction);
+        ArgumentNullException.ThrowIfNull(competingAction);
 
         using var directory = new TempDirectory("sharpproof-publication-lease-");
         var stable = Path.Combine(directory.FullName, "stable");
@@ -316,8 +316,8 @@ public sealed class BuildTaskTests
         {
             throw new ArgumentNullException(nameof(stablePaths));
         }
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(root);
         var invocation = Path.Combine(root, name);
         Directory.CreateDirectory(invocation);
         string[] arguments =
@@ -414,7 +414,7 @@ public sealed class BuildTaskTests
     [Platform("Linux")]
     public async System.Threading.Tasks.Task PreparedPublicationCannotSubstituteItsPrivateInvocation(string change)
     {
-        System.ArgumentNullException.ThrowIfNull(change);
+        ArgumentNullException.ThrowIfNull(change);
 
         using var directory = new TempDirectory("sharpproof-publication-binding-");
         var stableDirectory = Path.Combine(directory.FullName, "stable");
@@ -586,7 +586,7 @@ public sealed class BuildTaskTests
     [Platform("Linux")]
     public async System.Threading.Tasks.Task PublishedResultValidatorRejectsInvalidEvidence(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         using var directory = new TempDirectory("sharpproof-result-binding-");
         var manifest = Path.Combine(directory.FullName, "compiler-manifest.json");
@@ -1436,8 +1436,8 @@ public sealed class BuildTaskTests
         string expectedError
     )
     {
-        System.ArgumentNullException.ThrowIfNull(collision);
-        System.ArgumentNullException.ThrowIfNull(expectedError);
+        ArgumentNullException.ThrowIfNull(collision);
+        ArgumentNullException.ThrowIfNull(expectedError);
 
         using var directory = new TempDirectory("sharpproof-invalidation-collision-");
         Directory.CreateDirectory(Path.Combine(directory.FullName, "runtime"));
@@ -1654,7 +1654,7 @@ public sealed class BuildTaskTests
     [TestCase("--publish-compiler-manifest")]
     public void IncompletePublicationOptionsRejectBeforeRewritingArguments(string option)
     {
-        System.ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(option);
 
         using var directory = new TempDirectory("sharpproof-publication-incomplete-");
         string[] arguments = ["verify", option, Path.Combine(directory.FullName, "stable.json")];
@@ -1664,7 +1664,7 @@ public sealed class BuildTaskTests
             VerificationPublication.Prepare(arguments, directory.FullName);
         };
 
-        Assert.That(prepare, Throws.ArgumentException);
+        Assert.That(prepare, Throws.TypeOf<ArgumentException>());
         Assert.That(arguments, Is.EqualTo(original));
         Assert.That(Directory.EnumerateFileSystemEntries(directory.FullName), Is.Empty);
     }
@@ -1983,7 +1983,7 @@ public sealed class BuildTaskTests
             VerificationPublication.Prepare(arguments, directory.FullName);
         };
 
-        Assert.That(prepare, Throws.ArgumentException);
+        Assert.That(prepare, Throws.TypeOf<ArgumentException>());
         Assert.That(arguments, Is.EqualTo(original));
         Assert.That(
             await File.ReadAllTextAsync(manifest, TestContext.CurrentContext.CancellationToken),
@@ -1997,14 +1997,14 @@ public sealed class BuildTaskTests
     [TestCase("/tmp/other-host")]
     public void VerifierRejectsUntrustedMuxerNames(string executable)
     {
-        System.ArgumentNullException.ThrowIfNull(executable);
+        ArgumentNullException.ThrowIfNull(executable);
 
         Action resolve = () =>
         {
             RunVerifier.ResolveDotNetHost(executable);
         };
 
-        Assert.That(resolve, Throws.InvalidOperationException);
+        Assert.That(resolve, Throws.TypeOf<InvalidOperationException>());
     }
 
     [Test]
@@ -2019,7 +2019,7 @@ public sealed class BuildTaskTests
             RunVerifier.ResolveDotNetHost(executable);
         };
 
-        Assert.That(resolve, Throws.InvalidOperationException);
+        Assert.That(resolve, Throws.TypeOf<InvalidOperationException>());
         Assert.That(await File.ReadAllTextAsync(executable, TestContext.CurrentContext.CancellationToken), Is.EqualTo("untrusted muxer"));
     }
 
@@ -2036,7 +2036,7 @@ public sealed class BuildTaskTests
             RunVerifier.ResolveDotNetHost(executable);
         };
 
-        Assert.That(resolve, Throws.InvalidOperationException);
+        Assert.That(resolve, Throws.TypeOf<InvalidOperationException>());
         Assert.That(await File.ReadAllTextAsync(executable, TestContext.CurrentContext.CancellationToken), Is.EqualTo("untrusted muxer"));
     }
 
@@ -2169,7 +2169,7 @@ public sealed class BuildTaskTests
         }
         Action resolve = () => RunVerifier.ResolveDotNetHost(executable, process, coreLibrary, entryAssembly);
 
-        Assert.That(resolve, Throws.InvalidOperationException);
+        Assert.That(resolve, Throws.TypeOf<InvalidOperationException>());
     }
 
     [TestCase("process")]
@@ -2197,7 +2197,7 @@ public sealed class BuildTaskTests
         Action resolve = () =>
             RunVerifier.ResolveDotNetHost("dotnet", installation.AppHost, installation.CoreLibrary, installation.EntryAssembly);
 
-        Assert.That(resolve, Throws.InvalidOperationException);
+        Assert.That(resolve, Throws.TypeOf<InvalidOperationException>());
     }
 
     private static async System.Threading.Tasks.Task<(
@@ -2226,8 +2226,8 @@ public sealed class BuildTaskTests
         string source = "using System.Threading; Thread.Sleep(3000);"
     )
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(source);
         var assemblyPath = Path.Combine(directory, "TimedProcess.dll");
         var syntaxTree = CSharpSyntaxTree.ParseText(source);
         var references = TestMetadataReferences.Platform;
@@ -2240,7 +2240,7 @@ public sealed class BuildTaskTests
         using (var stream = File.Create(assemblyPath))
         {
             var result = compilation.Emit(stream);
-            Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics));
+            CompilationAssert.EmitSucceeded(result);
         }
         // Platform metadata references come from this test host's runtime. The
         // generated executable must select that same framework.
@@ -2308,8 +2308,8 @@ public sealed class BuildTaskTests
         RecordingBuildEngine? buildEngine = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(helper);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(helper);
         return new RunVerifier
         {
             BuildEngine = buildEngine ?? new RecordingBuildEngine(),
@@ -2374,7 +2374,7 @@ public sealed class BuildTaskTests
 
         public void LogErrorEvent(BuildErrorEventArgs e)
         {
-            System.ArgumentNullException.ThrowIfNull(e);
+            ArgumentNullException.ThrowIfNull(e);
             lock (_eventGate)
             {
                 _errors.Add(e);
@@ -2383,7 +2383,7 @@ public sealed class BuildTaskTests
 
         public void LogWarningEvent(BuildWarningEventArgs e)
         {
-            System.ArgumentNullException.ThrowIfNull(e);
+            ArgumentNullException.ThrowIfNull(e);
             lock (_eventGate)
             {
                 _warnings.Add(e);
@@ -2392,7 +2392,7 @@ public sealed class BuildTaskTests
 
         public void LogMessageEvent(BuildMessageEventArgs e)
         {
-            System.ArgumentNullException.ThrowIfNull(e);
+            ArgumentNullException.ThrowIfNull(e);
             lock (_eventGate)
             {
                 _messages.Add(e);
@@ -2406,7 +2406,7 @@ public sealed class BuildTaskTests
 
         public void LogCustomEvent(CustomBuildEventArgs e)
         {
-            System.ArgumentNullException.ThrowIfNull(e, nameof(e));
+            ArgumentNullException.ThrowIfNull(e, nameof(e));
         }
 
         public bool BuildProjectFile(
@@ -2416,10 +2416,10 @@ public sealed class BuildTaskTests
             System.Collections.IDictionary targetOutputs
         )
         {
-            System.ArgumentNullException.ThrowIfNull(targetNames, nameof(targetNames));
-            System.ArgumentNullException.ThrowIfNull(globalProperties);
-            System.ArgumentNullException.ThrowIfNull(projectFileName);
-            System.ArgumentNullException.ThrowIfNull(targetOutputs);
+            ArgumentNullException.ThrowIfNull(targetNames, nameof(targetNames));
+            ArgumentNullException.ThrowIfNull(globalProperties);
+            ArgumentNullException.ThrowIfNull(projectFileName);
+            ArgumentNullException.ThrowIfNull(targetOutputs);
             return false;
         }
     }

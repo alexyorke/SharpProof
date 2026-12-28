@@ -272,7 +272,7 @@ public sealed class CorpusImportWorkflowTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         return OpenSourceCorpusImporter.ReadGitAsync(path, arguments, TestContext.CurrentContext.CancellationToken);
     }
 }

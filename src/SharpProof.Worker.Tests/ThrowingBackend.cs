@@ -12,7 +12,7 @@ internal sealed class ThrowingBackend(string message) : ISmtBackend
 
     public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
     {
-        System.ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(query);
         Interlocked.Increment(ref _callCount);
         throw new AssertionException(_message);
     }

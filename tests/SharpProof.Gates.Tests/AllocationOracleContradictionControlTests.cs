@@ -82,7 +82,7 @@ public sealed class AllocationOracleContradictionControlTests
 
     private static async Task<OpenSourceCorpusDocument> DocumentAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source);
         var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -112,7 +112,7 @@ public sealed class AllocationOracleContradictionControlTests
 
     private static (long Bytes, string Il) Measure(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;

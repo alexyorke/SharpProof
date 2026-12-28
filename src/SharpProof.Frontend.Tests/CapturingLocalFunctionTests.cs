@@ -37,7 +37,7 @@ public sealed class CapturingLocalFunctionTests
     [TestCase("int Target(int x) { bool enabled = false; Set(); return enabled ? x : 0; void Set() { enabled = true; } }", 3, 3)]
     public void CapturesReplayLikeTheRuntime(string members, int input, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -68,7 +68,7 @@ public sealed class CapturingLocalFunctionTests
     [TestCase("int Target(int x) { var y = x; return Read(in y); int Read(in int z) => z + y; }")]
     public void OtherCapturesClose(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 

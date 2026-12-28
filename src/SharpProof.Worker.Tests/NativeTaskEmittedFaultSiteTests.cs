@@ -609,7 +609,7 @@ internal sealed class NativeTaskEmittedFaultSiteTests
         var compilation = initial
             .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
@@ -724,10 +724,10 @@ internal sealed class NativeTaskEmittedFaultSiteTests
         ArgumentNullException.ThrowIfNull(declaration);
         var initial = TestCompilation.Create("PrimitiveFaultProbe", "public static class ProbeOwner{" + declaration + "}");
         var compilation = initial.WithOptions(initial.Options.WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         using var image = new PEReader(new MemoryStream(stream.ToArray(), false));
         var metadata = image.GetMetadataReader();
         var method = metadata

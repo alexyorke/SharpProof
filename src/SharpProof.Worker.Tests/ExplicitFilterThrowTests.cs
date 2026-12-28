@@ -18,7 +18,7 @@ public sealed class ExplicitFilterThrowTests
     [TestCase("null", true)]
     public async Task ThrowingFilterRejectsHandlerAndPreservesOriginalException(string exception, bool explicitOriginal)
     {
-        System.ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(exception);
 
         var source =
             "using SharpProof.Attributes; public static class C { "

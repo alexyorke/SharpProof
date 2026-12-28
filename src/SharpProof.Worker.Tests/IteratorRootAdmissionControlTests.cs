@@ -240,7 +240,7 @@ public sealed class IteratorRootAdmissionControlTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Execute(Delegate target)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         if (target is Func<int> integer)
         {
             s_integer = integer();

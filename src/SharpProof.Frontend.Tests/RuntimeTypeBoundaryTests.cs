@@ -12,7 +12,7 @@ public sealed class RuntimeTypeBoundaryTests
     [TestCase("bool Target(int x) => x.Equals((object)(int)(double?)x);")]
     public void TheTestIsNotExact(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 

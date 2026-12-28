@@ -13,7 +13,7 @@ public sealed class NativeConstructionAdmissionTests
     [TestCase("parameters")]
     public async Task DefaultConstructionBoundsRejectLegalOwnedGraphEnlargement(string dimension)
     {
-        System.ArgumentNullException.ThrowIfNull(dimension);
+        ArgumentNullException.ThrowIfNull(dimension);
 
         var bounded = CreateCandidate(dimension, 1);
         var enlarged = CreateCandidate(dimension, PassiveCallableVcBuilder.MaximumSteps + 1);
@@ -179,7 +179,7 @@ public sealed class NativeConstructionAdmissionTests
 
     private static PassiveCallableCandidate CreateCandidate(string dimension, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(dimension);
+        ArgumentNullException.ThrowIfNull(dimension);
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var site = factory.CreateOperation("default-construction-admission");

@@ -25,7 +25,7 @@ public sealed class AnalyzerCorePointerArrayTypeFormattingTests
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);

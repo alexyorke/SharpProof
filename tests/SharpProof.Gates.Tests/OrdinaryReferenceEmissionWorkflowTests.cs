@@ -23,7 +23,7 @@ public sealed class OrdinaryReferenceEmissionWorkflowTests
             ? [.. original.References.Where(reference => reference.Display != typeof(Contract).Assembly.Location)]
             : [];
 
-        var exception = Assert.Throws<InvalidOperationException>((Action)(() => AnalyzerGateHost.CreateReferences(references)));
+        var exception = Assert.Throws<InvalidOperationException>(() => AnalyzerGateHost.CreateReferences(references));
 
         Assert.That(exception!.Message, Does.StartWith("Could not create the corpus effect-contract reference: "));
         Assert.That(exception.Message, Does.Contain(frameworkOnly ? "CS0246" : "CS0518"));
@@ -53,7 +53,7 @@ public sealed class OrdinaryReferenceEmissionWorkflowTests
             .AddReferences(references);
 
         Assert.That(references, Has.Length.EqualTo(original.References.Count() + 1));
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var method = compilation.GetTypeByMetadataName("ExternalCorpusEffects")!.GetMembers("Synchronize").OfType<IMethodSymbol>().Single();
 
@@ -66,6 +66,6 @@ public sealed class OrdinaryReferenceEmissionWorkflowTests
         var contract = method.GetAttributes().Single(static attribute => attribute.AttributeClass!.Name == "EffectContractAttribute");
 
         Assert.That(contract.ConstructorArguments.Single().Value, Is.EqualTo((long)SharpProofEffect.Synchronizes));
-        Assert.That(contract.NamedArguments.Single(static argument => argument.Key == "Complete").Value.Value, Is.EqualTo(true));
+        Assert.That(contract.NamedArguments.Single(static argument => argument.Key == "Complete").Value.Value, Is.True);
     }
 }

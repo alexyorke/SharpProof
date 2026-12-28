@@ -21,8 +21,8 @@ public sealed class DefaultLiteralTests
     [TestCase("", "Point p = default; return p.X == 0;")]
     public async Task ItsValueIsUnknown(string parameters, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
 
         var claim = await VerifyAsync(parameters, body);
 
@@ -36,8 +36,8 @@ public sealed class DefaultLiteralTests
     [TestCase("ref System.Guid g, int x", "g = default; return x == x;")]
     public async Task TheRestOfTheBodyIsStillProven(string parameters, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
 
         var claim = await VerifyAsync(parameters, body);
 
@@ -51,7 +51,7 @@ public sealed class DefaultLiteralTests
     [TestCase("return Read() != 0;", false)]
     public async Task AnOmittedArgumentIsTheDefault(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var claim = await VerifyAsync(
             "",

@@ -69,7 +69,7 @@ public sealed class SpecificationContinuationReuseTests
         {
             using var image = new MemoryStream();
             var emitted = compilation.Emit(image);
-            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+            CompilationAssert.EmitSucceeded(emitted);
             image.Position = 0;
             var runtime = loadContext.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             Assert.That(runtime.Invoke(null, [input]), Is.EqualTo(input));
@@ -102,7 +102,7 @@ public sealed class SpecificationContinuationReuseTests
 
     private static IEnumerable<ControlFlowRegion> Regions(ControlFlowRegion region)
     {
-        System.ArgumentNullException.ThrowIfNull(region);
+        ArgumentNullException.ThrowIfNull(region);
         yield return region;
         foreach (var nested in region.NestedRegions)
         {

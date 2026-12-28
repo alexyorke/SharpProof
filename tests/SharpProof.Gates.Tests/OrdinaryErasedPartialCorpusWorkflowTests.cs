@@ -56,7 +56,7 @@ public sealed class OrdinaryErasedPartialCorpusWorkflowTests
             purity: true
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static item => item.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var preparedTree = compilation.SyntaxTrees.Single(item => item.FilePath == file.Path);
         var preparedRoot = await preparedTree.GetRootAsync();
@@ -84,7 +84,7 @@ public sealed class OrdinaryErasedPartialCorpusWorkflowTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         image.Position = 0;
         var context = new AssemblyLoadContext("OrdinaryErasedPartialCorpus", isCollectible: true);
         try

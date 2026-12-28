@@ -221,8 +221,8 @@ public sealed class ClosedContractAttributeBindingComponentTests
 
     private static IMethodSymbol GetMethod(Compilation compilation, string name)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(name);
         return compilation.GetTypeByMetadataName("Target")!.GetMembers(name).OfType<IMethodSymbol>().Single();
     }
 }

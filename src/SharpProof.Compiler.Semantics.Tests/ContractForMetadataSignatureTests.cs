@@ -20,7 +20,7 @@ public sealed class ContractForMetadataSignatureTests
     [TestCase("ReadModified")]
     public void CompoundMetadataSignatureIdentityMustMatchExactly(string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(methodName);
 
         var compilation = CompoundMetadataCompilation;
         var target = compilation.GetTypeByMetadataName("MetadataTarget")!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
@@ -62,7 +62,7 @@ public sealed class ContractForMetadataSignatureTests
             TestMetadataReferences.WithSharpProof.Add(targetReference),
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 

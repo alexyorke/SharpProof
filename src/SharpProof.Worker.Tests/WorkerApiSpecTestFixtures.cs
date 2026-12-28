@@ -16,10 +16,10 @@ internal static class WorkerApiSpecTestFixtures
         IEnumerable<SpecTermDeclaration>? postconditions = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(containingType);
-        System.ArgumentNullException.ThrowIfNull(evidenceIdentity);
-        System.ArgumentNullException.ThrowIfNull(metadataName);
-        System.ArgumentNullException.ThrowIfNull(targetId);
+        ArgumentNullException.ThrowIfNull(containingType);
+        ArgumentNullException.ThrowIfNull(evidenceIdentity);
+        ArgumentNullException.ThrowIfNull(metadataName);
+        ArgumentNullException.ThrowIfNull(targetId);
         var evidence = new SpecEvidence(SpecEvidenceKind.Documented, evidenceIdentity);
         return ApiSpecTable
             .Create([

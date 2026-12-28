@@ -11,7 +11,7 @@ internal sealed class ArrayChildConversionAdmissionCoverageTests
     [TestCase("compound", FrontendAbstention.UnsupportedType)]
     public void ActualArrayChildConversionsPreserveClosureAndTypedParameterControls(string route, FrontendAbstention expected)
     {
-        System.ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(route);
 
         var source = route switch
         {

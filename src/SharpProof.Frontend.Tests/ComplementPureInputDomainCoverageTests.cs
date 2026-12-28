@@ -11,8 +11,8 @@ public sealed class ComplementPureInputDomainCoverageTests
     [TestCase("byte Target(byte value) => value;", (byte)17)]
     public async Task PureComplementRejectsActualBooleanOrUnpromotedByte(string members, object input)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 

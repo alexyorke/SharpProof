@@ -18,8 +18,8 @@ public sealed class TotalClaimResultTests
     [TestCase("\ud83d\ude00", "\"\\ud83d\\ude00\"")]
     public void StringDisplayPreservesEveryValueThroughTheWire(string value, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(value);
 
         var factory = new IrFactory();
         var formatted = WorkerProjections.FormatTotalValue(factory.CreateStringValue(value));
@@ -57,7 +57,7 @@ public sealed class TotalClaimResultTests
     [TestCase("bounded-search")]
     public async Task KernelEvidenceProjectsIntoAValidatedWorkerResponse(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var source = scenario switch
         {
@@ -93,7 +93,7 @@ public sealed class TotalClaimResultTests
             _ => WorkerVcCheckedArithmeticTests.UnsafeClauseSource,
         };
         using var project = await ShadowTestProject.CreateAsync(source);
-        var checks = await Checks(project);
+        var checks = await ChecksAsync(project);
         var result = CallableClaimResultAssembler.FromTotal(project.Snapshot.Callables.Single(), checks.Values.Single());
         if (scenario is "full-ulong" or "empty-string")
         {
@@ -157,10 +157,10 @@ public sealed class TotalClaimResultTests
     [TestCase("wrong-type")]
     public async Task MalformedProjectionCannotPublishRefutation(string fault)
     {
-        System.ArgumentNullException.ThrowIfNull(fault);
+        ArgumentNullException.ThrowIfNull(fault);
 
         using var project = await ShadowTestProject.CreateAsync(CompilerTotalCallableArtifactTests.DiamondSource);
-        var checks = await Checks(project);
+        var checks = await ChecksAsync(project);
         var check = checks.Values.Single(item => !item.Evidence.EntryModel.IsEmpty);
         var total = project.Snapshot.Callables.Single().Total!;
         var malformed = fault switch
@@ -193,10 +193,10 @@ public sealed class TotalClaimResultTests
     [TestCase("bad-reason")]
     public async Task IncompletePublicationCannotPublishAProof(string fault)
     {
-        System.ArgumentNullException.ThrowIfNull(fault);
+        ArgumentNullException.ThrowIfNull(fault);
 
         using var project = await ShadowTestProject.CreateAsync(ShadowTestProject.IdentitySource);
-        var check = (await Checks(project)).Values.Single();
+        var check = (await ChecksAsync(project)).Values.Single();
         var malformed = fault switch
         {
             "unenrolled" => check with { Enrolled = false },
@@ -213,7 +213,7 @@ public sealed class TotalClaimResultTests
     public async Task ForeignClaimCannotBeProjectedIntoAnotherCallable()
     {
         using var project = await ShadowTestProject.CreateAsync(ShadowTestProject.IdentitySource);
-        var check = (await Checks(project)).Values.Single();
+        var check = (await ChecksAsync(project)).Values.Single();
 
         Assert.Throws<ArgumentException>(
             new Action(() =>
@@ -222,16 +222,16 @@ public sealed class TotalClaimResultTests
         );
     }
 
-    private static async Task<ImmutableDictionary<string, TotalCallableClaimCheck>> Checks(ShadowTestProject project)
+    private static async Task<ImmutableDictionary<string, TotalCallableClaimCheck>> ChecksAsync(ShadowTestProject project)
     {
-        System.ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(project);
         var checks = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
         await TotalCallableVerifier.VerifyAsync(
             project.Snapshot.Callables.Single(),
             project.Request.Budgets,
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 checks[check.ClaimId] = check;
             },
             TestContext.CurrentContext.CancellationToken

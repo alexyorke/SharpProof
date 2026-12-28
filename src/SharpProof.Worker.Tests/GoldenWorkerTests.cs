@@ -27,7 +27,7 @@ public sealed class GoldenWorkerTests
     [TestCaseSource(nameof(Cases))]
     public async Task WorkerOutcomesMatchGolden(string caseName)
     {
-        System.ArgumentNullException.ThrowIfNull(caseName);
+        ArgumentNullException.ThrowIfNull(caseName);
 
         var fixture = await GoldenTest.LoadAsync("worker", caseName);
         const string prefix = "// golden-scenario: ";
@@ -37,37 +37,37 @@ public sealed class GoldenWorkerTests
 
         var scenario = first[prefix.Length..];
         var actual =
-            scenario == "mixed-snapshot-owners" ? await MixedSnapshotOwners()
-            : scenario == "write-operand-approximation" ? await WriteOperandApproximation()
-            : scenario == "synchronization-projection" ? await SynchronizationProjection(fixture)
-            : scenario == "native-infrastructure" ? await NativeInfrastructure()
-            : scenario == "native-cancellation" ? await NativeCancellation()
-            : scenario == "native-resource" ? await NativeResource()
-            : scenario == "passive-vc" ? await PassiveVc(fixture.Source)
+            scenario == "mixed-snapshot-owners" ? await MixedSnapshotOwnersAsync()
+            : scenario == "write-operand-approximation" ? await WriteOperandApproximationAsync()
+            : scenario == "synchronization-projection" ? await SynchronizationProjectionAsync(fixture)
+            : scenario == "native-infrastructure" ? await NativeInfrastructureAsync()
+            : scenario == "native-cancellation" ? await NativeCancellationAsync()
+            : scenario == "native-resource" ? await NativeResourceAsync()
+            : scenario == "passive-vc" ? await PassiveVcAsync(fixture.Source)
             : scenario == "passive-ownership" ? PassiveOwnership()
             : scenario == "total-artifact" ? await TotalArtifact(fixture.Source)
-            : scenario == "reachable-source" ? await ReachableSource(fixture.Source)
-            : scenario == "total-claim-results" ? await TotalClaimResults(fixture.Source)
-            : scenario == "call-precondition-claims" ? await CallPreconditionClaims(fixture.Source)
-            : scenario == "artifact-passive-enrollment" ? await ArtifactPassiveEnrollment(fixture.Source)
+            : scenario == "reachable-source" ? await ReachableSourceAsync(fixture.Source)
+            : scenario == "total-claim-results" ? await TotalClaimResultsAsync(fixture.Source)
+            : scenario == "call-precondition-claims" ? await CallPreconditionClaimsAsync(fixture.Source)
+            : scenario == "artifact-passive-enrollment" ? await ArtifactPassiveEnrollmentAsync(fixture.Source)
             : scenario == "vc-shadow" ? await NativeVc(fixture.Source)
             : scenario == "vc-shadow-reference" ? await NativeVc(fixture.Source)
-            : scenario == "typed-il-call-requires" ? await TypedIlCallRequires(fixture.Source)
-            : scenario == "typed-il-shadow" ? await TypedIlGolden(fixture.Source, artifact => NativeVc(artifact))
-            : scenario == "typed-il-artifact" ? await TypedIlGolden(fixture.Source, artifact => TotalArtifact(artifact))
+            : scenario == "typed-il-call-requires" ? await TypedIlCallRequiresAsync(fixture.Source)
+            : scenario == "typed-il-shadow" ? await TypedIlGoldenAsync(fixture.Source, artifact => NativeVc(artifact))
+            : scenario == "typed-il-artifact" ? await TypedIlGoldenAsync(fixture.Source, artifact => TotalArtifact(artifact))
             : scenario == "vc-loop-prologue-reentry" ? VcLoopPrologueReentry(fixture.Source)
-            : scenario == "vc-exception-multi-entry" ? await VcExceptionMultiEntry()
+            : scenario == "vc-exception-multi-entry" ? await VcExceptionMultiEntryAsync()
             : scenario == "vc-assume-placement" ? VcAssumePlacement(fixture.Source)
-            : scenario == "vc-shadow-meter-boundary" ? await NativeMeterBoundary(fixture.Source)
-            : scenario == "vc-shadow-completed-boundary" ? await NativeCompletedBoundary(fixture.Source)
-            : scenario == "model-boolean" ? await BooleanModels()
-            : scenario.StartsWith("model-", StringComparison.Ordinal) ? await TypedModel(scenario)
-            : scenario.StartsWith("replay-", StringComparison.Ordinal) ? await Replay(scenario)
-            : await Verify(fixture, scenario);
+            : scenario == "vc-shadow-meter-boundary" ? await NativeMeterBoundaryAsync(fixture.Source)
+            : scenario == "vc-shadow-completed-boundary" ? await NativeCompletedBoundaryAsync(fixture.Source)
+            : scenario == "model-boolean" ? await BooleanModelsAsync()
+            : scenario.StartsWith("model-", StringComparison.Ordinal) ? await TypedModelAsync(scenario)
+            : scenario.StartsWith("replay-", StringComparison.Ordinal) ? await ReplayAsync(scenario)
+            : await VerifyAsync(fixture, scenario);
         await GoldenTest.CompareAsync(fixture, actual);
     }
 
-    private static async Task<string> MixedSnapshotOwners()
+    private static async Task<string> MixedSnapshotOwnersAsync()
     {
         var output = new StringBuilder();
         foreach (var array in ImmutableArray.Create(false, true))
@@ -82,7 +82,7 @@ public sealed class GoldenWorkerTests
                     {
                         throw new System.ArgumentOutOfRangeException(nameof(parameterType));
                     }
-                    System.ArgumentNullException.ThrowIfNull(name);
+                    ArgumentNullException.ThrowIfNull(name);
                     return new(
                         factory.CreateVariable(name + ":entry", parameterType),
                         factory.CreateVariable(name + ":current", parameterType),
@@ -101,13 +101,13 @@ public sealed class GoldenWorkerTests
                 );
                 IrTerm Read(IrTerm owner)
                 {
-                    System.ArgumentNullException.ThrowIfNull(owner, nameof(owner));
+                    ArgumentNullException.ThrowIfNull(owner, nameof(owner));
                     return array ? factory.SequenceAccess(owner, factory.Integer(0)) : factory.PureOpaque(field, owner);
                 }
                 IrTerm Equal(IrTerm left, IrTerm right)
                 {
-                    System.ArgumentNullException.ThrowIfNull(left, nameof(left));
-                    System.ArgumentNullException.ThrowIfNull(right, nameof(right));
+                    ArgumentNullException.ThrowIfNull(left, nameof(left));
+                    ArgumentNullException.ThrowIfNull(right, nameof(right));
                     return factory.Binary(IrBinaryOperator.Equal, left, right);
                 }
                 var site = factory.CreateOperation();
@@ -226,7 +226,7 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> WriteOperandApproximation()
+    private static async Task<string> WriteOperandApproximationAsync()
     {
         var subject = new PassiveCallableVcTests.ScalarSubject();
         var factory = subject.Factory;
@@ -339,9 +339,9 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> CallPreconditionClaims(string source)
+    private static async Task<string> CallPreconditionClaimsAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -369,9 +369,9 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> TotalClaimResults(string source)
+    private static async Task<string> TotalClaimResultsAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source);
         var claimBuilder = ImmutableDictionary.CreateBuilder<string, WorkerClaimResult>(StringComparer.Ordinal);
         foreach (var preparation in project.Snapshot.Callables)
@@ -381,7 +381,7 @@ public sealed class GoldenWorkerTests
                 project.Request.Budgets,
                 check =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(check);
+                    ArgumentNullException.ThrowIfNull(check);
                     claimBuilder[check.ClaimId] = CallableClaimResultAssembler.FromTotal(preparation, check);
                 },
                 TestContext.CurrentContext.CancellationToken
@@ -391,7 +391,7 @@ public sealed class GoldenWorkerTests
         var callables = project
             .Snapshot.Callables.Select(preparation =>
             {
-                System.ArgumentNullException.ThrowIfNull(preparation);
+                ArgumentNullException.ThrowIfNull(preparation);
                 var reason = WorkerResultAssembler.ProjectCallableReason(preparation.Entry.ClaimIds.Select(id => claims[id]));
                 return new WorkerCallableResult
                 {
@@ -445,7 +445,7 @@ public sealed class GoldenWorkerTests
 
     private static string VcLoopPrologueReentry(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var output = new StringBuilder();
         output.AppendLine("source-contract: finite direct prologue before scalar loop");
         output.AppendLine("payload: canonical re-encoding with original ID/site/predicate");
@@ -454,7 +454,7 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> VcExceptionMultiEntry()
+    private static async Task<string> VcExceptionMultiEntryAsync()
     {
         var candidate = PassiveExceptionLoopTests.MultipleEntryCandidate();
         var execution = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program);
@@ -571,7 +571,7 @@ public sealed class GoldenWorkerTests
 
     private static string VcAssumePlacement(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var output = new StringBuilder();
         output.AppendLine("source-contract: direct prologue");
         output.AppendLine("payload: canonical re-encoding with original ID/site/predicate");
@@ -584,9 +584,9 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> NativeMeterBoundary(string source)
+    private static async Task<string> NativeMeterBoundaryAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source);
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(
@@ -622,7 +622,7 @@ public sealed class GoldenWorkerTests
             project.Request.Budgets,
             value =>
             {
-                System.ArgumentNullException.ThrowIfNull(value);
+                ArgumentNullException.ThrowIfNull(value);
                 check = value;
             },
             TestContext.CurrentContext.CancellationToken
@@ -648,9 +648,9 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> NativeCompletedBoundary(string source)
+    private static async Task<string> NativeCompletedBoundaryAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         using var backend = new NativeCallableBackend(new IrSmtBackendOptions(project.Request.Budgets.QueryRlimit));
@@ -682,22 +682,22 @@ public sealed class GoldenWorkerTests
 
     private static async Task<string> NativeVc(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         return await NativeVc(project);
     }
 
     private static async Task<string> NativeVc(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: true);
         artifact = project.Artifact;
         return await NativeVc(project);
     }
 
-    private static async Task<string> TypedIlCallRequires(string source)
+    private static async Task<string> TypedIlCallRequiresAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         const string boundaryMarker = "// golden-library:";
         var boundary = source.IndexOf(boundaryMarker, StringComparison.Ordinal);
@@ -768,8 +768,8 @@ public sealed class GoldenWorkerTests
             {
                 AssignmentObserver = (instruction, value, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
-                    System.ArgumentNullException.ThrowIfNull(value, nameof(value));
+                    ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
+                    ArgumentNullException.ThrowIfNull(value, nameof(value));
                     if (instruction.Id == marker)
                     {
                         observations.Add(value.Boolean);
@@ -843,10 +843,10 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> TypedIlGolden(string source, Func<CompilerManifestArtifact, Task<string>> render)
+    private static async Task<string> TypedIlGoldenAsync(string source, Func<CompilerManifestArtifact, Task<string>> render)
     {
-        System.ArgumentNullException.ThrowIfNull(render);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(render);
+        ArgumentNullException.ThrowIfNull(source);
         const string marker = "// metadata-library";
         var boundary = source.IndexOf(marker, StringComparison.Ordinal);
         Assert.That(boundary, Is.GreaterThan(0));
@@ -864,7 +864,7 @@ public sealed class GoldenWorkerTests
                 project.Request.Budgets,
                 check =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(check);
+                    ArgumentNullException.ThrowIfNull(check);
                     checkBuilder[check.ClaimId] = check;
                 },
                 TestContext.CurrentContext.CancellationToken
@@ -946,9 +946,9 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> ReachableSource(string source)
+    private static async Task<string> ReachableSourceAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         var reachable = artifact.ReachableSource!;
         CompilerManifestArtifactJson.DeserializePrepared(
@@ -1076,12 +1076,12 @@ public sealed class GoldenWorkerTests
         }
         if (source.Contains("// golden-native-input-havoc: true", StringComparison.Ordinal))
         {
-            output.Append(await InputHavocWitnesses());
+            output.Append(await InputHavocWitnessesAsync());
         }
         return output.ToString();
     }
 
-    private static async Task<string> InputHavocWitnesses()
+    private static async Task<string> InputHavocWitnessesAsync()
     {
         var output = new StringBuilder();
         foreach (var kind in ImmutableArray.Create("call", "allocation", "write", "exception"))
@@ -1178,7 +1178,7 @@ public sealed class GoldenWorkerTests
 
     private static async Task<string> TotalArtifact(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         var output = new StringBuilder(await TotalArtifact(artifact));
         using var project = await ShadowTestProject.CreateAsync(NativeAliasingBoundaryTests.DistinctSealedSource);
@@ -1200,7 +1200,7 @@ public sealed class GoldenWorkerTests
 
     private static async Task<string> TotalArtifact(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         var row = artifact.Callables.Single();
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
@@ -1254,9 +1254,9 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> ArtifactPassiveEnrollment(string source)
+    private static async Task<string> ArtifactPassiveEnrollmentAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
@@ -1293,9 +1293,9 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> PassiveVc(string source)
+    private static async Task<string> PassiveVcAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var subject = PassiveSourceSubject.Create(source);
         var candidate = subject.Enroll()!;
         Assert.That(
@@ -1424,9 +1424,9 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> SynchronizationProjection(GoldenCase fixture)
+    private static async Task<string> SynchronizationProjectionAsync(GoldenCase fixture)
     {
-        System.ArgumentNullException.ThrowIfNull(fixture);
+        ArgumentNullException.ThrowIfNull(fixture);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(fixture.Source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
@@ -1450,13 +1450,13 @@ public sealed class GoldenWorkerTests
             : "Unknown";
     }
 
-    private static async Task<string> Verify(GoldenCase fixture, string scenario)
+    private static async Task<string> VerifyAsync(GoldenCase fixture, string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(fixture);
+        ArgumentNullException.ThrowIfNull(fixture);
         using var directory = new TempDirectory("sharpproof-golden-worker-");
         var sourcePath = Path.Combine(directory.FullName, Path.GetFileName(fixture.RelativePath));
         var compilation = TestCompilation.CreateExact("GoldenWorker", OutputKind.DynamicallyLinkedLibrary, [(sourcePath, fixture.Source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
@@ -1524,7 +1524,7 @@ public sealed class GoldenWorkerTests
                 ],
                 async (invocation, token) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(invocation);
+                    ArgumentNullException.ThrowIfNull(invocation);
                     using var worker = SharpProofWorker.Create(invocation.Budgets);
                     var expired = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
                     var interrupted = await worker.VerifyAsync(invocation, null, token, expired);
@@ -1638,7 +1638,7 @@ public sealed class GoldenWorkerTests
                         arguments.ToImmutable(),
                         async (invocation, token) =>
                         {
-                            System.ArgumentNullException.ThrowIfNull(invocation);
+                            ArgumentNullException.ThrowIfNull(invocation);
                             entered = true;
                             using var worker = SharpProofWorker.Create(invocation.Budgets);
                             return await worker.VerifyAsync(invocation, token);
@@ -1708,7 +1708,7 @@ public sealed class GoldenWorkerTests
                         ],
                         async (invocation, token) =>
                         {
-                            System.ArgumentNullException.ThrowIfNull(invocation);
+                            ArgumentNullException.ThrowIfNull(invocation);
                             using var worker = SharpProofWorker.Create(invocation.Budgets);
                             return await worker.VerifyAsync(invocation, token);
                         },
@@ -1807,7 +1807,7 @@ public sealed class GoldenWorkerTests
 
             Task<int> Publish(string name, TaskCompletionSource? signal)
             {
-                System.ArgumentNullException.ThrowIfNull(name);
+                ArgumentNullException.ThrowIfNull(name);
                 return Program.RunMain(
                     [
                         "verify",
@@ -1834,7 +1834,7 @@ public sealed class GoldenWorkerTests
                     ],
                     async (invocation, token) =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(invocation);
+                        ArgumentNullException.ThrowIfNull(invocation);
                         using var worker = SharpProofWorker.Create(invocation.Budgets);
                         var verifiedResponse = await worker.VerifyAsync(invocation, token);
                         signal?.SetResult();
@@ -1872,7 +1872,7 @@ public sealed class GoldenWorkerTests
                 arguments,
                 async (invocation, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(invocation);
+                    ArgumentNullException.ThrowIfNull(invocation);
                     if (scenario == "promotion")
                     {
                         return WorkerResultAssembler.Create(
@@ -2004,9 +2004,9 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> Replay(string scenario)
+    private static async Task<string> ReplayAsync(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
         Assert.That(
             scenario,
             Is.AnyOf(
@@ -2073,7 +2073,7 @@ public sealed class GoldenWorkerTests
         };
     }
 
-    private static async Task<string> BooleanModels()
+    private static async Task<string> BooleanModelsAsync()
     {
         var output = new StringBuilder();
         var factory = new IrFactory();
@@ -2100,9 +2100,9 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
-    private static async Task<string> TypedModel(string scenario)
+    private static async Task<string> TypedModelAsync(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
         var isSigned = scenario[6] == 's';
         Assert.That(scenario[6], Is.AnyOf('s', 'u'));
         var width = int.Parse(scenario[7..], CultureInfo.InvariantCulture);
@@ -2155,7 +2155,7 @@ public sealed class GoldenWorkerTests
         );
     }
 
-    private static async Task<string> NativeCancellation()
+    private static async Task<string> NativeCancellationAsync()
     {
         using var cancellation = new CancellationTokenSource();
         using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
@@ -2198,7 +2198,7 @@ public sealed class GoldenWorkerTests
         return "run: Canceled\nnative-cost-retained: " + (published >= nativeCost);
     }
 
-    private static async Task<string> NativeResource()
+    private static async Task<string> NativeResourceAsync()
     {
         using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
         using var solver = runner.Context.MkSolver();
@@ -2226,7 +2226,7 @@ public sealed class GoldenWorkerTests
         return "outcome: Unknown\nreason: ResourceLimit\nnative-cost-retained: " + (published > 1);
     }
 
-    private static async Task<string> NativeInfrastructure()
+    private static async Task<string> NativeInfrastructureAsync()
     {
         using var runner = new SmtNativeRunner(static () => new Microsoft.Z3.Context(), retireAfterFailure: true);
         using var solver = runner.Context.MkSolver();
@@ -2255,7 +2255,7 @@ public sealed class GoldenWorkerTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(BackendCheckResult.Satisfiable(new BackendModel([KeyValuePair.Create(_variable, value)])));
         }

@@ -17,7 +17,7 @@ public sealed class StringIndexerTests
     [TestCase("[EnforcePure] public static bool M(string s) { return s != null && s.Length > 0 && s[0] == 'a'; }")]
     public async Task GuardedReadsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -29,7 +29,7 @@ public sealed class StringIndexerTests
     [TestCase("[DoesNotThrow] public static char M(string s, int i) { return s == null ? ' ' : s[i]; }")]
     public async Task UnguardedReadsAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -40,14 +40,14 @@ public sealed class StringIndexerTests
     [TestCase("public static char M() { Contract.Ensures(Contract.Result<char>() == 'a'); return \"abc\"[0]; }")]
     public async Task CharacterValuesStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -53,14 +53,14 @@ public sealed class CompilerOptionWireMappingsTests
     private static void AssertClosedMapping<TEnum>(Func<TEnum, object> map)
         where TEnum : struct, Enum
     {
-        System.ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(map);
         var values = Enum.GetValues<TEnum>().ToImmutableArray();
         Assert.That(values.Select(value => map(value).ToString()), Is.EqualTo(values.Select(static value => value.ToString())));
     }
 
     private static void AssertInvalid(Action action)
     {
-        System.ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(action);
         Assert.Throws<InvalidOperationException>(action);
     }
 }

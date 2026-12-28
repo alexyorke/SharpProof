@@ -13,7 +13,7 @@ public sealed class OutParameterPostconditionTests
     [Test]
     public async Task FinalValueOfAnOutParameterIsProven()
     {
-        var outcomes = await Outcomes(
+        var outcomes = await OutcomesAsync(
             """
             using SharpProof.Attributes;
             public static class Ticks {
@@ -33,7 +33,7 @@ public sealed class OutParameterPostconditionTests
     [Test]
     public async Task WrongFinalValueIsRefuted()
     {
-        var outcomes = await Outcomes(
+        var outcomes = await OutcomesAsync(
             """
             using SharpProof.Attributes;
             public static class Ticks {
@@ -54,10 +54,10 @@ public sealed class OutParameterPostconditionTests
     [TestCase("Contract.Requires(Value == 0);", "written = 1; return Value;", TestName = "WriteToAnOutParameterMayChangeAReadField")]
     public async Task WriteToAnOutParameterMayChangeAField(string requires, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(requires);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(body);
 
-        var outcomes = await Outcomes(
+        var outcomes = await OutcomesAsync(
             """
             using SharpProof.Attributes;
             public static class Holder {
@@ -85,7 +85,7 @@ public sealed class OutParameterPostconditionTests
     [Test]
     public async Task ContractReadOfMemoryAnOutArgumentMayAliasIsUnknown()
     {
-        var outcomes = await Outcomes(
+        var outcomes = await OutcomesAsync(
             """
             using SharpProof.Attributes;
             public sealed class Box { public int Value; }
@@ -107,7 +107,7 @@ public sealed class OutParameterPostconditionTests
     // A store to an out parameter writes the caller's storage.
     public async Task PurityClaimOnAnOutParameterStoreIsRefuted()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class Ticks {
@@ -123,7 +123,7 @@ public sealed class OutParameterPostconditionTests
     [Test]
     public async Task CompanionNamesTheTargetsOutParameter()
     {
-        var outcomes = await Outcomes(
+        var outcomes = await OutcomesAsync(
             """
             using SharpProof.Attributes;
             public static class Ticks {
@@ -143,9 +143,9 @@ public sealed class OutParameterPostconditionTests
         Assert.That(outcomes, Is.EqualTo(new[] { WorkerClaimOutcome.Proven }));
     }
 
-    private static async Task<WorkerClaimOutcome[]> Outcomes(string source)
+    private static async Task<WorkerClaimOutcome[]> OutcomesAsync(string source)
     {
-        var response = await Verify(source);
+        var response = await VerifyAsync(source);
         var postconditions = response
             .Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.Postcondition)
             .Select(static claim => claim.ClaimId)
@@ -155,9 +155,9 @@ public sealed class OutParameterPostconditionTests
         return [.. results.Select(static result => result.Outcome)];
     }
 
-    private static async Task<WorkerVerifyResponse> Verify(string source)
+    private static async Task<WorkerVerifyResponse> VerifyAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

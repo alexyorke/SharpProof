@@ -25,7 +25,7 @@ public sealed class AnalyzerCoreOwnedMultiModuleLifetimeTests
             moduleCompilation.Options.WithOutputKind(OutputKind.NetModule).WithModuleName(moduleName)
         );
 
-        Assert.That(moduleCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(moduleCompilation);
 
         var moduleImage = AnalyzerTestHost.EmitImage(moduleCompilation);
 
@@ -48,10 +48,7 @@ public sealed class AnalyzerCoreOwnedMultiModuleLifetimeTests
                 .CreateCompilation("public static class Container { public static int Target() => Api.Value(1); }", [])
                 .WithAssemblyName("OwnedMultiModuleAssembly")
                 .AddReferences(moduleReference);
-            Assert.That(
-                assemblyCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
-                Is.Empty
-            );
+            CompilationAssert.NoErrors(assemblyCompilation);
             var assemblyImage = AnalyzerTestHost.EmitImage(assemblyCompilation);
             Assert.That(assemblyImage, Is.Not.Empty);
             await File.WriteAllBytesAsync(assemblyPath, (assemblyImage).ToArray(), TestContext.CurrentContext.CancellationToken);

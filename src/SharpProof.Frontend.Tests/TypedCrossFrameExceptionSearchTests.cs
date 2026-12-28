@@ -74,7 +74,7 @@ public sealed class TypedCrossFrameExceptionSearchTests
     )]
     public void CompiledSearchUnwindAndCapturedStateMatchExpandedOriginal(string members, int input, int expected, int current)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 

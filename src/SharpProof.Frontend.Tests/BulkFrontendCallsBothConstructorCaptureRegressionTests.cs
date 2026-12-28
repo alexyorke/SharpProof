@@ -40,12 +40,12 @@ public sealed class BulkFrontendCallsBothConstructorCaptureRegressionTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -199,9 +199,9 @@ public sealed class BulkFrontendCallsBothConstructorCaptureRegressionTests
 
     private static void AssertOwner(CSharpInvocationEmissionPolicy emission, IOperation operation, IInvocationOperation owner)
     {
-        System.ArgumentNullException.ThrowIfNull(emission);
-        System.ArgumentNullException.ThrowIfNull(operation);
-        System.ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(emission);
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(owner);
         var actual = emission.OwningInvocation(operation);
         Assert.That(actual, Is.Not.Null);
         Assert.That(actual!.Syntax.SyntaxTree, Is.SameAs(owner.Syntax.SyntaxTree));

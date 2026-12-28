@@ -30,12 +30,12 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + (expected + 1) + "); " + body,
             WorkerClaimOutcome.Unknown
@@ -70,13 +70,13 @@ internal sealed partial class NativeSpecifiedCallTests
             + ".MaxValue) && !data.Contains("
             + element
             + ".MinValue) && data.Count == 1 ? 1 : 0;";
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
     }
 
     [Test]
     public async Task HashSetIncomingComparerIsNotAssumedDefault()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.HashSet<int> data",
             "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() == 1); data.Add(17); return data.Contains(17) ? 1 : 0;",
             WorkerClaimOutcome.Unknown
@@ -86,7 +86,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetUnknownWritersInvalidateMembership()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.HashSet<int>(); data.Add(17); Change(data); return data.Contains(17) ? 1 : 0;",
             WorkerClaimOutcome.Unknown,
@@ -97,7 +97,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetCountDoesNotRequireElementEquality()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.HashSet<decimal> data",
             "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() == Contract.Old(data.Count)); return data.Count;",
             WorkerClaimOutcome.Proven
@@ -107,7 +107,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetDefaultOriginFlowsThroughImmutableGenericSourceParameters()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.HashSet<int>(); data.Add(17); return Change(data, 17, 23) && !data.Contains(17) && data.Contains(23) && data.Count == 1 ? 1 : 0;",
             WorkerClaimOutcome.Proven,
@@ -118,7 +118,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetGenericHelperDoesNotInventAnIncomingDefaultComparer()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.HashSet<int> data",
             "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() == 1); return Add(data, 17) ? 1 : 0;",
             WorkerClaimOutcome.Unknown,
@@ -129,7 +129,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetMembershipInitializationRemainsAnExceptionBoundary()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow]",
             "",
             "System.Collections.Generic.HashSet<int> data; try { data = new System.Collections.Generic.HashSet<int>(); } catch { return 0; } return data.Contains(17) ? 1 : 0;",
@@ -137,7 +137,7 @@ internal sealed partial class NativeSpecifiedCallTests
             noAllocation: null,
             pure: null
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow]",
             "",
             "System.Collections.Generic.HashSet<int> data; try { data = new System.Collections.Generic.HashSet<int>(); } catch { return 0; } return data.Count;",
@@ -150,7 +150,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetMembershipIsNotAdmittedAsAnUnconditionallyPureLogicalClause()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.HashSet<int>(); data.Add(17); return Member(data, 17) ? 1 : 0;",
             WorkerClaimOutcome.Unknown,
@@ -161,7 +161,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetCustomComparerConstructionDoesNotAcquireDefaultMembership()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.IEqualityComparer<int> comparer",
             "Contract.Requires(comparer != null); Contract.Ensures(Contract.Result<int>() == 2); var data = new System.Collections.Generic.HashSet<int>(comparer); data.Add(17); data.Add(23); return data.Count;",
             WorkerClaimOutcome.Unknown
@@ -174,7 +174,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] data",
             "Contract.Requires(data != null && data.Length == 1); Contract.Ensures(Contract.Result<int>() == Contract.Old(data[0])); var set = new System.Collections.Generic.HashSet<"
                 + element
@@ -186,7 +186,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetOpaqueElementConstructionStillEstablishesEmptyCount()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.HashSet<decimal>(); return data.Count;",
             WorkerClaimOutcome.Proven
@@ -196,7 +196,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetCallbackStateDoesNotGuaranteeNonnegativeCount()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.HashSet<int> data",
             "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() >= 0); return data.Count;",
             WorkerClaimOutcome.Refuted
@@ -206,7 +206,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryCallbackStateDoesNotAcquireAnUnsignedCountAfterOpaqueMutation()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "ReentrantKey key",
             "Contract.Requires(key != null); Contract.Ensures(Contract.Result<int>() >= 0); var data = new System.Collections.Generic.Dictionary<ReentrantKey, int>(); key.Data = data; key.Remaining = 1; data.Add(key, 17); data.Remove(key); return data.Count;",
             WorkerClaimOutcome.Unknown,
@@ -217,7 +217,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryIncomingCallbackStateDoesNotGuaranteeNonnegativeCount()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Dictionary<int, int> data",
             "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() >= 0); return data.Count;",
             WorkerClaimOutcome.Refuted

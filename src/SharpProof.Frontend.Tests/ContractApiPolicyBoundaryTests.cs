@@ -123,7 +123,7 @@ public sealed class ContractApiPolicyBoundaryTests
 
     private static CSharpCompilation Consumer(PortableExecutableReference reference)
     {
-        System.ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(reference);
         return CSharpCompilation.Create(
             "ContractPolicyConsumer",
             references: TestMetadataReferences.WithoutSharpProof.Add(reference),
@@ -133,7 +133,7 @@ public sealed class ContractApiPolicyBoundaryTests
 
     private static ImmutableArray<byte> Emit(string source, OutputKind kind = OutputKind.DynamicallyLinkedLibrary)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(
             source,
             new CSharpParseOptions(LanguageVersion.CSharp12),
@@ -149,14 +149,14 @@ public sealed class ContractApiPolicyBoundaryTests
         Assert.That(errors, Is.Empty, string.Join(Environment.NewLine, errors.Select(error => error.ToString())));
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         Assert.That(emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         return ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
     }
 
     private static CSharpCompilation ShapeConsumer(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return CSharpCompilation.Create(
             "ContractShapeConsumer",
             references: TestMetadataReferences.WithoutSharpProof.Add(MetadataReference.CreateFromImage(Emit(source))),
@@ -166,16 +166,16 @@ public sealed class ContractApiPolicyBoundaryTests
 
     private static ContractApiShapeValidator ShapeValidator(Compilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         // These fixtures resolve ConditionalAttribute from metadata, so no attributes-assembly reader is needed.
         return new(compilation.GetTypeByMetadataName(ContractApiMetadata.ConditionalAttribute), new ContractApiMetadataNameMatcher(), null);
     }
 
     private static void AssertShape(string result, string old, string requires, bool accepted)
     {
-        System.ArgumentNullException.ThrowIfNull(requires);
-        System.ArgumentNullException.ThrowIfNull(old);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(old);
+        ArgumentNullException.ThrowIfNull(result);
         var compilation = ShapeConsumer(ShapeSource(result, old, requires));
         var contract = compilation.GetTypeByMetadataName("Fixture.Contract")!;
         Assert.That(contract.Locations.All(location => location.IsInMetadata), Is.True);
@@ -190,10 +190,10 @@ public sealed class ContractApiPolicyBoundaryTests
 
     private static string ShapeSource(string result, string old, string requires, string namespaceName = "Fixture")
     {
-        System.ArgumentNullException.ThrowIfNull(namespaceName);
-        System.ArgumentNullException.ThrowIfNull(requires);
-        System.ArgumentNullException.ThrowIfNull(old);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(namespaceName);
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(old);
+        ArgumentNullException.ThrowIfNull(result);
         return $$"""
             namespace {{namespaceName}}
             {

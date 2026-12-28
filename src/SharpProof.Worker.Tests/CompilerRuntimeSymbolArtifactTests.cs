@@ -60,8 +60,8 @@ public sealed class CompilerRuntimeSymbolArtifactTests
 
     private static async Task<WorkerVerifyRequest> WriteRequestAsync(string path, string json)
     {
-        System.ArgumentNullException.ThrowIfNull(json);
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(path);
         var bytes = Encoding.UTF8.GetBytes(json).ToImmutableArray();
         await File.WriteAllBytesAsync(path, bytes.AsMemory());
         return new WorkerVerifyRequest

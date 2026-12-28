@@ -88,7 +88,7 @@ public sealed class CompilerScalarSignatureProviderTests
     [TestCase("FunctionPointer", SpecialType.None)]
     public void GenuineMethodSignaturesClassifyAcceptedAndRejectedTypes(string name, SpecialType expected)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         using var pe = new PEReader(_image);
         var reader = pe.GetMetadataReader();
@@ -107,7 +107,7 @@ public sealed class CompilerScalarSignatureProviderTests
     [TestCase("ModifiedReference")]
     public void GenuineReferenceReturnsRemainOutsideTheScalarSubset(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         using var pe = new PEReader(_image);
         var reader = pe.GetMetadataReader();
@@ -162,8 +162,8 @@ public sealed class CompilerScalarSignatureProviderTests
 
     private static MethodDefinition FindMethod(MetadataReader reader, string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(reader);
         var handle = reader.MethodDefinitions.Single(candidate => reader.GetString(reader.GetMethodDefinition(candidate).Name) == name);
         return reader.GetMethodDefinition(handle);
     }

@@ -40,7 +40,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(string s, P? p) { s += p; return s; }")]
     public void ShapesLowerExactly(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -62,7 +62,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(string s, nint m) => s + (m + 1);")]
     public void UnsafeOrUnmodeledShapesStayRefused(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -99,7 +99,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("System.FormattableString Target(P? p) => $\"{p}\";")]
     public void FormattableStringsLowerExactly(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, Types);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -111,7 +111,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("System.FormattableString Target(object o) => $\"{(dynamic)o}\";")]
     public void FormattableStringsWithAnUnmodeledHoleStayRefused(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, Types);
 
@@ -138,7 +138,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("System.FormattableString Target(int i) => $\"{i}\";")]
     public void AFormattingCallNeedsUnknownCalls(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member, Types);
 

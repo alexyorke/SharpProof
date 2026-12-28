@@ -17,7 +17,7 @@ public sealed class CacheNullEvidenceBoundaryTests
     [TestCase("inputHash")]
     public async Task CacheDoesNotRepairNullEvidenceIntoAHit(string shape)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
 
         using var directory = new TempDirectory("cache-null-evidence-");
         var location = new WorkerSourceLocation

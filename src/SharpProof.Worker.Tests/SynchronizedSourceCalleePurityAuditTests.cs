@@ -58,14 +58,14 @@ public sealed class SynchronizedSourceCalleePurityAuditTests
 
         var compilation = TestCompilation.CreateExact("SynchronizedSourceCalleePurity_" + caseName, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var subjectSymbol = compilation.GetTypeByMetadataName("Subject")!;
         var targetSymbol = subjectSymbol.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var helperSymbol = subjectSymbol.GetMembers("Helper").OfType<IMethodSymbol>().Single();
         var helperSyntax = await helperSymbol.DeclaringSyntaxReferences.Single().GetSyntaxAsync();
         var expectedHelperFlags =
             MethodImplAttributes.NoInlining | (synchronized ? MethodImplAttributes.Synchronized : MethodImplAttributes.IL);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "source-binding.json",
             new
@@ -90,7 +90,7 @@ public sealed class SynchronizedSourceCalleePurityAuditTests
 
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "emission.json",
             new
@@ -155,7 +155,7 @@ public sealed class SynchronizedSourceCalleePurityAuditTests
                 Convert.ToHexStringLower(method.GetMethodBody()!.GetILAsByteArray()!),
                 subject.Module.ModuleVersionId.ToString("D")
             );
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "runtime-observations.json",
                 new
@@ -253,7 +253,7 @@ public sealed class SynchronizedSourceCalleePurityAuditTests
             project.Request,
             await Program.ExpectedVersionsAsync()
         );
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "native-observations.json",
             new
@@ -345,11 +345,11 @@ public sealed class SynchronizedSourceCalleePurityAuditTests
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 

@@ -18,8 +18,8 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
     [TestCase("ForeignSubject", "foreign", 17)]
     public void MatchingOwnedFragmentAndWholeBodyRemainExact(string name, string local, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(local);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(name);
 
         using var subject = OwnedSubject.Create(name, local, expected);
 
@@ -95,11 +95,11 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
             ILocalReferenceOperation read
         )
         {
-            System.ArgumentNullException.ThrowIfNull(context, nameof(context));
-            System.ArgumentNullException.ThrowIfNull(graph, nameof(graph));
-            System.ArgumentNullException.ThrowIfNull(read, nameof(read));
-            System.ArgumentNullException.ThrowIfNull(runtime, nameof(runtime));
-            System.ArgumentNullException.ThrowIfNull(target, nameof(target));
+            ArgumentNullException.ThrowIfNull(context, nameof(context));
+            ArgumentNullException.ThrowIfNull(graph, nameof(graph));
+            ArgumentNullException.ThrowIfNull(read, nameof(read));
+            ArgumentNullException.ThrowIfNull(runtime, nameof(runtime));
+            ArgumentNullException.ThrowIfNull(target, nameof(target));
             _runtime = runtime;
             _target = target;
             Graph = graph;
@@ -119,7 +119,7 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
 
         internal TotalBodyValue LowerRead(ILocalReferenceOperation read)
         {
-            System.ArgumentNullException.ThrowIfNull(read);
+            ArgumentNullException.ThrowIfNull(read);
             var builder = new IrProgramBuilder(Factory);
             var entry = builder.CreateBlock("fragment:entry");
             builder.SetEntry(entry);
@@ -128,8 +128,8 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
 
         internal static OwnedSubject Create(string name, string local, int initial)
         {
-            System.ArgumentNullException.ThrowIfNull(local);
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(local);
+            ArgumentNullException.ThrowIfNull(name);
             var source =
                 "Public Class "
                 + name
@@ -151,7 +151,7 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
                     optimizationLevel: OptimizationLevel.Release
                 )
             );
-            Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             using var image = new MemoryStream();
             Assert.That(compilation.Emit(image).Success, Is.True);
             var model = compilation.GetSemanticModel(tree);

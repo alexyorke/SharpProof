@@ -15,7 +15,7 @@ public sealed class NightlyEntryShortCircuitTests
     [TestCase("int w = 3; while (w > 0) { w--; State--; }", true)]
     public async Task StaticWriteIsNotProvenPure(string body, bool hasRequires)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var requires = hasRequires ? "Contract.Requires(true || x == 0); " : "";
         var source =
@@ -111,7 +111,7 @@ public sealed class NightlyEntryShortCircuitTests
     [TestCase("try { throw new System.IO.IOException(); } catch (System.IO.IOException) when (x < 0) { }")]
     public async Task RegionThrowRemainsReachableAfterShortCircuitRequires(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source =
             "using SharpProof.Attributes; public static class C { public static int State; "
@@ -151,7 +151,7 @@ public sealed class NightlyEntryShortCircuitTests
     [TestCase("x == 0 && x == 1")]
     public async Task CompilerElidedConditionalCallCannotHideFollowingThrow(string condition)
     {
-        System.ArgumentNullException.ThrowIfNull(condition);
+        ArgumentNullException.ThrowIfNull(condition);
 
         var source =
             "using System.Diagnostics; using SharpProof.Attributes; public static class C { "

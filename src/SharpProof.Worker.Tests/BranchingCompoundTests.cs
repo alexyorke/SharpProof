@@ -123,7 +123,7 @@ public sealed class BranchingCompoundTests
     )]
     public async Task ABranchingCompoundAssignmentStoresWhatTheOperatorComputed(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -156,7 +156,7 @@ public sealed class BranchingCompoundTests
     [TestCase("[DoesNotThrow] public void M(byte[] data, bool h) { data[0] |= h ? (byte)4 : (byte)8; }")]
     public async Task ABranchingCompoundAssignmentIsNotMoreThanItIs(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -165,7 +165,7 @@ public sealed class BranchingCompoundTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public sealed class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

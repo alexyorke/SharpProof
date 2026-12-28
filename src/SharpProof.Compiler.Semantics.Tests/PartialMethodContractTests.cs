@@ -314,7 +314,7 @@ public sealed class PartialMethodContractTests
         var fromImplementation = builder.Create(implementationAccessor);
         static void AssertValidInventory(ContractClauseInventory inventory, int expectedClauseCount)
         {
-            System.ArgumentNullException.ThrowIfNull(inventory);
+            ArgumentNullException.ThrowIfNull(inventory);
             Assert.That(inventory.ImplementationBody, Is.Not.Null);
             Assert.That(inventory.Clauses, Has.Length.EqualTo(expectedClauseCount));
             Assert.That(inventory.Clauses.All(static clause => clause.IsValid), Is.True);
@@ -381,8 +381,8 @@ public sealed class PartialMethodContractTests
 
     private static void AssertSuccessfulImplementationBinding(ContractBindingResult result, IMethodSymbol target, bool usesCompanion)
     {
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(target);
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         var contracts = result.Contracts!;
         using (Assert.EnterMultipleScope())
@@ -401,7 +401,7 @@ public sealed class PartialMethodContractTests
 
     private static void AssertSingleClosedClause(ContractBindingResult result, BoundContractKind kind)
     {
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(result);
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         var clause = result.Contracts!.Clauses.Single();
         using (Assert.EnterMultipleScope())
@@ -413,7 +413,7 @@ public sealed class PartialMethodContractTests
 
     private static IMethodSymbol GetMethod(CSharpCompilation compilation, string typeName, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(methodName);
         var type = compilation.GetTypeByMetadataName(typeName) ?? throw new InvalidOperationException(typeName);
         return type.GetMembers(methodName).OfType<IMethodSymbol>().Single();
     }

@@ -25,7 +25,7 @@ internal sealed class SealedOverridePostconditionTests
     [TestCase("public class Target : B { " + Body + " }", WorkerClaimOutcome.Unknown)]
     public async Task OnlyAnOverrideThatCannotBeOverriddenAgainIsVerified(string type, WorkerClaimOutcome expected)
     {
-        var claim = await Verify(Base + type);
+        var claim = await VerifyAsync(Base + type);
 
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
@@ -33,7 +33,7 @@ internal sealed class SealedOverridePostconditionTests
     [Test]
     public async Task AFalsePostconditionOnASealedOverrideIsRefuted()
     {
-        var claim = await Verify(
+        var claim = await VerifyAsync(
             Base
                 + "public sealed class Target : B { public override int F(int x) { Contract.Ensures(Contract.Result<int>() == x); return x + 1; } }"
         );
@@ -41,7 +41,7 @@ internal sealed class SealedOverridePostconditionTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> Verify(string types)
+    private static async Task<WorkerClaimResult> VerifyAsync(string types)
     {
         var source = "using SharpProof.Attributes; " + types;
         var tree = CSharpSyntaxTree.ParseText(
@@ -55,7 +55,7 @@ internal sealed class SealedOverridePostconditionTests
             TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

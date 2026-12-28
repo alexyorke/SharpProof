@@ -40,7 +40,7 @@ internal sealed class ReferenceNullPatternFlowTests
     [TestCase("return s is \"x\" ? 0 : s!.Length;", WorkerClaimOutcome.Refuted, true)]
     public async Task RelatedReferencePatterns(string body, WorkerClaimOutcome expected, bool throwsForNull)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source =
             "using SharpProof.Attributes; public static class C { "
@@ -49,14 +49,14 @@ internal sealed class ReferenceNullPatternFlowTests
             + " } }";
         if (throwsForNull)
         {
-            Assert.Throws<TargetInvocationException>((Action)(() => Execute(source, null)));
+            Assert.Throws<TargetInvocationException>(() => Execute(source, null));
         }
         else
         {
-            Assert.DoesNotThrow((Action)(() => Execute(source, null)));
+            Assert.DoesNotThrow(() => Execute(source, null));
         }
 
-        Assert.DoesNotThrow((Action)(() => Execute(source, "abc")));
+        Assert.DoesNotThrow(() => Execute(source, "abc"));
 
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
@@ -69,7 +69,7 @@ internal sealed class ReferenceNullPatternFlowTests
 
     private static int Execute(string source, string? input)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
         var compilation = CSharpCompilation.Create(
             "NullPatternOracle" + Guid.NewGuid().ToString("N"),
@@ -79,7 +79,7 @@ internal sealed class ReferenceNullPatternFlowTests
         );
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var method = Assembly.Load(stream.ToArray()).GetType("C")!.GetMethod("Target")!;
         return (int)method.Invoke(null, [input])!;
     }

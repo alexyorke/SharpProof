@@ -62,12 +62,12 @@ public sealed class ConditionalInvalidReturnCoverageTests
     {
         var compilation = CreateCompilation(OmittedStatementSource);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var (graph, context, factory, invocation) = await CreateCandidateAsync(compilation);
         var emission = new CSharpInvocationEmissionPolicy(compilation);
 
@@ -111,7 +111,7 @@ public sealed class ConditionalInvalidReturnCoverageTests
         {
             throw new ArgumentException("Array must be initialized.", nameof(expectedErrors));
         }
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         Assert.That(errors.Select(diagnostic => diagnostic.Id), Is.EqualTo(expectedErrors));
@@ -164,7 +164,7 @@ public sealed class ConditionalInvalidReturnCoverageTests
 
     private static CSharpCompilation CreateCompilation(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, ParseOptions, path: "conditional-invalid-return.cs");
         return CSharpCompilation.Create(
             "ConditionalInvalidReturn",
@@ -181,7 +181,7 @@ public sealed class ConditionalInvalidReturnCoverageTests
         IInvocationOperation Invocation
     )> CreateCandidateAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

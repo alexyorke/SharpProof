@@ -11,7 +11,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("if (rows != null && rows.Length > 0) { var row = rows[0]; if (row != null) return row.Length; } return 0;")]
     public void JaggedArrayInputsReachTheVerifier(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var prepared = Prepare("[DoesNotThrow] public static int Target(int[][] rows) { " + body + " }");
         var candidate = PassiveCallableArtifactAdapter.Enroll(prepared, effectClaim: true);
@@ -28,14 +28,14 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("object[][]")]
     public async Task JaggedArrayInputsExposeTheOuterLength(string input)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(input);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             input + " rows",
             "Contract.Requires(rows != null); Contract.Ensures(Contract.Result<int>() == rows.Length); return rows.Length;",
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             input + " rows",
             "Contract.Requires(rows != null); Contract.Ensures(Contract.Result<int>() < 0); return rows.Length;",
             WorkerClaimOutcome.Refuted
@@ -45,7 +45,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task AliasedJaggedArrayInputsHaveEqualLengths()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[][] first, int[][] second",
             "Contract.Requires(first != null && first == second); "
                 + "Contract.Ensures(Contract.Result<int>() == first.Length); return second.Length;",
@@ -58,7 +58,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         const string outer = "rows != null && row >= 0 && row < rows.Length";
         const string parameters = "int[][] rows, int row, int column";
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             parameters,
             "if ("
@@ -68,8 +68,8 @@ internal sealed partial class NativeSpecifiedCallTests
             true,
             true
         );
-        await CheckInterfaceArrayEffects("[DoesNotThrow]", parameters, "return rows[row][column];", false, null, null);
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow]", parameters, "return rows[row][column];", false, null, null);
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow]",
             parameters,
             "if (" + outer + ") return rows[row][0]; return 0;",
@@ -86,8 +86,8 @@ internal sealed partial class NativeSpecifiedCallTests
         const string write =
             "if (rows != null && row >= 0 && row < rows.Length) { var values = rows[row]; "
             + "if (values != null && values.Length > 0) values[0] = 1; } return 0;";
-        await CheckInterfaceArrayEffects("[DoesNotThrow, EnforcePure]", parameters, write, true, null, false);
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow, EnforcePure]", parameters, write, true, null, false);
+        await CheckInterfaceArrayContractAsync(
             "int[][] left, int[][] right",
             "Contract.Requires(left != null && left == right && left.Length > 0); "
                 + "Contract.Ensures(Contract.Result<bool>()); return left[0] != null && right[0] != null;",

@@ -166,11 +166,11 @@ internal sealed class NativeTaskRuntimeAdmissionGapTests
             )
             + "}";
         var metadata = CreateUnchecked("SharpProof.Attributes", source, includeAttributes: false);
-        TestCompilation.AssertNoErrors(metadata);
+        CompilationAssert.NoErrors(metadata);
         using var image = new MemoryStream();
         var emission = metadata.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+        CompilationAssert.EmitSucceeded(emission);
 
         var arguments =
             "ResourceTaskDeploymentProfile.Closed,\""
@@ -188,7 +188,7 @@ internal sealed class NativeTaskRuntimeAdmissionGapTests
                 includeAttributes: false
             )
             .AddReferences(metadataReference);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var root = Root(compilation, "C", "Target");
         var imported = compilation.GetAssemblyOrModuleSymbol(metadataReference) as IAssemblySymbol;
 
@@ -374,7 +374,7 @@ internal sealed class NativeTaskRuntimeAdmissionGapTests
             NativeResourceTaskRuntimeBinding.Bind(changed, TestContext.CurrentContext.CancellationToken),
             "TaskRuntimePremisesIncomplete"
         );
-        AssertAtomicUnknown(await Verify(changed), "TaskRuntimePremisesIncomplete");
+        AssertAtomicUnknown(await VerifyAsync(changed), "TaskRuntimePremisesIncomplete");
     }
 
     [TestCase("projection", "TaskRuntimePremisesNotDeclared")]
@@ -406,7 +406,7 @@ internal sealed class NativeTaskRuntimeAdmissionGapTests
     public async Task CompletePremisesCannotUpgradeAnActualComparisonUnknownDuringProjection()
     {
         var target = Prepare(0);
-        var result = await Verify(target);
+        var result = await VerifyAsync(target);
         AssertAtomicUnknown(result, "TaskRuntimeBoundComparisonUnproved");
         var binding = NativeResourceTaskRuntimeBinding.Bind(target, TestContext.CurrentContext.CancellationToken);
 
@@ -425,7 +425,7 @@ internal sealed class NativeTaskRuntimeAdmissionGapTests
     {
         ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("RuntimeAdmission", source);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
@@ -492,7 +492,7 @@ internal sealed class NativeTaskRuntimeAdmissionGapTests
         var compilation = initial
             .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var manifest = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
@@ -509,7 +509,7 @@ internal sealed class NativeTaskRuntimeAdmissionGapTests
         return preparations.Single();
     }
 
-    private static async Task<WorkerClaimResult> Verify(CompilerCallablePreparation target)
+    private static async Task<WorkerClaimResult> VerifyAsync(CompilerCallablePreparation target)
     {
         ArgumentNullException.ThrowIfNull(target);
         return (

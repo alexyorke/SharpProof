@@ -14,7 +14,7 @@ public sealed class CachedInitializerClassificationTests
     [TestCase("default(T)")]
     public async Task DefaultAssignmentDoesNotRunGenericTypeCode(string value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
 
         var source = """
             public sealed class Cache<T>

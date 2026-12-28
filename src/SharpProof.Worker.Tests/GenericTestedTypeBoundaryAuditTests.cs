@@ -29,7 +29,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         var observationBuilder = ImmutableArray.CreateBuilder<BoundaryObservation>();
         foreach (var boundary in boundaries)
         {
-            observationBuilder.Add(await ObserveBoundary(boundary));
+            observationBuilder.Add(await ObserveBoundaryAsync(boundary));
         }
         var observations = observationBuilder.ToImmutable();
 
@@ -64,9 +64,9 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         }
     }
 
-    private static async Task<BoundaryObservation> ObserveBoundary(string boundary)
+    private static async Task<BoundaryObservation> ObserveBoundaryAsync(string boundary)
     {
-        System.ArgumentNullException.ThrowIfNull(boundary);
+        ArgumentNullException.ThrowIfNull(boundary);
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
         var evidenceDirectory = Path.Combine(
@@ -82,7 +82,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         Assert.That(sourceHash, Is.EqualTo(ExpectedSourceHash(boundary)), "Frozen boundary source changed.");
         var compilation = TestCompilation.CreateExact("GenericTypeBoundary_" + boundary, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
@@ -99,7 +99,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
             var controlFlags = control.GetMethodImplementationFlags();
             var il = target.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
             var instructions = ReadIl(il.AsSpan());
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 boundary + "-runtime.json",
                 new
@@ -160,7 +160,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var preserveProof = boundary is not ("nullable-as-T" or "reference-T");
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             boundary + "-native.json",
             new
@@ -194,8 +194,8 @@ public sealed class GenericTestedTypeBoundaryAuditTests
 
     private static ImmutableArray<CaseObservation> ObserveCases(string boundary, MethodInfo target, MethodInfo control)
     {
-        System.ArgumentNullException.ThrowIfNull(control);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(target);
         return boundary switch
         {
             "fixed-int" =>
@@ -232,9 +232,9 @@ public sealed class GenericTestedTypeBoundaryAuditTests
 
     private static CaseObservation Observe<TValue, TTest>(string name, MethodInfo generic, MethodInfo control, TValue value, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(control);
-        System.ArgumentNullException.ThrowIfNull(generic);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(generic);
+        ArgumentNullException.ThrowIfNull(name);
         var target = generic.MakeGenericMethod(typeof(TValue), typeof(TTest)).CreateDelegate<Func<TValue, int, bool>>();
         var controlTarget = control.MakeGenericMethod(typeof(TValue)).CreateDelegate<Func<TValue, int, bool>>();
         return new(
@@ -249,7 +249,7 @@ public sealed class GenericTestedTypeBoundaryAuditTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Measurement Measure<TValue>(Func<TValue, int, bool> target, TValue value, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         var actual = target(value, InputGuard);
         for (var index = 0; index < WarmupCount; index++)
         {
@@ -270,8 +270,8 @@ public sealed class GenericTestedTypeBoundaryAuditTests
 
     private static void AssertMeasurement(string name, Measurement measured)
     {
-        System.ArgumentNullException.ThrowIfNull(measured);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(measured);
+        ArgumentNullException.ThrowIfNull(name);
         Assert.That(measured.Actual, Is.EqualTo(measured.Expected), name);
         Assert.That(measured.TrueResults, Is.EqualTo(measured.Expected ? MeasurementCount : 0), name);
         Assert.That(measured.AllocatedBytes, Is.GreaterThanOrEqualTo(0), name);
@@ -414,11 +414,11 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         return instructions.ToImmutable();
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 

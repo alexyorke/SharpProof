@@ -23,11 +23,11 @@ public sealed class CompilerScalarIlDecoderTests
             "SourceBodyDependency",
             "public static class SourceBody { public static int Read(int value) => value + 1; }"
         );
-        TestCompilation.AssertNoErrors(dependency);
+        CompilationAssert.NoErrors(dependency);
         using var dependencyImage = new MemoryStream();
         var dependencyEmit = dependency.Emit(dependencyImage);
 
-        Assert.That(dependencyEmit.Success, Is.True, string.Join(Environment.NewLine, dependencyEmit.Diagnostics));
+        CompilationAssert.EmitSucceeded(dependencyEmit);
         Assert.That(dependencyImage.Length, Is.GreaterThan(0));
 
         var reference = dependency.ToMetadataReference();
@@ -47,11 +47,11 @@ public sealed class CompilerScalarIlDecoderTests
                 allowUnsafe: false
             )
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var consumerImage = new MemoryStream();
         var consumerEmit = compilation.Emit(consumerImage);
 
-        Assert.That(consumerEmit.Success, Is.True, string.Join(Environment.NewLine, consumerEmit.Diagnostics));
+        CompilationAssert.EmitSucceeded(consumerEmit);
         Assert.That(consumerImage.Length, Is.GreaterThan(0));
         Assert.That(reference, Is.InstanceOf<CompilationReference>());
 
@@ -116,7 +116,7 @@ public sealed class CompilerScalarIlDecoderTests
             dependency = dependency.WithOptions(dependency.Options.WithOptimizationLevel(OptimizationLevel.Debug));
             using var imageStream = new MemoryStream();
             var emitted = dependency.Emit(imageStream);
-            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+            CompilationAssert.EmitSucceeded(emitted);
             var image = ImmutableArray.Create<byte>(imageStream.GetBuffer().AsSpan(0, checked((int)imageStream.Length)));
             var path = Path.Combine(directory, "dependency.dll");
             await File.WriteAllBytesAsync(path, image.AsMemory(), TestContext.CurrentContext.CancellationToken);
@@ -137,7 +137,7 @@ public sealed class CompilerScalarIlDecoderTests
                     allowUnsafe: false
                 )
             );
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
             var assembly = (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(reference)!;
             var method = (IMethodSymbol)assembly.GetTypeByMetadataName("ScalarBody")!.GetMembers("Read").Single();
             Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, assembly), Is.True);
@@ -178,7 +178,7 @@ public sealed class CompilerScalarIlDecoderTests
             using var cancellation = new CancellationTokenSource();
             await cancellation.CancelAsync();
             Assert.Throws<OperationCanceledException>(
-                (Action)(() => CompilerScalarIlDecoder.Decode(body, reader, assembly, method.ContainingModule.Name, cancellation.Token))
+                () => CompilerScalarIlDecoder.Decode(body, reader, assembly, method.ContainingModule.Name, cancellation.Token)
             );
 
             var captured = CompilerCompilationCapture.Capture(

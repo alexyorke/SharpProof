@@ -88,7 +88,7 @@ internal sealed class NativeTaskPrimitiveCandidateTests
         var compilation = initial
             .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(

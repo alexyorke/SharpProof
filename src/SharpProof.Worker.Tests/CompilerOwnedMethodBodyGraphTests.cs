@@ -38,11 +38,11 @@ public sealed class CompilerOwnedMethodBodyGraphTests
             + declaration
             + " public static int Property => 2; static Subject() { } }";
         var compilation = TestCompilation.CreateExact("OwnedMethodBodyGraph", [("owned-body.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+        CompilationAssert.EmitSucceeded(emission);
         image.Position = 0;
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("OwnedMethodBodyGraph", isCollectible: true);
         try
@@ -92,7 +92,7 @@ public sealed class CompilerOwnedMethodBodyGraphTests
 
     private static ImmutableArray<string> GraphDescription(ControlFlowGraph graph)
     {
-        System.ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(graph);
         return graph
             .Blocks.Select(block =>
                 string.Join(

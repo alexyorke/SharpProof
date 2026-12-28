@@ -33,7 +33,7 @@ public sealed class ActualOwnedSessionEntryReservationTests
             }
             """;
         var compilation = TestCompilation.CreateExact("OwnedSessionEntryReservation", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 

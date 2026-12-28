@@ -20,7 +20,7 @@ public sealed class ValueChangingConversionLoweringTests
     [TestCase("int Target(decimal? x) => (int)(x * x);")]
     public void ValueChangingConversionsLower(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -33,7 +33,7 @@ public sealed class ValueChangingConversionLoweringTests
     [TestCase("int Target(nint x) => (int)(x + 1);")]
     public void OtherConversionsStayUnsupported(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         var result = subject.LowerSourceCalls(false, opaqueCalls: true);

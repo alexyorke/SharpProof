@@ -29,7 +29,7 @@ internal sealed class RecursivePurityInductionTests
     )]
     public async Task APureRecursiveMethodIsProvenPure(string members)
     {
-        var claim = await Verify(members);
+        var claim = await VerifyAsync(members);
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -39,7 +39,7 @@ internal sealed class RecursivePurityInductionTests
     [TestCase("[EnforcePure] public static int Target(int n) { var r = n <= 0 ? 0 : Target(n - 1); State = r; return r; }")]
     public async Task AnImpureRecursiveMethodIsNotProven(string members)
     {
-        var claim = await Verify(members);
+        var claim = await VerifyAsync(members);
 
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -54,12 +54,12 @@ internal sealed class RecursivePurityInductionTests
     [TestCase("[DoesNotThrow] public static int Target(int n) => n <= 1 ? 1 : n * Target(n - 1);")]
     public async Task OtherRecursionStaysUnknown(string members)
     {
-        var claim = await Verify(members);
+        var claim = await VerifyAsync(members);
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> Verify(string members)
+    private static async Task<WorkerClaimResult> VerifyAsync(string members)
     {
         var source = "using SharpProof.Attributes; public static class C { public static int State; " + members + " }";
         var tree = CSharpSyntaxTree.ParseText(
@@ -77,7 +77,7 @@ internal sealed class RecursivePurityInductionTests
                 nullableContextOptions: NullableContextOptions.Enable
             )
         );
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

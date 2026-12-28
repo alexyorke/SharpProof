@@ -15,8 +15,8 @@ public sealed class ConditionalCustomModifierIdentityTests
     [TestCase("optional", "optional", true)]
     public void CompilerProducedModifiersRequireMatchingLengthKindAndType(string leftKey, string rightKey, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(rightKey);
-        System.ArgumentNullException.ThrowIfNull(leftKey);
+        ArgumentNullException.ThrowIfNull(rightKey);
+        ArgumentNullException.ThrowIfNull(leftKey);
 
         var compilation = TestCompilation.Create(
             "ModifierIdentityProducer",
@@ -37,14 +37,14 @@ public sealed class ConditionalCustomModifierIdentityTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var consumer = TestCompilation
             .Create("ModifierIdentityConsumer", "public class Consumer { }", includeSharpProofReference: false)
             .AddReferences(
                 MetadataReference.CreateFromImage(ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length))))
             );
-        TestCompilation.AssertNoErrors(consumer);
+        CompilationAssert.NoErrors(consumer);
         var subject = consumer.GetTypeByMetadataName("ModifierSubject")!;
 
         Assert.That(subject, Is.Not.Null);
@@ -79,7 +79,7 @@ public sealed class ConditionalCustomModifierIdentityTests
 
     private static void AssertModifier(ImmutableArray<CustomModifier> modifiers, bool optional, string metadataName)
     {
-        System.ArgumentNullException.ThrowIfNull(metadataName);
+        ArgumentNullException.ThrowIfNull(metadataName);
         Assert.That(modifiers, Has.Length.EqualTo(1));
         Assert.That(modifiers[0].IsOptional, Is.EqualTo(optional));
         Assert.That(modifiers[0].Modifier.ToDisplayString(), Is.EqualTo(metadataName));

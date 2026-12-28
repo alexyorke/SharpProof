@@ -43,7 +43,7 @@ public sealed class AdmissionCompilerCollectorCoverageTests
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
 
         var error = Assert.Throws<ArgumentException>(
-            (Action)(() => CompilerForkJoinResourceLowering.Lower(method, compilation, " \t", TestContext.CurrentContext.CancellationToken))
+            () => CompilerForkJoinResourceLowering.Lower(method, compilation, " \t", TestContext.CurrentContext.CancellationToken)
         );
 
         Assert.That(error!.ParamName, Is.EqualTo("callableId"));
@@ -148,15 +148,13 @@ public sealed class AdmissionCompilerCollectorCoverageTests
         };
 
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerForkJoinResourceLowering.ReadChildBody(
                         missing == "compilation" ? null! : compilation,
                         missing == "child" ? null! : method,
                         missing == "continuation" ? null! : continuation,
                         TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
 
         Assert.That(error!.ParamName, Is.EqualTo(missing));
@@ -171,8 +169,7 @@ public sealed class AdmissionCompilerCollectorCoverageTests
         await canceled.CancelAsync();
 
         Assert.Throws<OperationCanceledException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerForkJoinResourceLowering.ReadChildBody(
                         compilation,
                         method,
@@ -183,7 +180,6 @@ public sealed class AdmissionCompilerCollectorCoverageTests
                         },
                         canceled.Token
                     )
-            )
         );
     }
 
@@ -284,7 +280,7 @@ public sealed class AdmissionCompilerCollectorCoverageTests
         using (var unbounded = new MemoryStream())
         {
             var emitted = compilation.Emit(unbounded, cancellationToken: TestContext.CurrentContext.CancellationToken);
-            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+            CompilationAssert.EmitSucceeded(emitted);
             Assert.That(
                 unbounded.Length,
                 Is.GreaterThan(CompilerTaskCarrierCollector.MaximumImageBytes),
@@ -296,7 +292,7 @@ public sealed class AdmissionCompilerCollectorCoverageTests
             using var bounded = (Stream)Activator.CreateInstance(streamType!, nonPublic: true)!;
             bounded.WriteByte(42);
 
-            Assert.Throws<InvalidDataException>((Action)(() => bounded.Write(actualPe, 0, actualPe.Length)));
+            Assert.Throws<InvalidDataException>(() => bounded.Write(actualPe, 0, actualPe.Length));
 
             Assert.That(bounded.Length, Is.EqualTo(1), "Rejecting the actual PE must preserve the existing prefix.");
             bounded.Position = 0;
@@ -322,7 +318,7 @@ public sealed class AdmissionCompilerCollectorCoverageTests
     {
         ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create(nameof(AdmissionCompilerCollectorCoverageTests), source);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 }

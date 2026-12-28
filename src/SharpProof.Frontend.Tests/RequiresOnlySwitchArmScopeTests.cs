@@ -150,10 +150,10 @@ public sealed class RequiresOnlySwitchArmScopeTests
         TotalLoweringContext context
     )
     {
-        System.ArgumentNullException.ThrowIfNull(context);
-        System.ArgumentNullException.ThrowIfNull(ensuresCall);
-        System.ArgumentNullException.ThrowIfNull(model);
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(ensuresCall);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(subject);
         var declaration = subject.Syntax.DescendantNodes().OfType<DeclarationPatternSyntax>().Single();
         var designation = (SingleVariableDesignationSyntax)declaration.Designation;
         var local = (ILocalSymbol)model.GetDeclaredSymbol(designation)!;
@@ -214,7 +214,7 @@ public sealed class RequiresOnlySwitchArmScopeTests
 
     private static IEnumerable<ControlFlowRegion> Regions(ControlFlowRegion region)
     {
-        System.ArgumentNullException.ThrowIfNull(region);
+        ArgumentNullException.ThrowIfNull(region);
         yield return region;
         foreach (var nested in region.NestedRegions)
         {
@@ -227,7 +227,7 @@ public sealed class RequiresOnlySwitchArmScopeTests
 
     private static object DescribeRegion(ControlFlowRegion region)
     {
-        System.ArgumentNullException.ThrowIfNull(region);
+        ArgumentNullException.ThrowIfNull(region);
         return new
         {
             Kind = region.Kind.ToString(),
@@ -239,7 +239,7 @@ public sealed class RequiresOnlySwitchArmScopeTests
 
     private static void WriteObservation(object observation)
     {
-        System.ArgumentNullException.ThrowIfNull(observation);
+        ArgumentNullException.ThrowIfNull(observation);
         TestContext.Out.WriteLine("SP_REQUIRES_SWITCH_SCOPE_V1 " + JsonSerializer.Serialize(observation));
     }
 
@@ -261,7 +261,7 @@ public sealed class RequiresOnlySwitchArmScopeTests
 
         internal static Subject Create(string source, bool hasSwitch)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "requires-switch.cs");
             var compilation = CSharpCompilation.Create(
                 hasSwitch ? "RequiresSwitchScope" : "RequiresSimpleScope",
@@ -269,7 +269,7 @@ public sealed class RequiresOnlySwitchArmScopeTests
                 TestMetadataReferences.WithSharpProof,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
             );
-            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
             var model = compilation.GetSemanticModel(tree);
             var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
@@ -277,7 +277,7 @@ public sealed class RequiresOnlySwitchArmScopeTests
             Assert.That(graph, Is.Not.Null);
             using var image = new MemoryStream();
             var emitted = compilation.Emit(image);
-            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+            CompilationAssert.EmitSucceeded(emitted);
             var runtime = new AssemblyLoadContext("RequiresSwitchScope", isCollectible: true);
             image.Position = 0;
             var entry = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
@@ -286,7 +286,7 @@ public sealed class RequiresOnlySwitchArmScopeTests
 
         internal object? Invoke(object value)
         {
-            System.ArgumentNullException.ThrowIfNull(value);
+            ArgumentNullException.ThrowIfNull(value);
             return _entry.Invoke(null, [value]);
         }
 

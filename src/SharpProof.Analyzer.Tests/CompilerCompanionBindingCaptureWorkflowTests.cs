@@ -36,7 +36,7 @@ internal sealed class CompilerCompanionBindingCaptureWorkflowTests
             filePath: "companion.cs"
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var method = compilation.GetTypeByMetadataName("Target")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var binding = new ContractBinder(compilation).Bind(method);
@@ -62,8 +62,8 @@ internal sealed class CompilerCompanionBindingCaptureWorkflowTests
 
     private static async Task<CompilerManifestArtifact> CaptureAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofCompanionCapture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try

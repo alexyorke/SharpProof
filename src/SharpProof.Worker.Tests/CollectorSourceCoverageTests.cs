@@ -161,10 +161,8 @@ public sealed class CollectorSourceCoverageTests
         }
 
         Assert.DoesNotThrow(
-            (Action)(
-                () =>
+            () =>
                     CompilerManifestArtifactJson.DecodeCallables(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
         );
     }
 
@@ -208,8 +206,8 @@ public sealed class CollectorSourceCoverageTests
 
     private static CompilerManifestArtifact CreateArtifact(CSharpCompilation compilation, ClaimManifestBuildResult discovery)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(discovery);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(discovery);
         return CompilerManifestArtifactProducer.Create(
             compilation,
             TestContext.CurrentContext.WorkDirectory,

@@ -27,7 +27,7 @@ public sealed class NativeManifestDiagnosticHashTests
             includeExternalEffectsFixture: false
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var emitted = new MemoryStream();
 
@@ -76,7 +76,7 @@ public sealed class NativeManifestDiagnosticHashTests
         Assert.That(response.Errors.Select(static error => error.Code), Does.Contain("worker.canceled"));
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         var failure = Assert.Throws<InvalidOperationException>(
-            (Action)(() => NativeCorpusVerifier.EnsureComplete(response, request.Budgets, hash))
+            () => NativeCorpusVerifier.EnsureComplete(response, request.Budgets, hash)
         );
         using (Assert.EnterMultipleScope())
         {

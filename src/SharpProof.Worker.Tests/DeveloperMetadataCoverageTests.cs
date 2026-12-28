@@ -204,21 +204,19 @@ internal sealed class DeveloperMetadataCoverageTests
         artifact = artifact with { Callables = [malformed] };
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerLoweredArtifact.Decode(
                         artifact.Callables,
                         artifact.Manifest,
                         artifact.Compilation,
                         TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
 
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, TestContext.CurrentContext.CancellationToken);
 
         Assert.Throws<JsonException>(
-            (Action)(() => CompilerManifestArtifactJson.DeserializePrepared(json, out _, TestContext.CurrentContext.CancellationToken))
+            () => CompilerManifestArtifactJson.DeserializePrepared(json, out _, TestContext.CurrentContext.CancellationToken)
         );
     }
 

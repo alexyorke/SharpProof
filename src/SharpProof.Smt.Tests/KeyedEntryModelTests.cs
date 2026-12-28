@@ -94,8 +94,7 @@ public sealed class KeyedEntryModelTests
         );
 
         Assert.Throws<SmtResourceLimitException>(
-            (Action)(
-                () =>
+            () =>
                     Decode(
                         factory,
                         [variable],
@@ -109,7 +108,6 @@ public sealed class KeyedEntryModelTests
                         ],
                         _ => Assert.Fail("Oversized witness must not be published.")
                     )
-            )
         );
     }
 

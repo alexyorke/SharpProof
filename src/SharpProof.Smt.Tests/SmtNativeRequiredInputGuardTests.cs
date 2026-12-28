@@ -8,7 +8,7 @@ public sealed class SmtNativeRequiredInputGuardTests
     [Test]
     public void ReadResourceCountRejectsNullSolverAndReadsAnActualSolver()
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => SmtNativeUtilities.ReadResourceCount(null!)));
+        var error = Assert.Throws<ArgumentNullException>(() => SmtNativeUtilities.ReadResourceCount(null!));
 
         Assert.That(error!.ParamName, Is.EqualTo("solver"));
 
@@ -26,7 +26,7 @@ public sealed class SmtNativeRequiredInputGuardTests
         using var parameters = context.MkParams();
 
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(() => SmtNativeUtilities.AddOwnedParameter(parameters, null!, 1_000_000))
+            () => SmtNativeUtilities.AddOwnedParameter(parameters, null!, 1_000_000)
         );
 
         Assert.That(error!.ParamName, Is.EqualTo("name"));
@@ -39,7 +39,7 @@ public sealed class SmtNativeRequiredInputGuardTests
         using var context = new Context();
 
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(() => SmtNativeUtilities.AddOwnedParameter(null!, context.MkSymbol("rlimit"), 1_000_000))
+            () => SmtNativeUtilities.AddOwnedParameter(null!, context.MkSymbol("rlimit"), 1_000_000)
         );
 
         Assert.That(error!.ParamName, Is.EqualTo("parameters"));
@@ -52,7 +52,7 @@ public sealed class SmtNativeRequiredInputGuardTests
         using var context = new Context();
         using var expression = context.MkTrue();
 
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => SmtNativeUtilities.CreateBooleanValue(null!, expression)));
+        var error = Assert.Throws<ArgumentNullException>(() => SmtNativeUtilities.CreateBooleanValue(null!, expression));
 
         Assert.That(error!.ParamName, Is.EqualTo("factory"));
 
@@ -70,7 +70,7 @@ public sealed class SmtNativeRequiredInputGuardTests
         using var solver = context.MkSolver();
         var meter = new SmtQueryResourceMeter(1_000_000, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => SmtNativeCheck.Run(solver, null!, meter)));
+        var error = Assert.Throws<ArgumentNullException>(() => SmtNativeCheck.Run(solver, null!, meter));
 
         Assert.That(error!.ParamName, Is.EqualTo("assumptions"));
         AssertNativeCheckAcceptsActualZ3Inputs(context, solver);
@@ -83,7 +83,7 @@ public sealed class SmtNativeRequiredInputGuardTests
         using var solver = context.MkSolver();
         using var assumption = context.MkTrue();
 
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => SmtNativeCheck.Run(solver, [assumption], null!)));
+        var error = Assert.Throws<ArgumentNullException>(() => SmtNativeCheck.Run(solver, [assumption], null!));
 
         Assert.That(error!.ParamName, Is.EqualTo("meter"));
         AssertNativeCheckAcceptsActualZ3Inputs(context, solver);
@@ -91,7 +91,7 @@ public sealed class SmtNativeRequiredInputGuardTests
 
     private static void AssertOwnedParameterAllowsAnActualSolverCheck(Context context)
     {
-        System.ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(context);
         using var solver = context.MkSolver();
         using var parameters = context.MkParams();
         SmtNativeUtilities.AddOwnedParameter(parameters, context.MkSymbol("rlimit"), 1_000_000);
@@ -104,8 +104,8 @@ public sealed class SmtNativeRequiredInputGuardTests
 
     private static void AssertNativeCheckAcceptsActualZ3Inputs(Context context, Solver solver)
     {
-        System.ArgumentNullException.ThrowIfNull(context);
-        System.ArgumentNullException.ThrowIfNull(solver);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(solver);
         using var assumption = context.MkTrue();
         var meter = new SmtQueryResourceMeter(1_000_000, TestContext.CurrentContext.CancellationToken);
 

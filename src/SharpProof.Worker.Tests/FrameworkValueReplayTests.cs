@@ -97,6 +97,6 @@ public sealed class FrameworkValueReplayTests
     [Test]
     public void UnknownFrameworkPrimitivesCannotBeExecuted()
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => PassiveCallableVcPlan.ReadDefaultComparer("System_Boolean")));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PassiveCallableVcPlan.ReadDefaultComparer("System_Boolean"));
     }
 }

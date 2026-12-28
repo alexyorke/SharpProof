@@ -33,7 +33,7 @@ public sealed class TotalClosedAttributeBoundarySampleTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 

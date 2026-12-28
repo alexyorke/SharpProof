@@ -138,7 +138,7 @@ public sealed class CountUpHoudiniResourceBoundaryTests
             new UTF8Encoding(false)
         );
         var compilation = TestCompilation.CreateExact("CountUpNativeResourceObservation", [("Subject.cs", Source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
@@ -157,7 +157,7 @@ public sealed class CountUpHoudiniResourceBoundaryTests
             )
         );
         var runtimeCompilation = compilation.RemoveAllSyntaxTrees().AddSyntaxTrees(runtimeTrees);
-        TestCompilation.AssertNoErrors(runtimeCompilation);
+        CompilationAssert.NoErrors(runtimeCompilation);
         using var runtimeImage = new MemoryStream();
 
         Assert.That(runtimeCompilation.Emit(runtimeImage).Success, Is.True);
@@ -380,7 +380,7 @@ public sealed class CountUpHoudiniResourceBoundaryTests
                 queries = querySnapshot,
                 published = checkSnapshot.Select(check =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(check);
+                    ArgumentNullException.ThrowIfNull(check);
                     return new
                     {
                         check.ClaimId,

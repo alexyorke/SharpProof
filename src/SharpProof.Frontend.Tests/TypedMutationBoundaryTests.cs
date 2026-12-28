@@ -34,10 +34,10 @@ public sealed class TypedMutationBoundaryTests
     [TestCase("int[]", "new int[3]", "new int[7]", "cell.Value.Length")]
     public void NestedGenericReceiverRetainsFixedFieldIdentity(string type, string before, string after, string result)
     {
-        System.ArgumentNullException.ThrowIfNull(after);
-        System.ArgumentNullException.ThrowIfNull(before);
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var subject = TypedProgramSubject.Create(
             "int Target() { var first = new Node(); first.Score = 3; "
@@ -73,7 +73,7 @@ public sealed class TypedMutationBoundaryTests
     [TestCase("cell.Property = 7;")]
     public void GenericReceiverStoresRetainFieldIdentity(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         using var subject = TypedProgramSubject.Create(
             "int Target() { var cell = new Cell<int>(); cell.Value = 3; " + mutation + " return cell.Value; }",
@@ -100,9 +100,9 @@ public sealed class TypedMutationBoundaryTests
     [TestCase("in", "values[0]", "values[0] = 5;")]
     public void RuntimeReadonlyReferenceObservesAliasedStore(string modifier, string argument, string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(argument);
-        System.ArgumentNullException.ThrowIfNull(modifier);
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(argument);
+        ArgumentNullException.ThrowIfNull(modifier);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         using var subject = TypedProgramSubject.Create(
             "int Target() { var cell = new Cell(); cell.Value = 3; "
@@ -126,7 +126,7 @@ public sealed class TypedMutationBoundaryTests
     [TestCase("public int Value { get; set; }")]
     public void CompoundFieldStoreRetainsReceiverBeforeRightHandSide(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(
             """
@@ -158,7 +158,7 @@ public sealed class TypedMutationBoundaryTests
     [TestCase("new int?[] { default(int?) }")]
     public void NullableConstantArrayInitializerPreservesLength(string initializer)
     {
-        System.ArgumentNullException.ThrowIfNull(initializer);
+        ArgumentNullException.ThrowIfNull(initializer);
 
         using var subject = TypedProgramSubject.Create("int Target() { int?[] values = " + initializer + "; return values.Length; }");
 
@@ -191,7 +191,7 @@ public sealed class TypedMutationBoundaryTests
     [TestCase("public int Value { get; set; }")]
     public void CompoundNullReceiverFaultsBeforeRightHandSide(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(
             """
@@ -206,7 +206,7 @@ public sealed class TypedMutationBoundaryTests
             "public sealed class Box { " + member + " }"
         );
 
-        Assert.That(subject.Invoke([]), Is.EqualTo(0));
+        Assert.That(subject.Invoke([]), Is.Zero);
 
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
 

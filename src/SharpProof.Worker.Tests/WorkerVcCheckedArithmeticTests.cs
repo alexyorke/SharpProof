@@ -16,8 +16,8 @@ public sealed class WorkerVcCheckedArithmeticTests
     [TestCase("long", "checked(long.MinValue % -1L)")]
     public async Task ConstantFoldedRemainderDoesNotProveFalsePostcondition(string type, string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -96,7 +96,7 @@ public sealed class WorkerVcCheckedArithmeticTests
     [TestCase("signed-multiply")]
     public async Task DecodedCheckedCandidateProvesAndReplaysFalseEnsuresWithCanonicalInputs(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var source = kind switch
         {
@@ -222,7 +222,7 @@ public sealed class WorkerVcCheckedArithmeticTests
 
     private static WorkerClaimResult Postcondition(WorkerVerifyResponse response)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         Assert.That(response.Errors, Is.Empty);
         var id = response.Manifest.Claims.Single(claim => claim.Kind == WorkerClaimKind.Postcondition).ClaimId;
         return response.ClaimResults.Single(result => result.ClaimId == id);

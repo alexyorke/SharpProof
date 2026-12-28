@@ -18,8 +18,8 @@ public sealed class ContractForCompanionAttributeAnalyzerTests
     )]
     public async Task UnsupportedAttributeOnACompanionMemberIsReported(string attribute, string name)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(name);
 
         var diagnostics = await AnalyzeAsync(Companion(attribute));
 
@@ -38,7 +38,7 @@ public sealed class ContractForCompanionAttributeAnalyzerTests
     [TestCase("[ZeroAllocations]")]
     public async Task EffectAttributesOnACompanionMemberAreAccepted(string attribute)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(attribute);
 
         Assert.That(await AnalyzeAsync(Companion(attribute)), Is.Empty);
     }

@@ -18,10 +18,10 @@ internal sealed record PassiveSourceSubject(
 {
     internal static PassiveSourceSubject Create(string source, IrFactory? factory = null, string methodName = "Target")
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("PassiveCandidate", source);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation
             .SyntaxTrees.Single()
             .GetRoot()

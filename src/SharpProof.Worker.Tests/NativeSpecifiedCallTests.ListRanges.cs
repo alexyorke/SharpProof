@@ -39,12 +39,12 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + (expected + 1) + "); " + body,
             WorkerClaimOutcome.Unknown
@@ -63,7 +63,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(fault);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 71); var data = new System.Collections.Generic.List<int>(); data.Add(11); try { "
                 + call
@@ -80,7 +80,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayEffects("[DoesNotThrow, ZeroAllocations, EnforcePure]", "", body, false, false, false);
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow, ZeroAllocations, EnforcePure]", "", body, false, false, false);
     }
 
     [TestCase(
@@ -107,7 +107,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(requires);
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             parameters,
             requires + "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven
@@ -130,7 +130,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             parameters,
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Unknown
@@ -143,7 +143,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(call);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 71); var data = new System.Collections.Generic.List<int>(); try { "
                 + call
@@ -167,7 +167,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ListRangesShareGenericSourceHelperStorage()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 123); var data = new System.Collections.Generic.List<int>(); Put<int>(data, 0, 23); var copy = Slice<int>(data, 0, 1); return copy.Count * 100 + copy[0];",
             WorkerClaimOutcome.Proven,
@@ -189,12 +189,12 @@ internal sealed partial class NativeSpecifiedCallTests
             + " data.Insert(0, 73); var copy = data.GetRange(0, "
             + (count + 1)
             + "); return copy.Count;";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + (count + 1) + "); " + body,
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + (count + 2) + "); " + body,
             WorkerClaimOutcome.Unknown
@@ -204,7 +204,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ListRangeInterfaceDispatchRejectsAReimplementingSubclass()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); var data = new Strange(); System.Collections.Generic.IList<int> alias = data; alias.Insert(0, 17); return data.Count;",
             WorkerClaimOutcome.Unknown,

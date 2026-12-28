@@ -55,7 +55,7 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
         Assert.That(compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute"), Is.Not.Null);
         AssertPrimitiveMetadataShape(contract, TypeKind.Struct);
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
 
@@ -66,7 +66,7 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var runtime = new AssemblyLoadContext("ContractMissingCoreLibrarySubject", isCollectible: true);
         try
@@ -139,7 +139,7 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
 
     private static void AssertPrimitiveMetadataShape(INamedTypeSymbol contract, TypeKind booleanKind)
     {
-        System.ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(contract);
         var symbol = contract.GetMembers("ConditionalSymbol").OfType<IFieldSymbol>().Single();
         Assert.That(symbol.DeclaredAccessibility, Is.EqualTo(Accessibility.Public));
         Assert.That(symbol.IsStatic, Is.True);

@@ -27,7 +27,7 @@ internal sealed class WorkerVcLoopTests
 
     internal static bool PrologueReentryRejected(bool initialization, string source = AssumeLoopSource)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
@@ -158,7 +158,7 @@ internal sealed class WorkerVcLoopTests
     [TestCase("long-wrap")]
     public async Task SourceLoopNativeAndCachePreserveOriginalWitness(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var (type, requirement, body) = kind switch
         {
@@ -293,7 +293,7 @@ internal sealed class WorkerVcLoopTests
     [TestCase("infinite", WorkerVacuityKind.NoModeledNormalReturn, false)]
     public async Task AbstractNormalVacuityRetainsItsOriginalProvenance(string kind, WorkerVacuityKind expected, bool conditional)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var prologue =
             kind == "assume" ? "Contract.Assume(false);"
@@ -367,7 +367,7 @@ internal sealed class WorkerVcLoopTests
 
     private static ImmutableArray<WorkerClaimResult> Postconditions(WorkerVerifyResponse response)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         Assert.That(response.Errors, Is.Empty);
         var ids = response
             .Manifest.Claims.Where(claim => claim.Kind == WorkerClaimKind.Postcondition)

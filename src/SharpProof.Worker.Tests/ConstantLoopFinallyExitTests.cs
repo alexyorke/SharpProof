@@ -41,9 +41,9 @@ internal sealed class ConstantLoopFinallyExitTests
     [TestCase("[EnforcePure]", "", "try { return x; } finally { State = 1; }", WorkerClaimOutcome.Refuted)]
     public async Task ConstantLoopFinallyBodiesVerify(string attribute, string contract, string body, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(contract);
 
         var source =
             "using SharpProof.Attributes; public static class C { public static int State; "

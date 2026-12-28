@@ -76,7 +76,7 @@ public sealed class SourceConstructionFallbackTests
     [TestCase("int Target(int x) { var l = new LoudPrimary(x); return x; }", false)]
     public void UnexpandedConstructorsRunAsUnknownCalls(string target, bool exact)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
 
         using var subject = TypedProgramSubject.Create(
             target,

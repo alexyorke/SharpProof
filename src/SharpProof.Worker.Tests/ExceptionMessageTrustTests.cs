@@ -22,7 +22,7 @@ internal sealed class ExceptionMessageTrustTests
     [Test]
     public async Task WithoutTrustAMessageLookupRefutesPurity()
     {
-        var claim = await Verify("[EnforcePure]", Guarded, trust: false);
+        var claim = await VerifyAsync("[EnforcePure]", Guarded, trust: false);
 
         using (Assert.EnterMultipleScope())
         {
@@ -34,7 +34,7 @@ internal sealed class ExceptionMessageTrustTests
     [Test]
     public async Task TrustProvesPurityAndRecordsTheUsedAssumption()
     {
-        var claim = await Verify("[EnforcePure]", Guarded, trust: true);
+        var claim = await VerifyAsync("[EnforcePure]", Guarded, trust: true);
 
         using (Assert.EnterMultipleScope())
         {
@@ -55,7 +55,7 @@ internal sealed class ExceptionMessageTrustTests
     [Test]
     public async Task AProofThatDoesNotNeedTrustLeavesItUnused()
     {
-        var claim = await Verify("[EnforcePure]", "return x + 1;", trust: true);
+        var claim = await VerifyAsync("[EnforcePure]", "return x + 1;", trust: true);
 
         using (Assert.EnterMultipleScope())
         {
@@ -68,7 +68,7 @@ internal sealed class ExceptionMessageTrustTests
     [Test]
     public async Task TrustDoesNotHideARealEffect()
     {
-        var claim = await Verify(
+        var claim = await VerifyAsync(
             "[EnforcePure]",
             "if (x < 0) { throw new System.ArgumentOutOfRangeException(nameof(x)); } State = x; return x;",
             trust: true
@@ -81,7 +81,7 @@ internal sealed class ExceptionMessageTrustTests
     [Test]
     public async Task TrustDoesNotProveThatAThrowingMethodDoesNotThrow()
     {
-        var claim = await Verify("[DoesNotThrow]", Guarded, trust: true);
+        var claim = await VerifyAsync("[DoesNotThrow]", Guarded, trust: true);
 
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -89,7 +89,7 @@ internal sealed class ExceptionMessageTrustTests
     [Test]
     public async Task TrustProvesThatAnUnreachableThrowDoesNotThrow()
     {
-        var claim = await Verify(
+        var claim = await VerifyAsync(
             "[DoesNotThrow]",
             "if (x < 0 && x > 0) { throw new System.ArgumentOutOfRangeException(nameof(x)); } return x;",
             trust: true
@@ -110,7 +110,7 @@ internal sealed class ExceptionMessageTrustTests
     [TestCase("System.NotImplementedException", true)]
     public async Task WithoutTrustAParameterlessConstructorRefutesPurity(string type, bool guarded)
     {
-        var claim = await Verify("[EnforcePure]", ParameterlessThrow(type, guarded), trust: false);
+        var claim = await VerifyAsync("[EnforcePure]", ParameterlessThrow(type, guarded), trust: false);
 
         using (Assert.EnterMultipleScope())
         {
@@ -127,7 +127,7 @@ internal sealed class ExceptionMessageTrustTests
     [TestCase("System.NotImplementedException", true)]
     public async Task TrustProvesAParameterlessConstructorPure(string type, bool guarded)
     {
-        var claim = await Verify("[EnforcePure]", ParameterlessThrow(type, guarded), trust: true);
+        var claim = await VerifyAsync("[EnforcePure]", ParameterlessThrow(type, guarded), trust: true);
 
         using (Assert.EnterMultipleScope())
         {
@@ -149,7 +149,7 @@ internal sealed class ExceptionMessageTrustTests
     [TestCase("System.NotImplementedException")]
     public async Task TrustDoesNotProveThatAStubDoesNotThrow(string type)
     {
-        var claim = await Verify("[DoesNotThrow]", ParameterlessThrow(type, guarded: false), trust: true);
+        var claim = await VerifyAsync("[DoesNotThrow]", ParameterlessThrow(type, guarded: false), trust: true);
 
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -158,7 +158,7 @@ internal sealed class ExceptionMessageTrustTests
     [TestCase("System.NotImplementedException")]
     public async Task TrustDoesNotHideARealEffectBeforeAStubThrow(string type)
     {
-        var claim = await Verify("[EnforcePure]", "State = x; throw new " + type + "();", trust: true);
+        var claim = await VerifyAsync("[EnforcePure]", "State = x; throw new " + type + "();", trust: true);
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
@@ -169,7 +169,7 @@ internal sealed class ExceptionMessageTrustTests
         return guarded ? "if (x < 0) { throw new " + type + "(); } return x;" : "throw new " + type + "();";
     }
 
-    private static async Task<WorkerClaimResult> Verify(string attribute, string body, bool trust)
+    private static async Task<WorkerClaimResult> VerifyAsync(string attribute, string body, bool trust)
     {
         var source =
             "using SharpProof.Attributes; public static class C { public static int State; "
@@ -192,7 +192,7 @@ internal sealed class ExceptionMessageTrustTests
                 nullableContextOptions: NullableContextOptions.Enable
             )
         );
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation) { TrustExceptionMessages = trust }.Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

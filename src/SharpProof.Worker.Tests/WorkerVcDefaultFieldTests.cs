@@ -18,8 +18,8 @@ internal sealed class WorkerVcDefaultFieldTests
         WorkerClaimOutcome expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(field);
 
         var source =
             "using SharpProof.Attributes; public sealed class Cell { "
@@ -52,7 +52,7 @@ internal sealed class WorkerVcDefaultFieldTests
 
     private static void AssertRuntimeResult(string source, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("DefaultFieldRuntime", source).Emit(image).Success, Is.True);
         image.Position = 0;

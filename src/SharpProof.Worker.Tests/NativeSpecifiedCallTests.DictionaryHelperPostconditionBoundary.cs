@@ -11,7 +11,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         // The helper's deliberately false Ensures must neither be trusted by
         // the caller nor be mistaken for a specialized postcondition proof.
-        await CheckDictionaryContractTarget(
+        await CheckDictionaryContractTargetAsync(
             "using SharpProof.Attributes; public static class C { public static int Target() { "
                 + "Contract.Ensures(Contract.Result<int>() == "
                 + expected

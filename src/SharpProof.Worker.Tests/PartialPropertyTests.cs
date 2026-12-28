@@ -39,7 +39,7 @@ public sealed class PartialPropertyTests
             [("Subject.cs", Types + "public static class C { " + member + " }\n")],
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var project = await ShadowTestProject.CreateAsync(
             CompilerManifestArtifactProducer.Create(
                 compilation,

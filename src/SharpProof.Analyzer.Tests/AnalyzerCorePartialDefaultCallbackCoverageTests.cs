@@ -20,7 +20,7 @@ public sealed class AnalyzerCorePartialDefaultCallbackCoverageTests
             + "[EnforcePure] public static int Selected() { Missing(1); return 1; } }";
         var compilation = AnalyzerTestHost.CreateCompilation(source, ["SP0002"]);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "effects", analyzer: new SharpProofAnalyzer(factory));

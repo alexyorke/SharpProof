@@ -43,7 +43,7 @@ public sealed class FuzzHostSignalTests : IDisposable
         );
         using var assembly = File.Create(Path.Combine(runtimeDirectory, "SharpProof.Fuzz.SignalHost.dll"));
         var emitted = compilation.Emit(assembly);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         TestContext.Progress.WriteLine($"Fuzz signal host copy and compilation: {elapsed.Elapsed}.");
     }
 

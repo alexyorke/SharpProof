@@ -16,7 +16,7 @@ public sealed class AdvisoryEmptyLengthRefinementRegressionTests
     [TestCase("if (items != null) return Need(items.Length); return 0;", null)]
     public async Task EmptyLengthBranchPreservesPreconditionDiagnostic(string body, string? message)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "
@@ -41,7 +41,7 @@ public sealed class AdvisoryEmptyLengthRefinementRegressionTests
     )]
     public async Task ReplacingArrayInvalidatesCapturedLength(string body, string? message)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "

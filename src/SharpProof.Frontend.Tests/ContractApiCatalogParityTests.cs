@@ -96,7 +96,7 @@ public sealed class ContractApiCatalogParityTests
             throw new System.ArgumentException("Value must be initialized.", nameof(descriptor));
         }
 
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var parameters = method.GetParameters().ToImmutableArray();
         switch (descriptor.Shape)
         {
@@ -141,7 +141,7 @@ public sealed class ContractApiCatalogParityTests
         {
             throw new System.ArgumentNullException(nameof(parameters));
         }
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var generic = method.GetGenericArguments().ToImmutableArray();
         using (Assert.EnterMultipleScope())
         {

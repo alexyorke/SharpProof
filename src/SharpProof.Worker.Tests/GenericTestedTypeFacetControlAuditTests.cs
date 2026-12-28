@@ -50,7 +50,7 @@ public sealed class GenericTestedTypeFacetControlAuditTests
 
         var compilation = TestCompilation.CreateExact("GenericTestedTypeFacetControl", [("Subject.cs", Source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
@@ -71,7 +71,7 @@ public sealed class GenericTestedTypeFacetControlAuditTests
                 new("int/string", false, stringTarget(7)),
             ];
             var flags = generic.GetMethodImplementationFlags();
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "facet-runtime.json",
                 new
@@ -129,7 +129,7 @@ public sealed class GenericTestedTypeFacetControlAuditTests
         var observedClaims = response
             .ClaimResults.Select(claim =>
             {
-                System.ArgumentNullException.ThrowIfNull(claim);
+                ArgumentNullException.ThrowIfNull(claim);
                 var known = expectedClaims.TryGetValue(claim.ClaimId, out var entry);
                 return new
                 {
@@ -141,7 +141,7 @@ public sealed class GenericTestedTypeFacetControlAuditTests
             })
             .ToImmutableArray();
 
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "facet-native.json",
             new
@@ -194,11 +194,11 @@ public sealed class GenericTestedTypeFacetControlAuditTests
         }
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 

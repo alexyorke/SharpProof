@@ -14,7 +14,7 @@ internal static class WorkerResponseClaims
     // callers also carry.
     internal static ImmutableArray<WorkerClaimResult> DeclaredClaims(this WorkerVerifyResponse response)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         var calls = response
             .Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.CallPrecondition)
             .Select(static claim => claim.ClaimId)
@@ -32,13 +32,13 @@ public sealed class CallPreconditionClaimTests
 
     private static string Subject(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         return "using SharpProof.Attributes;\npublic static class Subject {\n    " + Positive + "\n    " + members + "\n}\n";
     }
 
-    private static async Task<WorkerVerifyResponse> Verify(string source, bool cacheEnabled = false)
+    private static async Task<WorkerVerifyResponse> VerifyAsync(string source, bool cacheEnabled = false)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -53,8 +53,8 @@ public sealed class CallPreconditionClaimTests
         string caller
     )
     {
-        System.ArgumentNullException.ThrowIfNull(response);
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(caller);
         return
         [
             .. response
@@ -74,8 +74,8 @@ public sealed class CallPreconditionClaimTests
 
     private static (WorkerClaimManifestEntry Claim, WorkerClaimResult Result) SingleCallClaim(WorkerVerifyResponse response, string caller)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(response);
         var claims = CallClaims(response, caller);
         Assert.That(claims, Has.Length.EqualTo(1), caller);
         return claims[0];
@@ -85,7 +85,7 @@ public sealed class CallPreconditionClaimTests
     public async Task ContractFreeCallerThatViolatesIsRefutedAtTheCall()
     {
         var source = Subject("public static int Caller() { return F(-1); }");
-        var response = await Verify(source);
+        var response = await VerifyAsync(source);
         var (claim, result) = SingleCallClaim(response, "Subject.Caller");
         var caller = response.Manifest.Callables.Single(callable =>
             callable.CallableId.Contains("Subject.Caller", StringComparison.Ordinal)
@@ -112,7 +112,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task ForwardingCallerIsRefutedWithItsOwnReplayableInput()
     {
-        var response = await Verify(Subject("private static int Forward(int value) => F(value);"));
+        var response = await VerifyAsync(Subject("private static int Forward(int value) => F(value);"));
         var (_, result) = SingleCallClaim(response, "Subject.Forward");
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
@@ -126,10 +126,10 @@ public sealed class CallPreconditionClaimTests
     [TestCase("", "[DoesNotThrow]")]
     public async Task CallerWithOtherClaimsStillAnswersForTheCall(string clause, string attribute)
     {
-        System.ArgumentNullException.ThrowIfNull(clause);
-        System.ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(clause);
+        ArgumentNullException.ThrowIfNull(attribute);
 
-        var response = await Verify(Subject(attribute + " public static int Caller() { " + clause + " return F(-1); }"));
+        var response = await VerifyAsync(Subject(attribute + " public static int Caller() { " + clause + " return F(-1); }"));
         var (_, call) = SingleCallClaim(response, "Subject.Caller");
         var other = response.Manifest.Claims.Single(claim =>
             claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal) && claim.Kind != WorkerClaimKind.CallPrecondition
@@ -151,9 +151,9 @@ public sealed class CallPreconditionClaimTests
     [TestCase("public static int Caller(int y) { if (y <= 0) { return 0; } return F(y); }", TestName = "EarlyReturn")]
     public async Task SatisfiedCallIsProven(string caller)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(caller);
 
-        var response = await Verify(Subject(caller));
+        var response = await VerifyAsync(Subject(caller));
         var (_, result) = SingleCallClaim(response, "Subject.Caller");
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
@@ -162,7 +162,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task OwnRequiresThatEstablishesTheCallIsMarkedUsed()
     {
-        var response = await Verify(Subject("public static int Caller(int y) { Contract.Requires(y > 1); return F(y); }"));
+        var response = await VerifyAsync(Subject("public static int Caller(int y) { Contract.Requires(y > 1); return F(y); }"));
         var (_, result) = SingleCallClaim(response, "Subject.Caller");
 
         Assert.That(result.Assumptions.Single(assumption => assumption.Kind == WorkerAssumptionKind.Precondition).Used, Is.True);
@@ -171,7 +171,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task CallInALoopIsProvenByTheLoopInvariant()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             Subject(
                 """
                 public static int Caller(int n) {
@@ -190,7 +190,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task CallInALoopUnderBodyAssumptionsReportsThem()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             Subject(
                 """
                 public static int Caller(int n, int step) {
@@ -211,7 +211,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task ViolationInALoopIsRefuted()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             Subject(
                 """
                 public static int Caller(int n) {
@@ -230,7 +230,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task LoopCutModelOfAHoldingCallIsNeverARefutation()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             Subject(
                 """
                 public static int Caller() {
@@ -248,7 +248,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task EachClauseIsItsOwnClaim()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -307,9 +307,9 @@ public sealed class CallPreconditionClaimTests
     )]
     public async Task EveryModeledCallFormIsChecked(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
-        var response = await Verify(source);
+        var response = await VerifyAsync(source);
 
         Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
@@ -320,7 +320,7 @@ public sealed class CallPreconditionClaimTests
     {
         ArgumentNullException.ThrowIfNull(declaration);
 
-        var response = await Verify(
+        var response = await VerifyAsync(
             $$"""
             using SharpProof.Attributes;
             public static class Target { {{declaration}} }
@@ -338,7 +338,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task UnprovableCallIsUnknownNotRefuted()
     {
-        var response = await Verify(Subject("public static int Caller() { return F(System.Environment.TickCount); }"));
+        var response = await VerifyAsync(Subject("public static int Caller() { return F(System.Environment.TickCount); }"));
         var (_, result) = SingleCallClaim(response, "Subject.Caller");
         var caller = response.CallableResults.Single(callable => callable.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
 
@@ -353,7 +353,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task ContradictoryCallerIsVacuous()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             Subject("public static int Caller(int y) { Contract.Requires(y > 0); Contract.Requires(y < 0); return F(-1); }")
         );
         var (_, result) = SingleCallClaim(response, "Subject.Caller");
@@ -368,7 +368,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task InlinedCalleeAnswersForItsOwnCalls()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -392,7 +392,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task ContractFreeMiddleCallerDoesNotRepeatItsFailureInItsCallers()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class Subject {
@@ -417,9 +417,9 @@ public sealed class CallPreconditionClaimTests
     )]
     public async Task FrameThatCannotBeARootLeavesTheCallWithItsOwner(string caller)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(caller);
 
-        var response = await Verify(Subject(caller));
+        var response = await VerifyAsync(Subject(caller));
 
         Assert.That(SingleCallClaim(response, "Subject.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
@@ -427,7 +427,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task EntryInitializerKeepsAWitnessFromBeingARefutation()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class Target { public static int F(int x) { Contract.Requires(x > 0); return x; } }
@@ -450,9 +450,9 @@ public sealed class CallPreconditionClaimTests
     [TestCase("private static int P => F(-1); public static int Caller() { return P; }", TestName = "AccessorWithoutASelectedCaller")]
     public async Task CallInAnUnmodeledBodyHasNoClaim(string caller)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(caller);
 
-        var response = await Verify(Subject(caller));
+        var response = await VerifyAsync(Subject(caller));
 
         Assert.That(CallClaims(response, "Subject."), Is.Empty);
     }
@@ -480,9 +480,9 @@ public sealed class CallPreconditionClaimTests
     )]
     public async Task CallToAnUnmodeledCalleeHasNoClaim(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
-        var response = await Verify(source);
+        var response = await VerifyAsync(source);
 
         Assert.That(CallClaims(response, "C.Caller"), Is.Empty);
     }
@@ -490,7 +490,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task StaticHelperThatDoesNotReadItsInitializerStillChecksItsPrecondition()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class T {
@@ -511,7 +511,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task CallToASameTypeCalleeUnderAnInitializerIsChecked()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class C {
@@ -538,7 +538,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task CallToACalleeUnderAFreshValueInitializerIsChecked()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class T {
@@ -562,7 +562,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task MethodsOfAGenericTypeCanBeCallers()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public static class Target { public static int F(int x) { Contract.Requires(x > 0); return x; } }
@@ -576,7 +576,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task ProjectWithoutRequiresPublishesNothing()
     {
-        var response = await Verify("public static class Subject { public static int F(int x) => x; public static int Caller() => F(1); }");
+        var response = await VerifyAsync("public static class Subject { public static int F(int x) => x; public static int Caller() => F(1); }");
 
         using (Assert.EnterMultipleScope())
         {
@@ -588,7 +588,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task CallerWithoutACheckedCallIsNotPublished()
     {
-        var response = await Verify(Subject("public static int Caller(int y) { if (false) { return F(-1); } return y; }"));
+        var response = await VerifyAsync(Subject("public static int Caller(int y) { if (false) { return F(-1); } return y; }"));
 
         Assert.That(response.Manifest.Callables.Select(static callable => callable.CallableId), Has.None.Contains("Subject.Caller"));
     }
@@ -597,8 +597,8 @@ public sealed class CallPreconditionClaimTests
     public async Task ClaimIdentitySurvivesAMovedCallAndDistinguishesRepeats()
     {
         const string body = "public static int Caller() { return F(1) + F(2); }";
-        var first = CallClaims(await Verify(Subject(body)), "Subject.Caller");
-        var moved = CallClaims(await Verify(Subject("\n\n" + body)), "Subject.Caller");
+        var first = CallClaims(await VerifyAsync(Subject(body)), "Subject.Caller");
+        var moved = CallClaims(await VerifyAsync(Subject("\n\n" + body)), "Subject.Caller");
 
         using (Assert.EnterMultipleScope())
         {
@@ -614,7 +614,7 @@ public sealed class CallPreconditionClaimTests
     {
         static string ClaimId(string version)
         {
-            System.ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(version);
             var source = Subject("public static int Caller() { return F(1); }")
                 .Replace(
                     "public static class Subject",
@@ -633,17 +633,17 @@ public sealed class CallPreconditionClaimTests
     // A real build leaves SHARPPROOF_CONTRACTS undefined, so clauses are not emitted.
     private static CSharpCompilation ConsumerCompilation(string name, string path, string source, params MetadataReference[] references)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(path);
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(references);
         var compilation = CSharpCompilation.Create(
             name,
             [CSharpSyntaxTree.ParseText(source, path: path)],
             TestMetadataReferences.WithSharpProof.AddRange(references),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
@@ -652,8 +652,8 @@ public sealed class CallPreconditionClaimTests
         params MetadataReference[] references
     )
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(references);
         var compilation = ConsumerCompilation("CallCensus", "Subject.cs", source, references);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         return (
@@ -721,7 +721,7 @@ public sealed class CallPreconditionClaimTests
     )]
     public void CallThatDoesNotSpellItsCalleeIsStillFound(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var usings = body.StartsWith("using ", StringComparison.Ordinal)
             ? "using SharpProof.Attributes; "
@@ -758,7 +758,7 @@ public sealed class CallPreconditionClaimTests
     [TestCase("public static System.Func<int, int> Caller() { var x = F(1); return F; }", 1, TestName = "CheckedCallBesideAMethodGroup")]
     public void SummaryCountsVisibleCallsNoClaimChecks(string members, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var (_, artifact) = Census(Subject(members));
 
@@ -1039,7 +1039,7 @@ public sealed class CallPreconditionClaimTests
     {
         ArgumentNullException.ThrowIfNull(outcome);
 
-        var response = await Verify(
+        var response = await VerifyAsync(
             $$"""
             using SharpProof.Attributes;
             public class C {
@@ -1081,7 +1081,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task ALocalFunctionThatWritesACaptureChecksItsPrecondition()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public class C {
@@ -1198,7 +1198,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task AnUnknownReadOnlyCallStillChecksItsPrecondition()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public class C {
@@ -1233,7 +1233,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task AForwardingRefLikeCallerIsDiscoveredWithoutItsOwnContract()
     {
-        var response = await Verify(
+        var response = await VerifyAsync(
             """
             using SharpProof.Attributes;
             public class C {
@@ -1322,8 +1322,8 @@ public sealed class CallPreconditionClaimTests
 
     private static PortableExecutableReference Library(TempDirectory directory, string source)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(source);
         var path = Path.Combine(directory.FullName, "CallLibrary.dll");
         Assert.That(ConsumerCompilation("CallLibrary", "Library.cs", source).Emit(path).Success, Is.True);
         return MetadataReference.CreateFromFile(path);
@@ -1425,7 +1425,7 @@ public sealed class CallPreconditionClaimTests
             "EffectsOnly",
             [("Subject.cs", Subject("[DoesNotThrow] public static int Caller() { return F(-1); }"))]
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -1468,8 +1468,8 @@ public sealed class CallPreconditionClaimTests
         Func<CompilerTotalCallPreconditionArtifact, CompilerTotalCallPreconditionArtifact> change
     )
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
-        System.ArgumentNullException.ThrowIfNull(change);
+        ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(change);
         var caller = artifact.Callables.Single(static callable => callable.Total is { CallPreconditions.Length: 1 });
         var total = caller.Total! with { CallPreconditions = [change(caller.Total.CallPreconditions[0])] };
         return artifact with { Callables = artifact.Callables.Replace(caller, caller with { Total = total }) };
@@ -1499,7 +1499,7 @@ public sealed class CallPreconditionClaimTests
     [TestCase("clause")]
     public void ArtifactRejectsAClaimRowThatDoesNotMatchTheManifest(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = WithCallRow(CallArtifact(), row =>
             mutation switch
@@ -1528,8 +1528,8 @@ public sealed class CallPreconditionClaimTests
         Func<WorkerClaimManifestEntry, WorkerClaimManifestEntry> change
     )
     {
-        System.ArgumentNullException.ThrowIfNull(change);
-        System.ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(change);
+        ArgumentNullException.ThrowIfNull(manifest);
         var claim = manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.CallPrecondition);
         var changed = manifest with { Claims = manifest.Claims.Replace(claim, change(claim)) };
         changed.Hash = string.Empty;
@@ -1542,8 +1542,8 @@ public sealed class CallPreconditionClaimTests
     [TestCase("wrong-evidence", "manifest.claim_shape")]
     public void ManifestRejectsMalformedCallClaims(string mutation, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var manifest = Resealed(CallArtifact().Manifest, claim =>
             mutation switch
@@ -1601,7 +1601,7 @@ public sealed class CallPreconditionClaimTests
     [Test]
     public async Task VacuousResultIsAcceptedOnlyForAProvenCallClaim()
     {
-        var response = await Verify(Subject("public static int Caller() { return F(-1); }"));
+        var response = await VerifyAsync(Subject("public static int Caller() { return F(-1); }"));
         var (_, result) = SingleCallClaim(response, "Subject.Caller");
         var changed = response with
         {

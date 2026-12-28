@@ -60,7 +60,7 @@ public sealed class CanonicalHashWriterTests
     {
         static string Hash(string value)
         {
-            System.ArgumentNullException.ThrowIfNull(value);
+            ArgumentNullException.ThrowIfNull(value);
             using var writer = new CanonicalHashWriter();
             return writer.Add(value).Finish();
         }
@@ -176,7 +176,7 @@ public sealed class CanonicalHashWriterTests
 
         public override int Read(byte[] buffer, int offset, int count)
         {
-            System.ArgumentNullException.ThrowIfNull(buffer, nameof(buffer));
+            ArgumentNullException.ThrowIfNull(buffer, nameof(buffer));
             if (!_grown)
             {
                 _grown = true;

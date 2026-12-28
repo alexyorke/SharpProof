@@ -91,7 +91,7 @@ internal sealed class ContractBinderTests
     [TestCase("delegate*<void>")]
     public void NotNullDoesNotTurnPointerSignaturesIntoReferenceContracts(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var subject = ContractSubject.Create(
             $$"""
@@ -117,8 +117,8 @@ internal sealed class ContractBinderTests
     [TestCase("-0.0", "-0.0", true)]
     public void DoubleDefaultBitsControlCompanionResolution(string targetDefault, string companionDefault, bool expectedSuccess)
     {
-        System.ArgumentNullException.ThrowIfNull(companionDefault);
-        System.ArgumentNullException.ThrowIfNull(targetDefault);
+        ArgumentNullException.ThrowIfNull(companionDefault);
+        ArgumentNullException.ThrowIfNull(targetDefault);
 
         var subject = ContractSubject.Create(
             $$"""
@@ -164,9 +164,9 @@ internal sealed class ContractBinderTests
         bool expectedSuccess
     )
     {
-        System.ArgumentNullException.ThrowIfNull(type);
-        System.ArgumentNullException.ThrowIfNull(companionDefault);
-        System.ArgumentNullException.ThrowIfNull(targetDefault);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(companionDefault);
+        ArgumentNullException.ThrowIfNull(targetDefault);
 
         var subject = ContractSubject.Create(
             $$"""
@@ -205,7 +205,7 @@ internal sealed class ContractBinderTests
     [TestCase("int", false, false)]
     public void OnlyAClassOrInterfaceIsACompanionTarget(string target, bool expectedTarget, bool expectedOpen)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
 
         var subject = ContractSubject.Create(
             $$"""
@@ -446,7 +446,7 @@ internal sealed class ContractBinderTests
     [TestCase("_ = Contract.Old(value);", ContractBindingFailure.OldOutsideEnsures)]
     public void StandaloneIntrinsicsFailClosed(string statement, ContractBindingFailure expected)
     {
-        System.ArgumentNullException.ThrowIfNull(statement);
+        ArgumentNullException.ThrowIfNull(statement);
 
         var source = """
             using SharpProof.Attributes;
@@ -581,8 +581,8 @@ internal sealed class ContractBinderTests
     [TestCase("string?", "string")]
     public void ResultTypeMustExactlyMatchTheCallableReturnType(string returnType, string resultType)
     {
-        System.ArgumentNullException.ThrowIfNull(resultType);
-        System.ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(resultType);
+        ArgumentNullException.ThrowIfNull(returnType);
 
         var source = """
             #nullable enable
@@ -605,7 +605,7 @@ internal sealed class ContractBinderTests
     [TestCase("double")]
     public void EqualityWithAnUnmodeledValueDomainFailsClosed(string typeName)
     {
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(typeName);
 
         var source = """
             using SharpProof.Attributes;
@@ -630,7 +630,7 @@ internal sealed class ContractBinderTests
     [TestCase("Choice")]
     public void EqualityOverATotalModeledValueDomainBinds(string typeName)
     {
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(typeName);
 
         var source = """
             using SharpProof.Attributes;
@@ -670,7 +670,7 @@ internal sealed class ContractBinderTests
     [TestCase("Contract.Old(value) > 0L", ContractBindingFailure.OldOutsideEnsures)]
     public void ResultAndOldOutsideEnsuresFailClosed(string expression, ContractBindingFailure expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var source =
             """
@@ -834,7 +834,7 @@ internal sealed class ContractBinderTests
     [TestCase("long")]
     public void PositiveClosedContractAcceptsEveryCatalogInteger(string typeName)
     {
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(typeName);
 
         var source = """
             using SharpProof.Attributes;
@@ -854,7 +854,7 @@ internal sealed class ContractBinderTests
     [TestCase("nuint")]
     public void PositiveClosedContractStillRejectsUnmodeledIntegers(string typeName)
     {
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(typeName);
 
         var source = """
             using SharpProof.Attributes;
@@ -874,7 +874,7 @@ internal sealed class ContractBinderTests
     [TestCase("System.IntPtr")]
     public void NotNullRejectsNonReferenceDomains(string typeName)
     {
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(typeName);
 
         var source = """
             using SharpProof.Attributes;
@@ -898,8 +898,8 @@ internal sealed class ContractBinderTests
     [TestCase("[InRange(1, 10)]", "long")]
     public void ClosedPreconditionRejectsOutParameters(string attribute, string type)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(type);
 
         var source = """
             using SharpProof.Attributes;
@@ -1002,8 +1002,8 @@ internal sealed class ContractBinderTests
     [TestCase("Check(v => v)", "Check(w => w)", true)]
     public void InstanceCompanionRequiresCompareInTheOverriddenMethodFrame(string companionOperand, string overrideOperand, bool same)
     {
-        System.ArgumentNullException.ThrowIfNull(companionOperand);
-        System.ArgumentNullException.ThrowIfNull(overrideOperand);
+        ArgumentNullException.ThrowIfNull(companionOperand);
+        ArgumentNullException.ThrowIfNull(overrideOperand);
 
         var subject = ContractSubject.Create(
             $$"""
@@ -1230,7 +1230,7 @@ internal sealed class ContractBinderTests
     )]
     public void NestedGenericCompanionLayersMustMatchExactly(string companion)
     {
-        System.ArgumentNullException.ThrowIfNull(companion);
+        ArgumentNullException.ThrowIfNull(companion);
 
         var source =
             """
@@ -1284,7 +1284,7 @@ internal sealed class ContractBinderTests
     [TestCase("Other", ContractBindingFailure.CompanionSignatureMismatch)]
     public void TupleElementNamesAreMatchedExactly(string companionElementName, ContractBindingFailure expected)
     {
-        System.ArgumentNullException.ThrowIfNull(companionElementName);
+        ArgumentNullException.ThrowIfNull(companionElementName);
 
         var source = """
             #nullable enable
@@ -1378,7 +1378,7 @@ internal sealed class ContractBinderTests
     )]
     public void ExactMemberShapeMismatchesFailClosed(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         var subject = ContractSubject.Create(source);
 
@@ -1539,7 +1539,7 @@ internal sealed class ContractBinderTests
     )]
     public void InvalidCompanionShapesFailClosed(string companion, ContractBindingFailure expected)
     {
-        System.ArgumentNullException.ThrowIfNull(companion);
+        ArgumentNullException.ThrowIfNull(companion);
 
         var source =
             """
@@ -1583,7 +1583,7 @@ internal sealed class ContractBinderTests
 
         private ContractSubject(CSharpCompilation compilation)
         {
-            System.ArgumentNullException.ThrowIfNull(compilation);
+            ArgumentNullException.ThrowIfNull(compilation);
             Compilation = compilation;
             _binder = new ContractBinder(compilation);
         }
@@ -1592,15 +1592,15 @@ internal sealed class ContractBinderTests
 
         internal static ContractSubject Create(string source, bool allowUnsafe = false)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             var compilation = TestCompilation.Create("Contracts", source, allowUnsafe);
             return new ContractSubject(compilation);
         }
 
         internal ContractBindingResult Bind(string typeName, string methodName)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
-            System.ArgumentNullException.ThrowIfNull(typeName);
+            ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(typeName);
             var method = GetMethod(typeName, methodName);
             return _binder.Bind(method);
         }
@@ -1608,8 +1608,8 @@ internal sealed class ContractBinderTests
         // Expression semantics belong to the Total binder.
         internal TotalContractBindingResult BindTotal(string typeName, string methodName)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
-            System.ArgumentNullException.ThrowIfNull(typeName);
+            ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(typeName);
             var method = GetMethod(typeName, methodName);
             var factory = new IrFactory();
             return new TotalContractBinder(Compilation, factory).BindTotal(new TotalLoweringContext(factory, method));
@@ -1617,22 +1617,22 @@ internal sealed class ContractBinderTests
 
         internal ContractBindingResult Bind(IMethodSymbol method)
         {
-            System.ArgumentNullException.ThrowIfNull(method);
+            ArgumentNullException.ThrowIfNull(method);
             return _binder.Bind(method);
         }
 
         internal ContractBindingResult Bind(string typeName, string methodName, int parameterCount, bool isStatic)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
-            System.ArgumentNullException.ThrowIfNull(typeName);
+            ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(typeName);
             var method = GetMethod(typeName, methodName, parameterCount, isStatic);
             return _binder.Bind(method);
         }
 
         internal ContractBindingResult BindRequires(string typeName, string methodName)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
-            System.ArgumentNullException.ThrowIfNull(typeName);
+            ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(typeName);
             var method = GetMethod(typeName, methodName);
             return _binder.BindRequires(method);
         }
@@ -1653,9 +1653,9 @@ internal sealed class ContractBinderTests
 
         internal ContractBindingResult BindCallRequires(string callerTypeName, string callerMethodName, string calledMethodName)
         {
-            System.ArgumentNullException.ThrowIfNull(calledMethodName);
-            System.ArgumentNullException.ThrowIfNull(callerMethodName);
-            System.ArgumentNullException.ThrowIfNull(callerTypeName);
+            ArgumentNullException.ThrowIfNull(calledMethodName);
+            ArgumentNullException.ThrowIfNull(callerMethodName);
+            ArgumentNullException.ThrowIfNull(callerTypeName);
             var caller = GetMethod(callerTypeName, callerMethodName);
             var declaration = caller.DeclaringSyntaxReferences.Single().GetSyntax();
             var invocation = declaration
@@ -1676,14 +1676,14 @@ internal sealed class ContractBinderTests
 
         internal IMethodSymbol GetMethod(string typeName, string methodName)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(methodName);
             var type = Compilation.GetTypeByMetadataName(typeName) ?? throw new InvalidOperationException(typeName);
             return type.GetMembers(methodName).OfType<IMethodSymbol>().Single();
         }
 
         private IMethodSymbol GetMethod(string typeName, string methodName, int parameterCount, bool isStatic)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(methodName);
             var type = Compilation.GetTypeByMetadataName(typeName) ?? throw new InvalidOperationException(typeName);
             return type.GetMembers(methodName)
                 .OfType<IMethodSymbol>()

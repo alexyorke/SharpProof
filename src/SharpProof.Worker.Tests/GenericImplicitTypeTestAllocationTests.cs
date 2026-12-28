@@ -125,7 +125,7 @@ public sealed class GenericImplicitTypeTestAllocationTests
 
     private static string Source(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         var split = members.IndexOf(" public static class Box", StringComparison.Ordinal);
         var attributed = "[ZeroAllocations] " + (split < 0 ? members : members[..split]);
         return "using SharpProof.Attributes; public static class C { " + attributed + (split < 0 ? "" : members[split..]);
@@ -133,10 +133,10 @@ public sealed class GenericImplicitTypeTestAllocationTests
 
     private static CompilerCallablePreparation Prepare(string source, OptimizationLevel optimization)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact("GenericImplicitTypeTest", [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
@@ -160,7 +160,7 @@ public sealed class GenericImplicitTypeTestAllocationTests
 
     private static long AllocatedBytes(string source, OptimizationLevel optimization, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("GenericImplicitTypeTestRuntime", source);
         using var image = new MemoryStream();
         var emission = compilation.WithOptions(compilation.Options.WithOptimizationLevel(optimization)).Emit(image);

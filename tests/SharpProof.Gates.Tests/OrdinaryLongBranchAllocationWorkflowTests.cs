@@ -28,7 +28,7 @@ public sealed class OrdinaryLongBranchAllocationWorkflowTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         image.Position = 0;
         var context = new AssemblyLoadContext("OrdinaryLongBranchAllocation" + seed, isCollectible: true);
         try

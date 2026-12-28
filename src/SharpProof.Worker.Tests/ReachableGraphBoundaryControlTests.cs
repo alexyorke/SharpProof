@@ -48,7 +48,7 @@ public sealed class ReachableGraphBoundaryControlTests
         var target = update.IsStatic ? null : EmptyRegistrationFrame(update.DeclaringType!);
 
         var failure = Assert.Throws<System.Reflection.TargetInvocationException>(
-            (Action)(() => update.Invoke(target, arguments.ToImmutable().ToArray()))
+            () => update.Invoke(target, arguments.ToImmutable().ToArray())
         );
         Assert.That(failure!.InnerException, Is.TypeOf<InvalidOperationException>());
         Assert.That(failure.InnerException!.Message, Is.EqualTo("A collected body must be registered before publication."));

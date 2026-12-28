@@ -60,7 +60,7 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
             ],
             allowUnsafe: true
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var methods = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().ToImmutableArray();
         foreach (var method in methods)
         {
@@ -68,7 +68,7 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
                 $"wrapper={wrapper}; generic={generic}; parameter={method.Parameters[0].Type}; referenceId={DocumentationCommentId.CreateReferenceId(method.Parameters[0].Type)}; callableId={SemanticClaimIdentity.CreateCallableId(method)}"
             );
         }
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
 
         using (Assert.EnterMultipleScope())
@@ -110,9 +110,9 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
     )]
     public void OrdinaryWrapperIdentitiesRemainStable(string parameterType, string expectedCallableId, string expectedClaimId)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedCallableId);
-        System.ArgumentNullException.ThrowIfNull(expectedClaimId);
-        System.ArgumentNullException.ThrowIfNull(parameterType);
+        ArgumentNullException.ThrowIfNull(expectedCallableId);
+        ArgumentNullException.ThrowIfNull(expectedClaimId);
+        ArgumentNullException.ThrowIfNull(parameterType);
 
         var compilation = TestCompilation
             .Create(
@@ -135,7 +135,7 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
                 allowUnsafe: true
             )
             .WithAssemblyName("CallableOrdinaryWrapperStability");
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
 
         Assert.That(discovery.Manifest.Callables.Single().CallableId, Is.EqualTo(expectedCallableId));
@@ -150,7 +150,7 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
     [TestCase(true, "spm1:1c28b710fd5b3ca4b42b4cd144dcb16c50ddd295b47f39487905b9cf1963a057")]
     public void DirectFunctionPointerIdentitiesRemainStable(bool generic, string expectedCallableId)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedCallableId);
+        ArgumentNullException.ThrowIfNull(expectedCallableId);
 
         var argument = generic ? "T" : "int";
         var genericParameters = generic ? "<T>" : string.Empty;
@@ -174,7 +174,7 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
             ],
             allowUnsafe: true
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
 
         Assert.That(discovery.Manifest.Callables, Has.Length.EqualTo(1));
@@ -229,7 +229,7 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
             ],
             allowUnsafe: true
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
 
         using (Assert.EnterMultipleScope())
@@ -256,8 +256,8 @@ public sealed class CallableFunctionPointerWrapperIdentityControlTests
         ImmutableHashSet<string>? expectedTotalIds = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(discovery);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(discovery);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",

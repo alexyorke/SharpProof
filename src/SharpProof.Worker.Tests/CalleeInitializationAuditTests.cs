@@ -16,7 +16,7 @@ public sealed class CalleeInitializationAuditTests
     [TestCase("", true)]
     public async Task CalleeInitializationIsIncludedInPurityAdmission(string field, bool pure)
     {
-        System.ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(field);
 
         var source =
             "using SharpProof.Attributes; public static class Other { "

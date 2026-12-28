@@ -126,7 +126,7 @@ public sealed class LambdaEffectTests
             + "; } }";
         var compilation = AnalyzerTestHost.CreateCompilation(source, Ids);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees.Single();
         var lambda = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

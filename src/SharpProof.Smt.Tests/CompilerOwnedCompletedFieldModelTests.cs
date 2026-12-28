@@ -25,7 +25,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
     [TestCase("ulong", 64, false)]
     public async Task CompilerOwnedFieldKeepsItsDeclaredScalarType(string csharpType, int width, bool signedness)
     {
-        System.ArgumentNullException.ThrowIfNull(csharpType);
+        ArgumentNullException.ThrowIfNull(csharpType);
 
         var (factory, variable, field, declaredType) = await LowerFieldAsync(csharpType);
         var type = width == 0 ? factory.BooleanType : factory.GetOrCreateIntegerType(width, signedness);
@@ -41,7 +41,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
             [Nonnull(factory, factory.Variable(variable)), Equal(factory, field, expected)],
             (_, _, _, values) =>
             {
-                System.ArgumentNullException.ThrowIfNull(values);
+                ArgumentNullException.ThrowIfNull(values);
                 var evaluated = new IrInterpreter(factory).Evaluate(field, values);
                 Assert.That(evaluated.Value, Is.Not.Null);
                 Assert.That(evaluated.Value!.Type, Is.EqualTo(type));
@@ -63,8 +63,8 @@ public sealed class CompilerOwnedCompletedFieldModelTests
     [TestCase("bool[]", "bool-array")]
     public async Task CompilerOwnedBuiltinFieldRecursesIntoTheDeclaredShape(string csharpType, string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(csharpType);
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(csharpType);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var (factory, variable, field, declaredType) = await LowerFieldAsync(csharpType);
 
@@ -79,7 +79,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
             ],
             (_, _, _, values) =>
             {
-                System.ArgumentNullException.ThrowIfNull(values);
+                ArgumentNullException.ThrowIfNull(values);
                 var evaluated = new IrInterpreter(factory).Evaluate(field, values);
                 Assert.That(evaluated.Value, Is.Not.Null);
                 AssertBuiltin(factory, evaluated.Value!, declaredType, kind, 3);
@@ -97,7 +97,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         Assert.That(field.Type, Is.EqualTo(declaredType));
         WithNativeModel(factory, variable, [Nonnull(factory, receiver), Equal(factory, field, receiver)], (_, _, _, values) =>
         {
-            System.ArgumentNullException.ThrowIfNull(values);
+            ArgumentNullException.ThrowIfNull(values);
             var evaluated = new IrInterpreter(factory).Evaluate(field, values);
             Assert.That(evaluated.Value, Is.Not.Null);
             Assert.That(evaluated.Value!.Reference, Is.SameAs(values[variable].Reference));
@@ -108,7 +108,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         string csharpType
     )
     {
-        System.ArgumentNullException.ThrowIfNull(csharpType);
+        ArgumentNullException.ThrowIfNull(csharpType);
         var source =
             $"public sealed class Cell {{ public {csharpType} Value; }} public static class Example {{ public static {csharpType} Test(Cell cell) => cell.Value; }}";
         var tree = CSharpSyntaxTree.ParseText(source);
@@ -118,10 +118,10 @@ public sealed class CompilerOwnedCompletedFieldModelTests
             [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         using var emittedAssembly = new MemoryStream();
         var emitted = compilation.Emit(emittedAssembly);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var syntaxRoot = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var syntax = syntaxRoot.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var semanticModel = compilation.GetSemanticModel(tree);
@@ -206,8 +206,8 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(variable));
         }
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(inspect);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(inspect);
         var query = new VerificationQuery(
             factory,
             predicates.Select(predicate => new Assumption(factory, predicate, new LoweredJustification(factory.CreateOperation()))),
@@ -257,16 +257,16 @@ public sealed class CompilerOwnedCompletedFieldModelTests
 
     private static IrTerm Equal(IrFactory factory, IrTerm left, IrTerm right)
     {
-        System.ArgumentNullException.ThrowIfNull(factory, nameof(factory));
-        System.ArgumentNullException.ThrowIfNull(left, nameof(left));
-        System.ArgumentNullException.ThrowIfNull(right, nameof(right));
+        ArgumentNullException.ThrowIfNull(factory, nameof(factory));
+        ArgumentNullException.ThrowIfNull(left, nameof(left));
+        ArgumentNullException.ThrowIfNull(right, nameof(right));
         return factory.Binary(IrBinaryOperator.Equal, left, right);
     }
 
     private static IrTerm Nonnull(IrFactory factory, IrTerm term)
     {
-        System.ArgumentNullException.ThrowIfNull(factory, nameof(factory));
-        System.ArgumentNullException.ThrowIfNull(term, nameof(term));
+        ArgumentNullException.ThrowIfNull(factory, nameof(factory));
+        ArgumentNullException.ThrowIfNull(term, nameof(term));
         return factory.Binary(IrBinaryOperator.NotEqual, term, factory.Null(term.Type));
     }
 
@@ -276,9 +276,9 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(declaredType));
         }
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(kind);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(value);
         Assert.That(value.Type, Is.EqualTo(declaredType));
         if (kind == "string")
         {

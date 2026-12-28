@@ -118,7 +118,7 @@ public sealed class MetadataClauseOriginTests
     [TestCase("wrong-table")]
     public async Task CorruptOrDetachedMetadataTransportRejects(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var (body, references, origin) = await CreateAsync(true);
         var dto = CompilerTotalCallableArtifactCodec.Encode(body)!;

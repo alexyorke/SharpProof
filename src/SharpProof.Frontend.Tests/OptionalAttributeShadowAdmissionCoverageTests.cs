@@ -49,12 +49,12 @@ public sealed class OptionalAttributeShadowAdmissionCoverageTests
         Assert.That(SymbolEqualityComparer.Default.Equals(argument.Parameter.ContainingSymbol, invocation.TargetMethod), Is.True);
         Assert.That(argument.Value.Type!.SpecialType, Is.EqualTo(SpecialType.System_Int32));
         Assert.That(argument.Value.ConstantValue.HasValue, Is.True);
-        Assert.That(argument.Value.ConstantValue.Value, Is.EqualTo(0));
+        Assert.That(argument.Value.ConstantValue.Value, Is.Zero);
 
         var policyCalls = 0;
         bool PreserveActualHelper(IMethodSymbol method)
         {
-            System.ArgumentNullException.ThrowIfNull(method);
+            ArgumentNullException.ThrowIfNull(method);
             policyCalls++;
             return SymbolEqualityComparer.Default.Equals(method, invocation.TargetMethod.OriginalDefinition);
         }

@@ -12,7 +12,7 @@ internal sealed class CalleeInitializationControlTests
     [TestCase("static C() { System.Console.WriteLine(); }")]
     public async Task ExistingRootInitializationAdmissionIsClosed(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var source =
             "using SharpProof.Attributes; public static class C { "
@@ -38,7 +38,7 @@ internal sealed class CalleeInitializationControlTests
     [TestCase("", WorkerClaimOutcome.Proven)]
     public async Task WorkerPreservesFunctionalInliningAndChecksInitializationEffects(string field, WorkerClaimOutcome pure)
     {
-        System.ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(field);
 
         var source =
             "using SharpProof.Attributes; public static class Other { "
@@ -91,7 +91,7 @@ internal sealed class CalleeInitializationControlTests
     [TestCase("public sealed class Derived : Base { public Derived() : base(2) { Counter.Count++; } }", WorkerClaimOutcome.Unknown)]
     public async Task DerivedSingletonInitializersAreAdmitted(string derived, WorkerClaimOutcome pure)
     {
-        System.ArgumentNullException.ThrowIfNull(derived);
+        ArgumentNullException.ThrowIfNull(derived);
 
         var source =
             "using SharpProof.Attributes; public static class Counter { public static int Count; } "
@@ -146,9 +146,9 @@ internal sealed class CalleeInitializationControlTests
     [TestCase("public static readonly int State = 1;", "", "new Other(); return x", true)]
     public async Task MemberAndImplicitConstructorInitializationIsPreserved(string field, string helper, string body, bool pure)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(field);
-        System.ArgumentNullException.ThrowIfNull(helper);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(helper);
 
         var expression = body?.StartsWith("new Other();", StringComparison.Ordinal) == true ? body : "return " + body;
         var source =
@@ -170,7 +170,7 @@ internal sealed class CalleeInitializationControlTests
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(

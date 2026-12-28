@@ -345,7 +345,7 @@ internal sealed class NativeTaskRuntimeCostTests
         var compilation = initial
             .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var token = TestContext.CurrentContext.CancellationToken;
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, token).Build();
         var artifact = CompilerManifestArtifactProducer.Create(

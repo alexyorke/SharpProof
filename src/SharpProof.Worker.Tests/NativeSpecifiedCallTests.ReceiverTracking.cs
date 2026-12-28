@@ -22,7 +22,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("System.Collections.Generic.IList<int> alias = values; alias = other; return alias[0];")]
     public async Task TrackedArrayAliasesPreserveConcreteIdentity(string body)
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int[] other, bool choose",
             "Contract.Requires(values != null && other != null && values.Length > 0 && other.Length > 0 && values[0] == 17 && other[0] == 17); "
                 + "Contract.Ensures(Contract.Result<int>() == 17); "
@@ -34,7 +34,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task TrackedArrayCountAndStoreUseTheSameReceiver()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length > 0); Contract.Ensures(Contract.Result<int>() == 37); "
                 + "System.Collections.Generic.IList<int> list = values; System.Collections.Generic.ICollection<int> collection = list; "
@@ -56,7 +56,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("return Read(values); static int Read(System.Collections.Generic.IList<int> list) { list[0] = 17; return list[0]; }")]
     public async Task ConcreteArrayArgumentsSpecializeSourceHelpers(string body)
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length > 0 && values[0] == 17); "
                 + "Contract.Ensures(Contract.Result<int>() == 17); "
@@ -86,7 +86,7 @@ internal sealed partial class NativeSpecifiedCallTests
     )]
     public async Task UncertainArrayReceiverProvenanceDoesNotProveAResult(string body)
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, System.Collections.Generic.IList<int> unknown, bool choose",
             "Contract.Requires(values != null && values.Length > 0 && values[0] == 17); "
                 + "Contract.Ensures(Contract.Result<int>() == 17); "
@@ -98,13 +98,13 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task TrackedCountRetainsEffectGuaranteesAndArrayCastFaults()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null); Contract.Ensures(Contract.Result<int>() == values.Length); " + "return Count<int>(values);",
             WorkerClaimOutcome.Proven,
             members: "private static int Count<T>(System.Collections.Generic.ICollection<T> list) => list.Count;"
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int[] values",
             "Contract.Requires(values != null); System.Collections.Generic.IList<int> alias = values; return alias.Count;",
@@ -112,7 +112,7 @@ internal sealed partial class NativeSpecifiedCallTests
             true,
             true
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow]",
             "object value",
             "return ((System.Collections.Generic.IList<int>)(int[])value).Count;",
@@ -126,7 +126,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(true)]
     public async Task CorpusSwapRetainsConcreteArrayReceiverAcrossItsGenericHelper(bool local)
     {
-        var declaration = await CorpusSwapDeclaration();
+        var declaration = await CorpusSwapDeclarationAsync();
         if (local)
         {
             declaration = declaration.Replace("public static void Swap<T>(this ", "static void Swap<T>(", StringComparison.Ordinal);
@@ -156,7 +156,7 @@ internal sealed partial class NativeSpecifiedCallTests
             context,
             frame =>
             {
-                System.ArgumentNullException.ThrowIfNull(frame);
+                ArgumentNullException.ThrowIfNull(frame);
                 var binding = new SharpProof.Compiler.Semantics.TotalContractBinder(compilation, factory).BindTotalRequires(
                     frame,
                     cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -304,7 +304,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(elementType);
 
-        var declaration = (await CorpusSwapDeclaration()).Replace(
+        var declaration = (await CorpusSwapDeclarationAsync()).Replace(
             "IList<T>",
             "System.Collections.Generic.IList<T>",
             StringComparison.Ordinal
@@ -326,7 +326,7 @@ internal sealed partial class NativeSpecifiedCallTests
         {
             body += declaration.Replace("public static void Swap<T>(this ", "static void Swap<T>(", StringComparison.Ordinal);
         }
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             elementType + "[] values, int first, int second, int read",
             body,
             correct ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted,
@@ -335,7 +335,7 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
-    private static async Task<string> CorpusSwapDeclaration()
+    private static async Task<string> CorpusSwapDeclarationAsync()
     {
         using var document = System.Text.Json.JsonDocument.Parse(
             await File.ReadAllTextAsync(

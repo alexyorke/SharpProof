@@ -322,7 +322,7 @@ public sealed class OpaqueStructReferenceTests
     [TestCase("void Target(bool flag, out int? value) { value = flag ? 1 : null; }", true)]
     public void NullableScalarsUseWholeValueStorage(string member, bool writes)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var subject = TypedProgramSubject.Create(member);
         subject.Context.AdmitsReferenceParameters = true;

@@ -75,7 +75,7 @@ public sealed class LongFuzzRuntimeArrayLengthReproTests
                 nullableContextOptions: NullableContextOptions.Enable
             )
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
@@ -100,7 +100,7 @@ public sealed class LongFuzzRuntimeArrayLengthReproTests
         var countsBuilder = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
         var result = await AnalyzerPipelineLongFuzzTests.RunCase(source, mode, key =>
         {
-            System.ArgumentNullException.ThrowIfNull(key);
+            ArgumentNullException.ThrowIfNull(key);
             countsBuilder[key] = countsBuilder.GetValueOrDefault(key) + 1;
         });
         var counts = countsBuilder.ToImmutable();

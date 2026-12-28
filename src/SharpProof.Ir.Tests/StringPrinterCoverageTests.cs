@@ -13,8 +13,8 @@ public sealed class StringPrinterCoverageTests
     [TestCase("\u03BB", "\"\\u03BB\"")]
     public void StringLiteralDiagnosticsPreserveContentsInTheirCanonicalRepresentation(string contents, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(contents);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(contents);
+        ArgumentNullException.ThrowIfNull(expected);
 
         var factory = new IrFactory();
         var term = factory.String(contents);

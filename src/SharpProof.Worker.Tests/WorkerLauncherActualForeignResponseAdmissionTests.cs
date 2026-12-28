@@ -19,7 +19,7 @@ internal sealed partial class WorkerTests
         foreach (var project in ImmutableArray.Create(first, other))
         {
             var compilation = await project.CreateCompilationAsync();
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
             using var image = new MemoryStream();
             var emitted = compilation.Emit(image);
             Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
@@ -161,7 +161,7 @@ internal sealed partial class WorkerTests
 
         Launcher.LauncherArguments Arguments(string prefix)
         {
-            System.ArgumentNullException.ThrowIfNull(prefix);
+            ArgumentNullException.ThrowIfNull(prefix);
             Assert.That(
                 Launcher.LauncherArguments.TryParse(
                     [

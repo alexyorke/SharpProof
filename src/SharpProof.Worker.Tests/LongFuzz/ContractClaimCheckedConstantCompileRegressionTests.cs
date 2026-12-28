@@ -37,12 +37,10 @@ public sealed class ContractClaimCheckedConstantCompileRegressionTests
         ImmutableArray<object?> arguments = [0, 0, new[] { 1 }, null];
 
         var exception = Assert.Throws<TargetInvocationException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     target.Invoke(null, arguments.ToArray());
                 }
-            )
         );
         Assert.That(exception!.InnerException, Is.TypeOf<OverflowException>());
     }
@@ -58,12 +56,12 @@ public sealed class ContractClaimCheckedConstantCompileRegressionTests
         var target = LoadTarget(nearbySource);
         ImmutableArray<object?> arguments = [0, 0, new[] { 1 }, null];
 
-        Assert.That(target.Invoke(null, arguments.ToArray()), Is.EqualTo(0));
+        Assert.That(target.Invoke(null, arguments.ToArray()), Is.Zero);
     }
 
     private static MethodInfo LoadTarget(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         Assert.That(errors, Is.Empty, string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString())));
@@ -76,7 +74,7 @@ public sealed class ContractClaimCheckedConstantCompileRegressionTests
 
     private static CSharpCompilation Compile(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(
             source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: []),

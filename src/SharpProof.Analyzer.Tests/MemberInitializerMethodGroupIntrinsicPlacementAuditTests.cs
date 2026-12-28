@@ -195,9 +195,9 @@ public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
 
     private static void AssertDelegate(Delegate value, Type expectedOwner, string expectedName)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedName);
-        System.ArgumentNullException.ThrowIfNull(expectedOwner);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(expectedName);
+        ArgumentNullException.ThrowIfNull(expectedOwner);
+        ArgumentNullException.ThrowIfNull(value);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(value.Target, Is.Null);
@@ -211,7 +211,7 @@ public sealed class MemberInitializerMethodGroupIntrinsicPlacementAuditTests
 
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         return string.Join(
             "\n",
             diagnostics

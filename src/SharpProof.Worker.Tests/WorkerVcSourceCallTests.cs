@@ -353,7 +353,7 @@ public sealed class WorkerVcSourceCallTests
     [TestCase(FullUlongCallSource, 0UL)]
     public async Task InternalFrameRolesInLoopsAndFullUlongDefaultsPreserveOriginalReplay(string source, ulong expected)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
@@ -413,8 +413,8 @@ public sealed class WorkerVcSourceCallTests
 
     private static ImmutableArray<WorkerClaimResult> Postconditions(WorkerVerifyResponse response, string callableId)
     {
-        System.ArgumentNullException.ThrowIfNull(callableId);
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(callableId);
+        ArgumentNullException.ThrowIfNull(response);
         Assert.That(response.Errors, Is.Empty);
         var ordinals = response
             .Manifest.Claims.Where(claim => claim.CallableId == callableId && claim.Kind == WorkerClaimKind.Postcondition)
@@ -459,7 +459,7 @@ public sealed class WorkerVcSourceCallTests
     [TestCase(FilterUnwindSource)]
     public void OptionalSourceCallEvidencePreservesEveryLegacySerializedByte(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         var compilation = TestCompilation.CreateExact("SourceCallLegacyPreservation", [("Subject.cs", source)]);
         var target = new ClaimManifestBuilder(compilation)

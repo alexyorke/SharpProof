@@ -43,7 +43,7 @@ public sealed class ToolApplicationTests
             disposal = Task.Run(scope.Dispose);
             await disposal.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
             // A captured late event must be ignored even while the first callback is still active.
-            Assert.DoesNotThrow((Action)(() => handler(null, eventArgs)));
+            Assert.DoesNotThrow(() => handler(null, eventArgs));
             Assert.DoesNotThrow((Action)scope.Dispose);
         }
         finally
@@ -54,14 +54,12 @@ public sealed class ToolApplicationTests
         }
 
         Assert.Throws<ObjectDisposedException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = scope.Token;
                 }
-            )
         );
-        Assert.DoesNotThrow((Action)(() => handler(null, eventArgs)));
+        Assert.DoesNotThrow(() => handler(null, eventArgs));
     }
 
     [Test]
@@ -107,7 +105,7 @@ public sealed class ToolApplicationTests
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
 
-        Assert.That(await ToolApplication.RunAsync([], output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.Zero);
+        Assert.That(await ToolApplication.RunAsync([], output, error, DiscoverSdkAsync, TestContext.CurrentContext.CancellationToken), Is.Zero);
         Assert.That(output.ToString(), Does.Contain("explain [--result <result.json>]").And.Contain("does not verify current source"));
     }
 
@@ -199,7 +197,7 @@ public sealed class ToolApplicationTests
         Assert.That(scope.Token.IsCancellationRequested, Is.True);
         scope.Dispose();
 
-        Assert.DoesNotThrow((Action)(() => handler!(null, eventArgs!)));
+        Assert.DoesNotThrow(() => handler!(null, eventArgs!));
     }
 
     [TestCase(false)]
@@ -214,7 +212,7 @@ public sealed class ToolApplicationTests
                 json ? ["doctor", "--format", "json"] : ["doctor"],
                 output,
                 error,
-                DiscoverSdk,
+                DiscoverSdkAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.Zero
@@ -271,7 +269,7 @@ public sealed class ToolApplicationTests
                 command.Split(' ').ToImmutableArray(),
                 output,
                 error,
-                DiscoverSdk,
+                DiscoverSdkAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.EqualTo(2)
@@ -295,7 +293,7 @@ public sealed class ToolApplicationTests
                     json ? ["explain", "--result", path, "--format", "json"] : ["explain", "--result", path],
                     output,
                     error,
-                    DiscoverSdk,
+                    DiscoverSdkAsync,
                     TestContext.CurrentContext.CancellationToken
                 ),
                 Is.Zero,
@@ -332,7 +330,7 @@ public sealed class ToolApplicationTests
                     ["explain", "--result", path],
                     output,
                     error,
-                    DiscoverSdk,
+                    DiscoverSdkAsync,
                     TestContext.CurrentContext.CancellationToken
                 ),
                 Is.EqualTo(2)
@@ -359,7 +357,7 @@ public sealed class ToolApplicationTests
                     ["explain", "--result", path],
                     output,
                     error,
-                    DiscoverSdk,
+                    DiscoverSdkAsync,
                     TestContext.CurrentContext.CancellationToken
                 ),
                 Is.EqualTo(2)
@@ -397,7 +395,7 @@ public sealed class ToolApplicationTests
                     ["explain", "--result", path],
                     output,
                     error,
-                    DiscoverSdk,
+                    DiscoverSdkAsync,
                     TestContext.CurrentContext.CancellationToken
                 ),
                 Is.Zero,
@@ -478,7 +476,7 @@ public sealed class ToolApplicationTests
         }
     }
 
-    private static Task<string> DiscoverSdk(CancellationToken cancellationToken)
+    private static Task<string> DiscoverSdkAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult("10.0.405\n");

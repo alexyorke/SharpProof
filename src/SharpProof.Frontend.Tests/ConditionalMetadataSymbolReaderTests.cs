@@ -27,12 +27,12 @@ public sealed class ConditionalMetadataSymbolReaderTests
             """
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         using var metadata = ModuleMetadata.CreateFromImage(
             ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)))
@@ -121,7 +121,7 @@ public sealed class ConditionalMetadataSymbolReaderTests
 
     private static void AssertSdkReader(MetadataReader reader)
     {
-        System.ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(reader);
         Assert.That(reader.MetadataVersion, Is.EqualTo("WindowsRuntime 1.4"));
         Assert.That(reader.MetadataKind, Is.EqualTo(MetadataKind.WindowsMetadata));
         Assert.That(reader.MethodDefinitions, Has.Count.EqualTo(2));

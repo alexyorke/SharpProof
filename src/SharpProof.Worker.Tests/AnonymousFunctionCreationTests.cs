@@ -29,7 +29,7 @@ public sealed class AnonymousFunctionCreationTests
     [TestCase("[EnforcePure] public static System.Action<int> M() { return delegate (int x) { s_count = x; }; }")]
     public async Task CreatingADelegateRunsNoneOfTheBody(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync("public static class C { " + Statics + member + " }");
 
@@ -41,7 +41,7 @@ public sealed class AnonymousFunctionCreationTests
     [TestCase("[EnforcePure] public System.Action M() { return () => { field = 2; }; }")]
     public async Task ReceiverCapturesAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync("public sealed class C { private int field; " + member + " }");
 
@@ -57,7 +57,7 @@ public sealed class AnonymousFunctionCreationTests
     [TestCase("[EnforcePure] public System.Action M() => () => Bump(ref value); static void Bump(ref int item) { item++; }")]
     public async Task PrimaryConstructorCaptureDoesNotRunTheDeferredBody(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync("public sealed class C(int value) { " + member + " }");
 
@@ -72,7 +72,7 @@ public sealed class AnonymousFunctionCreationTests
     [TestCase("[EnforcePure] public void M() { System.Action a = () => Bump(ref value); a(); } static void Bump(ref int item) { item++; }")]
     public async Task PrimaryConstructorCaptureDoesNotHideInvocationOrAllocation(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync("public sealed class C(int value) { " + member + " }");
 
@@ -93,7 +93,7 @@ public sealed class AnonymousFunctionCreationTests
     [TestCase("[EnforcePure] public void M() { System.Action action = () => value.Bump(); action(); }", false)]
     public async Task MutableStructCaptureRunsOnlyWhenTheDelegateIsInvoked(string member, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync("public sealed class C(Counter value) { " + member + " }");
 
@@ -122,7 +122,7 @@ public sealed class AnonymousFunctionCreationTests
     )]
     public async Task VisibleEffectsBesideALambdaAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync("public static class C { " + Statics + member + " }");
 
@@ -139,7 +139,7 @@ public sealed class AnonymousFunctionCreationTests
     )]
     public async Task ReadOnlyCapturesCanChangeAcrossUnknownCalls(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync("public static class C { " + Statics + member + " }");
 
@@ -161,7 +161,7 @@ public sealed class AnonymousFunctionCreationTests
     [TestCase("object d = new object(); int x = n; System.Action a = () => ((dynamic)d).Bump(ref x); a(); return x;")]
     public async Task CapturedWritesStayUnknown(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await ResultAsync(
             "public static class C { "
@@ -197,7 +197,7 @@ public sealed class AnonymousFunctionCreationTests
     [TestCase("public static int M(int n) { if (n != n) { System.Func<int> f = () => n; f(); } return n; }", false)]
     public async Task LambdasAreNeverAllocationFree(string member, bool definite)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync("public sealed class C { private int field; [ZeroAllocations] " + member + " }");
 
@@ -254,7 +254,7 @@ public sealed class AnonymousFunctionCreationTests
     [TestCase("[EnforcePure] public static System.Linq.Expressions.Expression<System.Func<int>> M() { return () => 1; }")]
     public async Task ExpressionTreesStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync("public static class C { " + member + " }");
 
@@ -310,7 +310,7 @@ public sealed class AnonymousFunctionCreationTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(Types + source + "\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

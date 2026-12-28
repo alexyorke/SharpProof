@@ -68,7 +68,7 @@ public sealed class StackCountWitnessTests
             using var model = solver.Model;
             if (count == int.MaxValue)
             {
-                Assert.Throws<SmtResourceLimitException>((Action)(() => encoder.DecodeModel(query, model, meter)));
+                Assert.Throws<SmtResourceLimitException>(() => encoder.DecodeModel(query, model, meter));
             }
             else
             {

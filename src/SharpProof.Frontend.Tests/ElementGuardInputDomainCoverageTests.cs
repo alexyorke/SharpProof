@@ -12,8 +12,8 @@ public sealed class ElementGuardInputDomainCoverageTests
     [TestCase("bool Target(int[] items, bool position) => items != null && position;", true)]
     public async Task PureGuardRejectsActualWideOrBooleanInput(string members, object position)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(position);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(position);
 
         using var subject = TypedProgramSubject.Create(members);
 

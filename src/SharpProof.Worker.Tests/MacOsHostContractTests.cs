@@ -40,7 +40,7 @@ public sealed class MacOsHostContractTests
     [Test]
     public void CurrentHostCannotUseMacVerificationOnLinux()
     {
-        Assert.Throws<PlatformNotSupportedException>((Action)(() => MacOsHostContract.Current.ValidateRequired()));
+        Assert.Throws<PlatformNotSupportedException>(() => MacOsHostContract.Current.ValidateRequired());
     }
 
     [TestCase(false, Architecture.X64, Architecture.X64)]
@@ -50,14 +50,14 @@ public sealed class MacOsHostContractTests
     {
         var contract = new MacOsHostContract(isMacOs, host, process);
 
-        Assert.Throws<PlatformNotSupportedException>((Action)(() => contract.ValidateRequired()));
+        Assert.Throws<PlatformNotSupportedException>(() => contract.ValidateRequired());
     }
 
     [TestCase(Architecture.Arm64, "osx-arm64")]
     [TestCase(Architecture.X64, "osx-x64")]
     public void SupportedHostsUseTheEmbeddedArchitecturePin(Architecture architecture, string rid)
     {
-        System.ArgumentNullException.ThrowIfNull(rid);
+        ArgumentNullException.ThrowIfNull(rid);
 
         var contract = new MacOsHostContract(true, architecture, architecture).ValidateRequired();
 
@@ -73,13 +73,13 @@ public sealed class MacOsHostContractTests
     {
         var missing = new MacOsHostContract(true, Architecture.X64, Architecture.X64, openToolchain: () => null);
 
-        Assert.Throws<InvalidDataException>((Action)(() => missing.ValidateRequired()));
+        Assert.Throws<InvalidDataException>(() => missing.ValidateRequired());
 
         var malformed = new MacOsHostContract(true, Architecture.X64, Architecture.X64, openToolchain: () =>
             new MemoryStream(Encoding.UTF8.GetBytes("{"))
         );
 
-        Assert.Catch<JsonException>((Action)(() => malformed.ValidateRequired()));
+        Assert.Catch<JsonException>(() => malformed.ValidateRequired());
     }
 
     [TestCase(Architecture.Arm64)]
@@ -97,11 +97,11 @@ public sealed class MacOsHostContractTests
     [TestCase("tools/net8/SharpProof.Host.dll")]
     public void HostMustResideInsideThePackageToolsClosure(string assemblyLocation)
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyLocation);
+        ArgumentNullException.ThrowIfNull(assemblyLocation);
 
         var contract = new MacOsHostContract(true, Architecture.X64, Architecture.X64, assemblyLocation: assemblyLocation);
 
-        Assert.Throws<InvalidDataException>((Action)(() => contract.ResolveZ3LibraryRequired()));
+        Assert.Throws<InvalidDataException>(() => contract.ResolveZ3LibraryRequired());
     }
 
     [TestCase(false)]
@@ -111,7 +111,7 @@ public sealed class MacOsHostContractTests
         using var payload = await Payload.CreateAsync();
         File.Delete(managed ? payload.ManagedPath : payload.NativePath);
 
-        var exception = Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ResolveZ3LibraryRequired()));
+        var exception = Assert.Throws<InvalidDataException>(() => payload.Contract.ResolveZ3LibraryRequired());
         Assert.That(exception!.Message, Does.Contain("payload is missing"));
     }
 
@@ -121,7 +121,7 @@ public sealed class MacOsHostContractTests
         using var payload = await Payload.CreateAsync();
         Directory.Delete(Path.GetDirectoryName(payload.NativePath)!, recursive: true);
 
-        Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ResolveZ3LibraryRequired()));
+        Assert.Throws<InvalidDataException>(() => payload.Contract.ResolveZ3LibraryRequired());
     }
 
     [TestCase(false, false)]
@@ -143,7 +143,7 @@ public sealed class MacOsHostContractTests
             await File.WriteAllBytesAsync(path, bytes, TestContext.CurrentContext.CancellationToken);
         }
 
-        var exception = Assert.Throws<InvalidDataException>((Action)(() => payload.Contract.ResolveZ3LibraryRequired()));
+        var exception = Assert.Throws<InvalidDataException>(() => payload.Contract.ResolveZ3LibraryRequired());
         Assert.That(exception!.Message, Does.Contain("pinned digest"));
     }
 

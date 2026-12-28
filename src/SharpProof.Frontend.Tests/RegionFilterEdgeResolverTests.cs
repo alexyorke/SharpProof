@@ -141,7 +141,7 @@ public sealed class RegionFilterEdgeResolverTests
 
     private static void AssertIncomplete(Subject subject, ControlFlowBranch? edge)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var exception = Assert.Throws<RoslynTotalProgramLowerer.RegionIncompleteException>(
             new Action(() => subject.Resolver.Resolve(edge))
         )!;
@@ -170,7 +170,7 @@ public sealed class RegionFilterEdgeResolverTests
         );
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
@@ -195,7 +195,7 @@ public sealed class RegionFilterEdgeResolverTests
 
     private static IEnumerable<ControlFlowRegion> Regions(ControlFlowRegion root)
     {
-        System.ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(root);
         yield return root;
         foreach (var child in root.NestedRegions)
         {
@@ -208,7 +208,7 @@ public sealed class RegionFilterEdgeResolverTests
 
     private static bool Inside(ControlFlowRegion candidate, ControlFlowRegion expected)
     {
-        System.ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(candidate);
         for (var region = candidate; region != null; region = region.EnclosingRegion)
         {
             if (region == expected)

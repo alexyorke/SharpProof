@@ -87,7 +87,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); var first = System.Collections.Generic.Comparer<"
                 + element
@@ -102,7 +102,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DefaultComparerSingletonsRemainDistinctAcrossClosedSourceHelperTypes()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); return !object.ReferenceEquals(Get<int>(), Get<long>()) ? 1 : 0;",
             WorkerClaimOutcome.Proven,
@@ -114,7 +114,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(false)]
     public async Task DefaultComparerEntryAliasesUseTheObservedFrameworkInstance(bool claim)
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "object value",
             "Contract.Ensures(Contract.Result<bool>() == "
                 + (claim ? "true" : "false")
@@ -128,7 +128,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DefaultComparerEntryInterfaceAliasUsesTheObservedFrameworkInstance()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.IComparer<int> value",
             "Contract.Ensures(!Contract.Result<bool>()); "
                 + "return object.ReferenceEquals(value, System.Collections.Generic.Comparer<int>.Default);",
@@ -140,7 +140,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DefaultComparerObservedIdentityCannotBecomeASourceSubclass()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "Custom value",
             "Contract.Ensures(Contract.Result<bool>()); "
                 + "return !object.ReferenceEquals(value, System.Collections.Generic.Comparer<int>.Default);",
@@ -158,7 +158,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); return object.ReferenceEquals(System.Collections.Generic.Comparer<"
                 + first
@@ -176,7 +176,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "",
             "var value = System.Collections.Generic.Comparer<" + element + ">.Default; return value != null ? 1 : 0;",
@@ -189,7 +189,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DefaultComparerGetterRemainsUnsupportedInPureClauses()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(object.ReferenceEquals(Contract.Result<object>(), System.Collections.Generic.Comparer<int>.Default)); "
                 + "return System.Collections.Generic.Comparer<int>.Default;",

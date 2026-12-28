@@ -6,7 +6,7 @@ internal sealed class EffectCapabilitySetValidationTests
     [TestCaseSource(nameof(PartialUnknownKinds))]
     public void ConstructorRejectsPartialUnknownKinds(EffectCapabilityKind kinds)
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new EffectCapabilitySet(kinds)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new EffectCapabilitySet(kinds));
     }
 
     [Test]

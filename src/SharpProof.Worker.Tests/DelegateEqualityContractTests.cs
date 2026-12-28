@@ -10,7 +10,7 @@ public sealed class DelegateEqualityContractTests
     [TestCase("Contract.Requires(!object.ReferenceEquals(first, second)); Contract.Ensures(first != second);")]
     public async Task DelegateContractsCannotAssumeReferenceIdentity(string contracts)
     {
-        System.ArgumentNullException.ThrowIfNull(contracts);
+        ArgumentNullException.ThrowIfNull(contracts);
 
         var result = await VerifyAsync("System.Action first, System.Action second", contracts + " return 0;", "int");
 
@@ -23,7 +23,7 @@ public sealed class DelegateEqualityContractTests
     [TestCase("null != value")]
     public async Task DelegateNullComparisonsRemainAvailableInBodiesAndClauses(string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var result = await VerifyAsync(
             "System.Action value",
@@ -65,10 +65,10 @@ public sealed class DelegateEqualityContractTests
 
     private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string body, string resultType, string support = "")
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(resultType);
-        System.ArgumentNullException.ThrowIfNull(support);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(resultType);
+        ArgumentNullException.ThrowIfNull(support);
         var source =
             "using SharpProof.Attributes; "
             + support

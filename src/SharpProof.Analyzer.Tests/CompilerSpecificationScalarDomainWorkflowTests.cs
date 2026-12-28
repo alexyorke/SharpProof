@@ -19,7 +19,7 @@ public sealed class CompilerSpecificationScalarDomainWorkflowTests
     [TestCase("string", "text", false, 0)]
     public void ActualEmittedSignaturesRetainTheSpecificationScalarDomain(string sourceType, object value, bool admitted, int width)
     {
-        System.ArgumentNullException.ThrowIfNull(sourceType);
+        ArgumentNullException.ThrowIfNull(sourceType);
 
         value = value ?? throw new ArgumentNullException(nameof(value));
         var expectedRuntimeType = value.GetType();
@@ -34,7 +34,7 @@ public sealed class CompilerSpecificationScalarDomainWorkflowTests
             )
             .WithAssemblyName("ScalarDomain_" + sourceType);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var image = AnalyzerTestHost.EmitImage(compilation);
 

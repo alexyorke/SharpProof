@@ -24,12 +24,10 @@ public sealed class NativeLoggingInitializationTests
             var factory = new IrFactory();
 
             var error = Assert.Throws<Z3Exception>(
-                (Action)(
-                    () =>
+                () =>
                     {
                         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions(), () => context);
                     }
-                )
             );
 
             Assert.That(error!.Message, Does.Contain("open"));

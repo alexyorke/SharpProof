@@ -16,7 +16,7 @@ public sealed class CompilerReferenceStackMergeCoverageTests
     [TestCase("uint")]
     public async Task RealConditionalCallWidensTheZeroStackSubsetAtItsJoin(string valueType)
     {
-        System.ArgumentNullException.ThrowIfNull(valueType);
+        ArgumentNullException.ThrowIfNull(valueType);
 
         var library =
             "public static class Library { public static "
@@ -66,9 +66,9 @@ public sealed class CompilerReferenceStackMergeCoverageTests
     [TestCase("object", "string", "object", false)]
     public async Task SharedCallJoinPreservesReferenceAdmission(string firstType, string secondType, string checkType, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(checkType);
-        System.ArgumentNullException.ThrowIfNull(firstType);
-        System.ArgumentNullException.ThrowIfNull(secondType);
+        ArgumentNullException.ThrowIfNull(checkType);
+        ArgumentNullException.ThrowIfNull(firstType);
+        ArgumentNullException.ThrowIfNull(secondType);
 
         var librarySource = $$"""
             public static class Library {

@@ -16,8 +16,8 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     {
         static async Task<string> FingerprintAsync(string parameter, string rangeVariable)
         {
-            System.ArgumentNullException.ThrowIfNull(parameter);
-            System.ArgumentNullException.ThrowIfNull(rangeVariable);
+            ArgumentNullException.ThrowIfNull(parameter);
+            ArgumentNullException.ThrowIfNull(rangeVariable);
             var compilation = AnalyzerTestHost.CreateCompilation(
                 $$"""
                 using System.Linq;
@@ -49,9 +49,9 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     {
         static async Task<string> FingerprintAsync(string parameter, string outer, string inner)
         {
-            System.ArgumentNullException.ThrowIfNull(inner);
-            System.ArgumentNullException.ThrowIfNull(outer);
-            System.ArgumentNullException.ThrowIfNull(parameter);
+            ArgumentNullException.ThrowIfNull(inner);
+            ArgumentNullException.ThrowIfNull(outer);
+            ArgumentNullException.ThrowIfNull(parameter);
             var compilation = AnalyzerTestHost.CreateCompilation(
                 $$"""
                 using System.Linq;
@@ -82,8 +82,8 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     {
         static Task<ImmutableArray<string>> FingerprintsAsync(string parameter, string rangeVariable)
         {
-            System.ArgumentNullException.ThrowIfNull(parameter);
-            System.ArgumentNullException.ThrowIfNull(rangeVariable);
+            ArgumentNullException.ThrowIfNull(parameter);
+            ArgumentNullException.ThrowIfNull(rangeVariable);
             var compilation = AnalyzerTestHost.CreateCompilation(
                 $$"""
                 using System.Linq;
@@ -116,8 +116,8 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     {
         async Task<string> FingerprintAsync(string parameter, string rangeVariable)
         {
-            System.ArgumentNullException.ThrowIfNull(parameter);
-            System.ArgumentNullException.ThrowIfNull(rangeVariable);
+            ArgumentNullException.ThrowIfNull(parameter);
+            ArgumentNullException.ThrowIfNull(rangeVariable);
             var sequence = querySyntax
                 ? $"(from {rangeVariable} in new[] {{ {parameter} }} select {rangeVariable})"
                 : $"new[] {{ {parameter} }}.Select({rangeVariable} => {rangeVariable})";
@@ -134,7 +134,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                 """,
                 []
             );
-            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
@@ -184,9 +184,9 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     {
         static async Task<string> FingerprintAsync(string firstType, string secondType, string operand)
         {
-            System.ArgumentNullException.ThrowIfNull(firstType);
-            System.ArgumentNullException.ThrowIfNull(operand);
-            System.ArgumentNullException.ThrowIfNull(secondType);
+            ArgumentNullException.ThrowIfNull(firstType);
+            ArgumentNullException.ThrowIfNull(operand);
+            ArgumentNullException.ThrowIfNull(secondType);
             var compilation = AnalyzerTestHost.CreateCompilation(
                 $$"""
                 using SharpProof.Attributes;
@@ -227,10 +227,10 @@ public sealed class CompilerSemanticIdentityWorkflowTests
         string type
     )
     {
-        System.ArgumentNullException.ThrowIfNull(changed);
-        System.ArgumentNullException.ThrowIfNull(predicate);
-        System.ArgumentNullException.ThrowIfNull(renamed);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(changed);
+        ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(renamed);
+        ArgumentNullException.ThrowIfNull(type);
 
         var first = await PredicateFingerprintAsync(predicate, type, "value");
 
@@ -291,9 +291,9 @@ public sealed class CompilerSemanticIdentityWorkflowTests
 
     private static async Task<string> PredicateFingerprintAsync(string predicate, string type, string parameter)
     {
-        System.ArgumentNullException.ThrowIfNull(parameter);
-        System.ArgumentNullException.ThrowIfNull(predicate);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(type);
         var compilation = AnalyzerTestHost.CreateCompilation(
             $$"""
             using SharpProof.Attributes;
@@ -336,7 +336,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     {
         static async Task<string> FingerprintAsync(string path)
         {
-            System.ArgumentNullException.ThrowIfNull(path);
+            ArgumentNullException.ThrowIfNull(path);
             var compilation = AnalyzerTestHost.CreateCompilation(
                 """
                 using SharpProof.Attributes;
@@ -361,7 +361,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     {
         static async Task<string> FingerprintAsync(string field)
         {
-            System.ArgumentNullException.ThrowIfNull(field);
+            ArgumentNullException.ThrowIfNull(field);
             var compilation = AnalyzerTestHost.CreateCompilation(
                 $$"""
                 using SharpProof.Attributes;
@@ -389,9 +389,9 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     {
         async Task<string> FingerprintAsync(string parameter, string outer, string inner)
         {
-            System.ArgumentNullException.ThrowIfNull(inner);
-            System.ArgumentNullException.ThrowIfNull(outer);
-            System.ArgumentNullException.ThrowIfNull(parameter);
+            ArgumentNullException.ThrowIfNull(inner);
+            ArgumentNullException.ThrowIfNull(outer);
+            ArgumentNullException.ThrowIfNull(parameter);
             var query =
                 $"from {outer} in new[] {{ {parameter} }} select "
                 + (
@@ -414,7 +414,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                 [],
                 filePath: "query-valued-selector.cs"
             );
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             var image = AnalyzerTestHost.EmitImage(compilation);
             var runtime = new System.Runtime.Loader.AssemblyLoadContext("QueryValueControl", isCollectible: true);
             try
@@ -447,9 +447,9 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     {
         static Task<ImmutableArray<string>> FingerprintsAsync(string parameter, string outer, string inner)
         {
-            System.ArgumentNullException.ThrowIfNull(inner);
-            System.ArgumentNullException.ThrowIfNull(outer);
-            System.ArgumentNullException.ThrowIfNull(parameter);
+            ArgumentNullException.ThrowIfNull(inner);
+            ArgumentNullException.ThrowIfNull(outer);
+            ArgumentNullException.ThrowIfNull(parameter);
             var result =
                 $"(from {outer} in new[] {{ {parameter} }} select "
                 + $"from {inner} in new[] {{ {outer} }} select {inner}).Single().Single()";
@@ -468,7 +468,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                 [],
                 filePath: "query-valued-selector-roles.cs"
             );
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             var image = AnalyzerTestHost.EmitImage(compilation);
             var runtime = new System.Runtime.Loader.AssemblyLoadContext("DistinctQueryRoleControl", isCollectible: true);
             try
@@ -502,8 +502,8 @@ public sealed class CompilerSemanticIdentityWorkflowTests
         Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
@@ -514,7 +514,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
             .Where(invocation => invocation.TargetMethod.Name == "Ensures")
             .Select(invocation =>
             {
-                System.ArgumentNullException.ThrowIfNull(invocation);
+                ArgumentNullException.ThrowIfNull(invocation);
                 var method = (IMethodSymbol)model.GetEnclosingSymbol(invocation.Syntax.SpanStart)!;
                 return SemanticClaimIdentity.CreateInvocationFingerprint(invocation, method, method, usesCompanion: false);
             })
@@ -538,9 +538,9 @@ public sealed class CompilerSemanticIdentityWorkflowTests
 
     private static async Task<string> FingerprintAsync(string firstType, string secondType, string operand)
     {
-        System.ArgumentNullException.ThrowIfNull(firstType);
-        System.ArgumentNullException.ThrowIfNull(operand);
-        System.ArgumentNullException.ThrowIfNull(secondType);
+        ArgumentNullException.ThrowIfNull(firstType);
+        ArgumentNullException.ThrowIfNull(operand);
+        ArgumentNullException.ThrowIfNull(secondType);
         var compilation = AnalyzerTestHost.CreateCompilation(
             $$"""
             using SharpProof.Attributes;
@@ -555,7 +555,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
             """,
             []
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var local = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

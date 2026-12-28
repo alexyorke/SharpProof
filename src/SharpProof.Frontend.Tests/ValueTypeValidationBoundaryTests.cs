@@ -19,7 +19,7 @@ public sealed class ValueTypeValidationBoundaryTests
     public void StructParameterConstantRejectsActualIntSpecialization()
     {
         var compilation = CompileCSharp("public static class Subject { public static void F<T>(T value) where T : struct { } }");
-        AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("F").OfType<IMethodSymbol>().Single();
         var source = method.TypeParameters.Single();
         var integer = compilation.GetSpecialType(SpecialType.System_Int32);
@@ -45,7 +45,7 @@ public sealed class ValueTypeValidationBoundaryTests
     public void ScalarConstantTypeRetainsMapping()
     {
         var compilation = CompileCSharp("public class Subject { }");
-        AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var integer = compilation.GetSpecialType(SpecialType.System_Int32);
         var factory = new IrFactory();
 
@@ -78,7 +78,7 @@ public sealed class ValueTypeValidationBoundaryTests
     public void PointerConstantTypeRejects()
     {
         var compilation = CompileCSharp("public unsafe class Subject { public int* Value; }");
-        AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var pointer = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Value").OfType<IFieldSymbol>().Single().Type;
 
         Assert.That(pointer.TypeKind, Is.EqualTo(TypeKind.Pointer));
@@ -151,7 +151,7 @@ public sealed class ValueTypeValidationBoundaryTests
     public async Task ScalarLocalStorageStartsAtZero()
     {
         var compilation = CompileVisualBasic(StorageSource);
-        AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var local = await LocalAsync(compilation, "integerValue");
 
         Assert.That(local.Type.SpecialType, Is.EqualTo(SpecialType.System_Int32));
@@ -171,10 +171,10 @@ public sealed class ValueTypeValidationBoundaryTests
     [TestCase("opaqueValue")]
     public async Task ReferenceAndOpaqueLocalStorageRetainDefaults(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         var compilation = CompileVisualBasic(StorageSource);
-        AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var local = await LocalAsync(compilation, name);
 
         Assert.That(local.Type.TypeKind, Is.Not.EqualTo(TypeKind.Error));
@@ -205,7 +205,7 @@ public sealed class ValueTypeValidationBoundaryTests
 
     private static CSharpCompilation CompileCSharp(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return CSharpCompilation.Create(
             "ValueTypeBoundary",
             [CSharpSyntaxTree.ParseText(source)],
@@ -216,7 +216,7 @@ public sealed class ValueTypeValidationBoundaryTests
 
     private static VisualBasicCompilation CompileVisualBasic(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return VisualBasicCompilation.Create(
             "StorageTypeBoundary",
             [VisualBasicSyntaxTree.ParseText(source)],
@@ -225,16 +225,10 @@ public sealed class ValueTypeValidationBoundaryTests
         );
     }
 
-    private static void AssertNoErrors(Compilation compilation)
-    {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-    }
-
     private static async Task<ILocalSymbol> LocalAsync(VisualBasicCompilation compilation, string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

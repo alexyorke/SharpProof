@@ -86,7 +86,7 @@ public sealed class MetadataZeroArgumentCallDepthApiTests
         }
 
         Assert.That(subject.Method.Invoke(null, null), Is.Null);
-        Assert.That(subject.RootMethod.Invoke(null, null), Is.EqualTo(0));
+        Assert.That(subject.RootMethod.Invoke(null, null), Is.Zero);
 
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);

@@ -35,12 +35,12 @@ public sealed class DiscardedStaticConversionDepthApiTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -97,8 +97,8 @@ public sealed class DiscardedStaticConversionDepthApiTests
         {
             image.Position = 0;
             var type = runtime.LoadFromStream(image).GetType("Subject")!;
-            Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(0));
-            Assert.That(type.GetMethod("Target")!.Invoke(null, null), Is.EqualTo(0));
+            Assert.That(type.GetField("State")!.GetValue(null), Is.Zero);
+            Assert.That(type.GetMethod("Target")!.Invoke(null, null), Is.Zero);
             Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(1));
         }
         finally

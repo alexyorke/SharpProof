@@ -258,7 +258,7 @@ public sealed class GlobalizationResilienceTests
             TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         using var peStream = new MemoryStream();
         Assert.That(compilation.Emit(peStream).Success, Is.True);
 

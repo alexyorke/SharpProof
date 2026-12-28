@@ -44,7 +44,7 @@ public sealed class WholeOwnerDataFlowSyntaxProbeTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);

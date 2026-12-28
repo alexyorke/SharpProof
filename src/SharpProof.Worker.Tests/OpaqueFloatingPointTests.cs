@@ -42,7 +42,7 @@ public sealed class OpaqueFloatingPointTests
     [TestCase("[DoesNotThrow] public static bool M(double x) { return x < 1.0; }")]
     public async Task ForwardingAndUnknownResultsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -57,7 +57,7 @@ public sealed class OpaqueFloatingPointTests
     )]
     public async Task UnspecifiedFrameworkCallsKeepTheirEffects(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -70,7 +70,7 @@ public sealed class OpaqueFloatingPointTests
     [TestCase("[DoesNotThrow] public static void M(Box b, int v) { b.Value = v; } public sealed class Box { public double Value; }")]
     public async Task FaultsBeforeFloatingValuesAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -100,7 +100,7 @@ public sealed class OpaqueFloatingPointTests
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); double d = x; return d == d; }")]
     public async Task FloatingDependentClaimsStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -114,7 +114,7 @@ public sealed class OpaqueFloatingPointTests
     [TestCase("[DoesNotThrow] public static decimal M(decimal x) { return 1m / x; }")]
     public async Task UnmodeledFloatingOperationsStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -123,7 +123,7 @@ public sealed class OpaqueFloatingPointTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

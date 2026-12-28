@@ -110,7 +110,7 @@ public sealed class CallerBoxingInterfaceAuditTests
             Path.Combine(evidence, "caller-compiler-diagnostics.txt"),
             string.Join("\n", compilation.GetDiagnostics()) + "\n"
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
         var comparable = compilation.GetTypeByMetadataName("System.IComparable")!;
@@ -170,8 +170,8 @@ public sealed class CallerBoxingInterfaceAuditTests
                 attribute.AttributeClass?.ToDisplayString() == "SharpProof.Attributes.EffectContractAttribute"
             );
             Assert.That(effect.ConstructorArguments.Single().Value, Is.EqualTo(0L));
-            Assert.That(effect.NamedArguments.Single(pair => pair.Key == "Complete").Value.Value, Is.EqualTo(true));
-            Assert.That(effect.NamedArguments.Single(pair => pair.Key == "PreconditionFree").Value.Value, Is.EqualTo(true));
+            Assert.That(effect.NamedArguments.Single(pair => pair.Key == "Complete").Value.Value, Is.True);
+            Assert.That(effect.NamedArguments.Single(pair => pair.Key == "PreconditionFree").Value.Value, Is.True);
             bindingBuilder.Add(
                 new
                 {
@@ -445,12 +445,12 @@ public sealed class CallerBoxingInterfaceAuditTests
         ImmutableArray<RuntimeObservation>.Builder observations
     )
     {
-        System.ArgumentNullException.ThrowIfNull(control);
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(method);
-        System.ArgumentNullException.ThrowIfNull(observations);
-        System.ArgumentNullException.ThrowIfNull(probes);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(observations);
+        ArgumentNullException.ThrowIfNull(probes);
+        ArgumentNullException.ThrowIfNull(target);
         for (var repeat = 0; repeat < WarmupIterations; repeat++)
         {
             _escaped = target(value, sentinel);
@@ -500,7 +500,7 @@ public sealed class CallerBoxingInterfaceAuditTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static (long Bytes, IComparable? Result) Measure<T>(Func<T, IComparable?, IComparable?> target, T value, IComparable? sentinel)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         IComparable? result = null;
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var repeat = 0; repeat < MeasuredIterations; repeat++)
@@ -518,7 +518,7 @@ public sealed class CallerBoxingInterfaceAuditTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static (long Bytes, IComparable? Result) MeasureIdentity(Func<IComparable?, IComparable?> target, IComparable? value)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         IComparable? result = null;
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var repeat = 0; repeat < MeasuredIterations; repeat++)
@@ -540,7 +540,7 @@ public sealed class CallerBoxingInterfaceAuditTests
 
     private static void AssertNoInliningOnly(MethodInfo method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var flags = method.GetMethodImplementationFlags();
         Assert.That(flags & MethodImplAttributes.NoInlining, Is.EqualTo(MethodImplAttributes.NoInlining));
         Assert.That(flags & MethodImplAttributes.NoOptimization, Is.EqualTo((MethodImplAttributes)0));
@@ -548,7 +548,7 @@ public sealed class CallerBoxingInterfaceAuditTests
 
     private static IlObservation DescribeIl(MethodInfo method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var bytes = method.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
         var rows = ImmutableArray.CreateBuilder<IlInstruction>();
         var offset = 0;

@@ -24,7 +24,7 @@ public sealed class CompilerCapturedImageTests
     [TestCase("replaced", false)]
     public async Task AttributesComeOnlyFromTheBoundImage(string change, bool read)
     {
-        System.ArgumentNullException.ThrowIfNull(change);
+        ArgumentNullException.ThrowIfNull(change);
 
         var token = TestContext.CurrentContext.CancellationToken;
         using var directory = new TempDirectory("sharpproof-captured-image-");
@@ -127,7 +127,7 @@ public sealed class CompilerCapturedImageTests
 
     private static byte[] Image(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = CSharpCompilation.Create(
             "RemoteLibrary",
             [CSharpSyntaxTree.ParseText(source)],

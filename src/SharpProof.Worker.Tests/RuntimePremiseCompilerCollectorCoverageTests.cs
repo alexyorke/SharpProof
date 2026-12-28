@@ -251,7 +251,7 @@ public sealed class RuntimePremiseCompilerCollectorCoverageTests
         );
         if (!allowErrors)
         {
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
         }
         return (compilation, compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").OfType<IMethodSymbol>().Single());
     }
@@ -292,10 +292,10 @@ public sealed class RuntimePremiseCompilerCollectorCoverageTests
             TestMetadataReferences.WithoutSharpProof,
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics));
+        CompilationAssert.EmitSucceeded(result);
         return MetadataReference.CreateFromImage([.. stream.ToArray()]);
     }
 

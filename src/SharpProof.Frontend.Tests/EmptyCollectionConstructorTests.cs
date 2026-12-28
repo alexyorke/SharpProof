@@ -20,7 +20,7 @@ public sealed class EmptyCollectionConstructorTests
     [TestCase("List<int> x = new List<int>();", null)]
     public async Task OnlyEmptyClassTargetsAreConstructions(string declaration, string? owner)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
         var tree = CSharpSyntaxTree.ParseText(
             "using System.Collections.Generic; public static class C { public static void M() { " + declaration + " } }"
@@ -32,7 +32,7 @@ public sealed class EmptyCollectionConstructorTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var value = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

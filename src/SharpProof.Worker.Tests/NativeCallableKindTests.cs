@@ -59,8 +59,8 @@ public sealed class NativeCallableKindTests
     )]
     public async Task BodiedAccessorsAndOperatorsAreLowered(string member, Type outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var result = await NativeEffectSiteVerifier.VerifyAsync(
             Prepare("public sealed class C { " + member + " }"),
@@ -79,7 +79,7 @@ public sealed class NativeCallableKindTests
     [TestCase("SharpProofCapability.None", true, null)]
     public async Task TrustedBoundaryCallsUseTheirDeclaredCapabilities(string allowed, bool hasBody, Type? outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(allowed);
+        ArgumentNullException.ThrowIfNull(allowed);
 
         using var directory = new TempDirectory("sharpproof-boundary-");
         var result = await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(
@@ -122,8 +122,8 @@ public sealed class NativeCallableKindTests
 
     private static CompilerCallablePreparation PrepareBoundaryCaller(TempDirectory directory, string attribute, bool hasBody = false)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(directory);
         var external = TestCompilation.Create(
             "TrustedBoundary",
             """
@@ -157,7 +157,7 @@ public sealed class NativeCallableKindTests
             external.References.Append(MetadataReference.CreateFromFile(path)),
             external.Options
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -200,8 +200,8 @@ public sealed class NativeCallableKindTests
     [TestCase("public static int Target(int x) { return Times(x); [ZeroAllocations] int Times(int y) => y * x; }", "unknown")]
     public async Task ConstructorsAndLocalFunctionsAreLowered(string members, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(members);
 
         var preparation = Prepare("public sealed class C { " + members + " }");
         var outcome = preparation.EffectClaims.Any(static claim => claim.ContractKind == WorkerEffectContractKind.EnforcePure)
@@ -290,7 +290,7 @@ public sealed class NativeCallableKindTests
     [TestCase("System.Environment.TickCount")]
     public async Task AmbientCallsAreNotPure(string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(
             Prepare("public static class C { [EnforcePure] public static long Target() => " + expression + "; }"),
@@ -303,7 +303,7 @@ public sealed class NativeCallableKindTests
 
     private static CompilerCallablePreparation Prepare(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("using SharpProof.Attributes; " + type);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(

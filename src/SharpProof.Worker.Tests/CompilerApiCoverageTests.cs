@@ -42,8 +42,8 @@ public sealed class CompilerApiCoverageTests
     [TestCase("initialization", "type")]
     public void TotalSourceLoweringRequiresItsInputs(string api, string missing)
     {
-        System.ArgumentNullException.ThrowIfNull(api);
-        System.ArgumentNullException.ThrowIfNull(missing);
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(missing);
 
         var target = new ClaimManifestBuilder(Compilation).Build().Targets.Values.Single();
         var trees = CompilerCompilationCapture.CaptureTrees(Compilation, default);
@@ -51,8 +51,7 @@ public sealed class CompilerApiCoverageTests
         var type = Compilation.GetTypeByMetadataName("Subject")!;
 
         var exception = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     switch (api)
                     {
@@ -95,7 +94,6 @@ public sealed class CompilerApiCoverageTests
                             throw new ArgumentOutOfRangeException(nameof(api));
                     }
                 }
-            )
         );
 
         Assert.That(exception!.ParamName, Is.EqualTo(missing));
@@ -110,8 +108,7 @@ public sealed class CompilerApiCoverageTests
         var packs = CompilerSpecificationPackProvider.ResolveConfiguration(null);
 
         var exception = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     if (shadow)
                     {
@@ -136,7 +133,6 @@ public sealed class CompilerApiCoverageTests
                         );
                     }
                 }
-            )
         );
         Assert.That(exception!.ParamName, Is.EqualTo("capturedReferences"));
     }
@@ -164,17 +160,15 @@ public sealed class CompilerApiCoverageTests
     {
         var packs = CompilerSpecificationPackProvider.ResolveConfiguration(null);
 
-        var compilationError = Assert.Throws<ArgumentNullException>((Action)(() => _ = new CompilerCallableLowerer(null!, packs)));
+        var compilationError = Assert.Throws<ArgumentNullException>(() => _ = new CompilerCallableLowerer(null!, packs));
         var packsError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = new CompilerCallableLowerer(Compilation, (CompilerSpecificationPackConfiguration)null!))
+            () => _ = new CompilerCallableLowerer(Compilation, (CompilerSpecificationPackConfiguration)null!)
         );
         var optionsError = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                     _ = CompilerOptionWireMappings.ReadInternalBoolean((CSharpCompilationOptions)null!, "ReferencesSupersedeLowerVersions")
-            )
         );
-        var locationError = Assert.Throws<ArgumentNullException>((Action)(() => CompilerSourceCoordinates.RememberTree(null!, 0)));
+        var locationError = Assert.Throws<ArgumentNullException>(() => CompilerSourceCoordinates.RememberTree(null!, 0));
 
         Assert.That(compilationError!.ParamName, Is.EqualTo("compilation"));
         Assert.That(packsError!.ParamName, Is.EqualTo("specificationPackAuthority"));

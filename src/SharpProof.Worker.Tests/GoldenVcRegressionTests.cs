@@ -17,7 +17,7 @@ public sealed class GoldenVcRegressionTests
     [TestCaseSource(nameof(Cases))]
     public async Task TypedVerificationPreservesRetiredRegression(string caseName)
     {
-        System.ArgumentNullException.ThrowIfNull(caseName);
+        ArgumentNullException.ThrowIfNull(caseName);
 
         var fixture = await GoldenTest.LoadAsync("vc", caseName);
         var depthLimited = fixture.Source.StartsWith("// vc-depth-limit: 3", StringComparison.Ordinal);

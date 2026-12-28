@@ -16,7 +16,7 @@ public sealed class CompilerStaticInterfaceSourceCensusTests
     [TestCase("struct")]
     public async Task ExplicitStaticImplementationPreservesCensusAndNativeEffect(string ownerKind)
     {
-        System.ArgumentNullException.ThrowIfNull(ownerKind);
+        ArgumentNullException.ThrowIfNull(ownerKind);
 
         var source = $$"""
             using SharpProof.Attributes;
@@ -32,11 +32,11 @@ public sealed class CompilerStaticInterfaceSourceCensusTests
             }
             """;
         var compilation = TestCompilation.CreateExact("ExplicitStaticInterface", [("static-interface.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+        CompilationAssert.EmitSucceeded(emission);
         image.Position = 0;
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("ExplicitStaticInterface", isCollectible: true);
         try

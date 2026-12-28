@@ -53,7 +53,7 @@ public sealed class GenericTestedTypeAllocationAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), Source);
         var compilation = TestCompilation.CreateExact("GenericTestedTypeAllocationOracle", [("Subject.cs", Source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
@@ -82,7 +82,7 @@ public sealed class GenericTestedTypeAllocationAuditTests
             var hasBox = instructions.Any(instruction => instruction.OpCode == "box");
             var hasIsinst = instructions.Any(instruction => instruction.OpCode == "isinst");
             var noInlining = (generic.GetMethodImplementationFlags() & MethodImplAttributes.NoInlining) != 0;
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "runtime-observations.json",
                 new
@@ -138,7 +138,7 @@ public sealed class GenericTestedTypeAllocationAuditTests
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "native-observations.json",
             new
@@ -171,8 +171,8 @@ public sealed class GenericTestedTypeAllocationAuditTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static CaseObservation Measure(string name, Func<int, bool> target, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(target);
         var actual = target(InputValue);
         for (var index = 0; index < WarmupCount; index++)
         {
@@ -223,11 +223,11 @@ public sealed class GenericTestedTypeAllocationAuditTests
         return instructions.ToImmutable();
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 

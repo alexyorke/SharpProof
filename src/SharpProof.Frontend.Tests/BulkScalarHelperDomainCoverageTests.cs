@@ -212,7 +212,7 @@ public sealed class BulkScalarHelperDomainCoverageTests
 
     private static async Task<Microsoft.CodeAnalysis.IOperation> ExpressionAsync(TypedProgramSubject subject)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var tree = subject.Compilation.SyntaxTrees.Single();
         var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -223,7 +223,7 @@ public sealed class BulkScalarHelperDomainCoverageTests
 
     private static void Closed(IrFactory factory, TotalScalarRule rule, FrontendAbstention reason)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         Assert.That(rule.Classification.IsExact, Is.False);
         Assert.That(rule.Classification.Abstention, Is.EqualTo(reason));
         Assert.That(rule.Throws, Is.Empty);
@@ -241,7 +241,7 @@ public sealed class BulkScalarHelperDomainCoverageTests
         {
             throw new System.ArgumentNullException(nameof(inputs));
         }
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var lowering = subject.Lower();
         Assert.That(lowering.IsExact, Is.True);
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);

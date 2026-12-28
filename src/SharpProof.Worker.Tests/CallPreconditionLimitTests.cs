@@ -39,9 +39,9 @@ public sealed class CallPreconditionLimitTests
 
     private static CompilerManifestArtifact Artifact(string source, long callerSelectionBytes)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact("CallerLimits", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -56,7 +56,7 @@ public sealed class CallPreconditionLimitTests
 
     private static int Count(CompilerManifestArtifact artifact, WorkerClaimKind kind)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         return artifact.Manifest.Claims.Count(claim => claim.Kind == kind);
     }
 
@@ -181,7 +181,7 @@ public sealed class CallPreconditionLimitTests
 
     private static async Task<(int ExitCode, string Output)> ReportAsync(WorkerVerifyResponse response)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         using var directory = new TempDirectory("sharpproof-call-limits-");
         var resultPath = Path.Combine(directory.FullName, "result.json");
         await File.WriteAllTextAsync(

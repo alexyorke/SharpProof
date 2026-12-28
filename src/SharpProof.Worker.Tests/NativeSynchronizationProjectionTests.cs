@@ -21,7 +21,7 @@ public sealed class NativeSynchronizationProjectionTests
     [TestCase("loop", true, "Proven")]
     public async Task SyntheticPrefix(string shape, bool permitted, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
 
         Install();
         var factory = new IrFactory();
@@ -135,7 +135,7 @@ public sealed class NativeSynchronizationProjectionTests
     [TestCase("other-category", "Unknown")]
     public async Task ClaimAdmission(string mutation, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         Install();
         var fixture = await LoadSynchronizationFixtureAsync("synchronization-projection-baseline");
@@ -250,13 +250,13 @@ public sealed class NativeSynchronizationProjectionTests
 
     private static async Task<GoldenCase> LoadSynchronizationFixtureAsync(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name, nameof(name));
+        ArgumentNullException.ThrowIfNull(name, nameof(name));
         return await GoldenTest.LoadAsync("worker", name);
     }
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
@@ -276,8 +276,8 @@ public sealed class NativeSynchronizationProjectionTests
 
     private static void Check(PassiveCallableCheckResult result, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(result);
         var actual =
             result.Outcome is ProvenOutcome ? "Proven"
             : result.Outcome is RefutedOutcome ? "Refuted"

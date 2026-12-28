@@ -36,7 +36,7 @@ public sealed class ShiftOperatorSemanticsTests
     [TestCase("byte x = e; checked { x <<= 1; } return e <= 127;")]
     public async Task ClrShiftFactsAreProven(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var (falses, claim) = await ObserveAndVerifyAsync(body);
 
@@ -55,7 +55,7 @@ public sealed class ShiftOperatorSemanticsTests
     [TestCase("sbyte x = i; x >>>= 1; return x >= 0;")]
     public async Task FalseShiftFactsAreRefuted(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var (falses, claim) = await ObserveAndVerifyAsync(body);
 
@@ -65,7 +65,7 @@ public sealed class ShiftOperatorSemanticsTests
 
     private static async Task<(int ClrFalses, WorkerClaimResult Claim)> ObserveAndVerifyAsync(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         var source =
             """
                 #undef SHARPPROOF_CONTRACTS
@@ -78,7 +78,7 @@ public sealed class ShiftOperatorSemanticsTests
                 }
                 """.Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
         var compilation = TestCompilation.CreateExact("ShiftOperatorSemantics", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));

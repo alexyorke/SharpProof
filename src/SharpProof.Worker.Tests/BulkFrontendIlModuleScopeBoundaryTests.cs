@@ -118,7 +118,7 @@ public sealed class BulkFrontendIlModuleScopeBoundaryTests
                 TestMetadataReferences.WithSharpProof.Add(imageReference),
                 TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
             );
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
             using var rootImage = new MemoryStream();
             var rootEmission = compilation.Emit(rootImage);
             Assert.That(rootEmission.Success, Is.True, string.Join("\n", rootEmission.Diagnostics));
@@ -186,7 +186,7 @@ public sealed class BulkFrontendIlModuleScopeBoundaryTests
             Assert.That(decodedBody.ParameterAttributes.Single().ParameterOrdinal, Is.Zero);
             bool PrepareSourceCallee(TotalLoweringContext frame)
             {
-                System.ArgumentNullException.ThrowIfNull(frame);
+                ArgumentNullException.ThrowIfNull(frame);
                 Assert.That(frame.Target.DeclaringSyntaxReferences, Has.Length.EqualTo(1));
                 var sourceDeclaration = frame.Target.DeclaringSyntaxReferences.Single().GetSyntax();
                 Assert.That(sourceDeclaration, Is.InstanceOf<MethodDeclarationSyntax>());
@@ -268,8 +268,8 @@ public sealed class BulkFrontendIlModuleScopeBoundaryTests
                 {
                     AssignmentObserver = (instruction, assigned, _) =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(assigned);
-                        System.ArgumentNullException.ThrowIfNull(instruction);
+                        ArgumentNullException.ThrowIfNull(assigned);
+                        ArgumentNullException.ThrowIfNull(instruction);
                         if (markers.Contains(instruction.Id))
                         {
                             observationBuilder.Add(assigned.Boolean);

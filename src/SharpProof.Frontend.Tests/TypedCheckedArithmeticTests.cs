@@ -140,7 +140,7 @@ public sealed class TypedCheckedArithmeticTests
     [TestCase("long Target(int unused) => checked(long.MinValue % -1L);")]
     public void ConstantFoldedRemainderMatchesCompiledRuntime(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -163,7 +163,7 @@ public sealed class TypedCheckedArithmeticTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
         var actual = subject.Invoke(arguments);
@@ -198,9 +198,9 @@ public sealed class TypedCheckedArithmeticTests
         bool identity
     )
     {
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(rightType);
-        System.ArgumentNullException.ThrowIfNull(targetType);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(rightType);
+        ArgumentNullException.ThrowIfNull(targetType);
 
         using var subject = TypedProgramSubject.Create(members);
         var compounds = subject
@@ -225,7 +225,7 @@ public sealed class TypedCheckedArithmeticTests
     [TestCase("short", true)]
     public void UIntCompoundWithSignedNarrowOperandIsRejectedByCSharp(string narrow, bool constant)
     {
-        System.ArgumentNullException.ThrowIfNull(narrow);
+        ArgumentNullException.ThrowIfNull(narrow);
 
         var members = constant
             ? $"uint Target(uint x) {{ const {narrow} y = 1; checked {{ x += y; return x; }} }}"
@@ -255,8 +255,8 @@ public sealed class TypedCheckedArithmeticTests
     [TestCase("x++ + ++x", int.MaxValue, int.MaxValue, "x++")]
     public void FaultRetainsEarlierEffectsButPreventsItsOwnWrite(string expression, int input, int stored, string site)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(site);
 
         using var subject = TypedProgramSubject.Create(
             $$"""
@@ -287,7 +287,7 @@ public sealed class TypedCheckedArithmeticTests
     [TestCase("++x", int.MaxValue, int.MaxValue)]
     public void CatchAndFinallyObserveOnlyCompletedOperandWrites(string expression, int input, int observed)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         using var subject = TypedProgramSubject.Create(
             $$"""
@@ -313,7 +313,7 @@ public sealed class TypedCheckedArithmeticTests
 
     private static IEnumerable<Microsoft.CodeAnalysis.IOperation> Descendants(Microsoft.CodeAnalysis.IOperation operation)
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
         yield return operation;
         foreach (var child in operation.ChildOperations.SelectMany(Descendants))
         {
@@ -327,7 +327,7 @@ public sealed class TypedCheckedArithmeticTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         var display = arguments.Select(argument =>
             argument is char character
                 ? ((int)character).ToString(CultureInfo.InvariantCulture)

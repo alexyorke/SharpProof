@@ -25,7 +25,7 @@ public sealed class ActualCompilerCaptureCacheTests
                 .Select(index => ($"Subject{index}.cs", $"public static class Subject{index} {{ public static int Value() => {index}; }}"))
                 .ToImmutableArray()
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
 
         Assert.That(compilation.Emit(image).Success, Is.True);
@@ -80,7 +80,7 @@ public sealed class ActualCompilerCaptureCacheTests
             + new string(' ', offset)
             + "public static class Subject { public static int Value() => 7; }\n#line default\n";
         var compilation = TestCompilation.CreateExact("Pr275ActualEnhancedLine", [("generated.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
 
         Assert.That(compilation.Emit(image).Success, Is.True);

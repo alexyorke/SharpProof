@@ -32,8 +32,8 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("Body b, int n", "var x = n; b.Position.X = 1f; return x == n;")]
     public async Task TheRestOfTheBodyIsStillProven(string parameters, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
 
         var claim = await VerifyAsync(parameters, body);
 
@@ -54,8 +54,8 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("Body b", "b.Aim.Origin.Count = 1; return b.Aim.Origin.Count == 1;")]
     public async Task ALaterReadIsUnknown(string parameters, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
 
         var claim = await VerifyAsync(parameters, body);
 
@@ -113,9 +113,9 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("[DoesNotThrow]", "int n", "var v = new Vector(); v.Count = 1 / n;")]
     public async Task ItsEffectsRemain(string attribute, string parameters, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; "

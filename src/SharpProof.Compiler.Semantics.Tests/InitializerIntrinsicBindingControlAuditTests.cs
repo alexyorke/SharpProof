@@ -27,7 +27,7 @@ public sealed class InitializerIntrinsicBindingControlAuditTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var constructor = compilation
             .GetTypeByMetadataName("Subject")!
             .InstanceConstructors.Single(method => method.Parameters.Length == 1);

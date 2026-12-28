@@ -92,7 +92,7 @@ internal sealed partial class NativeResourceContractTests
             )
         );
         var compilation = initial.RemoveAllSyntaxTrees().AddSyntaxTrees(trees);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build();
         return CompilerManifestArtifactProducer.Create(
             compilation,

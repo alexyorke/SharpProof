@@ -66,7 +66,7 @@ internal sealed class WorkerVcSourceAssumeTests
         WorkerVacuityKind vacuity
     )
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var body = kind switch
         {
@@ -183,7 +183,7 @@ internal sealed class WorkerVcSourceAssumeTests
 
     private static WorkerClaimResult Postcondition(WorkerVerifyResponse response)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         Assert.That(response.Errors, Is.Empty);
         var id = response.Manifest.Claims.Single(claim => claim.Kind == WorkerClaimKind.Postcondition).ClaimId;
         return response.ClaimResults.Single(result => result.ClaimId == id);
@@ -196,7 +196,7 @@ internal sealed class WorkerVcSourceAssumeTests
     [TestCase("Contract.Assume(Contract.Old(x) > 0); return x;")]
     public async Task UnsupportedPlacementAndConditionKeepTotalAdmissionClosed(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -217,7 +217,7 @@ internal sealed class WorkerVcSourceAssumeTests
     [TestCase("canonical-role")]
     public void MalformedPointEvidenceRejectsTheWholeArtifact(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             """
@@ -371,7 +371,7 @@ internal sealed class WorkerVcSourceAssumeTests
 
     internal static bool RelocatedAssumptionRejected(string source, bool unreachable)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(

@@ -31,7 +31,7 @@ internal sealed class ArrayInitializerFinallyPurityTests
             Assert.That(throwing, Is.EqualTo(new Observation(null, typeof(IndexOutOfRangeException).FullName, 7, 1)));
         }
 
-        var claim = await Verify(source);
+        var claim = await VerifyAsync(source);
 
         Assert.That(
             claim.Outcome,
@@ -44,15 +44,15 @@ internal sealed class ArrayInitializerFinallyPurityTests
     [TestCase("new[] { 0, -2, 3, 5 }[y & 7]", "_ = y;", WorkerClaimOutcome.Proven)]
     public async Task ConstantInitializerControlsKeepPurityVerdict(string expression, string cleanup, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(cleanup);
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(cleanup);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var source = Source(expression, cleanup);
         var observation = RunClr(source, 0);
 
         Assert.That(observation.Writes, Is.EqualTo(cleanup == "Mark(y);" ? 1 : 0));
 
-        var claim = await Verify(source);
+        var claim = await VerifyAsync(source);
 
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
@@ -64,7 +64,7 @@ internal sealed class ArrayInitializerFinallyPurityTests
 
         Assert.That(RunClr(source, 0), Is.EqualTo(new Observation(0, null, 0, 0)));
 
-        var claim = await Verify(source);
+        var claim = await VerifyAsync(source);
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -81,7 +81,7 @@ internal sealed class ArrayInitializerFinallyPurityTests
 
         Assert.That(RunClr(source, 7), Is.EqualTo(new Observation(7, null, 0, 0)));
 
-        var claim = await Verify(source);
+        var claim = await VerifyAsync(source);
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -98,7 +98,7 @@ internal sealed class ArrayInitializerFinallyPurityTests
 
         Assert.That(RunClr(source, 7), Is.EqualTo(new Observation(7, null, 0, 0)));
 
-        var claim = await Verify(source);
+        var claim = await VerifyAsync(source);
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
@@ -110,7 +110,7 @@ internal sealed class ArrayInitializerFinallyPurityTests
 
         Assert.That(RunClr(source, 0), Is.EqualTo(new Observation(-2, null, 0, 0)));
 
-        var claim = await Verify(source);
+        var claim = await VerifyAsync(source);
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
@@ -122,7 +122,7 @@ internal sealed class ArrayInitializerFinallyPurityTests
 
         Assert.That(RunClr(source, 0).Exception, Is.EqualTo(typeof(DivideByZeroException).FullName));
 
-        var claim = await Verify(source);
+        var claim = await VerifyAsync(source);
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
@@ -142,7 +142,7 @@ internal sealed class ArrayInitializerFinallyPurityTests
 
         Assert.That(RunClr(source, 7), Is.EqualTo(new Observation(runtime, null, 0, 0)));
 
-        var claim = await Verify(source);
+        var claim = await VerifyAsync(source);
 
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
@@ -155,7 +155,7 @@ internal sealed class ArrayInitializerFinallyPurityTests
 
         Assert.That(RunClr(source, 7).Writes, Is.Zero);
 
-        var claim = await Verify(source);
+        var claim = await VerifyAsync(source);
 
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
@@ -168,7 +168,7 @@ internal sealed class ArrayInitializerFinallyPurityTests
     [TestCase("[x, 2]", "Contract.Result<int[]>().Length == 1", WorkerClaimOutcome.Refuted)]
     public async Task ReturnedArrayElementsAreExact(string expression, string ensures, WorkerClaimOutcome expected)
     {
-        var claim = await Verify(
+        var claim = await VerifyAsync(
             "using SharpProof.Attributes; public static class C { "
                 + "public static int[] Target(int x) { Contract.Ensures("
                 + ensures
@@ -184,10 +184,10 @@ internal sealed class ArrayInitializerFinallyPurityTests
 
     private static string Source(string expression, string cleanup, string claim = "[EnforcePure]", string prefix = "int y = x;")
     {
-        System.ArgumentNullException.ThrowIfNull(claim);
-        System.ArgumentNullException.ThrowIfNull(cleanup);
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(prefix);
+        ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(cleanup);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(prefix);
         return "using System; using SharpProof.Attributes; public static class C { "
             + "public static int State; public static int Writes; "
             + "private static void Mark(int value) { State = value; Writes++; } "
@@ -206,7 +206,7 @@ internal sealed class ArrayInitializerFinallyPurityTests
 
     private static CSharpCompilation Compile(string source, bool contractsEnabled)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         ImmutableArray<string> symbols = contractsEnabled ? [Contract.ConditionalSymbol] : [];
         var tree = CSharpSyntaxTree.ParseText(
             source,
@@ -227,9 +227,9 @@ internal sealed class ArrayInitializerFinallyPurityTests
 
     private static Observation RunClr(string source, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source, contractsEnabled: false);
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emit = compilation.Emit(image);
         Assert.That(emit.Success, Is.True, string.Join(" | ", emit.Diagnostics));
@@ -262,11 +262,11 @@ internal sealed class ArrayInitializerFinallyPurityTests
         }
     }
 
-    private static async Task<WorkerClaimResult> Verify(string source)
+    private static async Task<WorkerClaimResult> VerifyAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source, contractsEnabled: true);
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

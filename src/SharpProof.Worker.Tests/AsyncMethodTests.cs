@@ -89,7 +89,7 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static void M(Counter c) { _ = c.Bump(); }")]
     public async Task PureAsyncBodiesAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -111,7 +111,7 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static void M() { _ = Inner.Store(); }")]
     public async Task ObservableEffectsAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -167,7 +167,7 @@ public sealed class AsyncMethodTests
     [TestCase("[DoesNotThrow] public static Task M(Task t) { return Inner.Wait(t); }")]
     public async Task UnmodeledAsyncBehaviorStaysUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -181,7 +181,7 @@ public sealed class AsyncMethodTests
     [TestCase("[AllowedExceptions(typeof(System.InvalidOperationException))] public static async void M() { }")]
     public async Task AsyncVoidBodyEvidenceDoesNotProveBuilderEffects(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member, requireTotal: true);
 
@@ -196,7 +196,7 @@ public sealed class AsyncMethodTests
     )]
     public async Task DynamicHandlerAndAwaitKeepUnknownEffects(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member, requireTotal: true);
 
@@ -225,7 +225,7 @@ public sealed class AsyncMethodTests
     [TestCase("[DoesNotThrow] public async Task M(object value) { dynamic command = value; await Commands.Execute(command); }")]
     public async Task DynamicCommandAndAwaitKeepUnknownEffects(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(
             member
@@ -286,7 +286,7 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static void M(Task t) { _ = Inner.Spin(t); Inner.S = 1; }")]
     public async Task FaultsThatTheAwaitMaySeeDifferentlyAreNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -336,8 +336,8 @@ public sealed class AsyncMethodTests
     [TestCase("[DoesNotThrow] public static async Task M(Task t) { await Inner.Wait(t); }", "Unknown")]
     public async Task ExceptionClaimsDescribeTheReturnedTask(string member, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var expected = Enum.Parse<WorkerClaimOutcome>(outcome);
         var result = await ResultAsync(member);
@@ -350,8 +350,8 @@ public sealed class AsyncMethodTests
     [TestCase("public Box Item; [EnforcePure] public async Task M() { Item.F++; }", "Unknown")]
     public async Task AStructRootOwnsItsReceiverButSharesTheObjectsItHolds(string member, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var result = await ResultAsync(member, structReceiver: true);
 
@@ -360,7 +360,7 @@ public sealed class AsyncMethodTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, bool requireTotal = false, bool structReceiver = false)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         var owner = structReceiver ? "struct" : "sealed class";
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic " + owner + " C { " + member + " }\n");
         if (requireTotal)

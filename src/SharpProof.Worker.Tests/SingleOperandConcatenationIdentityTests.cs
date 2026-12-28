@@ -21,7 +21,7 @@ public sealed class SingleOperandConcatenationIdentityTests
     [TestCase("string text = value + \"\"; object result = text; object empty = \"\"; return result == empty || other == null;")]
     public async Task DistinctEmptyOperandIsNotTheLiteral(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var (runtime, claim) = await ObserveAndVerifyAsync(Guard + body, DistinctEmptyString(), "");
 
@@ -39,7 +39,7 @@ public sealed class SingleOperandConcatenationIdentityTests
     [TestCase("object result = \"\" + value; object original = value; return value == null || result == original;", false)]
     public async Task SingleOperandKeepsItsReference(string body, bool distinctEmpty)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var (runtime, claim) = await ObserveAndVerifyAsync(body, distinctEmpty ? DistinctEmptyString() : "x", "");
 
@@ -51,7 +51,7 @@ public sealed class SingleOperandConcatenationIdentityTests
     [TestCase("string text = value + \"\"; return text != null && text.Length == (value == null ? 0 : value.Length);")]
     public async Task NullOperandStillBecomesTheLiteral(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var (runtime, claim) = await ObserveAndVerifyAsync(body, null, "");
 
@@ -96,8 +96,8 @@ public sealed class SingleOperandConcatenationIdentityTests
 
     private static async Task<(bool Runtime, WorkerClaimResult Claim)> ObserveAndVerifyAsync(string body, string? value, string other)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(other);
         var source =
             """
                 #undef SHARPPROOF_CONTRACTS
@@ -110,7 +110,7 @@ public sealed class SingleOperandConcatenationIdentityTests
                 }
                 """.Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
         var compilation = TestCompilation.CreateExact("SingleOperandConcatenationIdentity", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));

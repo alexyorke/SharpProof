@@ -32,8 +32,8 @@ public sealed class NativeFieldRefutationReplayTests
         }
         IrTerm Equal(IrTerm left, IrTerm right)
         {
-            System.ArgumentNullException.ThrowIfNull(left, nameof(left));
-            System.ArgumentNullException.ThrowIfNull(right, nameof(right));
+            ArgumentNullException.ThrowIfNull(left, nameof(left));
+            ArgumentNullException.ThrowIfNull(right, nameof(right));
             return factory.Binary(IrBinaryOperator.Equal, left, right);
         }
 

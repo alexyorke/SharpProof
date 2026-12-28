@@ -176,8 +176,8 @@ public sealed class ReferencedTypeSymbolsTests
         {
             throw new ArgumentNullException(nameof(references));
         }
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(source);
         return CSharpCompilation.Create(
             assemblyName,
             [CSharpSyntaxTree.ParseText(source)],

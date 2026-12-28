@@ -41,8 +41,8 @@ public sealed class CompilerCaptureInputWorkflowTests
     [TestCase("project", "")]
     public void MissingCaptureIdentityOptionsAreRejected(string directory, string framework)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(framework);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(framework);
 
         var compilation = AnalyzerTestHost.CreateCompilation("internal class Subject { }", []);
 
@@ -70,7 +70,7 @@ public sealed class CompilerCaptureInputWorkflowTests
             filePath: "generated.cs"
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees.Single();
         var captured = CompilerCompilationCapture.CaptureTree(tree, TestContext.CurrentContext.CancellationToken);

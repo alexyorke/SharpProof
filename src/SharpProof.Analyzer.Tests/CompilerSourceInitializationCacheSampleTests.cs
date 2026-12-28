@@ -50,7 +50,7 @@ public sealed class CompilerSourceInitializationCacheSampleTests
         var source = "using SharpProof.Attributes;\n" + getters + "\npublic static class SourceCacheRoot { " + owners + " }";
         var compilation = AnalyzerTestHost.CreateCompilation(source, [], filePath: "source-getter-cache-sample.cs");
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);

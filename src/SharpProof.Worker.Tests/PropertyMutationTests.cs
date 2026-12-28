@@ -72,7 +72,7 @@ public sealed class PropertyMutationTests
     [TestCase("[DoesNotThrow] public void M(Meter m, int x) { Contract.Requires(m != null); m.Level += x; }")]
     public async Task AMutatedPropertyStoresWhatTheOperatorComputed(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -115,7 +115,7 @@ public sealed class PropertyMutationTests
     [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.Level += 1; return s.Level == 1; }")]
     public async Task AMutatedPropertyIsNotMoreThanItIs(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -128,7 +128,7 @@ public sealed class PropertyMutationTests
     )]
     public async Task AMutatedPropertyOfAStructThisIsNotMoreThanItIs(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member, "public struct C { ");
 
@@ -137,7 +137,7 @@ public sealed class PropertyMutationTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, string container = "public sealed class C { ")
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + container + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

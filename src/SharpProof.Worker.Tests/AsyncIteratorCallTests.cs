@@ -34,7 +34,7 @@ public sealed class AsyncIteratorCallTests
     [TestCase("[EnforcePure] public static async IAsyncEnumerable<int> M() { throw new InvalidOperationException(); yield break; }")]
     public async Task AsyncIteratorCallsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -46,7 +46,7 @@ public sealed class AsyncIteratorCallTests
     [TestCase("[ZeroAllocations] public static async IAsyncEnumerator<int> M() { await Task.Yield(); yield return 1; }")]
     public async Task AsyncIteratorAllocationsAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -67,7 +67,7 @@ public sealed class AsyncIteratorCallTests
     )]
     public async Task AsyncIteratorEnumerationAndCallsStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -88,7 +88,7 @@ public sealed class AsyncIteratorCallTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, bool isStatic = true, int claimCount = 1)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         var type = isStatic ? "public static class C { " : "public sealed class C { ";
         using var project = await ShadowTestProject.CreateAsync(Types + type + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);

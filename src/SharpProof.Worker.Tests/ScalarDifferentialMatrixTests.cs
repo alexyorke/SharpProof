@@ -37,7 +37,7 @@ public sealed class ScalarDifferentialMatrixTests
         using var runtime = await project.EmitRuntimeAssemblyAsync();
         var method = RequireRuntimeMethod(RequireRuntimeSubject(runtime.Assembly), "Target");
 
-        Assert.That(method.Invoke(null, [0]), Is.EqualTo(0));
+        Assert.That(method.Invoke(null, [0]), Is.Zero);
 
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -60,7 +60,7 @@ public sealed class ScalarDifferentialMatrixTests
     [TestCase("true ? Mutate(ref value) : false", true)]
     public async Task BooleanArmsExecuteOnlyWhenSelected(string condition, bool callRuns)
     {
-        System.ArgumentNullException.ThrowIfNull(condition);
+        ArgumentNullException.ThrowIfNull(condition);
 
         using var project = await DifferentialProject.CreateAsync(
             $$"""
@@ -180,7 +180,7 @@ public sealed class ScalarDifferentialMatrixTests
     [TestCase("object")]
     public async Task EmptyArrayFacetsAndIdentityAgreeWithCompiledRuntime(string elementType)
     {
-        System.ArgumentNullException.ThrowIfNull(elementType);
+        ArgumentNullException.ThrowIfNull(elementType);
 
         using var project = await DifferentialProject.CreateAsync(
             $$"""
@@ -558,12 +558,10 @@ public sealed class ScalarDifferentialMatrixTests
             else
             {
                 var thrown = Assert.Throws<TargetInvocationException>(
-                    (Action)(
-                        () =>
+                    () =>
                         {
                             method.Invoke(null, item.Inputs.ToArray());
-                        }
-                    ),
+                        },
                     item.MethodName
                 );
                 using (Assert.EnterMultipleScope())
@@ -724,7 +722,7 @@ public sealed class ScalarDifferentialMatrixTests
     {
         var methods = ArithmeticCases.Select(static item =>
         {
-            System.ArgumentNullException.ThrowIfNull(item);
+            ArgumentNullException.ThrowIfNull(item);
             var parameters = item.Inputs.Length == 1 ? "long value" : "long left, long right";
             var names = item.Inputs.Length == 1 ? UnaryParameterNames : BinaryParameterNames;
             var requires = names.Select(
@@ -808,21 +806,21 @@ public sealed class ScalarDifferentialMatrixTests
 
     private static int ClaimOrdinal(WorkerVerifyResponse response, WorkerClaimResult result)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(result);
         return response.Manifest.Claims.Single(claim => string.Equals(claim.ClaimId, result.ClaimId, StringComparison.Ordinal)).Ordinal;
     }
 
     private static string CallableId(WorkerVerifyResponse response, WorkerClaimResult result)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(result);
         return response.Manifest.Claims.Single(claim => string.Equals(claim.ClaimId, result.ClaimId, StringComparison.Ordinal)).CallableId;
     }
 
     private static string Format(object value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
         return value is char character
             ? ((int)character).ToString(CultureInfo.InvariantCulture)
             : Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
@@ -830,7 +828,7 @@ public sealed class ScalarDifferentialMatrixTests
 
     private static Type RequireRuntimeSubject(Assembly assembly)
     {
-        System.ArgumentNullException.ThrowIfNull(assembly);
+        ArgumentNullException.ThrowIfNull(assembly);
         return assembly.GetType("ScalarDifferentialSubject", throwOnError: true)!;
     }
 
@@ -878,8 +876,8 @@ public sealed class ScalarDifferentialMatrixTests
 
     private static void AssertIntegerReturn(IrProgramExecutionResult execution, long expected, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(execution);
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(execution);
+        ArgumentNullException.ThrowIfNull(message);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), message);
@@ -890,10 +888,10 @@ public sealed class ScalarDifferentialMatrixTests
 
     private static WideningCase Widen(string sourceName, string sourceType, string targetName, string targetType)
     {
-        System.ArgumentNullException.ThrowIfNull(sourceName);
-        System.ArgumentNullException.ThrowIfNull(sourceType);
-        System.ArgumentNullException.ThrowIfNull(targetName);
-        System.ArgumentNullException.ThrowIfNull(targetType);
+        ArgumentNullException.ThrowIfNull(sourceName);
+        ArgumentNullException.ThrowIfNull(sourceType);
+        ArgumentNullException.ThrowIfNull(targetName);
+        ArgumentNullException.ThrowIfNull(targetType);
         return new(
             "Widen" + sourceName + "To" + targetName,
             sourceType,
@@ -904,15 +902,15 @@ public sealed class ScalarDifferentialMatrixTests
 
     private static ArithmeticCase Binary(string methodName, string expression, long left, long right, long expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(methodName);
         return new(methodName, expression, [left, right], expected, null, null);
     }
 
     private static ArithmeticCase BinaryOverflow(string methodName, string expression, long left, long right)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(methodName);
         return BinaryException(methodName, expression, left, right, typeof(OverflowException), IrExceptionKind.Overflow);
     }
 
@@ -925,16 +923,16 @@ public sealed class ScalarDifferentialMatrixTests
         IrExceptionKind irException
     )
     {
-        System.ArgumentNullException.ThrowIfNull(exception);
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(methodName);
         return new(methodName, expression, [left, right], null, exception, irException);
     }
 
     private static ArithmeticCase Unary(string methodName, string expression, long value, long expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(methodName);
         return new(methodName, expression, [value], expected, null, null);
     }
 
@@ -989,7 +987,7 @@ public sealed class ScalarDifferentialMatrixTests
 
         private DifferentialProject(TempDirectory temporary)
         {
-            System.ArgumentNullException.ThrowIfNull(temporary);
+            ArgumentNullException.ThrowIfNull(temporary);
             _temporary = temporary;
             DirectoryPath = temporary.FullName;
             _sourcePath = Path.Combine(DirectoryPath, "Subject.cs");
@@ -999,7 +997,7 @@ public sealed class ScalarDifferentialMatrixTests
 
         internal static async Task<DifferentialProject> CreateAsync(string source)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             var temporary = TempDirectory.CreateOwned(
                 "SharpProof.ScalarDifferential",
                 string.Empty,
@@ -1051,7 +1049,7 @@ public sealed class ScalarDifferentialMatrixTests
 
         internal CompilerCallablePreparation FindCallable(string methodName)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(methodName);
             return _callables.Single(target => target.Entry.CallableId.Contains("." + methodName + "(", StringComparison.Ordinal));
         }
 
@@ -1109,8 +1107,8 @@ public sealed class ScalarDifferentialMatrixTests
 
         internal static Assembly? ResolveContractAssembly(AssemblyLoadContext context, AssemblyName name)
         {
-            System.ArgumentNullException.ThrowIfNull(context);
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(context);
+            ArgumentNullException.ThrowIfNull(name);
             return string.Equals(name.Name, typeof(Contract).Assembly.GetName().Name, StringComparison.Ordinal)
                 ? context.LoadFromAssemblyPath(typeof(Contract).Assembly.Location)
                 : null;

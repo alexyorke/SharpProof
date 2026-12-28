@@ -115,7 +115,7 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
             }
             else
             {
-                Assert.That(target.Invoke(null, [true]), Is.EqualTo(0));
+                Assert.That(target.Invoke(null, [true]), Is.Zero);
             }
         }
         finally
@@ -240,10 +240,10 @@ public sealed class ConditionalElisionDeadShadowContinuationTests
         IEnumerable<IInvocationOperation> owningInvocations
     )
     {
-        System.ArgumentNullException.ThrowIfNull(graph);
-        System.ArgumentNullException.ThrowIfNull(owningInvocations);
-        System.ArgumentNullException.ThrowIfNull(scenario);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(owningInvocations);
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(source);
         var regionsBuilder = ImmutableArray.CreateBuilder<ControlFlowRegion>();
         var pending = ImmutableStack<ControlFlowRegion>.Empty.Push(graph.Root);
         while (!pending.IsEmpty)

@@ -39,7 +39,7 @@ public sealed class OrdinaryCatalogPathWorkflowTests
         var contents = manifest.ToJsonString();
         await File.WriteAllTextAsync(path, contents, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.Load(temporary.FullName)));
+        var error = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.Load(temporary.FullName));
 
         Assert.That(error!.Message, Is.EqualTo("OSS corpus " + description + " path must be relative and contained."));
         Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(contents));

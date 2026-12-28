@@ -87,7 +87,7 @@ internal sealed class NativeTaskCarrierAdmissionGapTests
             + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))).ConfigureAwait(false); static void Child(int n) {}}";
         var initial = TestCompilation.Create("BoundaryFrameworkIdentity", [("Subject.cs", source)]);
         var compilation = initial.WithOptions(initial.Options.WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var exception = compilation.GetTypeByMetadataName("System.Exception")!;
 
         Assert.That(SymbolEqualityComparer.Default.Equals(exception.ContainingAssembly, compilation.Assembly), Is.EqualTo(shadow));
@@ -257,10 +257,10 @@ internal sealed class NativeTaskCarrierAdmissionGapTests
             + "catch(Exception exception) {builder.SetException(exception);} builder.SetResult();} static void Helper() {}}";
         var initial = TestCompilation.Create("ConstructorBoundary", [("Subject.cs", source)]);
         var compilation = initial.WithOptions(initial.Options.WithOptimizationLevel(OptimizationLevel.Debug));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var emitted = new MemoryStream();
         var emission = compilation.Emit(emitted, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
+        CompilationAssert.EmitSucceeded(emission);
         return (emitted.ToArray(), compilation.GetTypeByMetadataName("System.Exception")!.ContainingAssembly.Identity);
     }
 

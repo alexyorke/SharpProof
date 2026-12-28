@@ -22,7 +22,7 @@ public sealed class CompilerCfgConstructionBoundaryTests
         bool positiveControl
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expectedHash);
+        ArgumentNullException.ThrowIfNull(expectedHash);
 
         var name = "branch-" + expectedIfCount;
         var path = name + ".cs";
@@ -61,7 +61,7 @@ public sealed class CompilerCfgConstructionBoundaryTests
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var loadContext = new AssemblyLoadContext("LunaCfgProbe_" + name, isCollectible: true);
         try
@@ -132,7 +132,7 @@ public sealed class CompilerCfgConstructionBoundaryTests
 
     private static void WriteEvidence(string line)
     {
-        System.ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(line);
         TestContext.Progress.WriteLine(line);
     }
 }

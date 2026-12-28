@@ -117,7 +117,7 @@ public sealed class RoslynSyntaxMutationRegressionTests
 
     private static string MutateReturn(int anchor, int claimed, string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
         var seed =
             "using System; using SharpProof.Attributes; public static class Subject { "
             + "public static int Target(int x) { Contract.Requires(x == "
@@ -135,7 +135,7 @@ public sealed class RoslynSyntaxMutationRegressionTests
 
     private static CSharpCompilation Compile(string source, bool contractsEnabled)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         ImmutableArray<string> symbols = contractsEnabled ? [Contract.ConditionalSymbol] : [];
         var tree = CSharpSyntaxTree.ParseText(
             source,
@@ -156,15 +156,15 @@ public sealed class RoslynSyntaxMutationRegressionTests
 
     private static void AssertNoErrors(CSharpCompilation compilation, string source)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(source);
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         Assert.That(errors, Is.Empty, string.Join(" | ", errors.Select(error => error.ToString())) + "\n" + source);
     }
 
     private static int RunClr(CSharpCompilation compilation, int anchor)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join(" | ", emission.Diagnostics));

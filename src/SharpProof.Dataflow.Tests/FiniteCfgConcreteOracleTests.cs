@@ -309,7 +309,7 @@ public sealed class FiniteCfgConcreteOracleTests
 
     private static ConcreteFixpoint ExecuteConcreteFixpoint(DataflowGraph<NullnessValue> graph, ImmutableArray<TransferKind> transfers)
     {
-        System.ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(graph);
         if (transfers.IsDefault)
         {
             throw new ArgumentNullException(nameof(transfers));

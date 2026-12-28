@@ -23,9 +23,9 @@ public sealed class ExplicitFilterThrowControlTests
         bool explicitOriginal = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(filter);
-        System.ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(handler);
 
         var source =
             "using SharpProof.Attributes; public static class C { public static int State; "

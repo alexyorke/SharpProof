@@ -45,7 +45,7 @@ public sealed class CompilerReferencedBodyOwnershipTests
             .WithAssemblyName("BodyOwnershipOwnedCaller");
         foreach (var compilation in ImmutableArray.Create(dependency, referenced, owned))
         {
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
         }
         var dependencyImage = AnalyzerTestHost.EmitImage(dependency);
         var loadContext = new System.Runtime.Loader.AssemblyLoadContext("BodyOwnershipControl", isCollectible: true);
@@ -96,7 +96,7 @@ public sealed class CompilerReferencedBodyOwnershipTests
             if (isOwned)
             {
                 Assert.That(collected.Roots.Single().CallableId, Is.EqualTo(target.Entry.CallableId));
-                Assert.That(collected.Bodies.Single().SourceTreeOrdinal, Is.EqualTo(0));
+                Assert.That(collected.Bodies.Single().SourceTreeOrdinal, Is.Zero);
             }
         }
     }

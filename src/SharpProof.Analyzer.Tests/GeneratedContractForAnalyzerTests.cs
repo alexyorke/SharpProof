@@ -131,8 +131,8 @@ public sealed class GeneratedContractForAnalyzerTests
     [TestCase("off", "effects", false)]
     public async Task RejectedGeneratedCompanionUsesProfileAndFeatureAuthority(string profile, string features, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(features);
-        System.ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(profile);
 
         var diagnostics = await AnalyzeGeneratedAsync(RejectedContractForSource, profile: profile, features: features);
 
@@ -340,11 +340,11 @@ public sealed class GeneratedContractForAnalyzerTests
         ImmutableDictionary<string, string>? globalOptions = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(features);
-        System.ArgumentNullException.ThrowIfNull(generatedSource);
-        System.ArgumentNullException.ThrowIfNull(hintName);
-        System.ArgumentNullException.ThrowIfNull(inputSource);
-        System.ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(generatedSource);
+        ArgumentNullException.ThrowIfNull(hintName);
+        ArgumentNullException.ThrowIfNull(inputSource);
+        ArgumentNullException.ThrowIfNull(profile);
         var diagnosticIds = Enumerable
             .Range(1, 8)
             .Select(static index => $"SPCF{index:D4}")
@@ -376,7 +376,7 @@ public sealed class GeneratedContractForAnalyzerTests
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(inputFiles));
         }
-        System.ArgumentNullException.ThrowIfNull(generatedSource);
+        ArgumentNullException.ThrowIfNull(generatedSource);
         var diagnosticIds = Enumerable.Range(1, 8).Select(static index => $"SPCF{index:D4}").ToImmutableArray();
         var compilation = AnalyzerTestHost.CreateCompilation(inputFiles[0].Source, diagnosticIds, filePath: inputFiles[0].FilePath);
         compilation = compilation.AddSyntaxTrees(
@@ -397,7 +397,7 @@ public sealed class GeneratedContractForAnalyzerTests
 
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeGeneratedInOrderAsync(string generatedSource, bool reverse)
     {
-        System.ArgumentNullException.ThrowIfNull(generatedSource);
+        ArgumentNullException.ThrowIfNull(generatedSource);
         var compilation = AnalyzerTestHost.CreateCompilation(
             Target,
             Enumerable.Range(1, 8).Select(static index => $"SPCF{index:D4}").ToImmutableArray()

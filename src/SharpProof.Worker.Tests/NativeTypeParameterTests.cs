@@ -19,7 +19,7 @@ public sealed class NativeTypeParameterTests
     [TestCase("where T : new()")]
     public async Task GenericDefaultsNeitherThrowNorAllocateNorWrite(string constraint)
     {
-        System.ArgumentNullException.ThrowIfNull(constraint);
+        ArgumentNullException.ThrowIfNull(constraint);
 
         var preparation = Prepare(
             "[DoesNotThrow, ZeroAllocations, EnforcePure] public static T Target<T>() " + constraint + " { return default(T); }"
@@ -51,7 +51,7 @@ public sealed class NativeTypeParameterTests
     [TestCase("System.DateTime")]
     public async Task OpaqueStructDefaultsHaveNoEffects(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var preparation = Prepare(
             "[DoesNotThrow, ZeroAllocations, EnforcePure] public static " + type + " Target() => default(" + type + ");"
@@ -246,7 +246,7 @@ public sealed class NativeTypeParameterTests
 
     private static long MeasureAllocation<TValue>(System.Reflection.MethodInfo generic, TValue argument)
     {
-        System.ArgumentNullException.ThrowIfNull(generic);
+        ArgumentNullException.ThrowIfNull(generic);
         var target = generic.MakeGenericMethod(typeof(TValue)).CreateDelegate<Func<TValue, bool>>();
         for (var warmup = 0; warmup < 1000; warmup++)
         {
@@ -263,7 +263,7 @@ public sealed class NativeTypeParameterTests
     [TestCase("return value == null ? value : value;", true)]
     public async Task OpaqueValuesFlowButOperatorsAbstain(string body, bool supported)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare("[DoesNotThrow] public static T Target<T>(T value) { " + body + " }");
         var result = await NativeExceptionEffectVerifier.VerifyAsync(
@@ -284,7 +284,7 @@ public sealed class NativeTypeParameterTests
 
     private static CompilerCallablePreparation Prepare(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { " + method + " }"
         );
@@ -307,7 +307,7 @@ public sealed class NativeTypeParameterTests
     [TestCase("where T : struct", true)]
     public async Task GenericDefaultsDoNotInventPostconditionValues(string constraint, bool dependent)
     {
-        System.ArgumentNullException.ThrowIfNull(constraint);
+        ArgumentNullException.ThrowIfNull(constraint);
 
         var method = dependent
             ? "public static bool Target<T>() "
@@ -377,7 +377,7 @@ public sealed class NativeTypeParameterTests
     [TestCase("where T : struct")]
     public async Task GenericArrayDefaultsRemainExactNull(string constraint)
     {
-        System.ArgumentNullException.ThrowIfNull(constraint);
+        ArgumentNullException.ThrowIfNull(constraint);
 
         var preparation = Prepare(
             "[DoesNotThrow, ZeroAllocations, EnforcePure] public static T[] Target<T>() "
@@ -506,7 +506,7 @@ public sealed class NativeTypeParameterTests
             var assembly = context.LoadFromStream(image);
             var type = assembly.GetType("S")!;
             var value = assembly.GetType("C")!.GetMethod("Target")!.MakeGenericMethod(type).Invoke(null, null);
-            Assert.That(type.GetField("Value")!.GetValue(value), Is.EqualTo(0));
+            Assert.That(type.GetField("Value")!.GetValue(value), Is.Zero);
         }
         finally
         {

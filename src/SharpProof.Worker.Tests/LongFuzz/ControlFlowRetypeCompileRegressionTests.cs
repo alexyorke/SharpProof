@@ -39,7 +39,7 @@ public sealed class ControlFlowRetypeCompileRegressionTests
     [TestCase(251557, "bool", 4)]
     public async Task AdditionalNestedLocalFunctionSeedsCompile(int seed, string type, int modeIndex)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var random = new Random(seed);
 
@@ -85,14 +85,14 @@ public sealed class ControlFlowRetypeCompileRegressionTests
         var original = await ExecuteAsync(body, "int", -1);
         var retyped = await ExecuteAsync(body, "bool", -1);
 
-        Assert.That(original.Result, Is.EqualTo(0));
-        Assert.That(retyped.Result, Is.EqualTo(false));
+        Assert.That(original.Result, Is.Zero);
+        Assert.That(retyped.Result, Is.False);
 
         original = await ExecuteAsync(body, "int", 0);
         retyped = await ExecuteAsync(body, "bool", 0);
 
         Assert.That(original.Result, Is.EqualTo(1));
-        Assert.That(retyped.Result, Is.EqualTo(true));
+        Assert.That(retyped.Result, Is.True);
     }
 
     [Test]
@@ -110,8 +110,8 @@ public sealed class ControlFlowRetypeCompileRegressionTests
 
     private static async Task<(object? Result, int State)> ExecuteAsync(string body, string type, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(type);
         var retyped = await ControlFlowLongFuzzTests.RetypeAsync(body, type);
         var source = $"public static class C {{ public static int State; public static {type} Target(int x) {{ {retyped} }} }}";
         var compilation = ControlFlowLongFuzzTests.Compile(source);
@@ -137,8 +137,8 @@ public sealed class ControlFlowRetypeCompileRegressionTests
 
     private static async Task<ImmutableArray<Diagnostic>> CompileForTypeAsync(string body, string type)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(type);
         var retyped = await ControlFlowLongFuzzTests.RetypeAsync(body, type);
         var source = ControlFlowLongFuzzTests.Source(
             ControlFlowLongFuzzTests.RuntimeState,

@@ -32,7 +32,7 @@ internal sealed class ClosedClassIdentityTests
         ArgumentNullException.ThrowIfNull(generics);
 
         Assert.That(
-            await Verify(
+            await VerifyAsync(
                 "using SharpProof.Attributes; "
                     + declarations
                     + " public static class C { public static bool Target"
@@ -64,7 +64,7 @@ internal sealed class ClosedClassIdentityTests
         ArgumentNullException.ThrowIfNull(generics);
 
         Assert.That(
-            await Verify(
+            await VerifyAsync(
                 "using SharpProof.Attributes; "
                     + declarations
                     + " public class Holder"
@@ -88,7 +88,7 @@ internal sealed class ClosedClassIdentityTests
     public async Task CovariantArrayViewsCannotBeProvedDisjoint()
     {
         Assert.That(
-            await Verify(
+            await VerifyAsync(
                 "using SharpProof.Attributes; public static class C { public static bool Target(string[] a, object[] b) { Contract.Requires(a != null && b != null); "
                     + "Contract.Ensures(Contract.Result<bool>()); return !object.ReferenceEquals(a, b); } }"
             ),
@@ -100,7 +100,7 @@ internal sealed class ClosedClassIdentityTests
     public async Task IncompatibleClassesCanBothBeNull()
     {
         Assert.That(
-            await Verify(
+            await VerifyAsync(
                 "using SharpProof.Attributes; public class A { } public class B { } public static class C { public static bool Target(A a, B b) { "
                     + "Contract.Requires(a == null && b == null); Contract.Ensures(Contract.Result<bool>()); return object.ReferenceEquals(a, b); } }"
             ),
@@ -113,7 +113,7 @@ internal sealed class ClosedClassIdentityTests
     public async Task UnrelatedFieldViewsNeedAConcreteEntryWitness(bool requireAlias, WorkerClaimOutcome expected)
     {
         Assert.That(
-            await Verify(
+            await VerifyAsync(
                 "using SharpProof.Attributes; public class A { } public class B { } "
                     + "public class Holder { public A First; public B Second; public int Value; } public static class C { "
                     + "public static int Target(Holder holder) { Contract.Requires(holder != null && holder.First != null && holder.Second != null && holder.Value == 0); "
@@ -134,7 +134,7 @@ internal sealed class ClosedClassIdentityTests
         ArgumentNullException.ThrowIfNull(second);
 
         Assert.That(
-            await Verify(
+            await VerifyAsync(
                 "using SharpProof.Attributes; "
                     + declarations
                     + " public class Other { } public class Holder { public "
@@ -149,7 +149,7 @@ internal sealed class ClosedClassIdentityTests
         );
     }
 
-    private static async Task<WorkerClaimOutcome> Verify(string source)
+    private static async Task<WorkerClaimOutcome> VerifyAsync(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source);

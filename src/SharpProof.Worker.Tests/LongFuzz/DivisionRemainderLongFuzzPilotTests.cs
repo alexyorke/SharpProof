@@ -66,7 +66,7 @@ public sealed class DivisionRemainderLongFuzzPilotTests
             {
                 foreach (var falseClaim in new[] { false, true })
                 {
-                    if (await RunCase(family, x, y, falseClaim, counts))
+                    if (await RunCaseAsync(family, x, y, falseClaim, counts))
                     {
                         cases++;
                     }
@@ -87,7 +87,7 @@ public sealed class DivisionRemainderLongFuzzPilotTests
         Assert.That(cases, Is.GreaterThan(0));
     }
 
-    private static async Task<bool> RunCase(string family, int x, int y, bool falseClaim, Dictionary<string, int> counts)
+    private static async Task<bool> RunCaseAsync(string family, int x, int y, bool falseClaim, Dictionary<string, int> counts)
     {
         var body = Body(family);
         var returnType = ReturnType(family);

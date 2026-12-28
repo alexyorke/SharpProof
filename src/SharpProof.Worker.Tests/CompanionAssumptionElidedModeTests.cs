@@ -45,7 +45,7 @@ public sealed class CompanionAssumptionElidedModeTests
                 nullableContextOptions: NullableContextOptions.Enable
             )
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
 
         Assert.That(compilation.Emit(image).Success, Is.True);

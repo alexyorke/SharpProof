@@ -187,8 +187,8 @@ public sealed partial class PackageLayoutSmokeTests
         bool includeNet472ReferenceAssemblies = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(feed);
-        System.ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(workspace);
         var offlineFrameworkSource =
             includeNetStandardFrameworkPackages || includeNet472ReferenceAssemblies
                 ? workspace.PrepareFrameworkSource(includeNetStandardFrameworkPackages, includeNet472ReferenceAssemblies)
@@ -216,7 +216,7 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static Task<ProcessResult> BuildAnalyzerConsumerAsync(PackageWorkspace workspace, bool runAnalyzers = true)
     {
-        System.ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(workspace);
         var arguments = ImmutableArray.CreateBuilder<string>();
         arguments.AddRange(ImmutableArray.Create<string>("build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo"));
         if (!runAnalyzers)
@@ -235,7 +235,7 @@ public sealed partial class PackageLayoutSmokeTests
         {
             throw new ArgumentNullException(nameof(properties));
         }
-        System.ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(workspace);
         var arguments = ImmutableArray.CreateBuilder<string>();
         arguments.AddRange(
             ImmutableArray.Create<string>("build", workspace.ConsumerProject, "-t:Rebuild", "-c", "Release", "--no-restore", "--nologo")
@@ -246,9 +246,9 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static Task<ProcessResult> RebuildProbeAsync(PackageWorkspace workspace, string globalValue, string metadataValue)
     {
-        System.ArgumentNullException.ThrowIfNull(globalValue);
-        System.ArgumentNullException.ThrowIfNull(metadataValue);
-        System.ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(globalValue);
+        ArgumentNullException.ThrowIfNull(metadataValue);
+        ArgumentNullException.ThrowIfNull(workspace);
         return RebuildCompilerProbeConsumerAsync(
             workspace,
             [
@@ -266,9 +266,9 @@ public sealed partial class PackageLayoutSmokeTests
         {
             throw new ArgumentNullException(nameof(snapshot));
         }
-        System.ArgumentNullException.ThrowIfNull(globalValue);
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(metadataValue);
+        ArgumentNullException.ThrowIfNull(globalValue);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(metadataValue);
         using var document = JsonDocument.Parse(snapshot.AsMemory());
         var root = document.RootElement;
         Assert.That(
@@ -420,14 +420,14 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static string TextChecksum(string value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
         return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
     }
 
     private static int CountDiagnosticLines(string output, string id)
     {
-        System.ArgumentNullException.ThrowIfNull(id);
-        System.ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(output);
         return output
             .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
             .Count(line => line.Contains(": error " + id + ":", StringComparison.Ordinal));

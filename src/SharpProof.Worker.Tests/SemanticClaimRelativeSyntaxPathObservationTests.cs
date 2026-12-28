@@ -71,7 +71,7 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         bool selectSecond
     )
     {
-        System.ArgumentNullException.ThrowIfNull(variant);
+        ArgumentNullException.ThrowIfNull(variant);
         var selected = selectSecond ? secondName : firstName;
         var source =
             language == "CSharp"
@@ -158,9 +158,9 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
 
     private static async Task<FingerprintObservation> ObserveQueryAsync(string language, string variant, string outerName, string innerName)
     {
-        System.ArgumentNullException.ThrowIfNull(innerName);
-        System.ArgumentNullException.ThrowIfNull(outerName);
-        System.ArgumentNullException.ThrowIfNull(variant);
+        ArgumentNullException.ThrowIfNull(innerName);
+        ArgumentNullException.ThrowIfNull(outerName);
+        ArgumentNullException.ThrowIfNull(variant);
         var expression =
             $"(from {outerName} in new[] {{ value }} select "
             + $"from {innerName} in new[] {{ {outerName} }} select {innerName}).Single().Single()";
@@ -243,8 +243,8 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
 
     private static async Task<IInvocationOperation> ActualEnsuresAsync(SyntaxTree tree, SemanticModel model)
     {
-        System.ArgumentNullException.ThrowIfNull(model);
-        System.ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(tree);
         return (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .Where(static node =>
@@ -262,10 +262,10 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         string language
     )
     {
-        System.ArgumentNullException.ThrowIfNull(language);
-        System.ArgumentNullException.ThrowIfNull(owner);
-        System.ArgumentNullException.ThrowIfNull(invocation);
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(language);
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(invocation);
+        ArgumentNullException.ThrowIfNull(compilation);
         // Actual semantic symbols only. VB observations never replace an owner
         // declaration reference with a MethodBlock to force admission.
         var route =
@@ -291,7 +291,7 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
 
     private static ImmutableArray<int>? IndependentPath(SyntaxNode container, SyntaxNode target)
     {
-        System.ArgumentNullException.ThrowIfNull(container);
+        ArgumentNullException.ThrowIfNull(container);
         var pending = ImmutableStack<(SyntaxNode Node, ImmutableArray<int> Path)>.Empty;
         pending = pending.Push((container, ImmutableArray<int>.Empty));
         while (!pending.IsEmpty)
@@ -319,8 +319,8 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
 
     private static bool SameSite(SyntaxNode left, SyntaxNode right)
     {
-        System.ArgumentNullException.ThrowIfNull(right);
-        System.ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(left);
         return left.SyntaxTree == right.SyntaxTree && left.RawKind == right.RawKind && left.Span == right.Span;
     }
 
@@ -335,8 +335,8 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         {
             throw new ArgumentException("Array must be initialized.", nameof(expected));
         }
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(language);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(language);
         var references = TestMetadataReferences.WithSharpProof;
         Compilation compilation =
             language == "CSharp"
@@ -352,10 +352,10 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
                     references,
                     new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
                 );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("RelativeSyntaxBaseline", isCollectible: true);
         ImmutableArray<int> outputs;
         try
@@ -374,7 +374,7 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
 
     private static void WriteObservation(object value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
         TestContext.Out.WriteLine(Marker + JsonSerializer.Serialize(value));
     }
 

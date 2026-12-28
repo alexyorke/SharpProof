@@ -13,7 +13,7 @@ public sealed class NativeIntegerLiteralDecoderTests
     [TestCase("9223372036854775807", 64, 9223372036854775807UL)]
     public void ActualIntegerNumeralsPreserveWidthAndMaskedBits(string text, int width, ulong bits)
     {
-        System.ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(text);
 
         var factory = new IrFactory();
         using var context = new Context();
@@ -56,7 +56,7 @@ public sealed class NativeIntegerLiteralDecoderTests
     [TestCase("-9223372036854775809")]
     public void ActualOutOfRangeIntegerNumeralsAreRejected(string text)
     {
-        System.ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(text);
 
         var factory = new IrFactory();
         using var context = new Context();
@@ -77,8 +77,8 @@ public sealed class NativeIntegerLiteralDecoderTests
 
     private static void AssertLiteral(IrFactory factory, IrIntegerTerm? result, int width, ulong bits)
     {
-        System.ArgumentNullException.ThrowIfNull(result, nameof(result));
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(result, nameof(result));
+        ArgumentNullException.ThrowIfNull(factory);
         Assert.That(result, Is.Not.Null);
         Assert.That(result!.Width, Is.EqualTo(width));
         Assert.That(result.Signed, Is.True);

@@ -30,19 +30,19 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConstrainedComparableConditionalArgumentsKeepTheirManagedReceiverLocation()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose",
             "Contract.Ensures(Contract.Result<int>() == 0); return Compare(17, 23, choose);",
             WorkerClaimOutcome.Proven,
             members: "static int Compare<T>(T value, T replacement, bool choose) where T : System.IComparable<T> => value.CompareTo(choose ? (value = replacement) : (value = default(T))); "
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose",
             "Contract.Ensures(Contract.Result<int>() == 0); return Compare(new int[] { 17 }, 23, choose);",
             WorkerClaimOutcome.Proven,
             members: "static int Compare<T>(T[] data, T replacement, bool choose) where T : System.IComparable<T> => data[0].CompareTo(choose ? (data[0] = replacement) : (data[0] = default(T))); "
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose",
             "Contract.Ensures(Contract.Result<int>() == 0); return new Box<int> { Value = 17 }.Compare(23, choose);",
             WorkerClaimOutcome.Proven,
@@ -53,7 +53,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConstrainedComparableNullSuppressionPreservesVariableClassification()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); return Compare(17, 23);",
             WorkerClaimOutcome.Proven,
@@ -64,7 +64,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task PrimitiveComparableStaticFieldLocationsRetainTheirUnsupportedBoundary()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); value = 17; return value.CompareTo(value = 23);",
             WorkerClaimOutcome.Unknown,
@@ -75,7 +75,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConstrainedIntegerComparableHasNoBoxingAllocationOrCallbackEffects()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int left, int right",
             "return Compare(left, right); static int Compare<T>(T x, T y) where T : System.IComparable<T> => x.CompareTo(y);",
@@ -99,7 +99,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         var expected = element is "sbyte" or "byte" or "short" or "ushort" or "char" ? "(int)left - (int)right" : null;
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             element,
             "return Compare(left, right); static int Compare<T>(T x, T y) where T : System.IComparable<T> => x.CompareTo(y);",
             WorkerClaimOutcome.Proven,
@@ -120,7 +120,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckComparisonContract(
+        await CheckComparisonContractAsync(
             element,
             "return Compare(left, right); static int Compare<T>(T x, T y) where T : System.IComparable<T> => x.CompareTo(y);",
             WorkerClaimOutcome.Refuted,
@@ -131,7 +131,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConstrainedIntegerComparableImportsItsTypedPrecondition()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int left, int right",
             "Contract.Requires(left <= right); Contract.Ensures(Contract.Result<int>() <= 0); return Compare(left, right);",
             WorkerClaimOutcome.Proven,
@@ -142,7 +142,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConstrainedIntegerComparableArgumentMutationReadsTheCurrentValueReceiver()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); return Compare(17, 23);",
             WorkerClaimOutcome.Proven,
@@ -157,7 +157,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(expression);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); return Compare(new int[] { 17, 23 }, new int[] { 23 }, 0, 23);",
             WorkerClaimOutcome.Proven,
@@ -173,7 +173,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(expression);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose",
             "Contract.Ensures(Contract.Result<int>() == -1); return Compare(17, 23, choose);",
             WorkerClaimOutcome.Proven,
@@ -187,7 +187,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(true, -1)]
     public async Task ConstrainedIntegerComparableFieldsAndPropertiesHaveDifferentCopySemantics(bool property, int expected)
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); return new Box<int> { Value = 17 }.Compare(23);",
             WorkerClaimOutcome.Proven,
@@ -203,7 +203,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(expression);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == "
                 + expected
@@ -218,7 +218,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConstrainedIntegerComparableFieldSlotsRemainDistinctAcrossConstructedOwners()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); return new Box<sbyte> { Value = 17 }.Compare(23) + new Box<long> { Value = 17 }.Compare(23);",
             WorkerClaimOutcome.Proven,
@@ -229,7 +229,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConstrainedIntegerComparableDoesNotClaimRefConditionalReceiverSupport()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose",
             "Contract.Ensures(Contract.Result<int>() == 0); return Compare(17, 23, choose);",
             WorkerClaimOutcome.Unknown,
@@ -244,7 +244,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(exception);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 17); var effects = new int[] { 17 }; try { Compare<int>("
                 + data
@@ -259,7 +259,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConstrainedIntegerComparableContainingTypeArgumentsRemainDistinct()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 254); return Box<sbyte>.Compare(sbyte.MaxValue, sbyte.MinValue) + Box<ulong>.Compare(0, ulong.MaxValue);",
             WorkerClaimOutcome.Proven,
@@ -270,7 +270,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConstrainedIntegerComparableDoesNotEraseExplicitInterfaceBoxing()
     {
-        await CheckComparisonContract("int", "return ((System.IComparable<int>)left).CompareTo(right);", WorkerClaimOutcome.Unknown);
+        await CheckComparisonContractAsync("int", "return ((System.IComparable<int>)left).CompareTo(right);", WorkerClaimOutcome.Unknown);
     }
 
     [TestCase("bool", "false", "true")]
@@ -282,7 +282,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == -1); return Compare<" + element + ">(" + left + ", " + right + ");",
             WorkerClaimOutcome.Unknown,
@@ -293,7 +293,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task CustomConstrainedComparableRetainsItsCallbackBehavior()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "Custom value",
             "Contract.Requires(value != null); Contract.Ensures(Contract.Result<int>() == 0); return Compare(value, value);",
             WorkerClaimOutcome.Unknown,
@@ -307,7 +307,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         const string helper = "static int Compare<T>(T x, T y) where T : System.IComparable<T> => x.CompareTo(y);";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); return Compare<"
                 + element
@@ -329,7 +329,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         const string helper = "static int Compare<T>(T x, T y) where T : System.IComparable<T> => x.CompareTo(y);";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() != 0); return Compare<"
                 + element

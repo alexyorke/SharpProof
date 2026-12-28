@@ -43,7 +43,7 @@ internal sealed partial class NativeSpecifiedCallTests
             + element
             + ">(values, index); "
             + (local ? helper : "");
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + "[] values, int index",
             body,
             correct ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted,
@@ -68,7 +68,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(helper);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             parameters,
             "Contract.Ensures(Contract.Result<int>() == 17); " + call + " " + helper,
             WorkerClaimOutcome.Unknown
@@ -82,12 +82,12 @@ internal sealed partial class NativeSpecifiedCallTests
         const string helper = "static T Read<T>(System.Collections.Generic.IList<T> list, int index) => list[index];";
         const string requires = "Contract.Requires(values != null && index >= 0 && index < values.Length); ";
         const string body = "return Read<int>(values as System.Collections.Generic.IList<int>, index); " + helper;
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int index",
             requires + "Contract.Ensures(Contract.Result<int>() " + (correct ? "==" : "!=") + " values[index]); " + body,
             correct ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int[] values, int index",
             requires + body,
@@ -312,7 +312,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + "[] values, int index",
             "Contract.Requires(values != null && index >= 0 && index < values.Length); "
                 + "Contract.Ensures(Contract.Result<"
@@ -330,7 +330,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task NestedClosedGenericReturnDoesNotBorrowArrayElementValues()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Ensures(Contract.Result<int>() == 17); return Outer<int>(values);",
             WorkerClaimOutcome.Refuted,
@@ -347,7 +347,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + "[] values, int index",
             "Contract.Requires(values != null && index >= 0 && index < values.Length); "
                 + "Contract.Ensures(Contract.Result<"

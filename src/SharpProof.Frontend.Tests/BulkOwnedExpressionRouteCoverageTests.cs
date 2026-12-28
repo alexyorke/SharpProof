@@ -50,7 +50,7 @@ public sealed class BulkOwnedExpressionRouteCoverageTests
         {
             throw new System.ArgumentNullException(nameof(inputs));
         }
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var lowering = subject.Lower();
         Assert.That(lowering.IsExact, Is.True);
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);

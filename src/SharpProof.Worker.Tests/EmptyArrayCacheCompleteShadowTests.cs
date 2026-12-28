@@ -10,7 +10,7 @@ public sealed class EmptyArrayCacheCompleteShadowTests
     [TestCase("return Count();")]
     public void CompleteScalarShadowCannotEraseCacheAllocation(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source =
             "using SharpProof.Attributes; public static class Subject { "

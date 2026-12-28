@@ -69,10 +69,10 @@ public sealed class SynchronizedAutoSetterCallerPurityAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source);
         var compilation = TestCompilation.CreateExact("SynchronizedAutoSetterCallerPurity_" + caseName, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "emission.json",
             new
@@ -168,7 +168,7 @@ public sealed class SynchronizedAutoSetterCallerPurityAuditTests
                 Assert.That(returnValues, Is.EqualTo(s_inputValues));
                 Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
             }
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "setter-call-binding.json",
                 new
@@ -195,7 +195,7 @@ public sealed class SynchronizedAutoSetterCallerPurityAuditTests
                     ModuleVersionId = cell.Module.ModuleVersionId.ToString("D"),
                 }
             );
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "runtime-observations.json",
                 new
@@ -289,7 +289,7 @@ public sealed class SynchronizedAutoSetterCallerPurityAuditTests
             Assert.That(selectedTarget.EffectClaims, Has.Length.EqualTo(1));
             Assert.That(selectedTarget.EffectClaims.Single().HasValidConstraint, Is.True);
         }
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "source-call-binding.json",
             new
@@ -353,7 +353,7 @@ public sealed class SynchronizedAutoSetterCallerPurityAuditTests
             project.Request,
             await Program.ExpectedVersionsAsync()
         );
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "native-observations.json",
             new
@@ -450,11 +450,11 @@ public sealed class SynchronizedAutoSetterCallerPurityAuditTests
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 }

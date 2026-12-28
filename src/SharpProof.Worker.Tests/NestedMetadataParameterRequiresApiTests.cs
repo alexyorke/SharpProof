@@ -59,12 +59,12 @@ public sealed class NestedMetadataParameterRequiresApiTests
         Assert.That(innerBody, Is.Not.Null);
         Assert.That(outerBody!.ParameterAttributes, Has.Length.EqualTo(1));
         Assert.That(outerBody.ParameterAttributes.Single().Kind, Is.EqualTo("Positive"));
-        Assert.That(outerBody.ParameterAttributes.Single().ParameterOrdinal, Is.EqualTo(0));
+        Assert.That(outerBody.ParameterAttributes.Single().ParameterOrdinal, Is.Zero);
         Assert.That(innerBody!.ParameterAttributes, Has.Length.EqualTo(innerHasClaim ? 1 : 0));
         if (innerHasClaim)
         {
             Assert.That(innerBody.ParameterAttributes.Single().Kind, Is.EqualTo("Positive"));
-            Assert.That(innerBody.ParameterAttributes.Single().ParameterOrdinal, Is.EqualTo(0));
+            Assert.That(innerBody.ParameterAttributes.Single().ParameterOrdinal, Is.Zero);
         }
 
         Assert.That(outerBody.ImageSha256, Has.Length.EqualTo(64));

@@ -20,7 +20,7 @@ public sealed class AnalyzerCoreRecursiveCallableDomainTests
             + " value) => value; }";
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
 
         var tree = compilation.SyntaxTrees.Single();

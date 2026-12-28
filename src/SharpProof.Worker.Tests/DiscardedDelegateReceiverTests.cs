@@ -16,7 +16,7 @@ public sealed class DiscardedDelegateReceiverTests
     [TestCase("EnforcePure", false)]
     public async Task ErasurePreservesReceiverEvaluation(string claim, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(claim);
 
         var source =
             "using SharpProof.Attributes; public sealed class Receiver { public void Sink() {} } "

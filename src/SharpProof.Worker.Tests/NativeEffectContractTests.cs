@@ -76,7 +76,7 @@ public sealed class NativeEffectContractTests
             Assert.That(type.GetMethod("Target")!.Invoke(receiver, [other, 7]), Is.EqualTo(7));
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(type.GetField("Stored")!.GetValue(receiver), Is.EqualTo(0));
+                Assert.That(type.GetField("Stored")!.GetValue(receiver), Is.Zero);
                 Assert.That(type.GetField("Stored")!.GetValue(other), Is.EqualTo(7));
             }
         }
@@ -121,8 +121,8 @@ public sealed class NativeEffectContractTests
     [TestCase("SharpProofEffect.WritesReceiverState", "C.Shared = value;", typeof(RefutedOutcome))]
     public async Task ReceiverOnlySummaryDistinguishesKnownOwners(string effects, string body, Type? outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(effects);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(effects);
 
         var result = await VerifyAsync(
             "public int Stored; public static int Shared; [EffectContract("
@@ -156,8 +156,8 @@ public sealed class NativeEffectContractTests
     [TestCase("SharpProofEffect.Allocates", "var box = new object(); return 0;", typeof(ProvenOutcome))]
     public async Task SummariesBoundReadsWritesAndAllocations(string effects, string body, Type? outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(effects);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(effects);
 
         var result = await VerifyAsync("[EffectContract(" + effects + ")] public int Target(Cell cell, int value) { " + body + " }");
         if (outcome != null)
@@ -196,7 +196,7 @@ public sealed class NativeEffectContractTests
         bool resourceSynchronization = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(effects);
+        ArgumentNullException.ThrowIfNull(effects);
 
         var result = await VerifyAsync(
             "[EffectContract("
@@ -223,8 +223,8 @@ public sealed class NativeEffectContractTests
     [TestCase("SharpProofEffect.None", "return \"abc\".Length;", true)]
     public async Task SequenceReadsNeedReadEffects(string effects, string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(effects);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(effects);
 
         var result = await VerifyAsync(
             "[EffectContract("
@@ -246,7 +246,7 @@ public sealed class NativeEffectContractTests
 
     private static async Task<PassiveCallableCheckResult> VerifyAsync(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; " + Cell + "public sealed class C { " + method + " }"
         );

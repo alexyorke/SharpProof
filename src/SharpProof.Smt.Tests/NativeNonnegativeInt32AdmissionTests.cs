@@ -30,7 +30,7 @@ public sealed class NativeNonnegativeInt32AdmissionTests
     [TestCase("-1")]
     public void ActualArithmeticIntegerNumeralsAreNotUnsignedBitvectorLengths(string text)
     {
-        System.ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(text);
 
         using var context = new Context();
         using var numeral = context.MkInt(text);

@@ -14,7 +14,7 @@ public sealed class ChildExpressionAdmissionCoverageTests
     [TestCase("int Target() { int value = 1; value += Read(); return value; } static int Read() => 2;", 3)]
     public void UnresolvedChildCallStaysClosedAndSourceInliningMatchesCSharp(string members, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -39,11 +39,11 @@ public sealed class ChildExpressionAdmissionCoverageTests
     [TestCase("bool Target() => \"proof\".Equals(Read()); static string Read() => \"proof\";")]
     public async Task StringEqualityChildCallsRetainTheReceiverAndArgumentAdmission(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
-        Assert.That(subject.Invoke([]), Is.EqualTo(true));
+        Assert.That(subject.Invoke([]), Is.True);
         Assert.That(subject.Lower().IsExact, Is.False);
 
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -71,8 +71,8 @@ public sealed class ChildExpressionAdmissionCoverageTests
     [TestCase("int Target() => Read() ? 7 : 9; static bool Read() => false;", "int Target() => false ? 7 : 9;")]
     public async Task DirectBodyConditionalAdmissionDoesNotHideAnUnsupportedChild(string source, string control)
     {
-        System.ArgumentNullException.ThrowIfNull(control);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var subject = TypedProgramSubject.Create(source);
         using var supported = TypedProgramSubject.Create(control);
@@ -90,7 +90,7 @@ public sealed class ChildExpressionAdmissionCoverageTests
     [TestCase("bool Target() => \"proof\".Equals(\"other\");", false)]
     public void SupportedStringEqualityStillMatchesCompiledCSharp(string members, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -108,7 +108,7 @@ public sealed class ChildExpressionAdmissionCoverageTests
 
     private static async Task<TotalBodyValue> LowerDirectBodyAsync(TypedProgramSubject subject)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var tree = subject.Compilation.SyntaxTrees.Single();
         var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

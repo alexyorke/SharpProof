@@ -58,7 +58,7 @@ internal sealed class Wave8ProtocolEffectWitnessContractMatrixTests
         string boundary
     )
     {
-        System.ArgumentNullException.ThrowIfNull(boundary);
+        ArgumentNullException.ThrowIfNull(boundary);
 
         var request = new WorkerVerifyRequest
         {
@@ -178,7 +178,7 @@ internal sealed class Wave8ProtocolEffectWitnessContractMatrixTests
         WorkerEffectCapabilitySet capabilities
     )
     {
-        System.ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request);
         var location = new WorkerSourceLocation
         {
             Path = "Subject.cs",

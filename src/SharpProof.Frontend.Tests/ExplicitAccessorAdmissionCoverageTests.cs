@@ -90,7 +90,7 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
     [TestCase("get => 17;")]
     public async Task ExplicitGetterUsesItsOwnedBodyInsteadOfAutoAccessorAdmission(string getter)
     {
-        System.ArgumentNullException.ThrowIfNull(getter);
+        ArgumentNullException.ThrowIfNull(getter);
 
         var source = "public sealed class Subject { public static int Value { " + getter + " } }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "explicit-accessor.cs");
@@ -101,7 +101,7 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new System.IO.MemoryStream();
 

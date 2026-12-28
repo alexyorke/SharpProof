@@ -44,7 +44,7 @@ public sealed class FinalCompilationCollectorTests
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
 
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("query-predicate"));
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("query-predicate"));
 
         using (Assert.EnterMultipleScope())
         {
@@ -97,7 +97,7 @@ public sealed class FinalCompilationCollectorTests
         );
         Assert.That(runtimeResult, Is.EqualTo(1));
 
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("cyclic-initialization"));
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("cyclic-initialization"));
         var prepared = artifact.Callables.Single();
 
         Assert.That(prepared.Total, Is.Not.Null);
@@ -192,7 +192,7 @@ public sealed class FinalCompilationCollectorTests
 
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
 
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("receiver-field-array-clear"));
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("receiver-field-array-clear"));
         var total = artifact.Callables.Single().Total;
         if (total != null)
         {
@@ -243,14 +243,14 @@ public sealed class FinalCompilationCollectorTests
             )
             .WithAssemblyName("MetadataEffectLocationDependency");
 
-        Assert.That(dependency.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(dependency);
 
         var image = AnalyzerTestHost.EmitImage(dependency);
         var dependencyPath = Path.Combine(workspace.Path, "dependency.dll");
         await File.WriteAllBytesAsync(dependencyPath, (image).ToArray());
         RuntimeAssemblyTestHost.WithRuntimeAssembly("MetadataEffectLocationControl", image, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             Assert.That(assembly.GetType("Dependency", throwOnError: true)!.GetMethod("Identity")!.Invoke(null, [7]), Is.EqualTo(7));
         });
         var compilation = CreateCompilation(
@@ -267,7 +267,7 @@ public sealed class FinalCompilationCollectorTests
             )
             .AddReferences(MetadataReference.CreateFromFile(dependencyPath));
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
 
         var method = compilation.GetTypeByMetadataName("Dependency")!.GetMembers("Identity").OfType<IMethodSymbol>().Single();
@@ -284,7 +284,7 @@ public sealed class FinalCompilationCollectorTests
             .DeclaringSyntaxReferences.Single()
             .GetSyntaxAsync();
         var callableId = SemanticClaimIdentity.CreateCallableId(method);
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("metadata-effect-location"), captureRawArtifact: true);
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("metadata-effect-location"), captureRawArtifact: true);
         var attributeClaim = artifact.Manifest.Claims.Single(static claim => claim.Evidence == WorkerClaimEvidence.ReturnAttribute);
         var effectClaim = artifact.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Effect);
         var unchangedImage = (await File.ReadAllBytesAsync(dependencyPath)).ToImmutableArray();
@@ -327,14 +327,14 @@ public sealed class FinalCompilationCollectorTests
             )
             .WithAssemblyName("MetadataRejectedCompanionLocationDependency");
 
-        Assert.That(dependency.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(dependency);
 
         var image = AnalyzerTestHost.EmitImage(dependency);
         var dependencyPath = Path.Combine(workspace.Path, "dependency.dll");
         await File.WriteAllBytesAsync(dependencyPath, (image).ToArray());
         RuntimeAssemblyTestHost.WithRuntimeAssembly("MetadataRejectedCompanionLocationControl", image, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             Assert.That(assembly.GetType("Dependency", throwOnError: true)!.GetMethod("Identity")!.Invoke(null, [7]), Is.EqualTo(7));
         });
         var companionSource = matchingSignature
@@ -360,7 +360,7 @@ public sealed class FinalCompilationCollectorTests
                 """;
         var compilation = CreateCompilation(companionSource).AddReferences(MetadataReference.CreateFromFile(dependencyPath));
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
 
         var method = compilation.GetTypeByMetadataName("Dependency")!.GetMembers("Identity").OfType<IMethodSymbol>().Single();
@@ -396,7 +396,7 @@ public sealed class FinalCompilationCollectorTests
                 .Single()
                 .DeclaringSyntaxReferences.Single()
                 .GetSyntaxAsync();
-            var artifact = await EmitArtifact(compilation, path, captureRawArtifact: true);
+            var artifact = await EmitArtifactAsync(compilation, path, captureRawArtifact: true);
             foreach (
                 var claim in artifact.Manifest.Claims.Where(static claim =>
                     claim.Evidence is WorkerClaimEvidence.ReturnAttribute or WorkerClaimEvidence.Attribute
@@ -433,14 +433,14 @@ public sealed class FinalCompilationCollectorTests
             foreach (var location in discovery.Manifest.Claims.Select(static claim => claim.Location).Append(target.Entry.Location))
             {
                 Assert.That(location.Path, Is.Empty);
-                Assert.That(location.Start, Is.EqualTo(0));
-                Assert.That(location.Length, Is.EqualTo(0));
-                Assert.That(location.Line, Is.EqualTo(0));
-                Assert.That(location.Column, Is.EqualTo(0));
+                Assert.That(location.Start, Is.Zero);
+                Assert.That(location.Length, Is.Zero);
+                Assert.That(location.Line, Is.Zero);
+                Assert.That(location.Column, Is.Zero);
             }
             Func<Task> capture = async () =>
             {
-                await EmitArtifact(compilation, path, captureRawArtifact: true);
+                await EmitArtifactAsync(compilation, path, captureRawArtifact: true);
             };
             await Assert.ThatAsync(capture, Throws.TypeOf<System.Text.Json.JsonException>());
         }
@@ -464,14 +464,14 @@ public sealed class FinalCompilationCollectorTests
             )
             .WithAssemblyName("MetadataBodylessEffectLocationDependency");
 
-        Assert.That(dependency.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(dependency);
 
         var image = AnalyzerTestHost.EmitImage(dependency);
         var dependencyPath = Path.Combine(workspace.Path, "dependency.dll");
         await File.WriteAllBytesAsync(dependencyPath, (image).ToArray());
         RuntimeAssemblyTestHost.WithRuntimeAssembly("MetadataBodylessEffectLocationControl", image, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             Assert.That(assembly.GetType("Dependency", throwOnError: true)!.GetMethod("Identity")!.Invoke(null, [7]), Is.EqualTo(7));
         });
         var compilation = CreateCompilation(
@@ -486,7 +486,7 @@ public sealed class FinalCompilationCollectorTests
             )
             .AddReferences(MetadataReference.CreateFromFile(dependencyPath));
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
 
         var method = compilation.GetTypeByMetadataName("Dependency")!.GetMembers("Identity").OfType<IMethodSymbol>().Single();
@@ -513,7 +513,7 @@ public sealed class FinalCompilationCollectorTests
         }
 
         var callableId = SemanticClaimIdentity.CreateCallableId(method);
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("metadata-bodyless-effect-location"), captureRawArtifact: true);
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("metadata-bodyless-effect-location"), captureRawArtifact: true);
         var attributeClaim = artifact.Manifest.Claims.Single(static claim => claim.Evidence == WorkerClaimEvidence.ReturnAttribute);
         var effectClaim = artifact.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Effect);
         var unchangedImage = (await File.ReadAllBytesAsync(dependencyPath)).ToImmutableArray();
@@ -555,14 +555,14 @@ public sealed class FinalCompilationCollectorTests
             )
             .WithAssemblyName("MetadataBodylessEffectOnlyLocationDependency");
 
-        Assert.That(dependency.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(dependency);
 
         var image = AnalyzerTestHost.EmitImage(dependency);
         var dependencyPath = Path.Combine(workspace.Path, "dependency.dll");
         await File.WriteAllBytesAsync(dependencyPath, (image).ToArray());
         RuntimeAssemblyTestHost.WithRuntimeAssembly("MetadataBodylessEffectOnlyLocationControl", image, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             Assert.That(assembly.GetType("Dependency", throwOnError: true)!.GetMethod("Identity")!.Invoke(null, [7]), Is.EqualTo(7));
         });
         var compilation = CreateCompilation(
@@ -577,7 +577,7 @@ public sealed class FinalCompilationCollectorTests
             )
             .AddReferences(MetadataReference.CreateFromFile(dependencyPath));
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
 
         var method = compilation.GetTypeByMetadataName("Dependency")!.GetMembers("Identity").OfType<IMethodSymbol>().Single();
@@ -604,7 +604,7 @@ public sealed class FinalCompilationCollectorTests
         }
 
         var callableId = SemanticClaimIdentity.CreateCallableId(method);
-        var artifact = await EmitArtifact(
+        var artifact = await EmitArtifactAsync(
             compilation,
             workspace.SealPath("metadata-bodyless-effect-only-location"),
             captureRawArtifact: true
@@ -669,7 +669,7 @@ public sealed class FinalCompilationCollectorTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var definition = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var implementation = definition.PartialImplementationPart;
@@ -683,10 +683,10 @@ public sealed class FinalCompilationCollectorTests
         var image = AnalyzerTestHost.EmitImage(compilation);
         RuntimeAssemblyTestHost.WithRuntimeAssembly("PartialReturnOrderControl", image, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!.Invoke(null, [7]), Is.EqualTo(7));
         });
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("partial-return-order"), captureRawArtifact: true);
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("partial-return-order"), captureRawArtifact: true);
         var prepared = artifact.Callables.Single();
 
         using (Assert.EnterMultipleScope())
@@ -759,7 +759,7 @@ public sealed class FinalCompilationCollectorTests
             .DeclaringSyntaxReferences.Single()
             .GetSyntaxAsync();
         var callableId = SemanticClaimIdentity.CreateCallableId(method);
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("metadata-return-attribute"), captureRawArtifact: true);
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("metadata-return-attribute"), captureRawArtifact: true);
         var attributeClaim = artifact.Manifest.Claims.Single(claim => claim.Evidence == WorkerClaimEvidence.ReturnAttribute);
 
         using (Assert.EnterMultipleScope())
@@ -791,7 +791,7 @@ public sealed class FinalCompilationCollectorTests
 
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
 
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("field-like-event-methods"));
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("field-like-event-methods"));
 
         using (Assert.EnterMultipleScope())
         {
@@ -819,7 +819,7 @@ public sealed class FinalCompilationCollectorTests
             """
         );
 
-        var artifact = await EmitArtifact(compilation, path);
+        var artifact = await EmitArtifactAsync(compilation, path);
 
         var subject = compilation.GetTypeByMetadataName("Subject")!;
         var constructors = subject.InstanceConstructors;
@@ -888,7 +888,7 @@ public sealed class FinalCompilationCollectorTests
     [TestCase("Generated.Subject.g.cs", '\uDC00')]
     public async Task MalformedSourceOrGeneratedTextProducesTypedDiagnostic(string filePath, char surrogate)
     {
-        System.ArgumentNullException.ThrowIfNull(filePath);
+        ArgumentNullException.ThrowIfNull(filePath);
 
         using var workspace = new CollectorWorkspace();
         var path = workspace.SealPath("ill-formed-text");
@@ -949,8 +949,8 @@ public sealed class FinalCompilationCollectorTests
         var pair = CreateCompilation(prefix + "\\uD83D\\uDE00" + suffix);
         var replacement = CreateCompilation(prefix + "\\uFFFD" + suffix);
 
-        var pairArtifact = await EmitArtifact(pair, pairPath);
-        var replacementArtifact = await EmitArtifact(replacement, replacementPath);
+        var pairArtifact = await EmitArtifactAsync(pair, pairPath);
+        var replacementArtifact = await EmitArtifactAsync(replacement, replacementPath);
         var pairRoundTrip = CompilerManifestArtifactJson.Deserialize(
             CompilerManifestArtifactJson.Serialize(pairArtifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -982,7 +982,7 @@ public sealed class FinalCompilationCollectorTests
     [TestCase("DC00")]
     public async Task IllFormedCompilerStringTermsBecomeUnsupportedBody(string escape)
     {
-        System.ArgumentNullException.ThrowIfNull(escape);
+        ArgumentNullException.ThrowIfNull(escape);
 
         using var workspace = new CollectorWorkspace();
         var path = workspace.SealPath("ill-formed-string-term-" + escape);
@@ -1019,7 +1019,7 @@ public sealed class FinalCompilationCollectorTests
         var path = workspace.SealPath("primary-constructor");
         var compilation = CreateCompilation("using SharpProof.Attributes;\n[method: DoesNotThrow]\n" + declaration);
 
-        var artifact = await EmitArtifact(compilation, path);
+        var artifact = await EmitArtifactAsync(compilation, path);
 
         Assert.That(artifact.Manifest.Callables, Has.Length.EqualTo(1));
         Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
@@ -1049,7 +1049,7 @@ public sealed class FinalCompilationCollectorTests
             "Generated.PrimaryConstructor.g.cs"
         );
 
-        var artifact = await EmitArtifact(compilation.AddSyntaxTrees(generated), path);
+        var artifact = await EmitArtifactAsync(compilation.AddSyntaxTrees(generated), path);
 
         using (Assert.EnterMultipleScope())
         {
@@ -1235,17 +1235,17 @@ public sealed class FinalCompilationCollectorTests
             }
             """
         );
-        var baseline = await EmitArtifact(compilation, workspace.SealPath("diagnostic-baseline"));
-        var warningLevel = await EmitArtifact(
+        var baseline = await EmitArtifactAsync(compilation, workspace.SealPath("diagnostic-baseline"));
+        var warningLevel = await EmitArtifactAsync(
             compilation.WithOptions(compilation.Options.WithWarningLevel(0)),
             workspace.SealPath("diagnostic-warning-level")
         );
-        var generalError = await EmitArtifact(
+        var generalError = await EmitArtifactAsync(
             compilation.WithOptions(compilation.Options.WithGeneralDiagnosticOption(ReportDiagnostic.Error)),
             workspace.SealPath("diagnostic-general"),
             allowCompilationErrors: true
         );
-        var specificError = await EmitArtifact(
+        var specificError = await EmitArtifactAsync(
             compilation.WithOptions(
                 compilation.Options.WithSpecificDiagnosticOptions(
                     compilation.Options.SpecificDiagnosticOptions.SetItem("CS0168", ReportDiagnostic.Error)
@@ -1254,7 +1254,7 @@ public sealed class FinalCompilationCollectorTests
             workspace.SealPath("diagnostic-specific"),
             allowCompilationErrors: true
         );
-        var providerError = await EmitArtifact(
+        var providerError = await EmitArtifactAsync(
             compilation.WithOptions(
                 compilation.Options.WithSyntaxTreeOptionsProvider(new FixedDiagnosticProvider("CS0168", ReportDiagnostic.Error))
             ),
@@ -1329,7 +1329,7 @@ public sealed class FinalCompilationCollectorTests
             )
             .WithOptions(CreateCompilation().Options.WithGeneralDiagnosticOption(ReportDiagnostic.Error));
 
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("suppressed-warning-as-error"));
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("suppressed-warning-as-error"));
 
         Assert.That(artifact.CompilerDiagnostics, Is.Empty);
         Assert.That(
@@ -1375,7 +1375,7 @@ public sealed class FinalCompilationCollectorTests
             "The fixture must reproduce an unused import promoted to an error by the options."
         );
 
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("unused-import-promoted"), allowCompilationErrors: true);
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("unused-import-promoted"), allowCompilationErrors: true);
 
         Assert.That(artifact.CompilerDiagnostics, Is.Empty);
         Assert.That(
@@ -1391,8 +1391,8 @@ public sealed class FinalCompilationCollectorTests
     [TestCase("class Generated { void M() { Missing(); } }", "Generated.Subject.g.cs")]
     public async Task CompilerDiagnosticLocationsUseOneBasedMappedCoordinates(string source, string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var workspace = new CollectorWorkspace();
         var seed = CreateCompilation();
@@ -1403,7 +1403,7 @@ public sealed class FinalCompilationCollectorTests
             .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && diagnostic.Location.IsInSource)
             .Select(static diagnostic =>
             {
-                System.ArgumentNullException.ThrowIfNull(diagnostic);
+                ArgumentNullException.ThrowIfNull(diagnostic);
                 var mapped = diagnostic.Location.GetMappedLineSpan();
                 return new
                 {
@@ -1420,7 +1420,7 @@ public sealed class FinalCompilationCollectorTests
 
         Assert.That(expected, Is.Not.Empty);
 
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("diagnostic-location"), allowCompilationErrors: true);
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("diagnostic-location"), allowCompilationErrors: true);
         var actual = artifact
             .CompilerDiagnostics.Select(static diagnostic => new
             {
@@ -1458,7 +1458,7 @@ public sealed class FinalCompilationCollectorTests
 
         Assert.That(expected.Location.IsInSource, Is.False);
 
-        var artifact = await EmitArtifact(compilation, workspace.SealPath("missing-main"), allowCompilationErrors: true);
+        var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("missing-main"), allowCompilationErrors: true);
         var diagnostic = artifact.CompilerDiagnostics.Single(static item => item.Code == "compiler.CS5001");
 
         using (Assert.EnterMultipleScope())
@@ -1478,7 +1478,7 @@ public sealed class FinalCompilationCollectorTests
     [TestCase("not-a-number")]
     public async Task InvalidExpressionDepthFailsArtifactEmission(string value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
 
         using var workspace = new CollectorWorkspace();
 
@@ -1496,7 +1496,7 @@ public sealed class FinalCompilationCollectorTests
     [TestCase(" ;dotnet.scalar")]
     public async Task BlankSpecificationPackSegmentFailsArtifactEmission(string value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
 
         using var workspace = new CollectorWorkspace();
         var path = workspace.SealPath("blank-specification-pack");
@@ -1723,7 +1723,7 @@ public sealed class FinalCompilationCollectorTests
 
         Assert.That(subject.GetAssemblyOrModuleSymbol(reference), Is.Not.Null);
 
-        var artifact = await EmitArtifact(subject, workspace.SealPath("linked-modules"));
+        var artifact = await EmitArtifactAsync(subject, workspace.SealPath("linked-modules"));
         var captured = CompilerCompilationCapture
             .CaptureReferences(
                 subject.References,
@@ -1889,7 +1889,7 @@ public sealed class FinalCompilationCollectorTests
     [Platform("Linux")]
     public void LinkedNetmoduleMustBeANonemptySiblingFileName(string moduleName)
     {
-        System.ArgumentNullException.ThrowIfNull(moduleName);
+        ArgumentNullException.ThrowIfNull(moduleName);
 
         using var workspace = new CollectorWorkspace();
         var manifestPath = Path.Combine(workspace.Path, "Linked.dll");
@@ -1903,7 +1903,7 @@ public sealed class FinalCompilationCollectorTests
     [Platform("Linux")]
     public void LinkedNetmoduleAllowsOrdinaryLinuxFileNameCharacters(string moduleName)
     {
-        System.ArgumentNullException.ThrowIfNull(moduleName);
+        ArgumentNullException.ThrowIfNull(moduleName);
 
         using var workspace = new CollectorWorkspace();
         var manifestPath = Path.Combine(workspace.Path, "Linked.dll");
@@ -1985,9 +1985,9 @@ public sealed class FinalCompilationCollectorTests
         bool shouldEmit
     )
     {
-        System.ArgumentNullException.ThrowIfNull(buildProfile);
-        System.ArgumentNullException.ThrowIfNull(features);
-        System.ArgumentNullException.ThrowIfNull(rawProfile);
+        ArgumentNullException.ThrowIfNull(buildProfile);
+        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(rawProfile);
 
         using var workspace = new CollectorWorkspace();
         var path = workspace.SealPath("profile-alias-order");
@@ -2001,7 +2001,7 @@ public sealed class FinalCompilationCollectorTests
 
     private static string Digest(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         return ArtifactDigest.Compute(
             (
                 System.Text.Encoding.UTF8.GetBytes(
@@ -2011,15 +2011,15 @@ public sealed class FinalCompilationCollectorTests
         );
     }
 
-    private static async Task<CompilerManifestArtifact> EmitArtifact(
+    private static async Task<CompilerManifestArtifact> EmitArtifactAsync(
         CSharpCompilation compilation,
         string path,
         bool allowCompilationErrors = false,
         bool captureRawArtifact = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(path);
         var diagnostics = await AnalyzeCollectorAsync(compilation, Options(path), allowCompilationErrors: allowCompilationErrors);
         Assert.That(diagnostics, Is.Empty);
         var rawArtifact = await File.ReadAllTextAsync(path);
@@ -2049,8 +2049,8 @@ public sealed class FinalCompilationCollectorTests
         bool allowCompilationErrors = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(values);
         return AnalyzerTestHost.AnalyzeAsync(
             compilation,
             values,
@@ -2065,14 +2065,14 @@ public sealed class FinalCompilationCollectorTests
         AnalyzerConfigOptionsProvider optionsProvider
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(optionsProvider);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(optionsProvider);
         return AnalyzerTestHost.AnalyzeAsync(compilation, optionsProvider, new FinalCompilationCollectorAnalyzer());
     }
 
     private static CSharpCompilation CreateCompilation(string source = "internal static class Fixture { const int Value = 1; }")
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return AnalyzerTestHost.CreateCompilation(source, []);
     }
 
@@ -2082,8 +2082,8 @@ public sealed class FinalCompilationCollectorTests
         OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary
     )
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source);
         return AnalyzerTestHost.EmitImage(
             compilation.WithAssemblyName(assemblyName).WithOptions(compilation.Options.WithOutputKind(outputKind))
@@ -2092,13 +2092,13 @@ public sealed class FinalCompilationCollectorTests
 
     private static string NormalizePath(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         return Path.GetFullPath(path).Replace('\\', '/');
     }
 
     private static string ReadMvid(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         using var stream = File.OpenRead(path);
         using var reader = new PEReader(stream);
         var metadata = reader.GetMetadataReader();
@@ -2107,7 +2107,7 @@ public sealed class FinalCompilationCollectorTests
 
     private static string ReadSha256(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         using var stream = File.OpenRead(path);
         using var hash = SHA256.Create();
         return SharpProof.Ir.HashEncoding.ToLowerHex(hash.ComputeHash(stream));
@@ -2119,8 +2119,8 @@ public sealed class FinalCompilationCollectorTests
         {
             throw new ArgumentNullException(nameof(image));
         }
-        System.ArgumentNullException.ThrowIfNull(original);
-        System.ArgumentNullException.ThrowIfNull(replacement);
+        ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(replacement);
         var originalBytes = Encoding.ASCII.GetBytes(original).ToImmutableArray();
         var replacementBytes = Encoding.ASCII.GetBytes(replacement).ToImmutableArray();
         Assert.That(replacementBytes, Has.Length.EqualTo(originalBytes.Length));
@@ -2146,11 +2146,11 @@ public sealed class FinalCompilationCollectorTests
         string maximumExpressionDepth = "64"
     )
     {
-        System.ArgumentNullException.ThrowIfNull(assumptionPolicy);
-        System.ArgumentNullException.ThrowIfNull(features);
-        System.ArgumentNullException.ThrowIfNull(maximumExpressionDepth);
-        System.ArgumentNullException.ThrowIfNull(profile);
-        System.ArgumentNullException.ThrowIfNull(verifyPolicy);
+        ArgumentNullException.ThrowIfNull(assumptionPolicy);
+        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(maximumExpressionDepth);
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(verifyPolicy);
         var values = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
         values[TargetFrameworkKey] = "net9.0";
         values[ProjectDirectoryKey] = Environment.CurrentDirectory;
@@ -2223,13 +2223,13 @@ public sealed class FinalCompilationCollectorTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return _tree;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return _tree;
         }
     }
@@ -2244,13 +2244,13 @@ public sealed class FinalCompilationCollectorTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             throw new InvalidOperationException("tree options unavailable");
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             throw new InvalidOperationException("additional options unavailable");
         }
     }
@@ -2261,7 +2261,7 @@ public sealed class FinalCompilationCollectorTests
 
         public override GeneratedKind IsGenerated(SyntaxTree tree, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return GeneratedKind.Unknown;
         }
 
@@ -2272,8 +2272,8 @@ public sealed class FinalCompilationCollectorTests
             out ReportDiagnostic severity
         )
         {
-            System.ArgumentNullException.ThrowIfNull(requestedDiagnosticId);
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(requestedDiagnosticId);
+            ArgumentNullException.ThrowIfNull(tree);
             severity = reportDiagnostic;
             return string.Equals(requestedDiagnosticId, _guarded_diagnosticId, StringComparison.Ordinal);
         }
@@ -2284,7 +2284,7 @@ public sealed class FinalCompilationCollectorTests
             out ReportDiagnostic severity
         )
         {
-            System.ArgumentNullException.ThrowIfNull(requestedDiagnosticId);
+            ArgumentNullException.ThrowIfNull(requestedDiagnosticId);
             severity = ReportDiagnostic.Default;
             return false;
         }
@@ -2308,7 +2308,7 @@ public sealed class FinalCompilationCollectorTests
 
         internal string SealPath(string name)
         {
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(name);
             return System.IO.Path.Combine(Path, name + ".seal");
         }
 

@@ -115,7 +115,7 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
         var storage = typeof(ResourceBoundsAnalysis).GetMethod("Storage", BindingFlags.NonPublic | BindingFlags.Static)!;
 
         var exception = Assert.Throws<TargetInvocationException>(
-            (Action)(() => storage.Invoke(null, [source.Compilation.GetSpecialType(SpecialType.System_String)]))
+            () => storage.Invoke(null, [source.Compilation.GetSpecialType(SpecialType.System_String)])
         );
         Assert.That(exception!.InnerException, Is.TypeOf<InvalidOperationException>());
         Assert.That(exception.InnerException!.Message, Is.EqualTo("Unsupported primitive array storage."));
@@ -327,7 +327,7 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
     {
         ArgumentNullException.ThrowIfNull(methods);
         var compilation = TestCompilation.Create("ResourceSemanticCoverage", "public static class C { " + methods + " }");
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var declaration = (MethodDeclarationSyntax)
             await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);

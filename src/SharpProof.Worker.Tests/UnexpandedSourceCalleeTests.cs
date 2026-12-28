@@ -89,9 +89,9 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("int x", "static int H(int v) { _ return v; }", "int a = H(x); return H(x) == a;")]
     public async Task NothingItMayChangeIsAssumed(string parameters, string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
 
         var claim = await VerifyAsync(Subject(parameters, members, body));
 
@@ -157,7 +157,7 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("readonly int G { get { All[0].X++; _ return 0; } } public bool Target() { E int a = X; var g = G; return X == a; }")]
     public async Task AStructThisIsNotAssumedUnchanged(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var claim = await VerifyAsync(
             "public struct S { public int X; public static S[] All; "
@@ -174,9 +174,9 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("int x", "static int H(int v) { _ return v; }", "var a = H(x); return x == x;")]
     public async Task ABodyThatCallsItStillLowers(string parameters, string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
 
         var claim = await VerifyAsync(Subject(parameters, members, body));
 
@@ -189,8 +189,8 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("return N == 0;", "Unknown")]
     public async Task ABodyItsExpansionsLeaveNoBudgetForRunsThemAsUnknownCalls(string last, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(last);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(last);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var work = string.Concat(Enumerable.Repeat("N++; ", 60));
         var body = string.Concat(Enumerable.Repeat("H(); ", 100)) + "int x = 0; " + string.Concat(Enumerable.Repeat("x++; ", 300)) + last;
@@ -205,8 +205,8 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("return N == 0;", "Unknown")]
     public async Task RecoveringDiscardedWorkKeepsTheUnknownCall(string last, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(last);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(last);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var work = string.Concat(Enumerable.Repeat("n = n + 1; ", 120));
         var calls = string.Concat(Enumerable.Repeat("H(0); ", 100));
@@ -228,9 +228,9 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("", "int x = 0; N = 0; H(ref x, out _); return N == 0;", "Unknown")]
     public async Task AnUnknownReferenceCallForgetsOutputsAndAliases(string parameters, string body, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var claim = await VerifyAsync(
             Subject(parameters, "public static int N; static void H(ref int x, out int y) { x++; y = 2; N++; _ }", body)
@@ -530,7 +530,7 @@ public sealed class UnexpandedSourceCalleeTests
             [("Subject.cs", source)],
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         using var project = await ShadowTestProject.CreateAsync(
             CompilerManifestArtifactProducer.Create(
@@ -580,7 +580,7 @@ public sealed class UnexpandedSourceCalleeTests
             [("Subject.cs", source)],
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         using var project = await ShadowTestProject.CreateAsync(
             CompilerManifestArtifactProducer.Create(
@@ -1068,7 +1068,7 @@ public sealed class UnexpandedSourceCalleeTests
             [("Subject.cs", source)],
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         using var project = await ShadowTestProject.CreateAsync(
             CompilerManifestArtifactProducer.Create(
@@ -1645,8 +1645,8 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("default(S<int>).Read(0)", "Refuted")]
     public async Task ItsPreconditionsAreChecked(string call, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(call);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { "
@@ -1747,7 +1747,7 @@ public sealed class UnexpandedSourceCalleeTests
             [("Subject.cs", source)],
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         using var project = await ShadowTestProject.CreateAsync(
             CompilerManifestArtifactProducer.Create(

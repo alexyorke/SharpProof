@@ -251,16 +251,15 @@ public sealed class NativePayloadCacheTests
 
         // Invalid pins fail immediately.
         Assert.Throws<InvalidDataException>(
-            (Action)(() => NativePayloadCache.OpenVerifiedNativeLibrary("/unused", 0, digest, "missing", "mismatch"))
+            () => NativePayloadCache.OpenVerifiedNativeLibrary("/unused", 0, digest, "missing", "mismatch")
         );
         Assert.Throws<InvalidDataException>(
-            (Action)(() => NativePayloadCache.OpenVerifiedNativeLibrary("/unused", payloadBytes.Length, "not-a-sha", "missing", "mismatch"))
+            () => NativePayloadCache.OpenVerifiedNativeLibrary("/unused", payloadBytes.Length, "not-a-sha", "missing", "mismatch")
         );
 
         // Direct missing file helper.
         var missingDirect = Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     NativePayloadCache.OpenVerifiedFile(
                         Path.Combine(directory.FullName, "absent.so"),
                         payloadBytes.Length,
@@ -268,7 +267,6 @@ public sealed class NativePayloadCacheTests
                         "missing",
                         "mismatch"
                     )
-            )
         );
         Assert.That(missingDirect!.InnerException, Is.TypeOf<FileNotFoundException>());
 
@@ -278,8 +276,7 @@ public sealed class NativePayloadCacheTests
         await WriteBrotliAsync(oversizedPath + ".br", [.. payloadBytes, 1, 2, 3]);
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     NativePayloadCache.OpenVerifiedNativeLibrary(
                         oversizedPath,
                         payloadBytes.Length,
@@ -290,7 +287,6 @@ public sealed class NativePayloadCacheTests
                         () => tempRoot,
                         isWindows: false
                     )
-            )
         );
         Assert.That(Directory.EnumerateFiles(Path.Combine(cacheRoot, digest), "*.tmp"), Is.Empty);
 
@@ -300,8 +296,7 @@ public sealed class NativePayloadCacheTests
         await WriteBrotliAsync(truncatedPath + ".br", payloadBytes[..5]);
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     NativePayloadCache.OpenVerifiedNativeLibrary(
                         truncatedPath,
                         payloadBytes.Length,
@@ -312,7 +307,6 @@ public sealed class NativePayloadCacheTests
                         () => tempRoot,
                         isWindows: false
                     )
-            )
         );
 
         // Wrong digest with exact byte count is rejected.
@@ -323,8 +317,7 @@ public sealed class NativePayloadCacheTests
         await WriteBrotliAsync(wrongDigestPath + ".br", altered);
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     NativePayloadCache.OpenVerifiedNativeLibrary(
                         wrongDigestPath,
                         payloadBytes.Length,
@@ -335,7 +328,6 @@ public sealed class NativePayloadCacheTests
                         () => tempRoot,
                         isWindows: false
                     )
-            )
         );
 
         // Corrupt Brotli framing fails closed.
@@ -344,8 +336,7 @@ public sealed class NativePayloadCacheTests
         await File.WriteAllBytesAsync(corruptPath + ".br", [0xff, 0xff, 0xff, 0xff], TestContext.CurrentContext.CancellationToken);
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     NativePayloadCache.OpenVerifiedNativeLibrary(
                         corruptPath,
                         payloadBytes.Length,
@@ -356,7 +347,6 @@ public sealed class NativePayloadCacheTests
                         () => tempRoot,
                         isWindows: false
                     )
-            )
         );
     }
 
@@ -477,8 +467,7 @@ public sealed class NativePayloadCacheTests
 
             File.SetUnixFileMode(readOnlyTemp, UnixFileMode.UserRead | UnixFileMode.UserExecute);
             Assert.Throws<InvalidDataException>(
-                (Action)(
-                    () =>
+                () =>
                         NativePayloadCache.OpenVerifiedNativeLibrary(
                             nativePath,
                             payloadBytes.Length,
@@ -489,7 +478,6 @@ public sealed class NativePayloadCacheTests
                             () => readOnlyTemp,
                             isWindows: false
                         )
-                )
             );
         }
         finally
@@ -647,7 +635,7 @@ public sealed class NativePayloadCacheTests
             var loaded = context.LoadFromAssemblyName(new AssemblyName("SharpProof.ResolverProbe.Test"));
             Assert.That(loaded.Location, Is.EqualTo(sharedProbe));
             Assert.Throws<FileNotFoundException>(
-                (Action)(() => context.LoadFromAssemblyName(new AssemblyName("SharpProof.NonExistent.Test")))
+                () => context.LoadFromAssemblyName(new AssemblyName("SharpProof.NonExistent.Test"))
             );
         }
         finally

@@ -320,8 +320,8 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             Assert.That(runner.GetMethod("RunInstanceOnly")!.Invoke(null, null), Is.EqualTo(10));
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(tracker.GetField("ClassInit")!.GetValue(null), Is.EqualTo(0));
-                Assert.That(tracker.GetField("StructInit")!.GetValue(null), Is.EqualTo(0));
+                Assert.That(tracker.GetField("ClassInit")!.GetValue(null), Is.Zero);
+                Assert.That(tracker.GetField("StructInit")!.GetValue(null), Is.Zero);
             }
             Assert.That(runner.GetMethod("RunStaticAccess")!.Invoke(null, null), Is.EqualTo(141));
             using (Assert.EnterMultipleScope())
@@ -510,7 +510,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             var runner = assembly.GetType("Runner")!;
             var tracker = assembly.GetType("Tracker")!;
             Assert.That(runner.GetMethod("RunStaticFree")!.Invoke(null, null), Is.EqualTo(2));
-            Assert.That(tracker.GetField("Init")!.GetValue(null), Is.EqualTo(0));
+            Assert.That(tracker.GetField("Init")!.GetValue(null), Is.Zero);
             Assert.That(runner.GetMethod("RunStaticAccess")!.Invoke(null, null), Is.EqualTo(42));
             Assert.That(tracker.GetField("Init")!.GetValue(null), Is.EqualTo(1));
         }

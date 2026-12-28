@@ -160,17 +160,17 @@ public sealed class ExportedCallPreconditionTests
 
     private static CSharpCompilation Compile(string name, string path, string source, params MetadataReference[] references)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(path);
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(references);
         var compilation = CSharpCompilation.Create(
             name,
             [CSharpSyntaxTree.ParseText(source, path: path)],
             TestMetadataReferences.WithSharpProof.AddRange(references),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
@@ -184,8 +184,8 @@ public sealed class ExportedCallPreconditionTests
         string assemblyName = "RemoteLibrary"
     )
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(assemblyName, Path.Combine(directory.FullName, "Library.cs"), source);
         var implementation = Path.Combine(directory.FullName, assemblyName + ".dll");
         var reference = Path.Combine(directory.FullName, assemblyName + ".ref.dll");
@@ -226,8 +226,8 @@ public sealed class ExportedCallPreconditionTests
 
     private static CompilerManifestArtifact Artifact(string source, params Library[] libraries)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(libraries);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(libraries);
         var compilation = Compile("Consumer", "Consumer.cs", source, [.. libraries.Select(static library => library.Reference)]);
         ImmutableArray<AdditionalText> files =
         [
@@ -257,9 +257,9 @@ public sealed class ExportedCallPreconditionTests
         );
     }
 
-    private static async Task<WorkerVerifyResponse> Verify(CompilerManifestArtifact artifact)
+    private static async Task<WorkerVerifyResponse> VerifyAsync(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         using var project = await ShadowTestProject.CreateAsync(artifact);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -274,8 +274,8 @@ public sealed class ExportedCallPreconditionTests
         string caller
     )
     {
-        System.ArgumentNullException.ThrowIfNull(response);
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(caller);
         return
         [
             .. response
@@ -288,7 +288,7 @@ public sealed class ExportedCallPreconditionTests
 
     private static string Consumer(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         return "using SharpProof.Attributes;\npublic static class Consumer {\n    " + members + "\n}\n";
     }
 
@@ -331,7 +331,7 @@ public sealed class ExportedCallPreconditionTests
         using var directory = new TempDirectory("sharpproof-exported-call-");
         var source = Consumer("public static int Caller() { return Remote.Take(0); }");
         var artifact = Artifact(source, await BuildAsync(directory));
-        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        var claims = CallClaims(await VerifyAsync(artifact), "Consumer.Caller");
         var refuted = claims.Where(static row => row.Result.Outcome == WorkerClaimOutcome.Refuted).ToImmutableArray();
 
         Assert.That(refuted, Has.Length.EqualTo(1), () =>
@@ -366,11 +366,11 @@ public sealed class ExportedCallPreconditionTests
     [TestCase("public static int Caller() { return new Counter(3).Value; }")]
     public async Task SatisfiedCallIsProven(string caller)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(caller);
 
         using var directory = new TempDirectory("sharpproof-exported-call-");
         var artifact = Artifact(Consumer(caller), await BuildAsync(directory));
-        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        var claims = CallClaims(await VerifyAsync(artifact), "Consumer.Caller");
 
         using (Assert.EnterMultipleScope())
         {
@@ -399,7 +399,7 @@ public sealed class ExportedCallPreconditionTests
         );
         var source = Consumer("public static int Caller(Scale scale) => scale * 0;");
         var artifact = Artifact(source, library);
-        var (claim, result) = CallClaims(await Verify(artifact), "Consumer.Caller").Single();
+        var (claim, result) = CallClaims(await VerifyAsync(artifact), "Consumer.Caller").Single();
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         Assert.That(claim.CallPrecondition!.ExportedBy, Is.EqualTo("RemoteLibrary"));
@@ -464,7 +464,7 @@ public sealed class ExportedCallPreconditionTests
     {
         using var directory = new TempDirectory("sharpproof-exported-call-");
         var artifact = Artifact(Consumer("public static int Caller() { return Remote.Pick(0, 12); }"), await BuildAsync(directory));
-        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        var claims = CallClaims(await VerifyAsync(artifact), "Consumer.Caller");
 
         Assert.That(
             claims.Select(static row =>
@@ -489,7 +489,7 @@ public sealed class ExportedCallPreconditionTests
     public async Task CalleeRequiresIsNotAssumedAfterTheCall()
     {
         using var directory = new TempDirectory("sharpproof-exported-call-");
-        var response = await Verify(
+        var response = await VerifyAsync(
             Artifact(
                 Consumer(
                     """
@@ -522,7 +522,7 @@ public sealed class ExportedCallPreconditionTests
     public async Task InlinedHelperAnswersForItsOwnCall()
     {
         using var directory = new TempDirectory("sharpproof-exported-call-");
-        var response = await Verify(
+        var response = await VerifyAsync(
             Artifact(
                 Consumer(
                     """
@@ -631,7 +631,7 @@ public sealed class ExportedCallPreconditionTests
     [TestCase("schema", 0)]
     public async Task ForgedStampIsRejected(string field, int uncheckedSites)
     {
-        System.ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(field);
 
         using var directory = new TempDirectory("sharpproof-exported-call-");
         var library = await BuildAsync(directory, stamp: json =>
@@ -677,7 +677,7 @@ public sealed class ExportedCallPreconditionTests
     [TestCase("snapshot")]
     public async Task ArtifactRejectsAForgedExportedRow(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         using var directory = new TempDirectory("sharpproof-exported-call-");
         var artifact = Artifact(Consumer("public static int Caller() { return Remote.Take(0); }"), await BuildAsync(directory));
@@ -751,7 +751,7 @@ public sealed class ExportedCallPreconditionTests
     [TestCase("Rich.Word(\"ok\")", true)]
     public async Task AnExportedClauseOfEveryTermShapeIsCheckedAtTheCall(string call, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(call);
 
         var outcome = proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted;
         using var directory = new TempDirectory("sharpproof-exported-call-");
@@ -761,7 +761,7 @@ public sealed class ExportedCallPreconditionTests
                 + "; }\n}\n",
             await BuildAsync(directory, RichSource)
         );
-        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        var claims = CallClaims(await VerifyAsync(artifact), "Consumer.Caller");
 
         using (Assert.EnterMultipleScope())
         {
@@ -783,7 +783,7 @@ public sealed class ExportedCallPreconditionTests
     )]
     public async Task AnExportedClauseOverASequenceReadsItsLengthAndElements(string caller, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(caller);
 
         var outcome = proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted;
         using var directory = new TempDirectory("sharpproof-exported-call-");
@@ -791,7 +791,7 @@ public sealed class ExportedCallPreconditionTests
             "using SharpProof.Attributes;\nusing Outer.Inner;\npublic static class Consumer {\n    " + caller + "\n}\n",
             await BuildAsync(directory, RichSource)
         );
-        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        var claims = CallClaims(await VerifyAsync(artifact), "Consumer.Caller");
 
         using (Assert.EnterMultipleScope())
         {
@@ -813,11 +813,11 @@ public sealed class ExportedCallPreconditionTests
     [TestCase("public static int Caller() { System.Func<int, int> make = Bag.Make; return make(0); }", 0, 1)]
     public async Task ACallFoundThroughItsNameHasItsPreconditionChecked(string caller, int clauses, int notChecked)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(caller);
 
         using var directory = new TempDirectory("sharpproof-exported-call-");
         var artifact = Artifact(Consumer(caller), await BuildAsync(directory, CallShapesSource));
-        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        var claims = CallClaims(await VerifyAsync(artifact), "Consumer.Caller");
 
         using (Assert.EnterMultipleScope())
         {
@@ -836,7 +836,7 @@ public sealed class ExportedCallPreconditionTests
             Consumer("public static int Caller() { return new global::Counter(-1).Value; }"),
             await BuildAsync(directory)
         );
-        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        var claims = CallClaims(await VerifyAsync(artifact), "Consumer.Caller");
 
         Assert.That(claims.Select(static row => row.Result.Outcome), Is.EquivalentTo(new[] { WorkerClaimOutcome.Refuted }));
     }
@@ -866,7 +866,7 @@ public sealed class ExportedCallPreconditionTests
             await BuildAsync(first),
             await BuildAsync(second, OtherSource, assemblyName: "OtherLibrary")
         );
-        var response = await Verify(artifact);
+        var response = await VerifyAsync(artifact);
 
         using (Assert.EnterMultipleScope())
         {
@@ -888,7 +888,7 @@ public sealed class ExportedCallPreconditionTests
     [TestCase("graph")]
     public async Task AnExportWhoseClauseCannotBeReadBackIsUncheckedAndCounted(string damage)
     {
-        System.ArgumentNullException.ThrowIfNull(damage);
+        ArgumentNullException.ThrowIfNull(damage);
 
         using var directory = new TempDirectory("sharpproof-exported-call-");
         var library = await BuildAsync(directory, stamp: json =>
@@ -960,7 +960,7 @@ public sealed class ExportedCallPreconditionTests
     [TestCase("Plain(System.Int32)", true)]
     public async Task AClauseThatCannotBeExportedLeavesTheCallableIncomplete(string callable, bool complete)
     {
-        System.ArgumentNullException.ThrowIfNull(callable);
+        ArgumentNullException.ThrowIfNull(callable);
 
         using var directory = new TempDirectory("sharpproof-exported-call-");
         var export = CompilerContractsExportJson.TryDeserializeStamped((await BuildAsync(directory, ShapesSource)).Export)!.Export;

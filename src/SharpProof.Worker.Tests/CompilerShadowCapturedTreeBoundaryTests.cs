@@ -24,11 +24,11 @@ public sealed class CompilerShadowCapturedTreeBoundaryTests
                 ),
             ]
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("ShadowCapturedTreeBoundary", isCollectible: true);
         try
@@ -77,10 +77,9 @@ public sealed class CompilerShadowCapturedTreeBoundaryTests
         Assert.That(rejected.Callers, Is.Empty);
         Assert.That(rejected.Gaps, Has.Length.EqualTo(1));
         Assert.That(rejected.Gaps.Single().Reason, Is.EqualTo("SourceSnapshotMismatch"));
-        Assert.That(rejected.Gaps.Single().TreeOrdinal, Is.EqualTo(0));
+        Assert.That(rejected.Gaps.Single().TreeOrdinal, Is.Zero);
         Assert.Throws<OperationCanceledException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerTotalCallableLowerer.PrepareShadowCallers(
                         compilation,
                         WorkerFeatureSet.All,
@@ -89,7 +88,6 @@ public sealed class CompilerShadowCapturedTreeBoundaryTests
                         authority,
                         new CancellationToken(true)
                     )
-            )
         );
     }
 }

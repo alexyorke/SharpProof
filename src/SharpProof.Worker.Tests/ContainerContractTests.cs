@@ -18,7 +18,7 @@ public sealed class ContainerContractTests
     public void NonCanonicalPlatformsAreRejectedBeforeContractValidation(bool isLinux, Architecture architecture)
     {
         var exception = Assert.Throws<PlatformNotSupportedException>(
-            (Action)(() => ContainerContract.RequireCanonicalPlatform(isLinux, architecture))
+            () => ContainerContract.RequireCanonicalPlatform(isLinux, architecture)
         );
         Assert.That(exception!.Message, Does.Contain("Linux amd64"));
     }
@@ -26,9 +26,9 @@ public sealed class ContainerContractTests
     [Test]
     public void CanonicalPlatformPassesBothNativeGuards()
     {
-        Assert.DoesNotThrow((Action)(() => ContainerContract.RequireCanonicalPlatform(true, Architecture.X64)));
-        Assert.DoesNotThrow((Action)(() => ContainerContract.RequireLinuxZ3Loader(true)));
-        Assert.Throws<PlatformNotSupportedException>((Action)(() => ContainerContract.RequireLinuxZ3Loader(false)));
+        Assert.DoesNotThrow(() => ContainerContract.RequireCanonicalPlatform(true, Architecture.X64));
+        Assert.DoesNotThrow(() => ContainerContract.RequireLinuxZ3Loader(true));
+        Assert.Throws<PlatformNotSupportedException>(() => ContainerContract.RequireLinuxZ3Loader(false));
     }
 
     [TestCase(Architecture.X64, "win-x64", "windows")]
@@ -57,7 +57,7 @@ public sealed class ContainerContractTests
             Assert.That(contract.Z3LibrarySha256, Does.Match("^[0-9a-f]{64}$"));
             Assert.That(contract.Z3LibrarySha256, Is.EqualTo(pin.GetProperty("librarySha256").GetString()));
         }
-        Assert.Throws<PlatformNotSupportedException>((Action)(() => ContainerContract.ValidateWindowsRequired(Architecture.Arm)));
+        Assert.Throws<PlatformNotSupportedException>(() => ContainerContract.ValidateWindowsRequired(Architecture.Arm));
     }
 
     [Test]
@@ -96,7 +96,7 @@ public sealed class ContainerContractTests
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(new string(' ', 16 * 1024) + "{}"));
 
-        var exception = Assert.Throws<TargetInvocationException>((Action)(() => _ = parseOpenedStream!.Invoke(null, [stream])));
+        var exception = Assert.Throws<TargetInvocationException>(() => _ = parseOpenedStream!.Invoke(null, [stream]));
 
         using (Assert.EnterMultipleScope())
         {
@@ -115,7 +115,7 @@ public sealed class ContainerContractTests
         using var invalid = JsonDocument.Parse("{\"librarySha256\":\"" + new string('g', 64) + "\"}");
 
         var exception = Assert.Throws<TargetInvocationException>(
-            (Action)(() => requireDigest!.Invoke(null, [invalid.RootElement, "librarySha256"]))
+            () => requireDigest!.Invoke(null, [invalid.RootElement, "librarySha256"])
         );
         Assert.That(exception!.InnerException, Is.TypeOf<InvalidDataException>());
 
@@ -152,76 +152,76 @@ public sealed class ContainerContractTests
         {
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER", "0");
             Assert.That(ContainerContract.ValidateRequired().Platform, Is.EqualTo("linux-x64"));
-            Assert.Throws<PlatformNotSupportedException>((Action)(() => ContainerContract.ValidateCanonicalContainerRequired()));
+            Assert.Throws<PlatformNotSupportedException>(() => ContainerContract.ValidateCanonicalContainerRequired());
 
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER", "1");
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT", Path.Combine(root, "missing.json"));
-            Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.ValidateRequired()));
+            Assert.Throws<InvalidDataException>(() => ContainerContract.ValidateRequired());
 
             var candidate = Path.Combine(root, "contract.json");
             await File.WriteAllTextAsync(candidate, string.Empty, TestContext.CurrentContext.CancellationToken);
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT", candidate);
-            Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.ValidateRequired()));
+            Assert.Throws<InvalidDataException>(() => ContainerContract.ValidateRequired());
 
             var mutations = ImmutableArray.Create<Action<JsonObject>>(
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["schemaVersion"] = "1";
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["schemaVersion"] = 1;
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["schemaVersion"] = JsonNode.Parse("2147483648");
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["schemaVersion"] = 2;
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["powershellArchiveSha256"] = new string('0', 64);
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["z3LibraryBytes"] = "invalid";
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["z3LibraryBytes"] = JsonNode.Parse("9223372036854775808");
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["z3LibraryBytes"] = contract["z3LibraryBytes"]!.GetValue<long>() + 1;
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["z3LibrarySha256"] = new string('0', 64);
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["platform"] = " ";
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract["platform"] = "linux/arm64";
                 },
                 contract =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(contract);
+                    ArgumentNullException.ThrowIfNull(contract);
                     contract.Remove("dotnetTestRuntimeVersion");
                 }
             );
@@ -230,7 +230,7 @@ public sealed class ContainerContractTests
                 var contract = JsonNode.Parse(canonicalJson)!.AsObject();
                 mutate(contract);
                 await File.WriteAllTextAsync(candidate, contract.ToJsonString(), TestContext.CurrentContext.CancellationToken);
-                Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.ValidateRequired()));
+                Assert.Throws<InvalidDataException>(() => ContainerContract.ValidateRequired());
             }
 
             await File.WriteAllTextAsync(
@@ -238,7 +238,7 @@ public sealed class ContainerContractTests
                 canonicalJson.TrimEnd('}', '\n', '\r') + ",\"unexpected\":true}",
                 TestContext.CurrentContext.CancellationToken
             );
-            Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.ValidateRequired()));
+            Assert.Throws<InvalidDataException>(() => ContainerContract.ValidateRequired());
 
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT", null);
             Assert.That(ContainerContract.ValidateRequired(), Is.Not.Null);
@@ -264,16 +264,16 @@ public sealed class ContainerContractTests
             Assert.That(File.Exists(canonicalLibrary), Is.True);
 
             Environment.SetEnvironmentVariable("SHARPPROOF_NATIVE_ROOT", root);
-            Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.ResolveZ3LibraryRequired()));
+            Assert.Throws<InvalidDataException>(() => ContainerContract.ResolveZ3LibraryRequired());
 
             var contract = ContainerContract.ValidateRequired();
             Assert.That(contract.ContractVersion, Is.Positive);
             var library = Path.Combine(root, "z3", contract.Z3Version, "linux-x64", "libz3.so");
             Directory.CreateDirectory(Path.GetDirectoryName(library)!);
-            var missingFile = Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.ResolveZ3LibraryRequired()));
+            var missingFile = Assert.Throws<InvalidDataException>(() => ContainerContract.ResolveZ3LibraryRequired());
             Assert.That(missingFile!.InnerException, Is.TypeOf<FileNotFoundException>());
             await File.WriteAllTextAsync(library, string.Empty, TestContext.CurrentContext.CancellationToken);
-            Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.ResolveZ3LibraryRequired()));
+            Assert.Throws<InvalidDataException>(() => ContainerContract.ResolveZ3LibraryRequired());
 
             File.Copy(canonicalLibrary, library, overwrite: true);
             using (var stream = new FileStream(library, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
@@ -283,7 +283,7 @@ public sealed class ContainerContractTests
                 stream.WriteByte((byte)(original ^ 0xff));
             }
             Assert.That(new FileInfo(library).Length, Is.EqualTo(contract.Z3LibraryBytes));
-            Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.ResolveZ3LibraryRequired()));
+            Assert.Throws<InvalidDataException>(() => ContainerContract.ResolveZ3LibraryRequired());
         }
         finally
         {
@@ -293,7 +293,7 @@ public sealed class ContainerContractTests
 
     private static async Task AssertInvalidContractPayloadAsync(string payload)
     {
-        System.ArgumentNullException.ThrowIfNull(payload);
+        ArgumentNullException.ThrowIfNull(payload);
         var originalContainer = Environment.GetEnvironmentVariable("SHARPPROOF_CONTAINER");
         var originalContract = Environment.GetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT");
         using var temporaryDirectory = new TempDirectory("SharpProof.ContainerContract.");
@@ -306,7 +306,7 @@ public sealed class ContainerContractTests
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER", "1");
             Environment.SetEnvironmentVariable("SHARPPROOF_CONTAINER_CONTRACT", candidate);
 
-            var exception = Assert.Throws<InvalidDataException>((Action)(() => ContainerContract.ValidateRequired()));
+            var exception = Assert.Throws<InvalidDataException>(() => ContainerContract.ValidateRequired());
             Assert.That(exception!.Message, Does.StartWith("The SharpProof container contract"));
         }
         finally

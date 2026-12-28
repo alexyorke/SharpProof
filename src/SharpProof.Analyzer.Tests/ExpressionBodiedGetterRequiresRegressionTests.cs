@@ -22,7 +22,7 @@ public sealed class ExpressionBodiedGetterRequiresRegressionTests
     [TestCase("return Need(Arrow + input);", null)]
     public async Task ReportsViolationsThroughExpressionBodiedGetters(string body, string? message)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "

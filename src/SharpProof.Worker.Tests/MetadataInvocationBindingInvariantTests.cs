@@ -24,7 +24,7 @@ public sealed class MetadataInvocationBindingInvariantTests
     [TestCase("Library.Target(value)", ArgumentKind.DefaultValue)]
     public async Task EmittedMetadataCallsPreserveMatchedBodiesAndParameterOrdinals(string call, ArgumentKind secondKind)
     {
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(call);
 
         using var subject = await CreateSubjectAsync(call);
         var invocation = await InvocationAsync(subject.Compilation);
@@ -142,7 +142,7 @@ public sealed class MetadataInvocationBindingInvariantTests
 
     private static Task<MetadataTestSubject> CreateSubjectAsync(string call)
     {
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(call);
         return MetadataTestSubject.CreateAsync(
             "public static class Library { public static int Target(int left, int right = 7) => left - right; }",
             "using SharpProof.Attributes; public static class Subject { public static int Target(int value) { Contract.Ensures(true); return "
@@ -153,7 +153,7 @@ public sealed class MetadataInvocationBindingInvariantTests
 
     private static async Task<IInvocationOperation> InvocationAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

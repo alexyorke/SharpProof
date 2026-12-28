@@ -109,7 +109,7 @@ public sealed class DocumentedValidationGuardFormTests
                 "public static class Fixture {\n    private static readonly int Limit = 1;\n    private static int Field = 1;\n    private static int Prop { get; set; }\n    private static int Other() => 1;\n    private static System.Exception Make() => new System.ArgumentException();\n    private static bool Check(int v) => v > 0;",
                 StringComparison.Ordinal
             );
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
         if (admitted is null)
         {
             AnalyzerTestHost.AssertIds(diagnostics, []);
@@ -131,7 +131,7 @@ public sealed class DocumentedValidationGuardFormTests
             .Replace("int value", "uint value", StringComparison.Ordinal)
             .Replace("return value;", "return 0;", StringComparison.Ordinal)
             .Replace("GUARD", guard, StringComparison.Ordinal);
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
         if (admitted is null)
         {
             AnalyzerTestHost.AssertIds(diagnostics, []);
@@ -152,7 +152,7 @@ public sealed class DocumentedValidationGuardFormTests
             NameBody.Replace("GUARD", "System.ArgumentNullException.ThrowIfNull(name);", StringComparison.Ordinal)
             + " namespace System { public static class ArgumentNullException { public static void ThrowIfNull(string value) { } } }";
 
-        AnalyzerTestHost.AssertIds(await Analyze(source), []);
+        AnalyzerTestHost.AssertIds(await AnalyzeAsync(source), []);
     }
 
     [TestCase("if (name is null) throw new System.ArgumentNullException(nameof(name));")]
@@ -163,7 +163,7 @@ public sealed class DocumentedValidationGuardFormTests
     [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(name);")]
     public async Task NullRejectionAdmitsNonNullValues(string guard)
     {
-        var diagnostics = await Analyze(NameBody.Replace("GUARD", guard, StringComparison.Ordinal));
+        var diagnostics = await AnalyzeAsync(NameBody.Replace("GUARD", guard, StringComparison.Ordinal));
 
         AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
         AnalyzerTestHost.AssertMessageContains(
@@ -178,7 +178,7 @@ public sealed class DocumentedValidationGuardFormTests
     [TestCase("if (name is null || name.Length == 0) throw new System.ArgumentException(nameof(name));")]
     public async Task NullRejectionsThatAdmitNothingReadablyAreSilent(string guard)
     {
-        var diagnostics = await Analyze(NameBody.Replace("GUARD", guard, StringComparison.Ordinal));
+        var diagnostics = await AnalyzeAsync(NameBody.Replace("GUARD", guard, StringComparison.Ordinal));
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -208,7 +208,7 @@ public sealed class DocumentedValidationGuardFormTests
                 }
             }
             """.Replace("GUARD", guard, StringComparison.Ordinal);
-        var diagnostics = await Analyze(source);
+        var diagnostics = await AnalyzeAsync(source);
         if (!admitsNonNull)
         {
             AnalyzerTestHost.AssertIds(diagnostics, []);
@@ -225,7 +225,7 @@ public sealed class DocumentedValidationGuardFormTests
     [Test]
     public async Task AnOverloadedEqualityOperatorDoesNotEstablishNonNull()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             public sealed class Value {
                 public static bool operator ==(Value a, Value b) => false;
@@ -247,7 +247,7 @@ public sealed class DocumentedValidationGuardFormTests
     [Test]
     public async Task AnUnrelatedInRangeAttributeCannotSupplyBounds()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             namespace SharpProof.Attributes {
                 public sealed class InRangeAttribute : System.Attribute {
@@ -267,7 +267,7 @@ public sealed class DocumentedValidationGuardFormTests
     [Test]
     public async Task EachParameterOfADisjunctionIsReadSeparately()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             public static class Fixture {
                 /// <summary>Gets a value.</summary>
@@ -282,7 +282,7 @@ public sealed class DocumentedValidationGuardFormTests
         AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule, UndocumentedRule]);
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(string source)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(source, [UndocumentedRule], "strict");
     }

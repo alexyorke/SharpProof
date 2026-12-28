@@ -33,7 +33,7 @@ public sealed class NativeOpaqueCapabilityModuleTests
     [TestCase("io-randomness", true, false)]
     public async Task LegalMayFacetsPreserveBoundsAndConcreteLockReplay(string facet, bool locked, bool synchronizationAllowed)
     {
-        System.ArgumentNullException.ThrowIfNull(facet);
+        ArgumentNullException.ThrowIfNull(facet);
 
         var (effects, capabilities) = Facets(facet);
         var (candidate, callSite, lockSite) = CreateModule(effects, locked);
@@ -74,7 +74,7 @@ public sealed class NativeOpaqueCapabilityModuleTests
     [TestCase("io-randomness")]
     public async Task MayCallFacetsCannotManufactureAConcreteRefutation(string facet)
     {
-        System.ArgumentNullException.ThrowIfNull(facet);
+        ArgumentNullException.ThrowIfNull(facet);
 
         var (effects, _) = Facets(facet);
         var (candidate, _, _) = CreateModule(effects, locked: false);
@@ -187,7 +187,7 @@ public sealed class NativeOpaqueCapabilityModuleTests
         string expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(expected);
 
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);

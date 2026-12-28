@@ -39,7 +39,7 @@ public sealed class GenericDelegateParameterCallTests
     [TestCase("[EnforcePure] public static int M(Func<long, bool> f) { return H.Probe(f, 2L); }")]
     public async Task InlinedCalleesAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -50,7 +50,7 @@ public sealed class GenericDelegateParameterCallTests
     [TestCase("public static int M(Func<int, bool> f) { Contract.Ensures(Contract.Result<int>() == 1); return H.Probe(f, 0); }")]
     public async Task InlinedCalleesAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -65,7 +65,7 @@ public sealed class GenericDelegateParameterCallTests
     )]
     public async Task DelegateValueEqualityStaysUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -80,7 +80,7 @@ public sealed class GenericDelegateParameterCallTests
     )]
     public async Task DelegateInvocationsStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -89,7 +89,7 @@ public sealed class GenericDelegateParameterCallTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + Helpers + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

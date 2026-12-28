@@ -86,7 +86,7 @@ internal sealed class WorkerVcHeapTests
     [TestCase("WrongValue", WorkerClaimOutcome.Refuted)]
     public void StoresAreModeled(string method, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         var claim = Claim(method);
 
@@ -103,7 +103,7 @@ internal sealed class WorkerVcHeapTests
 
     private static WorkerClaimResult Claim(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
             callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)

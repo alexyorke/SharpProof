@@ -36,7 +36,7 @@ internal sealed class AggregateExceptionConstructorWorkflowTests
     )]
     public async Task WorkerPublishesOnlySupportedConstructorExceptionEvidence(string declaration, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { " + declaration + " }"

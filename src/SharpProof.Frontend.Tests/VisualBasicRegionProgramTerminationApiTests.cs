@@ -35,12 +35,12 @@ public sealed class VisualBasicRegionProgramTerminationApiTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var model = compilation.GetSemanticModel(tree);
         var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -132,7 +132,7 @@ public sealed class VisualBasicRegionProgramTerminationApiTests
 
     private static IEnumerable<ControlFlowRegion> EnumerateRegions(ControlFlowRegion root)
     {
-        System.ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(root);
         yield return root;
         foreach (var child in root.NestedRegions)
         {

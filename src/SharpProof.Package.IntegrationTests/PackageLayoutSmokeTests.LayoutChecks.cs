@@ -21,7 +21,7 @@ public sealed partial class PackageLayoutSmokeTests
 {
     private static async Task VerifyPackageGraphAsync(PackagedProductFeed feed)
     {
-        System.ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(feed);
         var expectedDependencyBuilder = ImmutableDictionary.CreateBuilder<string, ImmutableArray<(string Id, string Version)>>(
             StringComparer.Ordinal
         );
@@ -92,7 +92,7 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static async Task VerifyPackageLayoutsAsync(PackagedProductFeed feed)
     {
-        System.ArgumentNullException.ThrowIfNull(feed);
+        ArgumentNullException.ThrowIfNull(feed);
         var attributes = feed.GetPackage(PackagedProductFeed.AttributesPackageId);
         await AssertArchiveLayoutAsync(
             attributes.Path,
@@ -166,7 +166,7 @@ public sealed partial class PackageLayoutSmokeTests
         var allEntries = ImmutableArray.CreateBuilder<(string Id, string FullName)>();
         foreach (var package in feed.Packages)
         {
-            System.ArgumentNullException.ThrowIfNull(package);
+            ArgumentNullException.ThrowIfNull(package);
             await using var archive = await ZipFile.OpenReadAsync(package.Path, TestContext.CurrentContext.CancellationToken);
             allEntries.AddRange(archive.Entries.Select(entry => (package.Id, entry.FullName)));
         }
@@ -192,7 +192,7 @@ public sealed partial class PackageLayoutSmokeTests
         {
             throw new ArgumentException("Array must be initialized.", nameof(expectedEntries));
         }
-        System.ArgumentNullException.ThrowIfNull(packagePath);
+        ArgumentNullException.ThrowIfNull(packagePath);
         await using var archive = await ZipFile.OpenReadAsync(packagePath, TestContext.CurrentContext.CancellationToken);
         var entries = archive.Entries.Select(static entry => NormalizeGeneratedPackageEntry(entry.FullName)).ToImmutableArray();
         Assert.That(entries, Is.EquivalentTo(expectedEntries), Path.GetFileName(packagePath));
@@ -200,10 +200,10 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static async Task VerifySymbolPackagePairAsync(string packagePath, string symbolPackagePath, string nuspecName, string commit)
     {
-        System.ArgumentNullException.ThrowIfNull(commit);
-        System.ArgumentNullException.ThrowIfNull(nuspecName);
-        System.ArgumentNullException.ThrowIfNull(packagePath);
-        System.ArgumentNullException.ThrowIfNull(symbolPackagePath);
+        ArgumentNullException.ThrowIfNull(commit);
+        ArgumentNullException.ThrowIfNull(nuspecName);
+        ArgumentNullException.ThrowIfNull(packagePath);
+        ArgumentNullException.ThrowIfNull(symbolPackagePath);
         await using var package = await ZipFile.OpenReadAsync(packagePath, TestContext.CurrentContext.CancellationToken);
         var packageEntries = package.Entries.Select(static entry => entry.FullName).ToImmutableArray();
         Assert.That(packageEntries, Has.None.EndsWith(".pdb"), Path.GetFileName(packagePath));
@@ -238,8 +238,8 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static async Task VerifyPortablePdbSourceLinkAsync(ZipArchiveEntry entry, string commit)
     {
-        System.ArgumentNullException.ThrowIfNull(commit);
-        System.ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(commit);
+        ArgumentNullException.ThrowIfNull(entry);
         using var image = new MemoryStream();
         await using (var stream = await entry.OpenAsync(TestContext.CurrentContext.CancellationToken))
         {
@@ -299,8 +299,8 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static async Task VerifyRepositoryMetadataAsync(string packagePath, string commit)
     {
-        System.ArgumentNullException.ThrowIfNull(commit);
-        System.ArgumentNullException.ThrowIfNull(packagePath);
+        ArgumentNullException.ThrowIfNull(commit);
+        ArgumentNullException.ThrowIfNull(packagePath);
         var document = await PackageNuspecReader.ReadAsync(packagePath, TestContext.CurrentContext.CancellationToken);
         var repository = document.Descendants().Single(element => element.Name.LocalName == "repository");
         Assert.That(repository.Attribute("type")?.Value, Is.EqualTo("git"), Path.GetFileName(packagePath));
@@ -325,7 +325,7 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static bool IsNativeZ3(string entry)
     {
-        System.ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(entry);
         var fileName = Path.GetFileName(entry);
         if (fileName.EndsWith(".br", StringComparison.OrdinalIgnoreCase))
         {
@@ -338,7 +338,7 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static async Task VerifyPortableLayoutAsync(string packagePath)
     {
-        System.ArgumentNullException.ThrowIfNull(packagePath);
+        ArgumentNullException.ThrowIfNull(packagePath);
         await using var archive = await ZipFile.OpenReadAsync(packagePath, TestContext.CurrentContext.CancellationToken);
         var entries = archive.Entries.Select(static entry => entry.FullName).ToImmutableArray();
         var analyzerEntries = entries.Where(entry => entry.StartsWith("analyzers/dotnet/cs/", StringComparison.Ordinal)).ToImmutableArray();
@@ -404,7 +404,7 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static async Task VerifyVerifierLayoutAsync(string packagePath)
     {
-        System.ArgumentNullException.ThrowIfNull(packagePath);
+        ArgumentNullException.ThrowIfNull(packagePath);
         await using var archive = await ZipFile.OpenReadAsync(packagePath, TestContext.CurrentContext.CancellationToken);
         var entries = archive.Entries.Select(static entry => entry.FullName).ToImmutableArray();
         var toolEntries = entries.Where(entry => entry.StartsWith("tools/net10/", StringComparison.Ordinal)).ToImmutableArray();
@@ -515,7 +515,7 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static async Task VerifyPinnedZ3PayloadAsync(ZipArchive archive)
     {
-        System.ArgumentNullException.ThrowIfNull(archive);
+        ArgumentNullException.ThrowIfNull(archive);
         using var catalog = JsonDocument.Parse(
             await File.ReadAllTextAsync(
                 Path.Combine(TestRepository.FindRoot(), "src", "SharpProof.Host", "toolchain.json"),
@@ -610,7 +610,7 @@ public sealed partial class PackageLayoutSmokeTests
         string expectedSha256
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expectedSha256);
+        ArgumentNullException.ThrowIfNull(expectedSha256);
         var entry = archive.GetEntry(path) ?? throw new InvalidOperationException("Package entry was not found: " + path);
         Assert.That(entry.Length, Is.GreaterThan(0), path);
         Assert.That(
@@ -636,7 +636,7 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static async Task VerifyPackagePayloadAsync(ZipArchive archive, string path, long expectedBytes, string expectedSha256)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedSha256);
+        ArgumentNullException.ThrowIfNull(expectedSha256);
         var entry = archive.GetEntry(path) ?? throw new InvalidOperationException("Package entry was not found: " + path);
         Assert.That(entry.Length, Is.EqualTo(expectedBytes), path);
         await using var stream = await entry.OpenAsync(TestContext.CurrentContext.CancellationToken);

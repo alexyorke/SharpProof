@@ -19,7 +19,7 @@ public sealed class TargetTypedNewRequiresRegressionTests
     [TestCase("Box b = new(input); return b.Value;", null)]
     public async Task ReportsTargetTypedConstructionThatAlwaysViolatesAPrecondition(string body, string? message)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "

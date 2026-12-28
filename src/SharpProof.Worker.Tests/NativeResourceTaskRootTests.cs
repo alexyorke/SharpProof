@@ -403,7 +403,7 @@ internal sealed partial class NativeResourceContractTests
         using var stream = new System.IO.MemoryStream();
         var emitted = compilation.Emit(stream, cancellationToken: cancellation);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         stream.Position = 0;
         var context = new System.Runtime.Loader.AssemblyLoadContext("TaskSourceObservation", isCollectible: true);
         try

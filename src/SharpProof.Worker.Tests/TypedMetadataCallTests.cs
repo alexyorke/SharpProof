@@ -78,11 +78,11 @@ public sealed class TypedMetadataCallTests
         object expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(parameterType);
-        System.ArgumentNullException.ThrowIfNull(resultType);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(parameterType);
+        ArgumentNullException.ThrowIfNull(resultType);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             $"public static class Library {{ public static {resultType} Target({parameterType} value) {{ return {expression}; }} }}",
@@ -244,7 +244,7 @@ public sealed class TypedMetadataCallTests
     [TestCase("locals")]
     public async Task MalformedImplementationBodyCannotSupplyConcreteEvidence(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var library =
             mutation == "locals"
@@ -265,7 +265,7 @@ public sealed class TypedMetadataCallTests
                     throw new System.ArgumentException("Value must be initialized.", nameof(il));
                 }
 
-                System.ArgumentNullException.ThrowIfNull(bytes, nameof(bytes));
+                ArgumentNullException.ThrowIfNull(bytes, nameof(bytes));
                 switch (mutation)
                 {
                     case "stack":
@@ -316,7 +316,7 @@ public sealed class TypedMetadataCallTests
         await subject.MutateImageAsync(
             (bytes, _, il) =>
             {
-                System.ArgumentNullException.ThrowIfNull(bytes);
+                ArgumentNullException.ThrowIfNull(bytes);
                 if ((uint)il >= (uint)bytes.Length)
                 {
                     throw new ArgumentOutOfRangeException(nameof(il));
@@ -338,7 +338,7 @@ public sealed class TypedMetadataCallTests
     [TestCase("")]
     public async Task TypeInitializationAndDependencyAdmissionIsExplicit(string initialization)
     {
-        System.ArgumentNullException.ThrowIfNull(initialization);
+        ArgumentNullException.ThrowIfNull(initialization);
 
         var body = string.IsNullOrEmpty(initialization) ? "return System.Math.Abs(value);" : "return value;";
         using var subject = await MetadataTestSubject.CreateAsync(
@@ -397,8 +397,7 @@ public sealed class TypedMetadataCallTests
         var bounded = new TotalIlBody(method, new string('0', 64), "shape", [], true, 0, [new(0, "Ret", 0)]);
 
         Assert.Throws<OperationCanceledException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     TotalIlStack.TryValidate(
                         bounded,
@@ -410,7 +409,6 @@ public sealed class TypedMetadataCallTests
                         out _
                     );
                 }
-            )
         );
         Assert.That(TotalIlStack.TryValidate(bounded, _ => false, out _), Is.False);
     }
@@ -432,7 +430,7 @@ public sealed class TypedMetadataCallTests
     )]
     public async Task UnsupportedCallingConventionsAndSynchronizationStayClosed(string declaration)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { " + declaration + " }",
@@ -478,7 +476,7 @@ public sealed class TypedMetadataCallTests
     [TestCase("amd64-pe32")]
     public async Task IncompatibleImplementationImageCannotSupplyConcreteEvidence(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         using var subject = await MetadataTestSubject.CreateAsync(
             "public static class Library { public static int Target(int value) { return value; } }",
@@ -490,7 +488,7 @@ public sealed class TypedMetadataCallTests
         await subject.MutateImageAsync(
             (bytes, _, _) =>
             {
-                System.ArgumentNullException.ThrowIfNull(bytes, nameof(bytes));
+                ArgumentNullException.ThrowIfNull(bytes, nameof(bytes));
                 using var pe = new PEReader(new MemoryStream(bytes, writable: false));
                 if (mutation is "arm64" or "amd64-pe32")
                 {
@@ -626,7 +624,7 @@ internal sealed class MetadataTestSubject : IDisposable
                 TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(ImagePath)),
                 TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary, NullableContextOptions.Enable)
             );
-            TestCompilation.AssertNoErrors(Compilation);
+            CompilationAssert.NoErrors(Compilation);
             using var root = new MemoryStream();
             var rootEmitted = Compilation.Emit(root);
             Assert.That(rootEmitted.Success, Is.True, string.Join("\n", rootEmitted.Diagnostics));
@@ -681,7 +679,7 @@ internal sealed class MetadataTestSubject : IDisposable
 
     internal Task MutateImageAsync(Action<byte[], int, int> mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
         var bytes = Image.ToArray();
         int header;
         using (var image = new PEReader(Image))

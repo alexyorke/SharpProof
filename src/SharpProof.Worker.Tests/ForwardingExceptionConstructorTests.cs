@@ -34,7 +34,7 @@ internal sealed class ForwardingExceptionConstructorTests
     )]
     public async Task AForwardingConstructorRunsItsBaseConstructor(string attribute, string body, WorkerClaimOutcome expected)
     {
-        var claim = await Verify(Forwarding, attribute, body);
+        var claim = await VerifyAsync(Forwarding, attribute, body);
 
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
@@ -44,7 +44,7 @@ internal sealed class ForwardingExceptionConstructorTests
     [Test]
     public async Task TheBaseConstructorsResourceLookupCarriesOver()
     {
-        var claim = await Verify(
+        var claim = await VerifyAsync(
             "public sealed class Failure : System.ArgumentNullException { public Failure(string paramName) : base(paramName) { } } ",
             "[EnforcePure]",
             "if (x < 0) { throw new Failure(\"x\"); } return x;"
@@ -58,7 +58,7 @@ internal sealed class ForwardingExceptionConstructorTests
     [Test]
     public async Task ForwardingToAggregateExceptionKeepsTheNullInnerGuard()
     {
-        var claim = await Verify(
+        var claim = await VerifyAsync(
             "public sealed class Failure : System.AggregateException { public Failure(string message, System.Exception inner) : base(message, inner) { } } ",
             "[DoesNotThrow]",
             "var e = new Failure(\"outer\", null!); return x;"
@@ -81,12 +81,12 @@ internal sealed class ForwardingExceptionConstructorTests
     )]
     public async Task OtherSourceExceptionsStayUnknown(string type)
     {
-        var claim = await Verify(type, "[EnforcePure]", "if (x < 0) { throw new Failure(\"negative\"); } return x;");
+        var claim = await VerifyAsync(type, "[EnforcePure]", "if (x < 0) { throw new Failure(\"negative\"); } return x;");
 
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> Verify(string types, string attribute, string body)
+    private static async Task<WorkerClaimResult> VerifyAsync(string types, string attribute, string body)
     {
         var source =
             "using SharpProof.Attributes; "
@@ -111,7 +111,7 @@ internal sealed class ForwardingExceptionConstructorTests
                 nullableContextOptions: NullableContextOptions.Enable
             )
         );
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

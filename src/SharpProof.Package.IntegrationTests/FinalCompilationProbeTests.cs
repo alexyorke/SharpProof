@@ -290,7 +290,7 @@ public sealed class FinalCompilationProbeTests
 
     private static void AssertPackedBuildOutcome(ProcessResult result)
     {
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(result);
         Assert.That(result.ExitCode, Is.Zero, result.Output);
     }
 
@@ -330,8 +330,8 @@ public sealed class FinalCompilationProbeTests
             {
                 throw new ArgumentException("Array must be initialized.", nameof(syntaxTrees));
             }
-            System.ArgumentNullException.ThrowIfNull(options);
-            System.ArgumentNullException.ThrowIfNull(targetFramework);
+            ArgumentNullException.ThrowIfNull(options);
+            ArgumentNullException.ThrowIfNull(targetFramework);
             TargetFramework = targetFramework;
             Options = options;
             SyntaxTrees = syntaxTrees;
@@ -392,7 +392,7 @@ public sealed class FinalCompilationProbeTests
 
         internal string GetTreeChecksum(string pathSuffix)
         {
-            System.ArgumentNullException.ThrowIfNull(pathSuffix);
+            ArgumentNullException.ThrowIfNull(pathSuffix);
             var matches = _syntaxTreeRows
                 .Where(tree => tree.Path.EndsWith(pathSuffix, StringComparison.OrdinalIgnoreCase))
                 .ToImmutableArray();
@@ -407,7 +407,7 @@ public sealed class FinalCompilationProbeTests
                 throw new System.ArgumentException("Value must be initialized.", nameof(root));
             }
 
-            System.ArgumentNullException.ThrowIfNull(path);
+            ArgumentNullException.ThrowIfNull(path);
             var trees = root.GetProperty("syntaxTrees")
                 .EnumerateArray()
                 .Select(tree =>
@@ -450,8 +450,8 @@ public sealed class FinalCompilationProbeTests
                 throw new System.ArgumentException("Value must be initialized.", nameof(root));
             }
 
-            System.ArgumentNullException.ThrowIfNull(path);
-            System.ArgumentNullException.ThrowIfNull(propertyName);
+            ArgumentNullException.ThrowIfNull(path);
+            ArgumentNullException.ThrowIfNull(propertyName);
             var rows = root.GetProperty(propertyName)
                 .EnumerateArray()
                 .Select(static row =>
@@ -479,7 +479,7 @@ public sealed class FinalCompilationProbeTests
     {
         internal static async Task<CompilerManifestArtifact> ReadAsync(string path)
         {
-            System.ArgumentNullException.ThrowIfNull(path);
+            ArgumentNullException.ThrowIfNull(path);
             Assert.That(File.Exists(path), Is.True, path);
             var bytes = (await File.ReadAllBytesAsync(path)).ToImmutableArray();
             var text = Encoding.UTF8.GetString(bytes.AsSpan());
@@ -526,7 +526,7 @@ public sealed class FinalCompilationProbeTests
 
         private ProbeWorkspace(TempDirectory temporary)
         {
-            System.ArgumentNullException.ThrowIfNull(temporary);
+            ArgumentNullException.ThrowIfNull(temporary);
             _temporary = temporary;
             _root = temporary.FullName;
             var root = _root;
@@ -580,8 +580,8 @@ public sealed class FinalCompilationProbeTests
             bool designTimeBuild = false
         )
         {
-            System.ArgumentNullException.ThrowIfNull(profile);
-            System.ArgumentNullException.ThrowIfNull(targetFrameworks);
+            ArgumentNullException.ThrowIfNull(profile);
+            ArgumentNullException.ThrowIfNull(targetFrameworks);
             await WriteUtf8Async(
                 SubjectPath,
                 """
@@ -597,7 +597,7 @@ public sealed class FinalCompilationProbeTests
 
         internal async Task WritePackedConsumerAsync(string packageVersion)
         {
-            System.ArgumentNullException.ThrowIfNull(packageVersion);
+            ArgumentNullException.ThrowIfNull(packageVersion);
             await WriteUtf8Async(
                 SubjectPath,
                 """
@@ -613,7 +613,7 @@ public sealed class FinalCompilationProbeTests
 
         internal async Task WriteProbeInputAsync(string value)
         {
-            System.ArgumentNullException.ThrowIfNull(value);
+            ArgumentNullException.ThrowIfNull(value);
             await WriteUtf8Async(Path.Combine(_root, CompilerProbeContract.AdditionalFileName), value + "\n");
         }
 
@@ -663,7 +663,7 @@ public sealed class FinalCompilationProbeTests
 
         internal async Task<ProcessResult> RestoreAsync(string packageSource)
         {
-            System.ArgumentNullException.ThrowIfNull(packageSource);
+            ArgumentNullException.ThrowIfNull(packageSource);
             var nugetConfig = await IsolatedPackageFeedConfiguration.WriteAsync(_root, packageSource);
             return await RunDotNetAsync([
                 "restore",
@@ -679,7 +679,7 @@ public sealed class FinalCompilationProbeTests
 
         private async Task<ProcessResult> RunDotNetAsync(IEnumerable<string> arguments)
         {
-            System.ArgumentNullException.ThrowIfNull(arguments, nameof(arguments));
+            ArgumentNullException.ThrowIfNull(arguments, nameof(arguments));
             var startInfo = ProcessRunner.CreateStartInfo(_root, "dotnet", arguments);
 
             var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
@@ -700,8 +700,8 @@ public sealed class FinalCompilationProbeTests
 
         private static string CreateProjectXml(string targetFrameworks, bool enableProbe, string profile, bool designTimeBuild)
         {
-            System.ArgumentNullException.ThrowIfNull(profile);
-            System.ArgumentNullException.ThrowIfNull(targetFrameworks);
+            ArgumentNullException.ThrowIfNull(profile);
+            ArgumentNullException.ThrowIfNull(targetFrameworks);
             var targetFrameworkProperty = targetFrameworks.Contains(';', StringComparison.Ordinal) ? "TargetFrameworks" : "TargetFramework";
             var control = enableProbe ? "<EmitSharpProofProbe>true</EmitSharpProofProbe>" : "";
             var analyzerPath = Escape(ProductBuildOutputs.CompilerProbeAssemblyPath());
@@ -746,7 +746,7 @@ public sealed class FinalCompilationProbeTests
 
         private string CreatePackedProjectXml(string packageVersion)
         {
-            System.ArgumentNullException.ThrowIfNull(packageVersion);
+            ArgumentNullException.ThrowIfNull(packageVersion);
             var analyzerPath = Escape(ProductBuildOutputs.CompilerProbeAssemblyPath());
             var additionalFile = Escape(CompilerProbeContract.AdditionalFileName);
             var outputProperty = Escape(CompilerProbeContract.OutputPathPropertyName);
@@ -793,14 +793,14 @@ public sealed class FinalCompilationProbeTests
 
         private static string Escape(string value)
         {
-            System.ArgumentNullException.ThrowIfNull(value);
+            ArgumentNullException.ThrowIfNull(value);
             return PackageTestXml.EscapeOrThrow(value, "Failed to escape an MSBuild value.");
         }
 
         private static Task WriteUtf8Async(string path, string contents)
         {
-            System.ArgumentNullException.ThrowIfNull(contents);
-            System.ArgumentNullException.ThrowIfNull(path);
+            ArgumentNullException.ThrowIfNull(contents);
+            ArgumentNullException.ThrowIfNull(path);
             return File.WriteAllTextAsync(path, contents, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         }
     }

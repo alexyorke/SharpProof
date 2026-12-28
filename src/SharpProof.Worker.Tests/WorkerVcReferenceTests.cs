@@ -23,9 +23,9 @@ public sealed class WorkerVcReferenceTests
     )]
     public async Task ReferenceLengthProofAndRefutationSurviveArtifactAndCache(string type, string requires, string body, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(requires);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(type);
 
         var source = $$"""
             using SharpProof.Attributes;
@@ -150,8 +150,8 @@ public sealed class WorkerVcReferenceTests
     [TestCase("string", "Contract.Result<string>() != null && Contract.Result<string>().Length == x.Length")]
     public async Task ReferenceResultsCrossFreshSourceFramesWithoutLosingIdentityOrLength(string type, string predicate)
     {
-        System.ArgumentNullException.ThrowIfNull(predicate);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -222,8 +222,8 @@ public sealed class WorkerVcReferenceTests
     [TestCase("bool", "true", 1UL)]
     public async Task ScalarArrayReadsPreserveBitsThroughArtifactAndOriginalReplay(string type, string constant, ulong bits)
     {
-        System.ArgumentNullException.ThrowIfNull(constant);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(constant);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -297,7 +297,7 @@ public sealed class WorkerVcReferenceTests
     [TestCase("x != null && x.Length == 1 && x[0] == 42", 42)]
     public async Task ArrayReadFaultsPreserveArgumentEffectsFilterSelectionAndCapturedReturn(string requires, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(requires);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -401,7 +401,7 @@ public sealed class WorkerVcReferenceTests
     [TestCase("System.Collections.Generic.List<int> Target(int[] x) { Contract.Ensures(true); return [..x, x.Length]; }")]
     public void UnsupportedReferenceOperationsRemainUnenrolled(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class Subject { public static " + member + " }"
@@ -452,7 +452,7 @@ public sealed class WorkerVcReferenceTests
     [TestCase("int", false)]
     public async Task FreshJaggedArrayReturnPreservesAllocationAndLength(string element, bool correct)
     {
-        System.ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(element);
 
         var result = "Contract.Result<" + element + "[][]>()";
         var subject = PassiveSourceSubject.Create(
@@ -498,7 +498,7 @@ public sealed class WorkerVcReferenceTests
     [TestCase("var rows = new byte[n][]; if (n > 0) rows[0] = row; return rows;")]
     public async Task FreshJaggedLocalReturnPreservesAllocationAndLength(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { "
@@ -534,7 +534,7 @@ public sealed class WorkerVcReferenceTests
     [TestCase("long[] values = new long[] { 1L, -2L }; return (int)(values[0] + values[1]);", -1)]
     public async Task ConstantArrayInitializersPreserveContents(string body, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var subject = PassiveSourceSubject.Create(
             "using SharpProof.Attributes; public static class Subject { "

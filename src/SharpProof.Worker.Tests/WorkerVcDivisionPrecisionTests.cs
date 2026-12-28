@@ -25,7 +25,7 @@ public sealed class WorkerVcDivisionPrecisionTests
     [TestCase("variable")]
     public async Task OwnedDivisionQueryAndActualWorkerRecordComparablePrecision(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var source =
             kind == "constant"
@@ -101,7 +101,7 @@ public sealed class WorkerVcDivisionPrecisionTests
 
             async Task<DivisionQuery> Query(Func<CancellationToken, Task<PassiveCallableCheckResult>> check)
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 var startResources = solver.ConsumedResourceCount;
                 var watch = Stopwatch.StartNew();
                 var result = await check(boundary.Token);
@@ -165,7 +165,7 @@ public sealed class WorkerVcDivisionPrecisionTests
 
     private static ImmutableArray<WorkerClaimResult> Postconditions(WorkerVerifyResponse response)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         var ids = response
             .Manifest.Claims.Where(claim => claim.Kind == WorkerClaimKind.Postcondition)
             .Select(claim => claim.ClaimId)

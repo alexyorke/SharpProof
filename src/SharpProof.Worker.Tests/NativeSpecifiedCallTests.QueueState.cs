@@ -8,7 +8,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task QueueDistinctClosedGenericReceiversCannotShareLogicalCount()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Queue<int> first, System.Collections.Generic.Queue<string> second",
             "Contract.Requires(first != null && second != null && first.Count == 1 && second.Count == 1); Contract.Ensures(Contract.Result<int>() == 1); first.Dequeue(); return second.Count;",
             WorkerClaimOutcome.Proven
@@ -18,7 +18,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task IncompatibleQueueFieldMutationCannotBecomeAnAuthoritativeCounterexample()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "Holder holder",
             "Contract.Requires(holder != null && holder.First != null && holder.Second != null && holder.First.Count == 1); Contract.Ensures(Contract.Result<int>() == 0); var before = holder.Second.Count; holder.First.Dequeue(); return holder.Second.Count - before;",
             WorkerClaimOutcome.Unknown,
@@ -61,7 +61,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven,
@@ -97,8 +97,8 @@ internal sealed partial class NativeSpecifiedCallTests
             + " && data.Dequeue() == "
             + second
             + " && data.Count == 0 ? 1 : 0;";
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 0); " + body, WorkerClaimOutcome.Unknown);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 0); " + body, WorkerClaimOutcome.Unknown);
     }
 
     [TestCase("decimal")]
@@ -108,7 +108,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Queue<" + element + "> data, " + element + " value",
             "Contract.Requires(data != null && data.Count == 0); Contract.Ensures(Contract.Result<int>() == 0); data.Enqueue(value); data.Dequeue(); return data.Count;",
             WorkerClaimOutcome.Proven
@@ -118,7 +118,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task QueueIncomingStateAndOldCountShareStorage()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Queue<int> data",
             "Contract.Requires(data != null && data.Count > 0); Contract.Ensures(Contract.Result<int>() == Contract.Old(data.Count) - 1); data.Dequeue(); return data.Count;",
             WorkerClaimOutcome.Proven
@@ -128,7 +128,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task QueueUnknownWritersInvalidateStorage()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Action<System.Collections.Generic.Queue<int>> mutate",
             "Contract.Requires(mutate != null); Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); mutate(data); return data.Dequeue();",
             WorkerClaimOutcome.Unknown
@@ -139,7 +139,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(int.MaxValue)]
     public async Task QueueIncomingEmptyReceiverRelatesContentsToArbitraryHead(int item)
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Queue<int> data",
             "Contract.Requires(data != null && data.Count == 0); Contract.Ensures(Contract.Result<int>() == "
                 + item
@@ -153,7 +153,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task QueueIncomingEnqueueRelatesOldCountWithoutOwningReceiver()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Queue<int> data",
             "Contract.Requires(data != null && data.Count < int.MaxValue); Contract.Ensures(Contract.Result<int>() == Contract.Old(data.Count) + 1); data.Enqueue(17); return data.Count;",
             WorkerClaimOutcome.Proven
@@ -186,7 +186,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task QueueDequeueOnNonemptyReceiverDoesNotInvokeElementCode()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations]",
             "System.Collections.Generic.Queue<object> data",
             "Contract.Requires(data != null && data.Count > 0); return data.Dequeue();",
@@ -204,13 +204,13 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayEffects("[DoesNotThrow]", "", body, noThrow: false, noAllocation: null, pure: null);
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow]", "", body, noThrow: false, noAllocation: null, pure: null);
     }
 
     [Test]
     public async Task QueueGrowthInitializationAndEmptyRetainEffects()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "",
             "var data = new System.Collections.Generic.Queue<int>(17); data.Enqueue(23); return data.Dequeue();",
@@ -218,7 +218,7 @@ internal sealed partial class NativeSpecifiedCallTests
             false,
             false
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "System.Collections.Generic.Queue<int> data",
             "return data.Dequeue();",

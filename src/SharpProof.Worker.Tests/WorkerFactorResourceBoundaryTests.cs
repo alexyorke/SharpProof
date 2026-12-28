@@ -74,10 +74,10 @@ public sealed class WorkerFactorResourceBoundaryTests
 
     private static async Task ObserveAsync(string label, string source, bool requireProof)
     {
-        System.ArgumentNullException.ThrowIfNull(label);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact("FactorTheoremObservation", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var assembly = new MemoryStream();
         var emitted = compilation.Emit(assembly);
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
@@ -182,10 +182,10 @@ public sealed class WorkerFactorResourceBoundaryTests
         long after
     )
     {
-        System.ArgumentNullException.ThrowIfNull(label);
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(stage);
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(stage);
         TestContext.Progress.WriteLine(
             "FACTOR-OBSERVATION "
                 + JsonSerializer.Serialize(

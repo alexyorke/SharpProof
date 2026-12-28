@@ -10,8 +10,8 @@ internal static class IsolatedPackageFeedConfiguration
 
     internal static async Task<string> WriteAsync(string directory, string productSource, string? offlineFrameworkSource = null)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(productSource);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(productSource);
         var path = Path.Combine(directory, "NuGet.config");
         var escapedProductSource = Escape(Path.GetFullPath(productSource));
         var frameworkSource =
@@ -69,7 +69,7 @@ internal static class IsolatedPackageFeedConfiguration
 
     private static string Escape(string value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
         return PackageTestXml.EscapeOrThrow(value, "Failed to escape an isolated package source.");
     }
 }
@@ -78,7 +78,7 @@ internal static class PackageTestXml
 {
     internal static string EscapeOrThrow(string value, string failureMessage)
     {
-        System.ArgumentNullException.ThrowIfNull(failureMessage);
+        ArgumentNullException.ThrowIfNull(failureMessage);
         return SecurityElement.Escape(value) ?? throw new InvalidOperationException(failureMessage);
     }
 }

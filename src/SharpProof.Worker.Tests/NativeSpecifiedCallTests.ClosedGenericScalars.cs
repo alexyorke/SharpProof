@@ -11,7 +11,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         const string helper = "static T Reset<T>() => default(T);";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<"
                 + element
@@ -35,7 +35,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         const string helper = "static U Reset<T, U>(T[] values) => default(U);";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Ensures(Contract.Result<"
                 + element
@@ -59,7 +59,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         var helper = "static " + element + " Reset() => Outer<int>.Reset<" + element + ">();";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<"
                 + element

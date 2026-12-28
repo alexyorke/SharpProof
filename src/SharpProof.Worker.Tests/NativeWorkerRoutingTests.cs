@@ -48,7 +48,7 @@ internal sealed class NativeWorkerRoutingTests
     [TestCase("Contract.Result<string>() == null", WorkerClaimOutcome.Refuted)]
     public async Task NativeConcatModelsItsNonNullResult(string predicate, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(predicate);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -152,7 +152,7 @@ internal sealed class NativeWorkerRoutingTests
     [TestCase("object")]
     public async Task NativeEmptyArraysHaveExactResultFacets(string elementType)
     {
-        System.ArgumentNullException.ThrowIfNull(elementType);
+        ArgumentNullException.ThrowIfNull(elementType);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -229,8 +229,8 @@ internal sealed class NativeWorkerRoutingTests
     [TestCase("1 / value > 0", "Contract.Result<int>() == value", WorkerClaimOutcome.Proven)]
     public async Task NativeSourceCallsDoNotImportCalleeAssumptions(string assumption, string predicate, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(assumption);
-        System.ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(assumption);
+        ArgumentNullException.ThrowIfNull(predicate);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -338,7 +338,7 @@ internal sealed class NativeWorkerRoutingTests
     [TestCase("Contract.Result<int>() > 0", WorkerClaimOutcome.Refuted)]
     public async Task NativeMathAbsUsesOnlyNormalCompletion(string predicate, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(predicate);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -436,7 +436,7 @@ internal sealed class NativeWorkerRoutingTests
         bool instance = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(returned);
+        ArgumentNullException.ThrowIfNull(returned);
 
         var modifier = instance ? "" : "static";
         var receiver = instance ? "Subject receiver, " : "";
@@ -474,9 +474,9 @@ internal sealed class NativeWorkerRoutingTests
     [TestCase("string", "NonNull", "null!", WorkerClaimOutcome.Refuted)]
     public async Task NativeWorkerVerifiesTypedReturnAttributes(string type, string attribute, string value, WorkerClaimOutcome outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(type);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(value);
 
         var parameters = type == "string" ? "[NonNull] string value" : "";
         var source = $$"""
@@ -499,7 +499,7 @@ internal sealed class NativeWorkerRoutingTests
     [TestCase("int", true)]
     public async Task NativeWorkerCombinesParameterAttributesDirectClausesAndReturnAttributes(string type, bool instance = false)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var modifier = instance ? "" : "static";
         using var project = await ShadowTestProject.CreateAsync(
@@ -525,7 +525,7 @@ internal sealed class NativeWorkerRoutingTests
     [TestCase("Contract.Result<int>() == (receiver == null ? 0 : contractValue)")]
     public async Task ReceiverDependentCompanionClausesRemainUnsupported(string clause)
     {
-        System.ArgumentNullException.ThrowIfNull(clause);
+        ArgumentNullException.ThrowIfNull(clause);
 
         using var project = await ShadowTestProject.CreateAsync(
             $$"""
@@ -589,7 +589,7 @@ internal sealed class NativeWorkerRoutingTests
                     project.Request.Budgets,
                     check =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(check);
+                        ArgumentNullException.ThrowIfNull(check);
                         expectedBuilder[check.ClaimId] = CallableClaimResultAssembler.FromTotal(preparation, check);
                     },
                     TestContext.CurrentContext.CancellationToken
@@ -752,7 +752,7 @@ internal sealed class NativeWorkerRoutingTests
     {
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query, nameof(query));
+            ArgumentNullException.ThrowIfNull(query, nameof(query));
             throw new AssertionException("An unconstrained effect-only entry needs no SMT query.");
         }
     }
@@ -849,7 +849,7 @@ internal sealed class NativeWorkerRoutingTests
 
         internal StallAfterQueriesBackend(IrFactory factory, uint queryRlimit, Action? beforeStall = null)
         {
-            System.ArgumentNullException.ThrowIfNull(factory);
+            ArgumentNullException.ThrowIfNull(factory);
             ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
             _session = new(factory, new IrSmtBackendOptions(queryRlimit));
             _beforeStall = beforeStall;

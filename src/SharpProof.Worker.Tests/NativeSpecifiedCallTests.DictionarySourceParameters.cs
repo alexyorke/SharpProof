@@ -18,7 +18,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(keyType);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null && values.Length == 1); Contract.Ensures(Contract.Result<int>() == 17); values[0] = 17; var size = Allocate<"
                 + keyType
@@ -68,7 +68,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(helper);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven,
@@ -83,7 +83,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + " first, " + element + " second",
             "Contract.Ensures(Contract.Result<int>() == 2); var data = new System.Collections.Generic.Dictionary<int, "
                 + element
@@ -100,7 +100,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionarySourceParametersDoNotSupplyIncomingComparerEvidence()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Dictionary<int, int> data",
             "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() == 17); return Read(data);",
             WorkerClaimOutcome.Unknown,

@@ -60,7 +60,7 @@ internal sealed class IrClosedTermDispatchTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(type));
         }
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         return "\"" + factory.GetString(factory.GetTypeInfo(type).Name) + "\"#t" + type.Value;
     }
 }

@@ -70,7 +70,7 @@ internal sealed partial class WorkerTests
     [TestCase("public static int Identity(int value) { Contract.Requires(value >= 0); return value; }")]
     public async Task CompleteResponsesReuseCacheAcrossEffectUnknownAndEmptyClaims(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         using var project = await TestProject.CreateAsync(
             $$"""
@@ -190,7 +190,7 @@ internal sealed partial class WorkerTests
 
         Assert.That(validation.IsValid, Is.False);
         Assert.That(validation.Errors.Select(static error => error.Code), Is.SupersetOf(InvalidBudgetErrorCodes));
-        Assert.Throws<JsonException>((Action)(() => WorkerProtocolJson.DeserializeRequest("""{"protocolVersion":"1","unknown":true}""")));
+        Assert.Throws<JsonException>(() => WorkerProtocolJson.DeserializeRequest("""{"protocolVersion":"1","unknown":true}"""));
 
         {
             request = request with { ProtocolVersion = WorkerProtocolVersions.Current };
@@ -784,7 +784,7 @@ internal sealed partial class WorkerTests
     {
         async Task<WorkerVerifyResponse> AnalyzeMember(string member)
         {
-            System.ArgumentNullException.ThrowIfNull(member);
+            ArgumentNullException.ThrowIfNull(member);
             var source = $$"""
                 using System;
                 using SharpProof.Attributes;
@@ -808,8 +808,8 @@ internal sealed partial class WorkerTests
 
         WorkerClaimResult ClaimFor(WorkerVerifyResponse response, string methodName)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
-            System.ArgumentNullException.ThrowIfNull(response);
+            ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(response);
             var claim = response.Manifest.Claims.Single(candidate =>
                 candidate.CallableId.Contains("." + methodName, StringComparison.Ordinal)
             );
@@ -818,7 +818,7 @@ internal sealed partial class WorkerTests
 
         void AssertOutcome(WorkerVerifyResponse response, string methodName, WorkerClaimOutcome expected)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(methodName);
             var responseJson = WorkerProtocolJson.SerializeResponse(response);
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True, responseJson);
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), responseJson);
@@ -974,7 +974,7 @@ internal sealed partial class WorkerTests
     )]
     public async Task TrustedCompleteExternContractDecidesOtherEffectClaims(string effects, WorkerClaimOutcome outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(effects);
+        ArgumentNullException.ThrowIfNull(effects);
 
         using var project = await TestProject.CreateAsync(
             """
@@ -1351,7 +1351,7 @@ internal sealed partial class WorkerTests
 
         static JsonException? CaptureJson(Action action)
         {
-            System.ArgumentNullException.ThrowIfNull(action);
+            ArgumentNullException.ThrowIfNull(action);
             try
             {
                 action();
@@ -1365,7 +1365,7 @@ internal sealed partial class WorkerTests
 
         static async Task<IOException?> CaptureIOExceptionAsync(Func<Task> action)
         {
-            System.ArgumentNullException.ThrowIfNull(action);
+            ArgumentNullException.ThrowIfNull(action);
             try
             {
                 await action();
@@ -1673,7 +1673,7 @@ internal sealed partial class WorkerTests
 
         static string DifferentHash(string value)
         {
-            System.ArgumentNullException.ThrowIfNull(value);
+            ArgumentNullException.ThrowIfNull(value);
             return (value[0] == '0' ? "1" : "0") + value[1..];
         }
     }
@@ -1784,7 +1784,7 @@ internal sealed partial class WorkerTests
 
         RuntimeAssemblyTestHost.WithRuntimeAssembly("SharpProof.Worker.Test.RuntimeContractOracle", image, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             var fixture = assembly.GetType("RuntimeContractOracle", throwOnError: true)!;
             foreach (var item in cases)
             {
@@ -2069,7 +2069,7 @@ internal sealed partial class WorkerTests
 
         WorkerClaimResult Result(string methodName)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(methodName);
             return response.ClaimResults.Single(result =>
                 GetCallableId(response, result).Contains("." + methodName + "(", StringComparison.Ordinal)
             );
@@ -2111,7 +2111,7 @@ internal sealed partial class WorkerTests
         Assert.That(response.ClaimResults, Has.Length.EqualTo(3));
         WorkerClaimResult For(string methodName)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(methodName);
             var matching = response
                 .ClaimResults.Where(result => GetCallableId(response, result).Contains("." + methodName + "(", StringComparison.Ordinal))
                 .ToImmutableArray();
@@ -2810,8 +2810,8 @@ internal sealed partial class WorkerTests
     [TestCase("^", "!=")]
     public async Task ImplementationIlBooleanOperatorsProveAndRefuteTruthTables(string bodyOperator, string contractOperator)
     {
-        System.ArgumentNullException.ThrowIfNull(bodyOperator);
-        System.ArgumentNullException.ThrowIfNull(contractOperator);
+        ArgumentNullException.ThrowIfNull(bodyOperator);
+        ArgumentNullException.ThrowIfNull(contractOperator);
 
         using var project = await TestProject.CreateAsync(
             $$"""
@@ -3263,7 +3263,7 @@ internal sealed partial class WorkerTests
     [TestCase("Contract.Result<int>() == left", WorkerClaimOutcome.Refuted)]
     public async Task NativeSpecificationPackRequiresExplicitOptIn(string predicate, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(predicate);
 
         using var project = await TestProject.CreateAsync(
             $$"""
@@ -3507,7 +3507,7 @@ internal sealed partial class WorkerTests
         Assert.That(response.DeclaredClaims(), Has.Length.EqualTo(6));
         WorkerClaimResult ResultFor(string methodName)
         {
-            System.ArgumentNullException.ThrowIfNull(methodName);
+            ArgumentNullException.ThrowIfNull(methodName);
             return response
                 .DeclaredClaims()
                 .Single(result => GetCallableId(response, result).Contains(methodName, StringComparison.Ordinal));
@@ -4378,8 +4378,8 @@ internal sealed partial class WorkerTests
         bool reverseRecords
     )
     {
-        System.ArgumentNullException.ThrowIfNull(request);
-        System.ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(snapshot);
         var manifest = snapshot.CompilerManifest.Manifest;
         Assert.That(manifest.Callables, Has.Length.EqualTo(2));
         var originalCallables = manifest
@@ -4915,7 +4915,7 @@ internal sealed partial class WorkerTests
         int expectedFactoryCalls
     )
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         using var project = await TestProject.CreateAsync(TwoSubjectsSource);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
@@ -5464,7 +5464,7 @@ internal sealed partial class WorkerTests
         int maximumExpressionDepth = WorkerBudgets.DefaultMaximumExpressionDepth
     )
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await TestProject.CreateAsync(source);
         var request = await project.CreateRequestAsync(cacheEnabled, maximumExpressionDepth: maximumExpressionDepth);
         using var defaultBackend = backend == null ? new CountingNativeBackend() : null;
@@ -5474,8 +5474,8 @@ internal sealed partial class WorkerTests
 
     private static WorkerClaimManifestEntry GetClaim(WorkerVerifyResponse response, WorkerClaimResult result)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(result);
         return response.Manifest.Claims.Single(claim => string.Equals(claim.ClaimId, result.ClaimId, StringComparison.Ordinal));
     }
 
@@ -5486,7 +5486,7 @@ internal sealed partial class WorkerTests
         WorkerVacuityKind? expectedVacuity = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(response);
         var result = response.ClaimResults.Single();
         using (Assert.EnterMultipleScope())
         {
@@ -5505,14 +5505,14 @@ internal sealed partial class WorkerTests
 
     private static string GetCallableId(WorkerVerifyResponse response, WorkerClaimResult result)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(result);
         return GetClaim(response, result).CallableId;
     }
 
     private static ImmutableArray<string> CacheFiles(TestProject project)
     {
-        System.ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(project);
         return Directory.Exists(project.CacheDirectory)
             ? Directory.GetFiles(project.CacheDirectory, "*.sharp-proof-cache.json").ToImmutableArray()
             : [];
@@ -5531,15 +5531,15 @@ internal sealed partial class WorkerTests
 
     private static void AssertSemanticallyEquivalent(WorkerVerifyResponse expected, WorkerVerifyResponse actual)
     {
-        System.ArgumentNullException.ThrowIfNull(actual);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(actual);
+        ArgumentNullException.ThrowIfNull(expected);
         WorkerProtocolJson.Canonicalize(expected);
         WorkerProtocolJson.Canonicalize(actual);
         Assert.That(SemanticJson(actual), Is.EqualTo(SemanticJson(expected)));
 
         static string SemanticJson(WorkerVerifyResponse response)
         {
-            System.ArgumentNullException.ThrowIfNull(response);
+            ArgumentNullException.ThrowIfNull(response);
             return JsonSerializer.Serialize(
                 new
                 {
@@ -5667,7 +5667,7 @@ internal sealed partial class WorkerTests
 
     private static string CreateRuntimeContractSource(IEnumerable<RuntimeContractCase> cases)
     {
-        System.ArgumentNullException.ThrowIfNull(cases);
+        ArgumentNullException.ThrowIfNull(cases);
         var builder = new System.Text.StringBuilder();
         builder.AppendLine("using SharpProof.Attributes;");
         builder.AppendLine("public static class RuntimeContractOracle {");
@@ -5756,7 +5756,7 @@ internal sealed partial class WorkerTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             Interlocked.Increment(ref _callCount);
             return Task.FromResult(_result);
@@ -5769,7 +5769,7 @@ internal sealed partial class WorkerTests
 
         public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             if (delay)
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
@@ -5784,7 +5784,7 @@ internal sealed partial class WorkerTests
     {
         public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return BackendCheckResult.Unknown(BackendFailureReason.InfrastructureFailure);
         }
@@ -5796,7 +5796,7 @@ internal sealed partial class WorkerTests
 
         public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             _guarded_started.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return BackendCheckResult.Unknown(BackendFailureReason.InfrastructureFailure);
@@ -5807,7 +5807,7 @@ internal sealed partial class WorkerTests
     {
         public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return BackendCheckResult.Unknown(BackendFailureReason.InfrastructureFailure);
         }
@@ -5855,7 +5855,7 @@ internal sealed partial class WorkerTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             Interlocked.Increment(ref _callCount);
             var assignments = query.ModelVariables.Select(variable =>
@@ -5883,7 +5883,7 @@ internal sealed partial class WorkerTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return _backend.CheckAsync(query, cancellationToken);
         }
@@ -5919,7 +5919,7 @@ internal sealed partial class WorkerTests
 
         public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             int call;
             lock (_gate)
             {
@@ -5978,8 +5978,8 @@ internal sealed partial class WorkerTests
 
     private static async Task SetDeclaredMaxStackAsync(string path, string methodName, ushort declaredMaxStack)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(path);
         var bytes = await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken);
         int methodBodyOffset;
         using (var stream = new MemoryStream(bytes, writable: false))
@@ -6025,7 +6025,7 @@ internal sealed partial class WorkerTests
             {
                 throw new ArgumentException("Array must be initialized.", nameof(sourcePaths));
             }
-            System.ArgumentNullException.ThrowIfNull(temporary);
+            ArgumentNullException.ThrowIfNull(temporary);
             _temporary = temporary;
             DirectoryPath = temporary.FullName;
             SourcePaths = sourcePaths;
@@ -6038,7 +6038,7 @@ internal sealed partial class WorkerTests
 
         internal static Task<TestProject> CreateAsync(string source)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             return CreateAsync([("Subject.cs", source)]);
         }
 
@@ -6087,7 +6087,7 @@ internal sealed partial class WorkerTests
             ImmutableArray<string> specificationPacks = default
         )
         {
-            System.ArgumentNullException.ThrowIfNull(targetFramework);
+            ArgumentNullException.ThrowIfNull(targetFramework);
             var compilation = await CreateCompilationAsync(parseOptions, compilationOptions);
             var discovery = new ClaimManifestBuilder(compilation, features).Build();
             var artifact = CompilerManifestArtifactProducer.Create(
@@ -6121,7 +6121,7 @@ internal sealed partial class WorkerTests
 
         internal string AddImplementationReference(string source, OptimizationLevel optimizationLevel = OptimizationLevel.Release)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             var path = Path.Combine(DirectoryPath, "implementation-" + Guid.NewGuid().ToString("N") + ".dll");
             var syntax = CSharpSyntaxTree.ParseText(source, CreateParseOptions(), path + ".cs");
             var compilation = CSharpCompilation.Create(

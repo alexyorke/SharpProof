@@ -43,7 +43,7 @@ public sealed class GenericNullReceiverLoweringTests
     [TestCase("where T : System.Enum", true)]
     public void GenericReceiverNullGuardMatchesConstraint(string constraint, bool mayBeNull)
     {
-        System.ArgumentNullException.ThrowIfNull(constraint);
+        ArgumentNullException.ThrowIfNull(constraint);
 
         using var subject = TypedProgramSubject.Create(
             "int Target<T>(T value) "

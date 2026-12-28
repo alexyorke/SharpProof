@@ -96,7 +96,7 @@ public sealed class AnalyzerModeAndEffectTests
     [TestCase("using System; public static class Fixture { " + "[Obsolete] public static int Read() => 1; }")]
     public async Task UnrelatedAttributesDoNotCreateAnAnalysisSession(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         var factory = new ThrowingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, mode: null, [], new SharpProofAnalyzer(factory));
@@ -114,7 +114,7 @@ public sealed class AnalyzerModeAndEffectTests
     [TestCase("public static class Fixture { " + "public static int Read() { return 1; } }")]
     public async Task AdvisoryWorkWithoutSharpProofContractsCreatesNoSession(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         var factory = new ThrowingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, mode: null, [], new SharpProofAnalyzer(factory));
@@ -181,7 +181,7 @@ public sealed class AnalyzerModeAndEffectTests
         string allowedValues
     )
     {
-        System.ArgumentNullException.ThrowIfNull(allowedValues);
+        ArgumentNullException.ThrowIfNull(allowedValues);
 
         var factory = new ThrowingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
@@ -220,7 +220,7 @@ public sealed class AnalyzerModeAndEffectTests
     [TestCase("all-experimental")]
     public async Task RetiredModeOptionFailsClosed(string retiredMode)
     {
-        System.ArgumentNullException.ThrowIfNull(retiredMode);
+        ArgumentNullException.ThrowIfNull(retiredMode);
 
         var compilation = RetiredModeCompilation;
         var optionValues = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -273,9 +273,9 @@ public sealed class AnalyzerModeAndEffectTests
     [TestCase("advisory", "all", new[] { "SP0045", "SP0027" })]
     public async Task ProfileAndFeaturesSelectOnlyTheirPipeline(string profile, string features, string[] expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected, nameof(expected));
-        System.ArgumentNullException.ThrowIfNull(features);
-        System.ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(expected, nameof(expected));
+        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(profile);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(ProfileFeaturesCompilation, mode: null, profile: profile, features: features);
 
@@ -477,7 +477,7 @@ public sealed class AnalyzerModeAndEffectTests
     [TestCase("both")]
     public async Task PartialMethodHasOneExecutableEffectOwner(string attributePlacement)
     {
-        System.ArgumentNullException.ThrowIfNull(attributePlacement);
+        ArgumentNullException.ThrowIfNull(attributePlacement);
 
         var definitionAttribute = attributePlacement is "definition" or "both" ? "[EnforcePure]" : string.Empty;
         var implementationAttribute = attributePlacement is "implementation" or "both" ? "[EnforcePure]" : string.Empty;
@@ -891,7 +891,7 @@ public sealed class AnalyzerModeAndEffectTests
     [TestCase("effects")]
     public async Task ContractCompanionBodyIsNotAnalyzedAsAnImplementation(string features)
     {
-        System.ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(features);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(ContractCompanionCompilation, mode: null, features: features);
 
@@ -1421,8 +1421,8 @@ public sealed class AnalyzerModeAndEffectTests
 
         public AnalyzerSession Create(Compilation compilation, CompilerConfiguration configuration, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(compilation);
-            System.ArgumentNullException.ThrowIfNull(configuration);
+            ArgumentNullException.ThrowIfNull(compilation);
+            ArgumentNullException.ThrowIfNull(configuration);
             Interlocked.Increment(ref _createCount);
             throw new InvalidOperationException("The profile-off analyzer must not construct a session.");
         }
@@ -1437,13 +1437,13 @@ public sealed class AnalyzerModeAndEffectTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return failGlobalOptions ? Empty : Failing;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return Empty;
         }
     }
@@ -1452,7 +1452,7 @@ public sealed class AnalyzerModeAndEffectTests
     {
         public override bool TryGetValue(string key, out string value)
         {
-            System.ArgumentNullException.ThrowIfNull(key);
+            ArgumentNullException.ThrowIfNull(key);
             value = string.Empty;
             return false;
         }

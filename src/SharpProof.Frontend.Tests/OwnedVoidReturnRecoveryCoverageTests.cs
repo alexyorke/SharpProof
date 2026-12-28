@@ -21,8 +21,8 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
     [TestCase("empty-body", "", false)]
     public async Task PublicBindingRetainsActualVoidReturnShape(string shape, string body, bool compilerError)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var source = "public static class Subject { public static void Target() { " + body + " } }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "owned-void-return.cs");

@@ -387,7 +387,7 @@ public sealed class WorkerVcShadowSourceGateTests
                     project.Request.Budgets,
                     check =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(check);
+                        ArgumentNullException.ThrowIfNull(check);
                         sourceCheckBuilder[check.ClaimId] = check;
                     },
                     TestContext.CurrentContext.CancellationToken
@@ -523,7 +523,7 @@ public sealed class WorkerVcShadowSourceGateTests
         var cases = universe.ToBuilder();
         foreach (var name in GoldenTest.Cases("worker"))
         {
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(name);
             var source = (await GoldenTest.LoadAsync("worker", name)).Source;
             if (
                 source.StartsWith("// golden-scenario: reachable-source\n", StringComparison.Ordinal)
@@ -576,7 +576,7 @@ public sealed class WorkerVcShadowSourceGateTests
                     project.Request.Budgets,
                     check =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(check);
+                        ArgumentNullException.ThrowIfNull(check);
                         checkBuilder[check.ClaimId] = check;
                     },
                     TestContext.CurrentContext.CancellationToken
@@ -674,8 +674,8 @@ public sealed class WorkerVcShadowSourceGateTests
 
     private static async Task<ImmutableDictionary<string, JsonElement>> QualificationBaselineAsync(string section, string id)
     {
-        System.ArgumentNullException.ThrowIfNull(id);
-        System.ArgumentNullException.ThrowIfNull(section);
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(section);
         using var document = JsonDocument.Parse(
             await File.ReadAllTextAsync(
                 Path.Combine(TestRepository.FindRoot(), "tests", "qualification", "phase2-native-authority-baseline.json"),
@@ -757,8 +757,8 @@ public sealed class WorkerVcShadowSourceGateTests
         ImmutableDictionary<string, TotalCallableClaimCheck> checks
     )
     {
-        System.ArgumentNullException.ThrowIfNull(checks);
-        System.ArgumentNullException.ThrowIfNull(sourceCase);
+        ArgumentNullException.ThrowIfNull(checks);
+        ArgumentNullException.ThrowIfNull(sourceCase);
         var validation = WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest);
         Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error.Code)));
         Assert.That(response.Errors, Is.Empty, sourceCase.Name);

@@ -19,7 +19,7 @@ public sealed partial class DotnetApiInventoryTests
             System.Globalization.CultureInfo.CurrentUICulture = culture;
             culture.Armed = true;
             culture.ThrowFromName = throwFromCulture;
-            var exception = Assert.Catch((Action)(() => _ = ((System.Collections.Generic.IList<int>)Array.Empty<int>())[-1]));
+            var exception = Assert.Catch(() => _ = ((System.Collections.Generic.IList<int>)Array.Empty<int>())[-1]);
             Assert.That(exception, Is.TypeOf(throwFromCulture ? typeof(InvalidOperationException) : typeof(ArgumentOutOfRangeException)));
             Assert.That(culture.Values[0], Is.EqualTo(37));
         }
@@ -85,7 +85,7 @@ public sealed partial class DotnetApiInventoryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         foreach (
@@ -127,7 +127,7 @@ public sealed partial class DotnetApiInventoryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -228,7 +228,7 @@ public sealed partial class DotnetApiInventoryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -302,7 +302,7 @@ public sealed partial class DotnetApiInventoryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

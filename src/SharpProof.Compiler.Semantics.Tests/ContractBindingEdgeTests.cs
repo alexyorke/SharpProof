@@ -295,7 +295,7 @@ public sealed class ContractBindingEdgeTests
 
     private static ContractBindingResult Bind(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("ContractEdge", source);
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
         return new ContractBinder(compilation).Bind(method);

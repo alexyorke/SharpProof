@@ -22,7 +22,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + " left, " + element + " right",
             "Contract.Ensures(Contract.Result<int>() == "
                 + (correct ? "(int)left - (int)right" : "(left < right ? -1 : left > right ? 1 : 0)")
@@ -40,7 +40,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             element + " left, " + element + " right",
             "return left.CompareTo(right);",

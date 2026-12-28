@@ -21,7 +21,7 @@ public sealed partial class PackageLayoutSmokeTests
 {
     private static async Task<ProcessResult> BuildOkAsync(Task<ProcessResult> resultTask)
     {
-        System.ArgumentNullException.ThrowIfNull(resultTask);
+        ArgumentNullException.ThrowIfNull(resultTask);
         var result = await resultTask;
         Assert.That(result.ExitCode, Is.Zero, result.Output);
         return result;
@@ -33,7 +33,7 @@ public sealed partial class PackageLayoutSmokeTests
         {
             throw new ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(workingDirectory);
+        ArgumentNullException.ThrowIfNull(workingDirectory);
         return RunProcessAsync(workingDirectory, "dotnet", arguments);
     }
 
@@ -43,8 +43,8 @@ public sealed partial class PackageLayoutSmokeTests
         {
             throw new ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(fileName);
-        System.ArgumentNullException.ThrowIfNull(workingDirectory);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(workingDirectory);
         var startInfo = ProcessRunner.CreateStartInfo(workingDirectory, fileName, arguments);
 
         var result = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
@@ -53,8 +53,8 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static ImmutableArray<string> GetEvaluatedItemIdentities(string output, string itemName, string? requiredMetadata = null)
     {
-        System.ArgumentNullException.ThrowIfNull(itemName);
-        System.ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(itemName);
+        ArgumentNullException.ThrowIfNull(output);
         using var document = JsonDocument.Parse(output);
         return
         [
@@ -75,7 +75,7 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static string EscapeMsBuildImportPath(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         return SecurityElement.Escape(path)?.Replace(";", "%3B", StringComparison.Ordinal) ?? string.Empty;
     }
 
@@ -125,8 +125,8 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static Task WriteUtf8Async(string path, string contents)
     {
-        System.ArgumentNullException.ThrowIfNull(contents);
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(contents);
+        ArgumentNullException.ThrowIfNull(path);
         return File.WriteAllTextAsync(path, contents, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
     }
 }

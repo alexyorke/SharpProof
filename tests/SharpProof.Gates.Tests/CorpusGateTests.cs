@@ -138,7 +138,7 @@ public sealed class CorpusGateTests
             .RemoveAllSyntaxTrees()
             .AddSyntaxTrees(implementation, companion, occupiedSuffix);
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var batch = SharpProof.CompilerCollector.CompilerTotalCallableLowerer.PrepareShadowCallers(
             compilation,
@@ -352,14 +352,12 @@ public sealed class CorpusGateTests
                     Is.EqualTo(copy)
                 );
                 Assert.Throws<InvalidDataException>(
-                    (Action)(
-                        () =>
+                    () =>
                             OpenSourceCorpusImporter.ValidateReviewedUpstreamFile(
                                 source.Id,
                                 reviewed,
                                 copy + "\nAdditional restriction: no commercial use.\n"
                             )
-                    )
                 );
             }
         }
@@ -370,8 +368,8 @@ public sealed class CorpusGateTests
     [TestCase("https://github.com/aalhour/C-Sharp-Algorithms.git-mirror", "https://github.com/aalhour/C-Sharp-Algorithms.git-mirror")]
     public void OssImporterRepositoryUrlNormalizationOnlyRemovesTerminalGitSuffix(string input, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(input);
 
         Assert.That(OpenSourceCorpusImporter.NormalizeRepositoryUrl(input), Is.EqualTo(expected));
     }
@@ -460,7 +458,7 @@ public sealed class CorpusGateTests
     [TestCase("license-hash", "license hash does not match")]
     public async Task OssCatalogRejectsIndividuallyCorruptedPinnedEvidence(string field, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(message);
 
         var repository = RepositoryLayout.FindRoot();
         var document = OpenSourceCorpusCatalog.Load(repository);
@@ -521,7 +519,7 @@ public sealed class CorpusGateTests
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
-            Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.Load(temporary.FullName)))!.Message,
+            Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.Load(temporary.FullName))!.Message,
             Does.Contain(message)
         );
     }
@@ -571,7 +569,7 @@ public sealed class CorpusGateTests
             new string('b', 64)
         );
 
-        var exception = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.ValidateSourceIds([source, source])));
+        var exception = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.ValidateSourceIds([source, source]));
 
         Assert.That(exception!.Message, Is.EqualTo("Duplicate OSS corpus source ID: shared."));
     }
@@ -581,7 +579,7 @@ public sealed class CorpusGateTests
     {
         var source = new OpenSourceCorpusSource(" ", "https://example.invalid", new string('a', 40), "MIT", "LICENSE", new string('b', 64));
 
-        var exception = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.ValidateSourceIds([source])));
+        var exception = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.ValidateSourceIds([source]));
 
         Assert.That(exception!.Message, Is.EqualTo("OSS corpus source IDs must not be empty."));
     }
@@ -593,7 +591,7 @@ public sealed class CorpusGateTests
         var root = temporary.FullName;
 
         var exception = Assert.Throws<InvalidDataException>(
-            (Action)(() => OpenSourceCorpusCatalog.EnsureContained(root, Path.Combine(root, "..", "outside.txt")))
+            () => OpenSourceCorpusCatalog.EnsureContained(root, Path.Combine(root, "..", "outside.txt"))
         );
 
         Assert.That(exception!.Message, Does.Contain("escaped its directory"));
@@ -613,7 +611,7 @@ public sealed class CorpusGateTests
         await File.WriteAllTextAsync(target, "outside\n", TestContext.CurrentContext.CancellationToken);
         File.CreateSymbolicLink(link, target);
 
-        var exception = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.EnsureContained(root, link)));
+        var exception = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.EnsureContained(root, link));
 
         Assert.That(exception!.Message, Does.Contain("follows a link outside its directory"));
     }
@@ -635,7 +633,7 @@ public sealed class CorpusGateTests
             (Action)(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], [0])),
             Throws.TypeOf<InvalidDataException>()
         );
-        Assert.DoesNotThrow((Action)(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], [1])));
+        Assert.DoesNotThrow(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], [1]));
         Assert.That(
             (Action)(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], [2])),
             Throws.TypeOf<InvalidDataException>()
@@ -740,7 +738,7 @@ public sealed class CorpusGateTests
     [TestCase("missing-existed")]
     public async Task CorpusRecoveryPreflightsEveryPathBeforeMutation(string corruption)
     {
-        System.ArgumentNullException.ThrowIfNull(corruption);
+        ArgumentNullException.ThrowIfNull(corruption);
 
         using var temporary = new TempDirectory("SharpProof.Gates.Test-");
         var root = Path.Combine(temporary.FullName, "transaction");
@@ -807,11 +805,11 @@ public sealed class CorpusGateTests
         await File.WriteAllTextAsync(marker, json, TestContext.CurrentContext.CancellationToken);
         if (corruption == "missing-existed")
         {
-            Assert.Throws<JsonException>((Action)(() => CorpusFileTransaction.Recover(root)));
+            Assert.Throws<JsonException>(() => CorpusFileTransaction.Recover(root));
         }
         else
         {
-            Assert.Throws<InvalidDataException>((Action)(() => CorpusFileTransaction.Recover(root)));
+            Assert.Throws<InvalidDataException>(() => CorpusFileTransaction.Recover(root));
         }
 
         using (Assert.EnterMultipleScope())
@@ -948,7 +946,7 @@ public sealed class CorpusGateTests
         );
         foreach (var bytes in invalid)
         {
-            Assert.Throws<InvalidDataException>((Action)(() => CorpusSnapshotFormat.Parse(bytes.ToArray())));
+            Assert.Throws<InvalidDataException>(() => CorpusSnapshotFormat.Parse(bytes.ToArray()));
         }
     }
 
@@ -963,9 +961,9 @@ public sealed class CorpusGateTests
             Is.EqualTo(ImmutableArray.Create(first, second))
         );
         Assert.Throws<InvalidDataException>(
-            (Action)(() => CorpusSnapshotFormat.Parse(Encoding.UTF8.GetBytes(CorpusSnapshotHeader + second + "\n" + first + "\n")))
+            () => CorpusSnapshotFormat.Parse(Encoding.UTF8.GetBytes(CorpusSnapshotHeader + second + "\n" + first + "\n"))
         );
-        Assert.Throws<InvalidDataException>((Action)(() => CorpusSnapshotFormat.Render([second, first])));
+        Assert.Throws<InvalidDataException>(() => CorpusSnapshotFormat.Render([second, first]));
     }
 
     [Test]
@@ -973,14 +971,14 @@ public sealed class CorpusGateTests
     {
         static ImmutableArray<byte> Snapshot(string header, string data)
         {
-            System.ArgumentNullException.ThrowIfNull(data);
-            System.ArgumentNullException.ThrowIfNull(header);
+            ArgumentNullException.ThrowIfNull(data);
+            ArgumentNullException.ThrowIfNull(header);
             return Encoding.UTF8.GetBytes(header + data + "\n").ToImmutableArray();
         }
         static void AssertAccepted(string header, string data)
         {
-            System.ArgumentNullException.ThrowIfNull(data);
-            System.ArgumentNullException.ThrowIfNull(header);
+            ArgumentNullException.ThrowIfNull(data);
+            ArgumentNullException.ThrowIfNull(header);
             Assert.That(CorpusSnapshotFormat.Render([data]), Is.EqualTo(header + data + "\n"));
             Assert.That(CorpusSnapshotFormat.Parse(Snapshot(header, data).ToArray()), Is.EqualTo(ImmutableArray.Create(data)));
         }
@@ -1006,9 +1004,9 @@ public sealed class CorpusGateTests
         )
         {
             Assert.Throws<InvalidDataException>(
-                (Action)(() => CorpusSnapshotFormat.Parse(Snapshot(CorpusSnapshotHeader, noncanonical).ToArray()))
+                () => CorpusSnapshotFormat.Parse(Snapshot(CorpusSnapshotHeader, noncanonical).ToArray())
             );
-            Assert.Throws<InvalidDataException>((Action)(() => CorpusSnapshotFormat.Render([noncanonical])));
+            Assert.Throws<InvalidDataException>(() => CorpusSnapshotFormat.Render([noncanonical]));
         }
     }
 
@@ -1308,8 +1306,8 @@ public sealed class IndependentPinnedRequiresCensusTests
         out int declaredRequires
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         var api = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")!;
         Assert.That(api, Is.Not.Null);
         Assert.That(api.Locations.Any(static location => location.IsInSource), Is.False);

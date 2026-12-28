@@ -57,7 +57,7 @@ public sealed class RuntimeRequiresOracleTests
 
         RuntimeAssemblyTestHost.WithRuntimeAssembly("SharpProof.Analyzer.Test.RuntimeRequires", image, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             var fixture = assembly.GetType("RuntimeRequiresFixture", throwOnError: true)!;
             var range = fixture.GetMethod("Range", BindingFlags.Public | BindingFlags.Static)
                 ?? throw new InvalidOperationException("Runtime Range method is missing.");

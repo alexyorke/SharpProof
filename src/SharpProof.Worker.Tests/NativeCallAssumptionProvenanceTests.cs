@@ -16,7 +16,7 @@ public sealed class NativeCallAssumptionProvenanceTests
         var factory = new IrFactory();
         PassiveParameterBinding Parameter(string name)
         {
-            System.ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(name);
             return new(
                 factory.CreateVariable(name + "-entry", factory.BooleanType),
                 factory.CreateVariable(name + "-current", factory.BooleanType),

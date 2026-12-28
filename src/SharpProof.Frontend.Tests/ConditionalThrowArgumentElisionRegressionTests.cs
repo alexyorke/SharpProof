@@ -77,8 +77,8 @@ public sealed class ConditionalThrowArgumentElisionRegressionTests
         IrExceptionKind exceptionKind = IrExceptionKind.Explicit
     )
     {
-        System.ArgumentNullException.ThrowIfNull(lowered);
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(lowered);
+        ArgumentNullException.ThrowIfNull(subject);
         var native = subject.Invoke([input!]);
         if (exception != null)
         {

@@ -23,8 +23,8 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
     [TestCase("int", 0, false)]
     public async Task OwnedArrayReadPreservesCompilerPromotionAndOrderedNativeFaults(string type, object index, bool nullArray)
     {
-        System.ArgumentNullException.ThrowIfNull(index);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var subject = TypedProgramSubject.Create($"int Target(int[] values, {type} index) => values[index];");
         int[]? values = nullArray ? null : [17];
@@ -123,8 +123,8 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
     [TestCase("int Target(int[] values, long index) => values[index];", 0L, FrontendAbstention.UnsupportedOperationKind)]
     public void OwnedArrayReadRetainsBooleanAndWideIndexRejection(string source, object input, FrontendAbstention expected)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var subject = TypedProgramSubject.Create(source);
         int[] values = [17];

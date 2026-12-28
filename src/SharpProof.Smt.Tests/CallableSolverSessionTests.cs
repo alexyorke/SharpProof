@@ -252,7 +252,7 @@ public sealed class CallableSolverSessionTests
             ),
             callHost: (call, _, arguments) =>
             {
-                System.ArgumentNullException.ThrowIfNull(call);
+                ArgumentNullException.ThrowIfNull(call);
                 Assert.That(call.Member, Is.EqualTo(member));
                 Assert.That(arguments.Single().IntegerBits, Is.EqualTo(ulong.MaxValue));
                 calls++;
@@ -506,14 +506,12 @@ public sealed class CallableSolverSessionTests
         );
 
         Assert.Throws<SmtResourceLimitException>(
-            (Action)(
-                () =>
+            () =>
                     encoder.ValidateQuery(
                         query,
                         new SmtQueryResourceMeter(2, TestContext.CurrentContext.CancellationToken),
                         TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -726,7 +724,7 @@ public sealed class CallableSolverSessionTests
 
     private static IntPtr NativeObject(Z3Object value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
         return (IntPtr)
             typeof(Z3Object)
                 .GetProperty("NativeObject", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!
@@ -735,23 +733,23 @@ public sealed class CallableSolverSessionTests
 
     private static SmtNativeRunner GetRunner(CallableSolverSession session)
     {
-        System.ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(session);
         return (SmtNativeRunner)
             typeof(CallableSolverSession).GetField("_runner", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
     }
 
     private static Assumption Assume(IrFactory factory, IrTerm predicate)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(predicate);
         return new(factory, predicate, new LoweredJustification(factory.CreateOperation()));
     }
 
     private static IrTerm Equal(IrFactory factory, IrTerm left, IrTerm right)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
         return factory.Binary(IrBinaryOperator.Equal, left, right);
     }
 
@@ -762,9 +760,9 @@ public sealed class CallableSolverSessionTests
         ImmutableArray<IrVarId> variables = default
     )
     {
-        System.ArgumentNullException.ThrowIfNull(assumptions);
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(goal);
+        ArgumentNullException.ThrowIfNull(assumptions);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(goal);
         return new(factory, assumptions, new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), variables);
     }
 

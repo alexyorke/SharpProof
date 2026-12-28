@@ -12,7 +12,7 @@ public sealed class CorpusRequiredEntryTests
     [TestCase("method", "OSS corpus method at index 0 must not be null.")]
     public async Task RequiredCorpusEntriesCannotBeNull(string entry, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(message);
 
         var repository = RepositoryLayout.FindRoot();
         var original = OpenSourceCorpusCatalog.Load(repository);
@@ -46,7 +46,7 @@ public sealed class CorpusRequiredEntryTests
         };
         await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(incomplete), TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.Load(temporary.FullName)));
+        var error = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.Load(temporary.FullName));
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 }

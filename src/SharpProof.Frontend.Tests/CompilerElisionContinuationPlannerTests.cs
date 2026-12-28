@@ -248,7 +248,7 @@ public sealed class CompilerElisionContinuationPlannerTests
 
     private static BasicBlock ElidedBranch(Subject subject)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var source = subject.Graph.Blocks.Single(block =>
             block.ConditionKind != ControlFlowConditionKind.None
             && block.BranchValue != null
@@ -260,8 +260,8 @@ public sealed class CompilerElisionContinuationPlannerTests
 
     private static async Task<Subject> CreateAsync(string body, string additionalMember = "")
     {
-        System.ArgumentNullException.ThrowIfNull(additionalMember);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(additionalMember);
+        ArgumentNullException.ThrowIfNull(body);
         var source =
             "public static class Subject { public static int Target(bool flag, bool other) "
             + body
@@ -280,10 +280,10 @@ public sealed class CompilerElisionContinuationPlannerTests
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

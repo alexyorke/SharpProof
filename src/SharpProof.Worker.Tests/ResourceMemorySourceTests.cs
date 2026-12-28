@@ -81,7 +81,7 @@ internal sealed partial class NativeResourceContractTests
         var compilation = TestCompilation.Create("MemorySource", [("Subject.cs", source)]);
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         stream.Position = 0;
         var context = new AssemblyLoadContext("MemorySource", isCollectible: true);
         try

@@ -16,9 +16,9 @@ internal sealed class StringConcatenationMaxLengthTests
     [TestCase("public static int Target(string a, string b, string c) { return (a + b + c).Length; }")]
     public async Task TotalBeyondTheRuntimeMaximumMayThrow(string declaration)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
-        Assert.That(await Verify(declaration), Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(await VerifyAsync(declaration), Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
     [TestCase(
@@ -42,9 +42,9 @@ internal sealed class StringConcatenationMaxLengthTests
     )]
     public async Task BoundedTotalsKeepTheirOutcome(string declaration, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
-        Assert.That(await Verify(declaration), Is.EqualTo(expected));
+        Assert.That(await VerifyAsync(declaration), Is.EqualTo(expected));
     }
 
     // A concatenation merged with another branch's value must replay: the
@@ -56,7 +56,7 @@ internal sealed class StringConcatenationMaxLengthTests
     [TestCase("!flag", false, WorkerClaimOutcome.Proven)]
     public async Task MergedConcatenationsReplayOnEitherBranch(string guard, bool invalid, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(guard);
+        ArgumentNullException.ThrowIfNull(guard);
 
         const string Expression = "(flag ? a + b + c : a)";
         using var project = await ShadowTestProject.CreateAsync(
@@ -98,9 +98,9 @@ internal sealed class StringConcatenationMaxLengthTests
         _ = new string('a', length);
     }
 
-    private static async Task<WorkerClaimOutcome> Verify(string declaration)
+    private static async Task<WorkerClaimOutcome> VerifyAsync(string declaration)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { [DoesNotThrow] " + declaration + " }",
             cacheEnabled: false

@@ -12,7 +12,7 @@ public sealed class CompiledFuzzEntryPointInputTests
     [TestCase("-h")]
     public void ActualCompiledEntryPointPrintsHelpWithoutRunningCampaign(string option)
     {
-        System.ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(option);
 
         var result = InvokeCompiledEntryPoint([option]);
 
@@ -28,7 +28,7 @@ public sealed class CompiledFuzzEntryPointInputTests
     [TestCase("--seed")]
     public void ActualCompiledEntryPointRejectsMissingValues(string option)
     {
-        System.ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(option);
 
         AssertRejected([option], "Missing value for " + option + ".");
     }
@@ -38,7 +38,7 @@ public sealed class CompiledFuzzEntryPointInputTests
     [TestCase("--Cases")]
     public void ActualCompiledEntryPointRejectsUnknownOptions(string option)
     {
-        System.ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(option);
 
         AssertRejected([option, "1"], "Unknown option: " + option + ".");
     }
@@ -52,9 +52,9 @@ public sealed class CompiledFuzzEntryPointInputTests
     [TestCase("--seed", "2147483648", "--seed requires a 32-bit integer.")]
     public void ActualCompiledEntryPointRejectsMalformedValues(string option, string value, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(message);
-        System.ArgumentNullException.ThrowIfNull(option);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(value);
 
         AssertRejected([option, value], message);
     }
@@ -86,7 +86,7 @@ public sealed class CompiledFuzzEntryPointInputTests
         {
             throw new ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(message);
         var result = InvokeCompiledEntryPoint(arguments);
         Assert.That(result.Exit, Is.EqualTo(2));
         Assert.That(result.Output, Is.Empty);

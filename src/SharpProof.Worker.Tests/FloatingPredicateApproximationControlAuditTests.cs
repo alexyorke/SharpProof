@@ -18,7 +18,7 @@ public sealed class FloatingPredicateApproximationControlAuditTests
     [TestCase("float", true)]
     public async Task IndependentResultTautologyRemainsProven(string valueType, bool inequality)
     {
-        System.ArgumentNullException.ThrowIfNull(valueType);
+        ArgumentNullException.ThrowIfNull(valueType);
 
         var comparison = inequality ? "!=" : "==";
         var source = CreateSource(valueType + " value", "", "var copy = value; var ignored = value " + comparison + " copy; return true;");
@@ -32,7 +32,7 @@ public sealed class FloatingPredicateApproximationControlAuditTests
     [TestCase("float", true)]
     public async Task UnreachableFloatingComparisonRemainsProven(string valueType, bool inequality)
     {
-        System.ArgumentNullException.ThrowIfNull(valueType);
+        ArgumentNullException.ThrowIfNull(valueType);
 
         var comparison = inequality ? "!=" : "==";
         var source = CreateSource(
@@ -53,9 +53,9 @@ public sealed class FloatingPredicateApproximationControlAuditTests
 
     private static string CreateSource(string parameters, string requires, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(requires);
         return "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes;\npublic static class Subject {\n"
             + "    public static bool Target("
             + parameters
@@ -73,15 +73,15 @@ public sealed class FloatingPredicateApproximationControlAuditTests
         {
             throw new ArgumentNullException(nameof(witnesses));
         }
-        System.ArgumentNullException.ThrowIfNull(scenario);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(source);
         var repository = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT")
             ?? throw new AssertionException("Canonical container repository root is missing.");
         var evidence = Path.Combine(repository, "artifacts", "correctness", "floating-predicates-audit", "approximation-controls");
         Directory.CreateDirectory(evidence);
         await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".observed.cs"), source);
         var compilation = TestCompilation.CreateExact("FloatingPredicateApproximationControl_" + scenario, [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));

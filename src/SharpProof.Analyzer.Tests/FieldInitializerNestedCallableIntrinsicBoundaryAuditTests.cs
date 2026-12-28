@@ -150,12 +150,12 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         string expectedRuntimeMessage
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expectedDiagnostics);
-        System.ArgumentNullException.ThrowIfNull(expectedIntrinsicName);
-        System.ArgumentNullException.ThrowIfNull(expectedRuntimeMessage);
-        System.ArgumentNullException.ThrowIfNull(expectedSpan);
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(sourcePath);
+        ArgumentNullException.ThrowIfNull(expectedDiagnostics);
+        ArgumentNullException.ThrowIfNull(expectedIntrinsicName);
+        ArgumentNullException.ThrowIfNull(expectedRuntimeMessage);
+        ArgumentNullException.ThrowIfNull(expectedSpan);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(sourcePath);
         var compilation = AnalyzerTestHost.CreateCompilation(source, [], filePath: sourcePath);
         AssertNoCompilationErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
@@ -226,9 +226,9 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         CSharpCompilation compilation
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(model);
-        System.ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(root);
         var api = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract");
         Assert.That(api, Is.Not.Null);
         return root.DescendantNodes()
@@ -243,8 +243,8 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
 
     private static IInvocationOperation GetInvocationFromFieldInitializer(InvocationExpressionSyntax invocation, SemanticModel model)
     {
-        System.ArgumentNullException.ThrowIfNull(invocation);
-        System.ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(invocation);
+        ArgumentNullException.ThrowIfNull(model);
         var fieldDeclaration = invocation
             .Ancestors()
             .OfType<VariableDeclaratorSyntax>()
@@ -264,10 +264,10 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         CSharpCompilation compilation
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(invocation);
-        System.ArgumentNullException.ThrowIfNull(model);
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(invocation);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(operation);
         var owner = model.GetEnclosingSymbol(invocation.SpanStart) as IMethodSymbol;
         Assert.That(owner, Is.Not.Null);
         var callable = GetNearestCallable(operation);
@@ -311,7 +311,7 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
 
     private static IOperation GetNearestCallable(IOperation operation)
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
         var current = operation.Parent;
         while (current != null && current is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
         {
@@ -328,10 +328,10 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         CSharpCompilation compilation
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(model);
-        System.ArgumentNullException.ThrowIfNull(operation);
-        System.ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(owner);
         var contexts = ImmutableArray.CreateBuilder<IInvocationOperation>();
         var api = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract");
         for (var current = operation.Parent; current != null; current = current.Parent)
@@ -360,10 +360,10 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
         CSharpCompilation compilation
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(model);
-        System.ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(owner);
         Assert.That(body.Operations.Length, Is.GreaterThanOrEqualTo(2));
         for (var index = 0; index < 2; index++)
         {
@@ -387,8 +387,8 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
 
     private static void AssertNoCompilationErrors(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(
             ((CSharpParseOptions)compilation.SyntaxTrees.Single().Options).PreprocessorSymbolNames,
             Does.Not.Contain("SHARPPROOF_CONTRACTS")
@@ -397,7 +397,7 @@ public sealed class FieldInitializerNestedCallableIntrinsicBoundaryAuditTests
 
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         return string.Join(
             "\n",
             diagnostics.Select(diagnostic =>

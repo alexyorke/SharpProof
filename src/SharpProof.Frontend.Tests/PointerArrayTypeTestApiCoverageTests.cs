@@ -30,12 +30,12 @@ public sealed class PointerArrayTypeTestApiCoverageTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var output = new MemoryStream();
         var emitted = compilation.Emit(output);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -65,7 +65,7 @@ public sealed class PointerArrayTypeTestApiCoverageTests
             output.Position = 0;
             var assembly = loadContext.LoadFromStream(output);
             var target = assembly.GetType("Subject")!.GetMethod("Target")!;
-            Assert.That(target.Invoke(null, [17]), Is.EqualTo(false));
+            Assert.That(target.Invoke(null, [17]), Is.False);
         }
         finally
         {

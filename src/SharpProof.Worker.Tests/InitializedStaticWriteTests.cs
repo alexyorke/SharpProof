@@ -68,7 +68,7 @@ public sealed class InitializedStaticWriteTests
     [TestCase("public static int M(int x) { " + Bounded + "Loud.Count += x; return x + 1; }")]
     public async Task AdmittedInitializerStaticsAreWritten(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -88,7 +88,7 @@ public sealed class InitializedStaticWriteTests
     [TestCase("[EnforcePure] public static void M() { Plain.Count += 1; }", false)]
     public async Task TheWriteIsAnEffect(string member, bool refuted)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -125,7 +125,7 @@ public sealed class InitializedStaticWriteTests
     )]
     public async Task TheWriteStaysConservative(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -141,7 +141,7 @@ public sealed class InitializedStaticWriteTests
     [TestCase("[DoesNotThrow] public static void M(Box b, int x) { if (b != null) { b.Count += x; } }")]
     public async Task ACustomGetterIsNotSkipped(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         const string guarded = """
             using SharpProof.Attributes;
@@ -159,7 +159,7 @@ public sealed class InitializedStaticWriteTests
             [("Subject.cs", guarded + " public static class C { " + member + " }")],
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var artifact = SharpProof.CompilerCollector.CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -183,7 +183,7 @@ public sealed class InitializedStaticWriteTests
     [TestCase("public static bool M(long x) { Contract.Ensures(Contract.Result<bool>()); Tally.Hits += x; return Tally.Edge == 120; }")]
     public async Task AReadonlyStaticKeepsItsValue(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -199,7 +199,7 @@ public sealed class InitializedStaticWriteTests
     [TestCase("[DoesNotThrow] public static void M(InitializedBox b) { Contract.Requires(b != null); b.Value = 1; }")]
     public async Task AnInstanceWriteDoesNotRunTheOwnersStaticConstructor(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -210,7 +210,7 @@ public sealed class InitializedStaticWriteTests
     [TestCase("[EnforcePure] public static void M(InitializedBox b) { b.Value = 1; }")]
     public async Task AnInstanceWriteCanFaultOrChangeCallerState(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -219,14 +219,14 @@ public sealed class InitializedStaticWriteTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         return await ResultAsync(project);
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(ShadowTestProject project)
     {
-        System.ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(project);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

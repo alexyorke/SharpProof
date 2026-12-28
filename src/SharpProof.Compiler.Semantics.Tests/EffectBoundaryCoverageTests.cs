@@ -12,7 +12,7 @@ public sealed class EffectBoundaryCoverageTests
         var first = EffectRegionSet.Create(EffectRegionId.Parameter(1));
         var second = EffectRegionSet.Create(EffectRegionId.Parameter(2));
 
-        Assert.Throws<ArgumentNullException>((Action)(() => EffectRegionSet.Create(default(ImmutableArray<EffectRegionId>))));
+        Assert.Throws<ArgumentNullException>(() => EffectRegionSet.Create(default(ImmutableArray<EffectRegionId>)));
         Assert.That(
             EffectRegionSet.Create([EffectRegionId.Parameter(2), EffectRegionId.Parameter(1), EffectRegionId.Parameter(2)]).Regions,
             Is.EqualTo(ImmutableArray.Create(EffectRegionId.Parameter(1), EffectRegionId.Parameter(2)))
@@ -153,10 +153,10 @@ public sealed class EffectBoundaryCoverageTests
     [Test]
     public void InvalidEvidenceAndEventNamesAreRejected()
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => EffectContractMappings.EvidenceName(null!)));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => EffectContractMappings.EvidenceName(DayOfWeek.Monday)));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => EffectDirectEventKinds.FromWireName("not-an-event")));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => EffectDirectEventKinds.ToWireName((EffectDirectEventKind)(-1))));
+        Assert.Throws<ArgumentOutOfRangeException>(() => EffectContractMappings.EvidenceName(null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => EffectContractMappings.EvidenceName(DayOfWeek.Monday));
+        Assert.Throws<ArgumentOutOfRangeException>(() => EffectDirectEventKinds.FromWireName("not-an-event"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => EffectDirectEventKinds.ToWireName((EffectDirectEventKind)(-1)));
     }
 
     [Test]
@@ -276,7 +276,7 @@ public sealed class EffectBoundaryCoverageTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var emittedImage = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         var reference = MetadataReference.CreateFromImage(emittedImage);
@@ -295,7 +295,7 @@ public sealed class EffectBoundaryCoverageTests
     [TestCase("ThrownExceptions = null")]
     public void MalformedCompilerProducedContractArgumentsCannotAuthorizeEffects(string argument)
     {
-        System.ArgumentNullException.ThrowIfNull(argument);
+        ArgumentNullException.ThrowIfNull(argument);
 
         var source =
             "using SharpProof.Attributes; [SharpProofTrusted(\"reviewed boundary\")] class C { "

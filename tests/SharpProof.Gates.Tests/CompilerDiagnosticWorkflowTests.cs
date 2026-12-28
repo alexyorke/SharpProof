@@ -17,7 +17,7 @@ public sealed class CompilerDiagnosticWorkflowTests
     [TestCase((ReportDiagnostic)99, "Warning")]
     public void CanonicalDiagnosticUsesTheConfiguredSeverityOfARealCompilerWarning(ReportDiagnostic severity, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(expected);
 
         var compilation = AnalyzerGateHost.CreateCompilation("public static class C { public static void Value() { int unused; } }");
         var diagnostic = compilation.GetDiagnostics().Single(static item => item.Id == "CS0168");
@@ -38,7 +38,7 @@ public sealed class CompilerDiagnosticWorkflowTests
             ImmutableDictionary<string, ReportDiagnostic>.Empty.Add(diagnostic.Id, ReportDiagnostic.Suppress)
         );
 
-        var error = Assert.Throws<InvalidOperationException>((Action)(() => CorpusGate.CanonicalizeDiagnostic(diagnostic, options)));
+        var error = Assert.Throws<InvalidOperationException>(() => CorpusGate.CanonicalizeDiagnostic(diagnostic, options));
         Assert.That(error!.Message, Is.EqualTo("Suppressed diagnostic CS0168 was reported."));
     }
 
@@ -60,15 +60,13 @@ public sealed class CompilerDiagnosticWorkflowTests
         var diagnostic = compilation.GetDiagnostics().Single(static item => item.Id == "CS0103");
 
         var error = Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     AnalyzerGateHost.ThrowIfCompilationHasErrors(
                         compilation,
                         1,
                         static message => new InvalidDataException(message),
                         TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
         Assert.That(error!.Message, Is.EqualTo(diagnostic.ToString()));
     }
@@ -80,7 +78,7 @@ public sealed class CompilerDiagnosticWorkflowTests
         var diagnostic = compilation.GetDiagnostics().Single(static item => item.Id == "CS0168");
 
         var error = Assert.Throws<ArgumentException>(
-            (Action)(() => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], []))
+            () => OpenSourceCorpusRunner.RequireCompleteDiagnosticAssignment([diagnostic], [])
         );
         Assert.That(error!.ParamName, Is.EqualTo("assignmentCounts"));
         Assert.That(error.Message, Does.StartWith("Diagnostic assignment counts do not match the diagnostics."));

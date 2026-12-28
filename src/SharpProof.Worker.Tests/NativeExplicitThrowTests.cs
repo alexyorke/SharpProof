@@ -17,7 +17,7 @@ public sealed class NativeExplicitThrowTests
     [TestCase("throw new System.ArgumentException(\"bad\", nameof(flag));")]
     public async Task ReachableThrowsRefuteDoesNotThrow(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await ExceptionsAsync("[DoesNotThrow] public static void Target(bool flag) { " + body + " }");
 
@@ -34,7 +34,7 @@ public sealed class NativeExplicitThrowTests
     [TestCase("catch (System.ArgumentException) { }", typeof(RefutedOutcome))]
     public async Task HandlersMatchTheThrownType(string handler, Type? outcome, bool explicitMessage = false)
     {
-        System.ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(handler);
 
         var result = await ExceptionsAsync(
             "[DoesNotThrow] public static void Target(bool flag) { "
@@ -52,7 +52,7 @@ public sealed class NativeExplicitThrowTests
     [TestCase("catch (System.ObjectDisposedException) { } catch (System.InvalidOperationException) { }", typeof(ProvenOutcome))]
     public async Task HandlersForSubtypesMayMatch(string handlers, Type? outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(handlers);
+        ArgumentNullException.ThrowIfNull(handlers);
 
         var result = await ExceptionsAsync(
             "[DoesNotThrow] public static void Target(System.InvalidOperationException error) { "
@@ -92,7 +92,7 @@ public sealed class NativeExplicitThrowTests
     [TestCase("throw (System.Exception)new System.InvalidOperationException();", null)]
     public async Task AllowedExceptionsCompareThrownTypes(string body, Type? outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await ExceptionsAsync(
             "[AllowedExceptions(typeof(System.InvalidOperationException))] "
@@ -128,7 +128,7 @@ public sealed class NativeExplicitThrowTests
 
     private static async Task<PassiveCallableCheckResult> ExceptionsAsync(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method, nameof(method));
+        ArgumentNullException.ThrowIfNull(method, nameof(method));
         return await NativeExceptionEffectVerifier.VerifyAsync(
             Prepare(method),
             new WorkerBudgets(),
@@ -138,7 +138,7 @@ public sealed class NativeExplicitThrowTests
 
     private static CompilerCallablePreparation Prepare(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { " + method + " }"
         );

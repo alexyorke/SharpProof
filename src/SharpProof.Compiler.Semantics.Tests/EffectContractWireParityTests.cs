@@ -334,7 +334,7 @@ internal sealed class EffectContractWireParityTests
 
     private static ImmutableDictionary<string, long> GetNamedValues(Type enumType)
     {
-        System.ArgumentNullException.ThrowIfNull(enumType);
+        ArgumentNullException.ThrowIfNull(enumType);
         var values = ImmutableDictionary.CreateBuilder<string, long>(StringComparer.Ordinal);
         foreach (var name in Enum.GetNames(enumType))
         {

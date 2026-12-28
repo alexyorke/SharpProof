@@ -39,8 +39,8 @@ public sealed class StringObservationStateTests
 
     private static async Task<WorkerClaimResult> VerifyAsync(string body, string resultType)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(resultType);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(resultType);
         var source =
             "using SharpProof.Attributes; public static class C { public static "
             + resultType

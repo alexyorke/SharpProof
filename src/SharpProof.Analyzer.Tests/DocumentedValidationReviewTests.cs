@@ -36,7 +36,7 @@ public sealed class DocumentedValidationReviewTests
     [Test]
     public async Task AnAcceptedClaimIsComparedWithTheRuntimeGuards()
     {
-        var diagnostics = await AnalyzeWithFile(Source, Entry("accepted", "interval", 0, 100, "zero through one hundred"));
+        var diagnostics = await AnalyzeWithFileAsync(Source, Entry("accepted", "interval", 0, 100, "zero through one hundred"));
 
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
         AnalyzerTestHost.AssertMessageContains(
@@ -48,7 +48,7 @@ public sealed class DocumentedValidationReviewTests
     [Test]
     public async Task AProposalAwaitingReviewIsReportedAndNotChecked()
     {
-        var diagnostics = await AnalyzeWithFile(Source, Entry("proposed", "interval", 0, 100, "zero through one hundred"));
+        var diagnostics = await AnalyzeWithFileAsync(Source, Entry("proposed", "interval", 0, 100, "zero through one hundred"));
 
         AnalyzerTestHost.AssertIds(diagnostics, [ReviewRule]);
         AnalyzerTestHost.AssertMessageContains(
@@ -60,7 +60,7 @@ public sealed class DocumentedValidationReviewTests
     [Test]
     public async Task APropertyWithoutBoundsStillReportsAPendingReview()
     {
-        var diagnostics = await AnalyzeWithFile(
+        var diagnostics = await AnalyzeWithFileAsync(
             """
             public sealed class Request {
                 /// <summary>Page number, zero through one hundred.</summary>
@@ -77,7 +77,7 @@ public sealed class DocumentedValidationReviewTests
     [Test]
     public async Task AnAmbiguousEntryIsReportedAndNotChecked()
     {
-        var diagnostics = await AnalyzeWithFile(Source, Entry("ambiguous", "interval", 0, 100, "zero through one hundred"));
+        var diagnostics = await AnalyzeWithFileAsync(Source, Entry("ambiguous", "interval", 0, 100, "zero through one hundred"));
 
         AnalyzerTestHost.AssertIds(diagnostics, [ReviewRule]);
         AnalyzerTestHost.AssertMessageContains(
@@ -90,7 +90,7 @@ public sealed class DocumentedValidationReviewTests
     [Test]
     public async Task AContradictoryClaimIsNotCompared()
     {
-        var diagnostics = await AnalyzeWithFile(Source, Entry("accepted", "interval", 5, 1, "between 5 and 1"));
+        var diagnostics = await AnalyzeWithFileAsync(Source, Entry("accepted", "interval", 5, 1, "between 5 and 1"));
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -101,13 +101,13 @@ public sealed class DocumentedValidationReviewTests
         var entry = Entry("accepted", "interval", 0, 90, "zero through ninety")
             .Replace("\"upper\":90", "\"upper\":1.5", System.StringComparison.Ordinal);
 
-        AnalyzerTestHost.AssertIds(await AnalyzeWithFile(Source, entry), []);
+        AnalyzerTestHost.AssertIds(await AnalyzeWithFileAsync(Source, entry), []);
     }
 
     [Test]
     public async Task ARejectedEntryIsIgnored()
     {
-        var diagnostics = await AnalyzeWithFile(Source, Entry("rejected", "interval", 0, 100, "zero through one hundred"));
+        var diagnostics = await AnalyzeWithFileAsync(Source, Entry("rejected", "interval", 0, 100, "zero through one hundred"));
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -118,7 +118,7 @@ public sealed class DocumentedValidationReviewTests
         const string stale = """
             [{"key":"0000000000000000000000000000000000000000000000000000000000000000","param":"page","text":"Page number, zero through one hundred.","status":"accepted","kind":"interval","lower":0,"upper":100,"source_text":"zero through one hundred","reason":"","model":"reviewer"}]
             """;
-        var diagnostics = await AnalyzeWithFile(Source, stale);
+        var diagnostics = await AnalyzeWithFileAsync(Source, stale);
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -185,7 +185,7 @@ public sealed class DocumentedValidationReviewTests
             + "\",\"reason\":\"\",\"model\":\"reviewer\"}]";
     }
 
-    private static Task<ImmutableArray<Diagnostic>> AnalyzeWithFile(string source, string sidecarJson)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeWithFileAsync(string source, string sidecarJson)
     {
         var compilation = AnalyzerTestHost.CreateCompilation(source, [MismatchRule, ReviewRule]);
         var values = ImmutableDictionary.CreateRange(

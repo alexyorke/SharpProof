@@ -52,7 +52,7 @@ public sealed class AnalyzerGateHostTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             Assert.That(methods, Has.Length.EqualTo(2));
             Assert.That(methods.Select(static method => method.MetadataName), Is.All.EqualTo("Evaluate"));
             Assert.That(methods.Select(static method => method.DeclaredAccessibility), Is.All.EqualTo(Accessibility.Public));

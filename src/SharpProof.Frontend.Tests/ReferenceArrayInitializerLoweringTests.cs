@@ -352,7 +352,7 @@ public sealed class ReferenceArrayInitializerLoweringTests
                 .Program.Blocks.SelectMany(static block => block.Instructions)
                 .OfType<IrWriteInstruction>()
                 .Count(static write => write.Region == IrWriteRegion.Element),
-            Is.EqualTo(0)
+            Is.Zero
         );
         Assert.That(opaque.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Has.Exactly(2).Items);
 

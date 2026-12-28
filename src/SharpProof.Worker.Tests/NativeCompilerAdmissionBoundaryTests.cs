@@ -18,8 +18,8 @@ public sealed class NativeCompilerAdmissionBoundaryTests
     [TestCase("sizeof(delegate*<void>)", "Contract.Result<int>() == 4 || Contract.Result<int>() == 8")]
     public async Task UnsafeSizeOfPreservesRuntimeIndependentBounds(string expression, string condition)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(condition);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(condition);
 
         var preparation = Prepare(
             "using SharpProof.Attributes; public struct Empty { } public static class Subject { "
@@ -55,7 +55,7 @@ public sealed class NativeCompilerAdmissionBoundaryTests
     [TestCase("effects")]
     public async Task AnOrdinaryPostconditionDoesNotAuthorizeAnEffectCheck(string contract)
     {
-        System.ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(contract);
 
         var preparation = Prepare(
             """
@@ -199,11 +199,11 @@ public sealed class NativeCompilerAdmissionBoundaryTests
 
     private static CompilerCallablePreparation Prepare(string source, bool allowUnsafe = false)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = allowUnsafe
             ? TestCompilation.Create("NativeAdmissionBoundary", [("Subject.cs", source)], allowUnsafe: true)
             : TestCompilation.CreateExact("NativeAdmissionBoundary", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var assembly = new MemoryStream();
         var emitted = compilation.Emit(assembly);
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
@@ -230,7 +230,7 @@ public sealed class NativeCompilerAdmissionBoundaryTests
 
     private static void AssertUnknown(PassiveCallableCheckResult result, WorkerClaimReason reason)
     {
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(result);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Outcome, Is.Null);

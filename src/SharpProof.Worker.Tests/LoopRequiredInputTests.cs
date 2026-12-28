@@ -14,7 +14,7 @@ public sealed class LoopRequiredInputTests
     {
         var candidate = CreateActualCandidate();
 
-        var error = Assert.Throws<ArgumentException>((Action)(() => LoopInvariantCandidates.Generate(candidate, default, default)));
+        var error = Assert.Throws<ArgumentException>(() => LoopInvariantCandidates.Generate(candidate, default, default));
         Assert.That(error!.ParamName, Is.EqualTo("loops"));
     }
 
@@ -24,7 +24,7 @@ public sealed class LoopRequiredInputTests
         var candidate = CreateActualCandidate();
 
         var error = Assert.Throws<ArgumentException>(
-            (Action)(() => PassiveLoopCutter.TryEncodeWithInvariants(candidate, default, default))
+            () => PassiveLoopCutter.TryEncodeWithInvariants(candidate, default, default)
         );
         Assert.That(error!.ParamName, Is.EqualTo("invariants"));
     }
@@ -88,7 +88,7 @@ public sealed class LoopRequiredInputTests
                 }
                 """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single();
         var preparation = new CompilerCallableLowerer(compilation).Prepare(
             target,

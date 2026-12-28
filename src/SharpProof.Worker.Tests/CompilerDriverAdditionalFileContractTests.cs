@@ -24,7 +24,7 @@ public sealed class CompilerDriverAdditionalFileContractTests
     {
         await InTemporaryDirectoryAsync(async directory =>
         {
-            System.ArgumentNullException.ThrowIfNull(directory);
+            ArgumentNullException.ThrowIfNull(directory);
             var result = await RunCompilerAsync(directory, readable: false);
 
             Assert.That(result.ExitCode, Is.EqualTo(1), result.Output);
@@ -42,7 +42,7 @@ public sealed class CompilerDriverAdditionalFileContractTests
     {
         await InTemporaryDirectoryAsync(async directory =>
         {
-            System.ArgumentNullException.ThrowIfNull(directory);
+            ArgumentNullException.ThrowIfNull(directory);
             var result = await RunCompilerAsync(directory, readable: true);
 
             Assert.That(result.ExitCode, Is.Zero, result.Output);
@@ -73,7 +73,7 @@ public sealed class CompilerDriverAdditionalFileContractTests
 
     private static async Task<DriverResult> RunCompilerAsync(string directory, bool readable)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(directory);
         var sourcePath = Path.Combine(directory, "Subject.cs");
         var additionalPath = Path.Combine(directory, "input.txt");
         var configPath = Path.Combine(directory, "compiler.globalconfig");

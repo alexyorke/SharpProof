@@ -8,7 +8,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConditionalRefAssignmentReplacesTheFreshCollection()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose, System.Collections.Generic.ICollection<int> incoming",
             "Contract.Ensures(Contract.Result<int>() == 0); System.Collections.Generic.ICollection<int> data = new System.Collections.Generic.HashSet<int>(); "
                 + "(choose ? ref data : ref data) = incoming; return data.Count - data.Count;",
@@ -23,8 +23,8 @@ internal sealed partial class NativeSpecifiedCallTests
             "var data = new System.Collections.Generic.HashSet<int>(); System.Collections.Generic.ICollection<int> alias = data; "
             + "alias.Add(17); var duplicate = data.Add(17); var removed = alias.Remove(17); "
             + "return !duplicate && removed && !alias.Contains(17) && alias.Count == 0 ? 1 : 0;";
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 2); " + body, WorkerClaimOutcome.Unknown);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 2); " + body, WorkerClaimOutcome.Unknown);
     }
 
     [TestCase("sbyte")]
@@ -65,13 +65,13 @@ internal sealed partial class NativeSpecifiedCallTests
             + ") && data.Contains("
             + second
             + ") && data.Count == 1 ? 1 : 0;";
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
     }
 
     [Test]
     public async Task HashSetCollectionInterfaceFlowsThroughImmutableGenericHelpers()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.HashSet<int>(); "
                 + "System.Collections.Generic.ICollection<int> alias = data; return Change(alias, 17, 23) && data.Count == 1 && data.Contains(23) ? 1 : 0;",
@@ -84,7 +84,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetCollectionInterfaceCountDoesNotRequireElementEquality()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); System.Collections.Generic.ICollection<decimal> data = "
                 + "new System.Collections.Generic.HashSet<decimal>(); return data.Count;",
@@ -95,13 +95,13 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetCollectionInterfaceJoinsRequireTheSameImplementation()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose",
             "Contract.Ensures(Contract.Result<int>() == 1); System.Collections.Generic.ICollection<int> data = "
                 + "choose ? new System.Collections.Generic.HashSet<int>() : new System.Collections.Generic.HashSet<int>(1); data.Add(17); data.Add(17); return data.Count;",
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose",
             "Contract.Ensures(Contract.Result<int>() == 1); System.Collections.Generic.ICollection<int> data = "
                 + "choose ? new System.Collections.Generic.HashSet<int>() : new System.Collections.Generic.List<int>(); data.Add(17); data.Add(17); return data.Count;",
@@ -116,12 +116,12 @@ internal sealed partial class NativeSpecifiedCallTests
             "Contract.Ensures(Contract.Result<int>() == 0); "
             + "System.Collections.Generic.ICollection<int> data = choose ? new System.Collections.Generic.HashSet<int>() : null; ";
         // An arbitrary ICollection<int> can return a different Count on each read.
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose, System.Collections.Generic.ICollection<int> incoming",
             body + "data ??= incoming; return data.Count - data.Count;",
             WorkerClaimOutcome.Unknown
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose",
             body + "data ??= new System.Collections.Generic.HashSet<int>(); return data.Count;",
             WorkerClaimOutcome.Proven
@@ -131,13 +131,13 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task IncomingCollectionInterfacesDoNotGainHashSetSemantics()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.ICollection<int> data",
             "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() == 1); "
                 + "data.Add(17); data.Add(17); return data.Count;",
             WorkerClaimOutcome.Unknown
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.ICollection<int> data",
             "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() >= 0); " + "return data.Count;",
             WorkerClaimOutcome.Unknown
@@ -147,7 +147,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task UnknownWritersInvalidateHashSetInterfaceContents()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); System.Collections.Generic.ICollection<int> data = "
                 + "new System.Collections.Generic.HashSet<int>(); data.Add(17); Change(data); return data.Contains(17) ? 1 : 0;",
@@ -159,7 +159,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task RefEscapesDoNotRetainHashSetInterfaceProvenance()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); System.Collections.Generic.ICollection<int> data = "
                 + "new System.Collections.Generic.HashSet<int>(); Change(ref data); data.Add(17); data.Add(17); return data.Count;",
@@ -171,7 +171,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task CapturedMutableBindingsDoNotRetainHashSetInterfaceProvenance()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); System.Collections.Generic.ICollection<int> data = "
                 + "new System.Collections.Generic.HashSet<int>(); System.Action change = () => data = new System.Collections.Generic.List<int>(); "
@@ -183,7 +183,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReimplementedCollectionInterfacesDoNotUseBaseHashSetStorage()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); System.Collections.Generic.ICollection<int> data = new Other(); return data.Count;",
             WorkerClaimOutcome.Unknown,
@@ -194,7 +194,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetInterfaceReceiverIsCapturedBeforeArgumentRebinding()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); System.Collections.Generic.ICollection<int> data = "
                 + "new System.Collections.Generic.HashSet<int>(); var original = data; data.Add((data = new System.Collections.Generic.HashSet<int>()).Count + 17); "
@@ -206,7 +206,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task HashSetInterfacesDoNotInventDefaultComparerProvenance()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.IEqualityComparer<int> comparer",
             "Contract.Requires(comparer != null); Contract.Ensures(Contract.Result<int>() == 2); "
                 + "System.Collections.Generic.ICollection<int> data = new System.Collections.Generic.HashSet<int>(comparer); data.Add(17); data.Add(23); return data.Count;",
@@ -220,12 +220,12 @@ internal sealed partial class NativeSpecifiedCallTests
         const string body =
             "System.Collections.Generic.ICollection<int> data = missing ? null : new System.Collections.Generic.HashSet<int>(); "
             + "try { return data.Count; } catch (System.NullReferenceException) { return 7; }";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool missing",
             "Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 7); " + body,
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool missing",
             "Contract.Ensures(Contract.Result<int>() == 0); " + body,
             WorkerClaimOutcome.Refuted
@@ -235,7 +235,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReboundHelperParametersDoNotInheritHashSetInterfaceOrigins()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.HashSet<int>(); return Change(data, 17);",
             WorkerClaimOutcome.Unknown,

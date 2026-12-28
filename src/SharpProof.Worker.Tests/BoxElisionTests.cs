@@ -19,7 +19,7 @@ public sealed class BoxElisionTests
     [TestCase("_ = (object)n;")]
     public async Task ABoxTheCompilerMayDropIsNotRefuted(string body)
     {
-        var claim = await Single(
+        var claim = await SingleAsync(
             "public static class C { [ZeroAllocations] public static void M(int x, int? n) { " + body + " } }",
             OptimizationLevel.Release
         );
@@ -31,7 +31,7 @@ public sealed class BoxElisionTests
     [Test]
     public async Task ABoxInAnUnreadDebugLocalAllocates()
     {
-        var claim = await Single("public static class C { [ZeroAllocations] public static void M(int x) { object o = x; } }");
+        var claim = await SingleAsync("public static class C { [ZeroAllocations] public static void M(int x) { object o = x; } }");
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
@@ -40,19 +40,19 @@ public sealed class BoxElisionTests
     [TestCase("return (object)x;")]
     public async Task ABoxThatIsReadAllocates(string body)
     {
-        var claim = await Single("public static class C { [ZeroAllocations] public static object M(int x) { " + body + " } }");
+        var claim = await SingleAsync("public static class C { [ZeroAllocations] public static object M(int x) { " + body + " } }");
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
-    private static async Task<WorkerClaimResult> Single(string source, OptimizationLevel optimization = OptimizationLevel.Debug)
+    private static async Task<WorkerClaimResult> SingleAsync(string source, OptimizationLevel optimization = OptimizationLevel.Debug)
     {
         var compilation = TestCompilation.CreateExact(
             "Boxing",
             [("Subject.cs", "using System;\nusing SharpProof.Attributes;\n" + source + "\n")]
         );
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",

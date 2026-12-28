@@ -128,7 +128,7 @@ public sealed class NativeConstructionWorkAdmissionTests
 
     private static void AssertReturned(IrProgramExecutionResult result)
     {
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(result);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
@@ -140,7 +140,7 @@ public sealed class NativeConstructionWorkAdmissionTests
 
     private static async Task AssertNativeProofAsync(PassiveCallableCandidate candidate)
     {
-        System.ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(candidate);
         Assert.That(
             PassiveCallableVcBuilder.TryBuild(
                 candidate,

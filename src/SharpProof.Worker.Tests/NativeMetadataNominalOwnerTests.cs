@@ -25,7 +25,7 @@ public sealed class NativeMetadataNominalOwnerTests
     [TestCase("string", true, false)]
     public async Task ImplicitObjectWideningPreservesConcreteIdentityAndNativeNullness(string kind, bool isNull, bool nominalReturn)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var (definition, type) = kind switch
         {
@@ -92,8 +92,8 @@ public sealed class NativeMetadataNominalOwnerTests
             {
                 AssignmentObserver = (instruction, assigned, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(assigned, nameof(assigned));
-                    System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
+                    ArgumentNullException.ThrowIfNull(assigned, nameof(assigned));
+                    ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
                     if (instruction.Id == marker)
                     {
                         observationBuilder.Add(assigned.Boolean);
@@ -207,7 +207,7 @@ public sealed class NativeMetadataNominalOwnerTests
                 {
                     AssignmentObserver = (instruction, _, _) =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
+                        ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
                         if (instruction.Id == marker)
                         {
                             observations++;

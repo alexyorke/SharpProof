@@ -20,7 +20,7 @@ public sealed class CompilerGraphSemanticModelInvariantTests
     [TestCase("lambda")]
     public void CSharpOriginalBodiesRetainTheirCompilation(string shape)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var members = shape switch
         {
@@ -87,7 +87,7 @@ public sealed class CompilerGraphSemanticModelInvariantTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -107,7 +107,7 @@ public sealed class CompilerGraphSemanticModelInvariantTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var runtime = new AssemblyLoadContext("GraphModelVisualBasic", isCollectible: true);
         try
@@ -132,7 +132,7 @@ public sealed class CompilerGraphSemanticModelInvariantTests
 
     private static IFlowAnonymousFunctionOperation FlowLambda(ControlFlowGraph graph)
     {
-        System.ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(graph);
         return graph
             .Blocks.SelectMany(block => block.Operations)
             .SelectMany(operation => operation.DescendantsAndSelf())
@@ -142,16 +142,16 @@ public sealed class CompilerGraphSemanticModelInvariantTests
 
     private static void AssertOriginalCompilation(ControlFlowGraph graph, Compilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(graph);
         Assert.That(graph.OriginalOperation.SemanticModel, Is.Not.Null);
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
     }
 
     private static void AssertExactPreparedReplay(ControlFlowGraph graph, IMethodSymbol target, int input, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
-        System.ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(graph);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);

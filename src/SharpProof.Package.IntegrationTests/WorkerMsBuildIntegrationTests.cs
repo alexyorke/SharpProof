@@ -183,7 +183,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [TestCase(true, "off")]
     public async Task DisabledVerificationInvalidatesPriorPublishedResult(bool verify, string profile)
     {
-        System.ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(profile);
 
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
@@ -199,7 +199,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [TestCaseSource(nameof(s_runtimeClosureProperties))]
     public async Task RuntimeClosureOverridesAreRejected(string property)
     {
-        System.ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(property);
 
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
@@ -217,7 +217,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [TestCaseSource(nameof(s_runtimeClosureProperties))]
     public async Task ProjectBodyRuntimeClosureOverridesAreRejectedBeforePublication(string property)
     {
-        System.ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(property);
 
         RequireContainerWorker();
         var foreign = Path.Combine(Path.GetTempPath(), "SharpProof.ForeignRuntime", Guid.NewGuid().ToString("N"));
@@ -237,7 +237,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [TestCaseSource(nameof(s_removedPackagePathProperties))]
     public async Task RemovedPackagePathOverridesAreRejected(string property)
     {
-        System.ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(property);
 
         using var project = await ConsumerProject.CreateConfiguredAsync(IdentitySource, [(property, "legacy-path-override")]);
 

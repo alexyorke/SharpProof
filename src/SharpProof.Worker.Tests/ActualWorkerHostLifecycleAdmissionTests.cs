@@ -22,7 +22,7 @@ public sealed class ActualWorkerHostLifecycleAdmissionTests
             }
             """;
         var compilation = TestCompilation.CreateExact("ActualWorkerHostLifecycleAdmission", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 

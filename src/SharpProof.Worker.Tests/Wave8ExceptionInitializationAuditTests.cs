@@ -17,7 +17,7 @@ internal sealed class Wave8ExceptionInitializationAuditTests
     [TestCase("AllowedExceptions(typeof(System.InvalidOperationException))", true)]
     public async Task ThrowingTargetInitializerCannotProduceCompleteExceptionProof(string attribute, bool published)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(attribute);
 
         var source =
             "using SharpProof.Attributes; public static class Subject { "
@@ -31,7 +31,7 @@ internal sealed class Wave8ExceptionInitializationAuditTests
         Assert.That(preparation.Total!.EffectsCompleteAtEntry, Is.False);
         if (published)
         {
-            var outcome = await Publish(artifact);
+            var outcome = await PublishAsync(artifact);
             Assert.That(outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
         }
         else
@@ -83,7 +83,7 @@ internal sealed class Wave8ExceptionInitializationAuditTests
         await TestContext.Out.WriteLineAsync(
             $"native {scenario}: entryComplete={preparation.Total!.EffectsCompleteAtEntry}; {result.Outcome?.GetType().Name}/{result.Reason}"
         );
-        var published = await Publish(artifact);
+        var published = await PublishAsync(artifact);
 
         Assert.That(published, Is.EqualTo(expected));
         if (expected == WorkerClaimOutcome.Proven)
@@ -102,8 +102,8 @@ internal sealed class Wave8ExceptionInitializationAuditTests
 
     private static CompilerManifestArtifact CreateAndCheckRuntime(string source, string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact("Wave8ExceptionInitialization", [("Subject.cs", source)]);
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Debug));
         Assert.That(compilation.Options.NullableContextOptions, Is.EqualTo(NullableContextOptions.Enable));
@@ -155,7 +155,7 @@ internal sealed class Wave8ExceptionInitializationAuditTests
 
     private static CompilerCallablePreparation Prepare(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
                 artifact,
@@ -167,9 +167,9 @@ internal sealed class Wave8ExceptionInitializationAuditTests
         return preparations.Single(item => item.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal));
     }
 
-    private static async Task<WorkerClaimOutcome> Publish(CompilerManifestArtifact artifact)
+    private static async Task<WorkerClaimOutcome> PublishAsync(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         using var project = await ShadowTestProject.CreateAsync(artifact);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);

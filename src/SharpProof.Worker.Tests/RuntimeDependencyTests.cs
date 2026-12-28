@@ -21,7 +21,7 @@ public sealed class RuntimeDependencyTests
         var queued = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
         void Enqueue(Assembly assembly)
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             if (queued.Add(assembly.GetName().Name!))
             {
                 pending = pending.Enqueue(assembly);

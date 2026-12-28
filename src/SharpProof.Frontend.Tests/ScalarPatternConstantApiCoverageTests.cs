@@ -66,7 +66,7 @@ public sealed class ScalarPatternConstantApiCoverageTests
         using var control = TypedProgramSubject.Create("bool Target(byte value) => value is " + (relational ? "> 0" : "0") + ";");
         ImmutableArray<object> inputs = [relational ? (byte)1 : (byte)0];
 
-        Assert.That(control.Invoke(inputs), Is.EqualTo(true));
+        Assert.That(control.Invoke(inputs), Is.True);
 
         var controlTree = control.Compilation.SyntaxTrees.Single();
         var controlSyntax = (await controlTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -96,12 +96,12 @@ public sealed class ScalarPatternConstantApiCoverageTests
 
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
-        Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(true));
+        Assert.That(replay.ReturnValue!.Boolean, Is.True);
     }
 
     private static IOperation PatternOperand(IPatternOperation pattern, bool relational)
     {
-        System.ArgumentNullException.ThrowIfNull(pattern);
+        ArgumentNullException.ThrowIfNull(pattern);
         if (relational)
         {
             Assert.That(pattern, Is.AssignableTo<IRelationalPatternOperation>());

@@ -138,8 +138,8 @@ public sealed class CompilerProbeSnapshotTests
 
     private static async Task<string> CaptureSnapshotAsync(string outputPath, string referencedAssemblyName)
     {
-        System.ArgumentNullException.ThrowIfNull(outputPath);
-        System.ArgumentNullException.ThrowIfNull(referencedAssemblyName);
+        ArgumentNullException.ThrowIfNull(outputPath);
+        ArgumentNullException.ThrowIfNull(referencedAssemblyName);
         var referencedCompilation = CSharpCompilation.Create(referencedAssemblyName);
         var compilation = CSharpCompilation.Create("ProbeConsumer", references: [referencedCompilation.ToMetadataReference()]);
         return await CaptureSnapshotAsync(outputPath, compilation);
@@ -147,15 +147,15 @@ public sealed class CompilerProbeSnapshotTests
 
     private static async Task<string> CaptureSnapshotAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var directory = new TempDirectory("sharpproof-probe-snapshot-");
         return await CaptureSnapshotAsync(Path.Combine(directory.FullName, "probe.json"), compilation);
     }
 
     private static async Task<string> CaptureSnapshotAsync(string outputPath, CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(outputPath);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(outputPath);
         var analyzerOptions = new AnalyzerOptions(
             [],
             new DictionaryAnalyzerConfigOptionsProvider(

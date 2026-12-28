@@ -31,8 +31,8 @@ public sealed class BulkContractsApiTests
     [TestCase("indexer", "index")]
     public async Task InventoryCreateUsesTheOwnedExpressionBodyOfARealAccessor(string memberKind, string expectedBody)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedBody);
-        System.ArgumentNullException.ThrowIfNull(memberKind);
+        ArgumentNullException.ThrowIfNull(expectedBody);
+        ArgumentNullException.ThrowIfNull(memberKind);
 
         var compilation = CreateCompilation(
             "Pr275BulkContractsApiAccessor",
@@ -69,10 +69,10 @@ public sealed class BulkContractsApiTests
 
     private static CSharpCompilation CreateCompilation(string assemblyPrefix, string source)
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyPrefix);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyPrefix);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create(assemblyPrefix, source);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream);
         Assert.That(emitted.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
@@ -82,10 +82,10 @@ public sealed class BulkContractsApiTests
 
     private static void AssertMissingCallable(string api, string expectedParameter, Action action)
     {
-        System.ArgumentNullException.ThrowIfNull(action);
-        System.ArgumentNullException.ThrowIfNull(api);
-        System.ArgumentNullException.ThrowIfNull(expectedParameter);
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => action()), $"{api} must reject a missing callable.");
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(expectedParameter);
+        var error = Assert.Throws<ArgumentNullException>(() => action(), $"{api} must reject a missing callable.");
         Assert.That(error!.ParamName, Is.EqualTo(expectedParameter));
     }
 }

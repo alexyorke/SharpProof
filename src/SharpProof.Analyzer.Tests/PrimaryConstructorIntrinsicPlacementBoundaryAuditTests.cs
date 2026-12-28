@@ -175,10 +175,10 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         string expectedRuntimeFailure
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expectedRuntimeFailure);
-        System.ArgumentNullException.ThrowIfNull(intrinsicName);
-        System.ArgumentNullException.ThrowIfNull(mode);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expectedRuntimeFailure);
+        ArgumentNullException.ThrowIfNull(intrinsicName);
+        ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         AssertNoCompilationErrors(compilation);
         var image = AnalyzerTestHost.EmitImage(compilation);
@@ -256,7 +256,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
 
     private static void AssertNoCompilationErrors(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
     }
 }

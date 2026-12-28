@@ -16,8 +16,8 @@ public sealed class TypedLoopLoweringTests
     [TestCase("int Target(int x) { do { x++; } while (x < 3); return x; }", 0, 3)]
     public void CompiledFiniteLoopBoundary(string members, object argument, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(argument);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(argument);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 
@@ -36,7 +36,7 @@ public sealed class TypedLoopLoweringTests
     [TestCase("long Target(long x) { do { unchecked { x++; } } while (x > 0L); return x; }", long.MaxValue, long.MinValue)]
     public void Signed64LoopWrapMatchesCompiled(string members, long argument, long expected)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var subject = TypedProgramSubject.Create(members);
 

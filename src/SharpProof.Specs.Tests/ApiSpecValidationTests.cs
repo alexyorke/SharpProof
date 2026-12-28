@@ -357,16 +357,16 @@ internal sealed class ApiSpecValidationTests
     {
         void Reject(SpecTermDeclaration term, string witness, string message)
         {
-            System.ArgumentNullException.ThrowIfNull(message);
-            System.ArgumentNullException.ThrowIfNull(term);
-            System.ArgumentNullException.ThrowIfNull(witness);
+            ArgumentNullException.ThrowIfNull(message);
+            ArgumentNullException.ThrowIfNull(term);
+            ArgumentNullException.ThrowIfNull(witness);
             var declaration = Declaration(witness, null, SpecNullness.NotApplicable, SpecCardinality.NotApplicable, [term]);
             Assert.That(() => ApiSpecTable.Create([declaration]), Throws.ArgumentException.With.Message.Contains(message));
         }
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(() => Equal(null!, new SpecIntegerDeclaration(1)), Throws.ArgumentNullException);
+            Assert.That(() => Equal(null!, new SpecIntegerDeclaration(1)), Throws.TypeOf<ArgumentNullException>());
             Reject(
                 Equal(new SpecVariableDeclaration(SpecVariableRole.Parameter, 0, IrTypeKind.Integer), new SpecIntegerDeclaration(1)),
                 "unavailable-parameter",
@@ -384,7 +384,7 @@ internal sealed class ApiSpecValidationTests
                 () => ApiSpecTable.Create([wrongType]),
                 Throws.ArgumentException.With.Message.Contains("spec variable declaration has the wrong type")
             );
-            Assert.That(() => new SpecStringDeclaration(null!), Throws.ArgumentNullException);
+            Assert.That(() => new SpecStringDeclaration(null!), Throws.TypeOf<ArgumentNullException>());
             Reject(
                 Equal(new SpecNullDeclaration(IrTypeKind.Integer), new SpecIntegerDeclaration(1)),
                 "nonnullable-null",
@@ -519,7 +519,7 @@ internal sealed class ApiSpecValidationTests
         ImmutableArray<IrTypeKind>? parameterTypes = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(witness);
+        ArgumentNullException.ThrowIfNull(witness);
         if (postconditions.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(postconditions));

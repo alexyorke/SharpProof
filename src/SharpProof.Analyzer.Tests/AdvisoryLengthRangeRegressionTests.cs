@@ -32,7 +32,7 @@ public sealed class AdvisoryLengthRangeRegressionTests
     [TestCase("if (input >= 0) { int v = items == null ? 0 : items.Length; _ = Need(v + 1); } return 0;", null)]
     public async Task LengthsInLoopsKeepPreconditionDiagnostics(string body, string? message)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public static class Subject { "

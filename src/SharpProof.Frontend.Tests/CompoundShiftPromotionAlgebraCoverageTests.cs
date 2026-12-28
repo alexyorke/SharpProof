@@ -87,8 +87,8 @@ public sealed class CompoundShiftPromotionAlgebraCoverageTests
     [TestCase("long Target(long value, int count) { value <<= count; return value; }", 1L, 65, 2L)]
     public async Task ActualCompoundOperationKeepsMatchingOperandsAndNativeReplay(string source, object input, int count, long expected)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var subject = TypedProgramSubject.Create(source);
         ImmutableArray<object> inputs = [input, count];

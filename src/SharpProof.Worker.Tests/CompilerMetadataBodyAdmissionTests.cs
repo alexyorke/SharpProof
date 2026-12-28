@@ -23,8 +23,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
         var authority = CompilerSpecificationPackProvider.ResolveConfiguration([]);
 
         var error = Assert.Throws<ArgumentException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     if (entryOnly)
                     {
@@ -42,7 +41,6 @@ public sealed class CompilerMetadataBodyAdmissionTests
                         );
                     }
                 }
-            )
         );
         Assert.That(error!.ParamName, Is.EqualTo("capturedTrees"));
         Assert.That(error.Message, Does.Contain("must match the compilation syntax trees"));
@@ -123,7 +121,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
                 "internal static class Subject { internal static int Identity(int value) => Dependency.Identity(value); }",
                 [MetadataReference.CreateFromFile(path)]
             );
-            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             Assert.That(compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract"), Is.Null);
             var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Dependency")!.GetMembers("Identity").Single();
             var captured = CompilerCompilationCapture.Capture(
@@ -182,7 +180,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
                 $"internal static class Caller {{ internal static int Invoke() => AnnotationSubject.Identity({arguments}); }}",
                 [MetadataReference.CreateFromFile(path)]
             );
-            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             var method = (IMethodSymbol)compilation.GetTypeByMetadataName("AnnotationSubject")!.GetMembers("Identity").Single();
             Assert.That(method.Parameters[0].GetAttributes(), Has.Length.EqualTo(annotations));
             Assert.That(method.Parameters[0].GetAttributes().All(attribute => attribute.AttributeClass!.Name == "TagAttribute"), Is.True);
@@ -276,7 +274,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
                 $"internal static class Subject {{ internal static int Identity(int value) => {string.Join('.', names)}.Identity(value); }}",
                 [MetadataReference.CreateFromFile(path)]
             );
-            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             var method = (IMethodSymbol)compilation.GetTypeByMetadataName(string.Join('+', names))!.GetMembers("Identity").Single();
             Assert.That(method.ContainingType.IsGenericType, Is.False);
             using var pe = new PEReader(image);
@@ -337,9 +335,9 @@ public sealed class CompilerMetadataBodyAdmissionTests
         string returnAttributes = ""
     )
     {
-        System.ArgumentNullException.ThrowIfNull(initialization);
-        System.ArgumentNullException.ThrowIfNull(returnAttributes);
-        System.ArgumentNullException.ThrowIfNull(statements);
+        ArgumentNullException.ThrowIfNull(initialization);
+        ArgumentNullException.ThrowIfNull(returnAttributes);
+        ArgumentNullException.ThrowIfNull(statements);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofMetadataAdmission-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -364,7 +362,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
                 "internal static class Subject { internal static int Identity(int value) => Dependency.Identity(value); }",
                 [MetadataReference.CreateFromFile(path)]
             );
-            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Dependency")!.GetMembers("Identity").Single();
             Assert.That(method.GetReturnTypeAttributes(), Has.Length.EqualTo(returnAttributes.Length == 0 ? 0 : 1));
             var captured = CompilerCompilationCapture.Capture(
@@ -409,7 +407,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
         {
             throw new ArgumentNullException(nameof(additionalReferences));
         }
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), "input.cs");
         return CSharpCompilation.Create(
             "AnalyzerFixture",
@@ -425,7 +423,7 @@ public sealed class CompilerMetadataBodyAdmissionTests
         {
             throw new ArgumentNullException(nameof(additionalReferences));
         }
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), "input.cs");
         return CSharpCompilation.Create(
             "AnalyzerFixture",
@@ -453,13 +451,13 @@ public sealed class CompilerMetadataBodyAdmissionTests
                 ),
             ]
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
     private static ImmutableArray<byte> EmitImage(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         if (!result.Success)

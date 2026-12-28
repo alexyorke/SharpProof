@@ -86,7 +86,7 @@ internal sealed class AnalyzerCoreIrEffectCoverageTests
     [TestCase(SpecEffect.None, "None")]
     public async Task ValidatedLegacyApiFacetsRetainTheirReachableCapabilityBounds(SpecEffect effect, string capability)
     {
-        System.ArgumentNullException.ThrowIfNull(capability);
+        ArgumentNullException.ThrowIfNull(capability);
 
         var (compilation, callee, caller, declaration, invocation) = await CallerAsync();
         var facets = ResolveFacets(compilation, callee, effect);
@@ -262,8 +262,8 @@ internal sealed class AnalyzerCoreIrEffectCoverageTests
 
     private static ApiSpecFacets ResolveFacets(CSharpCompilation compilation, IMethodSymbol callee, SpecEffect effect)
     {
-        System.ArgumentNullException.ThrowIfNull(callee);
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(callee);
+        ArgumentNullException.ThrowIfNull(compilation);
         var evidence = new SpecEvidence(SpecEvidenceKind.Documented, "Declared may-effect bound for the component control.");
         var table = ApiSpecTable.Create([
             new ApiSpecDeclaration(
@@ -305,9 +305,9 @@ internal sealed class AnalyzerCoreIrEffectCoverageTests
         bool sourceSpan
     )
     {
-        System.ArgumentNullException.ThrowIfNull(callee);
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(invocation);
+        ArgumentNullException.ThrowIfNull(callee);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(invocation);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         var unreachable = builder.CreateBlock();

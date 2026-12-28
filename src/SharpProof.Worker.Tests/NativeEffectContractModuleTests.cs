@@ -28,8 +28,8 @@ internal sealed class NativeEffectContractModuleTests
     [TestCase("all", false, true, "Refuted")]
     public async Task DeclaredMayEffectsAndConcreteLocksRemainDistinct(string facet, bool allowed, bool locked, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(facet);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(facet);
 
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
@@ -129,7 +129,7 @@ internal sealed class NativeEffectContractModuleTests
                 TestContext.CurrentContext.CancellationToken,
                 lockPrefixObserver: (instruction, approximation) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
+                    ArgumentNullException.ThrowIfNull(instruction, nameof(instruction));
                     if (!approximation)
                     {
                         replayed ??= instruction.Operation;

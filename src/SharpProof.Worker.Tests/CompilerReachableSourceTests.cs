@@ -17,7 +17,7 @@ public sealed class CompilerReachableSourceTests
     [TestCase("int[] Root(int n) => new int[n];", false, false)]
     public void ApprovedScalarApiModelsRetainTheirRuntimeEffectBoundaries(string method, bool cacheAllocation, bool exceptionResources)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; static class Subject { [ZeroAllocations] public static " + method + " }"
@@ -346,7 +346,7 @@ public sealed class CompilerReachableSourceTests
     )]
     public void UncollectedImplicitSourceCallsStayIncomplete(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             $$"""
@@ -444,7 +444,7 @@ public sealed class CompilerReachableSourceTests
     [TestCase("public static string Root() => nameof(P); static int P => 1;")]
     public void OperationsWithoutHiddenCallsKeepSourceCollectionComplete(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             $$"""
@@ -464,7 +464,7 @@ public sealed class CompilerReachableSourceTests
     )]
     public void UnknownDispatchCannotReportCompleteSourceCollection(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             $$"""
@@ -488,7 +488,7 @@ public sealed class CompilerReachableSourceTests
     [TestCase("unreachable")]
     public void MalformedReachableGraphIsRejected(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(SharedSource);
         var graph = artifact.ReachableSource!;
@@ -614,7 +614,7 @@ public sealed class CompilerReachableSourceTests
     [TestCase("marker")]
     public void MalformedSourceCallMappingIsRejected(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var source =
             mutation == "duplicate"

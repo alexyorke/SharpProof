@@ -124,7 +124,7 @@ public sealed class NativeLoopCallObligationTests
     [TestCase("after-negative", false)]
     public async Task LoopObligationsReadTheActualMarkerPrefixState(string kind, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var factory = new IrFactory();
         var parameter = new PassiveParameterBinding(

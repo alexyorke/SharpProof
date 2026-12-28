@@ -16,7 +16,7 @@ public sealed class MetadataProgramFuzzTests
             23063,
             timingSink: (stage, elapsed) =>
             {
-                System.ArgumentNullException.ThrowIfNull(stage, nameof(stage));
+                ArgumentNullException.ThrowIfNull(stage, nameof(stage));
                 timingsBuilder[stage] = (timingsBuilder.TryGetValue(stage, out var prior) ? prior : 0) + elapsed;
             },
             cancellationToken: TestContext.CurrentContext.CancellationToken

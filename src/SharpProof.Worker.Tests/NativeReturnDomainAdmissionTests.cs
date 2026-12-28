@@ -13,8 +13,8 @@ public sealed class NativeReturnDomainAdmissionTests
     [TestCase("Void", "Void", true)]
     public Task RepresentativeReturnDomainsPreserveModuleAdmission(string actual, string declared, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(actual, nameof(actual));
-        System.ArgumentNullException.ThrowIfNull(declared, nameof(declared));
+        ArgumentNullException.ThrowIfNull(actual, nameof(actual));
+        ArgumentNullException.ThrowIfNull(declared, nameof(declared));
         return VerifyAsync(actual, declared, admitted);
     }
 
@@ -26,15 +26,15 @@ public sealed class NativeReturnDomainAdmissionTests
     [TestCase("Void", "Boolean", false)]
     public Task RemainingReturnDomainsPreserveModuleAdmission(string actual, string declared, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(actual, nameof(actual));
-        System.ArgumentNullException.ThrowIfNull(declared, nameof(declared));
+        ArgumentNullException.ThrowIfNull(actual, nameof(actual));
+        ArgumentNullException.ThrowIfNull(declared, nameof(declared));
         return VerifyAsync(actual, declared, admitted);
     }
 
     private static async Task VerifyAsync(string actual, string declared, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(actual);
-        System.ArgumentNullException.ThrowIfNull(declared);
+        ArgumentNullException.ThrowIfNull(actual);
+        ArgumentNullException.ThrowIfNull(declared);
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock();

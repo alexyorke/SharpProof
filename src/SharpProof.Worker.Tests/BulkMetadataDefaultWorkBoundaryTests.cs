@@ -150,7 +150,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
 
     private static async Task AssertCallerShapeAsync(CSharpCompilation compilation, bool discarded)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -200,7 +200,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
 
     private static ImmutableArray<CompilerReferenceSnapshot> Capture(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return CompilerCompilationCapture.CaptureReferences(
             compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default,
@@ -214,7 +214,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         {
             throw new ArgumentNullException(nameof(references));
         }
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var body = new CompilerTotalIlBodyProvider(subject.Compilation, references).Resolve(
             method,
@@ -233,7 +233,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
 
     private static void AssertInstructions(TotalIlBody body, ImmutableArray<(string Code, long Operand)> expected, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         if (expected.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(expected));
@@ -252,7 +252,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         {
             throw new ArgumentNullException(nameof(references));
         }
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return CompilerTotalCallableLowerer.PrepareShadowCallers(
             compilation,
             WorkerFeatureSet.All,
@@ -270,7 +270,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         {
             throw new ArgumentNullException(nameof(references));
         }
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var batch = Prepare(compilation, references);
         Assert.That(batch.Callers, Is.Empty);
         Assert.That(batch.Gaps, Has.Length.EqualTo(1));
@@ -283,7 +283,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         {
             throw new ArgumentException("Array must be initialized.", nameof(inputs));
         }
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         await AssertCallerShapeAsync(subject.Compilation, discarded: inputs.Length == 1);
         var references = Capture(subject.Compilation);
         _ = Resolve(subject, references);
@@ -310,8 +310,8 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         {
             AssignmentObserver = (instruction, value, _) =>
             {
-                System.ArgumentNullException.ThrowIfNull(instruction);
-                System.ArgumentNullException.ThrowIfNull(value);
+                ArgumentNullException.ThrowIfNull(instruction);
+                ArgumentNullException.ThrowIfNull(value);
                 if (instruction.Id == marker)
                 {
                     observed.Add(value.Boolean);

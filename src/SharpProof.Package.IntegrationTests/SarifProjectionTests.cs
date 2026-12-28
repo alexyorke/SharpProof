@@ -13,8 +13,8 @@ internal sealed class SarifProjectionTests
     [TestCase("/workspace/consumer/src/../../Subject.cs", "file:///workspace/Subject.cs")]
     public void AbsoluteMappedPathsResolveDotSegments(string path, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(path);
 
         var response = new WorkerVerifyResponse
         {
@@ -56,7 +56,7 @@ internal sealed class SarifProjectionTests
         Assert.That(
             Assert
                 .Throws<ArgumentException>(
-                    (Action)(() => SarifProjection.Serialize(new WorkerVerifyRequest(), new WorkerVerifyResponse(), "relative/project"))
+                    () => SarifProjection.Serialize(new WorkerVerifyRequest(), new WorkerVerifyResponse(), "relative/project")
                 )!
                 .ParamName,
             Is.EqualTo("path")
@@ -89,8 +89,8 @@ internal sealed class SarifProjectionTests
         string level
     )
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
-        System.ArgumentNullException.ThrowIfNull(level);
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(level);
 
         var location = new WorkerSourceLocation
         {
@@ -368,7 +368,7 @@ internal sealed class SarifProjectionTests
 
         JsonElement ArtifactLocationFor(string claimId)
         {
-            System.ArgumentNullException.ThrowIfNull(claimId);
+            ArgumentNullException.ThrowIfNull(claimId);
             var result = results
                 .EnumerateArray()
                 .Single(candidate =>
@@ -467,8 +467,8 @@ internal sealed class SarifProjectionTests
     [TestCase(WorkerVerifyPolicy.RequireProven, "fail", "error")]
     public void UnknownAndIncompleteResultsUseValidSarifKindAndLevel(WorkerVerifyPolicy policy, string expectedKind, string expectedLevel)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedKind);
-        System.ArgumentNullException.ThrowIfNull(expectedLevel);
+        ArgumentNullException.ThrowIfNull(expectedKind);
+        ArgumentNullException.ThrowIfNull(expectedLevel);
 
         var location = new WorkerSourceLocation
         {
@@ -552,8 +552,8 @@ internal sealed class SarifProjectionTests
     [TestCase(WorkerAssumptionPolicy.Error, "fail", "error")]
     public void AssumptionResultsUseSarifValidKindAndLevel(WorkerAssumptionPolicy policy, string expectedKind, string expectedLevel)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedKind);
-        System.ArgumentNullException.ThrowIfNull(expectedLevel);
+        ArgumentNullException.ThrowIfNull(expectedKind);
+        ArgumentNullException.ThrowIfNull(expectedLevel);
 
         var location = new WorkerSourceLocation
         {

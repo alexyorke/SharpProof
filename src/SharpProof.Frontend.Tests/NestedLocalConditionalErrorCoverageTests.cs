@@ -84,12 +84,12 @@ public sealed class NestedLocalConditionalErrorCoverageTests
     {
         var compilation = CreateCompilation(LocalLabelSource);
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var runtime = new AssemblyLoadContext("LocalConditionalErrorControl", isCollectible: true);
         try
@@ -131,7 +131,7 @@ public sealed class NestedLocalConditionalErrorCoverageTests
 
     private static CSharpCompilation CreateCompilation(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, path: "nested-local-conditional-error.cs");
         return CSharpCompilation.Create(
             "LocalConditionalError",
@@ -145,7 +145,7 @@ public sealed class NestedLocalConditionalErrorCoverageTests
         CSharpCompilation compilation
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var targetSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -170,7 +170,7 @@ public sealed class NestedLocalConditionalErrorCoverageTests
 
     private static bool ContainsFinally(ControlFlowRegion region)
     {
-        System.ArgumentNullException.ThrowIfNull(region);
+        ArgumentNullException.ThrowIfNull(region);
         return region.Kind == ControlFlowRegionKind.Finally || region.NestedRegions.Any(ContainsFinally);
     }
 }

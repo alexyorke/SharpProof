@@ -100,7 +100,7 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("Value", false, "")]
     public void ImplicitBaseCallsBindOneParameterlessConstructor(string name, bool expected, string target)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
 
         var admitted = CSharpOperationSemantics.TryImplicitBaseConstructor(
             Type(name),
@@ -221,7 +221,7 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("static Split() { System.Console.WriteLine(1); }", false)]
     public void PartialDerivedConstructionKeepsItsOpaqueCallBoundary(string typeInitializer, bool hasOpaqueCall)
     {
-        System.ArgumentNullException.ThrowIfNull(typeInitializer);
+        ArgumentNullException.ThrowIfNull(typeInitializer);
 
         using var subject = TypedProgramSubject.Create(
             "object Target() => new Split();",
@@ -246,7 +246,7 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("public class Leaf : Root { }")]
     public void RejectedImplicitBaseChainCanUseAnOpaqueConstruction(string chain)
     {
-        System.ArgumentNullException.ThrowIfNull(chain);
+        ArgumentNullException.ThrowIfNull(chain);
 
         using var subject = TypedProgramSubject.Create(
             "object Target() => new Leaf();",
@@ -338,8 +338,8 @@ public sealed class BaseConstructorChainAdmissionTests
 
     private static INamedTypeSymbol Type(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        Assert.That(Compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(name);
+        CompilationAssert.NoErrors(Compilation);
         return Compilation.GetSymbolsWithName(name, SymbolFilter.Type).OfType<INamedTypeSymbol>().Single();
     }
 }

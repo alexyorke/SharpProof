@@ -48,12 +48,12 @@ public sealed class RequiresOnlyNestedInitializerContinuationTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
@@ -209,7 +209,7 @@ public sealed class RequiresOnlyNestedInitializerContinuationTests
 
     private static IEnumerable<BasicBlock> Reachable(BasicBlock first)
     {
-        System.ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(first);
         var visited = ImmutableHashSet.CreateBuilder<BasicBlock>();
         var pending = ImmutableStack<BasicBlock>.Empty;
         pending = pending.Push(first);
@@ -234,7 +234,7 @@ public sealed class RequiresOnlyNestedInitializerContinuationTests
 
     private static IEnumerable<ControlFlowRegion> Regions(ControlFlowRegion region)
     {
-        System.ArgumentNullException.ThrowIfNull(region);
+        ArgumentNullException.ThrowIfNull(region);
         yield return region;
         foreach (var child in region.NestedRegions)
         {

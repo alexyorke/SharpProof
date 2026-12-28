@@ -268,7 +268,7 @@ public sealed class BaseConstructorChainTests
     )]
     public async Task ConstructionRunsInCSharpOrder(string member, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -299,7 +299,7 @@ public sealed class BaseConstructorChainTests
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 11); return new HiddenSlotLeaf().Sum; }")]
     public async Task BaseChainsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -313,7 +313,7 @@ public sealed class BaseConstructorChainTests
     )]
     public async Task WrongClaimsAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -328,7 +328,7 @@ public sealed class BaseConstructorChainTests
     [TestCase("[EnforcePure] public static object M() { return new FinalizingLeaf(); }")]
     public async Task BaseConstructorEffectsAreNotProvenPure(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -341,7 +341,7 @@ public sealed class BaseConstructorChainTests
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 1); return new IndirectLeaf().Value; }")]
     public async Task UnmodeledBaseConstructorsStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -350,7 +350,7 @@ public sealed class BaseConstructorChainTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -18,7 +18,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; { int z = x; System.Func<int> f = () => x + z; x = z; } return x;")]
     public async Task OwnerUseWithoutACallForgetsNothing(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var (lowered, forgotten) = await LowerAsync(body);
 
@@ -33,8 +33,8 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; { int z = x; System.Func<int> f = () => x + z; sink(f); x = z; } return x;", "x,z")]
     public async Task AnEscapedDelegateForgetsEveryCapturedValue(string body, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(expected);
 
         var (lowered, forgotten) = await LowerAsync(body);
 
@@ -54,8 +54,8 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; int[] a = { 1 }; System.Func<int> f = () => x++ + a[0]; return x;", "")]
     public async Task ALambdaMayWriteACapturedScalar(string body, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(expected);
 
         var (lowered, forgotten) = await LowerAsync(body);
 
@@ -79,7 +79,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1++; return p.Item2;")]
     public async Task OtherWritesAreRefused(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }
@@ -106,8 +106,8 @@ public sealed class CapturedStorageLoweringTests
     )]
     public async Task AnEscapedDelegateForgetsCapturedReferences(string body, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(expected);
 
         var (lowered, forgotten) = await LowerAsync(body);
 
@@ -126,7 +126,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); if (s.Length > 0) { return 1; } else { return 0; }")]
     public async Task OtherReferenceCapturesReadAfterExposureAreRefused(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }
@@ -140,7 +140,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); return a.Length + r;", ", in int r", "a")]
     public async Task AnOwnerWithAByReferenceParameterForgetsCapturedReferences(string body, string parameters, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(expected);
 
         var (lowered, forgotten) = await LowerAsync(body, parameters);
 
@@ -160,7 +160,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("public static int this[int[] a] => Keep(() => a[0]) + a.Length;")]
     public async Task AnAccessorForgetsCapturedReferences(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(
@@ -241,7 +241,7 @@ public sealed class CapturedStorageLoweringTests
     )]
     public async Task UnreadLambdaWritesAndNonExposingConstructsLower(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         Assert.That((await LowerAsync(body)).Lowered, Is.True);
     }
@@ -254,7 +254,7 @@ public sealed class CapturedStorageLoweringTests
     )]
     public async Task LoopExposureWithReadOrWatchedUsingStaysRefused(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }

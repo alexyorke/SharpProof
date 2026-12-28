@@ -30,7 +30,7 @@ public sealed class EnumEqualityCompatibilityAuditTests
     [TestCase("!=", false)]
     public async Task CopiedEnumEqualityRetainsExactNativeProof(string comparison, bool expectedRuntime)
     {
-        System.ArgumentNullException.ThrowIfNull(comparison);
+        ArgumentNullException.ThrowIfNull(comparison);
 
         var ensures = expectedRuntime ? "Contract.Result<bool>()" : "!Contract.Result<bool>()";
         var source = SourceTemplate
@@ -43,7 +43,7 @@ public sealed class EnumEqualityCompatibilityAuditTests
         Directory.CreateDirectory(evidence);
         await File.WriteAllTextAsync(Path.Combine(evidence, caseName + ".observed.cs"), source);
         var compilation = TestCompilation.CreateExact("EnumEqualityCompatibility_" + caseName, [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var warnings = compilation
             .GetDiagnostics()
             .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Warning)

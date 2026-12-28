@@ -24,6 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\tests\Shared\CompilationAssert.cs" />
     <Compile Include="..\..\tests\Shared\ExtensionsValueTaskStub.cs" />
     <Compile Include="..\..\tests\Shared\GoldenTest.cs" />
     <Compile Include="..\..\tests\Shared\ParameterGuardContractTests.cs" />

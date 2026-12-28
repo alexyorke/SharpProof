@@ -14,7 +14,7 @@ public sealed class TotalCompanionIntrinsicControlTests
     [TestCase("void Nested() { _ = Contract.Result<int>(); }")]
     public void RequiresOnlyPreservesCompanionPreconditions(string statement)
     {
-        System.ArgumentNullException.ThrowIfNull(statement);
+        ArgumentNullException.ThrowIfNull(statement);
 
         var compilation = TestCompilation.Create(
             "TotalCompanionControls",
@@ -36,7 +36,7 @@ public sealed class TotalCompanionIntrinsicControlTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("Target")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);

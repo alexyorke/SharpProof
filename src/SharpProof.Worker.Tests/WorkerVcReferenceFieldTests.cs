@@ -77,7 +77,7 @@ internal sealed class WorkerVcReferenceFieldTests
     [TestCase("UnknownNext", WorkerClaimOutcome.Refuted)]
     public void ReferenceFieldsAreModeled(string method, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         var claim = Claim(method);
 
@@ -86,7 +86,7 @@ internal sealed class WorkerVcReferenceFieldTests
 
     private static WorkerClaimResult Claim(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
             callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)

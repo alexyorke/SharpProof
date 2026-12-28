@@ -44,7 +44,7 @@ public sealed class UnknownInitializerCallTests
     [TestCase("int before = b.Value; var x = before; Explicit.Run(); return x == before ? 1 : 0;")]
     public async Task ACallWithNoUnmodeledStaticAccessLowers(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await VerifyAsync(body);
 
@@ -61,7 +61,7 @@ public sealed class UnknownInitializerCallTests
     [TestCase("var values = new int[1]; Explicit.Fill(values); return values[0] == 0 ? 1 : 0;")]
     public async Task ItsEffectsAndResultAreUnknown(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await VerifyAsync(body);
 
@@ -75,7 +75,7 @@ public sealed class UnknownInitializerCallTests
     [TestCase("Explicit.AttributedValue = 1; return 1;")]
     public async Task OtherCallsIntoSuchTypesStayUnsupported(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await VerifyAsync(body);
 

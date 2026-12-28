@@ -41,10 +41,10 @@ public sealed class CompanionValidationCoverageTests
     [TestCase("location", "fallback")]
     public void ValidationApisReportMissingRequiredInputs(string api, string missing)
     {
-        System.ArgumentNullException.ThrowIfNull(api);
-        System.ArgumentNullException.ThrowIfNull(missing);
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(missing);
 
-        TestCompilation.AssertNoErrors(Compilation);
+        CompilationAssert.NoErrors(Compilation);
         var target = Compilation.GetTypeByMetadataName("Target")!;
         var companion = new ResolvedCompanion(
             Compilation.GetTypeByMetadataName("TargetContracts")!,
@@ -63,8 +63,7 @@ public sealed class CompanionValidationCoverageTests
         var clauses = new ContractClauseInventoryBuilder(Compilation);
 
         var exception = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     switch (api)
                     {
@@ -95,7 +94,6 @@ public sealed class CompanionValidationCoverageTests
                             throw new ArgumentOutOfRangeException(nameof(api));
                     }
                 }
-            )
         );
 
         Assert.That(exception!.ParamName, Is.EqualTo(missing));
@@ -105,7 +103,7 @@ public sealed class CompanionValidationCoverageTests
     [Test]
     public void ValidDiscoveredCompanionRelationshipProducesNoDiagnostic()
     {
-        TestCompilation.AssertNoErrors(Compilation);
+        CompilationAssert.NoErrors(Compilation);
         var relationships = ContractForSymbolMatcher.ClassifyCompanionRelationships(
             ContractForSymbolMatcher.DiscoverCompanionRelationships(
                 Compilation,

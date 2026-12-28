@@ -16,7 +16,7 @@ public sealed class OrdinaryAllocationSourceTests
     [TestCase(nameof(CreateArray), true)]
     public void CompilerEmittedOrdinaryMethodsHaveExpectedAllocationClassification(string name, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         var method = typeof(OrdinaryAllocationSourceTests).GetMethod(name, BindingFlags.Public | BindingFlags.Static)!;
 

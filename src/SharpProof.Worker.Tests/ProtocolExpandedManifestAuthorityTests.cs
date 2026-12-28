@@ -15,7 +15,7 @@ public sealed class ProtocolExpandedManifestAuthorityTests
     [TestCase("escaped")]
     public async Task BoundResponsePreservesAuthorityAndRejectsOnlyExpandedPayload(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var rejected = kind == "escaped";
         var request = new WorkerVerifyRequest

@@ -86,8 +86,8 @@ public sealed class CorpusTransactionWorkflowTests
     [TestCase("{\"SchemaVersion\":1,\"Entries\":[]}", "The corpus transaction marker is invalid.")]
     public async Task IncompleteTransactionMetadataFailsRecoveryBeforeChangingOutput(string marker, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(marker);
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(marker);
+        ArgumentNullException.ThrowIfNull(message);
 
         using var temporary = new TempDirectory("SharpProof-corpus-recovery-metadata-");
         var path = Path.Combine(temporary.FullName, "snapshot.txt");
@@ -95,7 +95,7 @@ public sealed class CorpusTransactionWorkflowTests
         var markerPath = Path.Combine(temporary.FullName, ".sharpproof-corpus-transaction.json");
         await File.WriteAllTextAsync(markerPath, marker, TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<InvalidDataException>((Action)(() => CorpusFileTransaction.Recover(temporary.FullName)));
+        var error = Assert.Throws<InvalidDataException>(() => CorpusFileTransaction.Recover(temporary.FullName));
         Assert.That(error!.Message, Is.EqualTo(message));
         Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("reviewed snapshot\n"));
         Assert.That(await File.ReadAllTextAsync(markerPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(marker));

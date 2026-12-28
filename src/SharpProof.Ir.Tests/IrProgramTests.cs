@@ -362,8 +362,8 @@ internal sealed class IrProgramTests
                 {
                     throw new System.ArgumentOutOfRangeException(nameof(resultVariable));
                 }
-                System.ArgumentNullException.ThrowIfNull(builder);
-                System.ArgumentNullException.ThrowIfNull(factory);
+                ArgumentNullException.ThrowIfNull(builder);
+                ArgumentNullException.ThrowIfNull(factory);
                 var receiverType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Box");
                 var member = factory.GetOrCreateMember(
                     factory.CreateIdentity(),
@@ -399,8 +399,8 @@ internal sealed class IrProgramTests
                 {
                     throw new System.ArgumentOutOfRangeException(nameof(resultVariable));
                 }
-                System.ArgumentNullException.ThrowIfNull(builder);
-                System.ArgumentNullException.ThrowIfNull(factory);
+                ArgumentNullException.ThrowIfNull(builder);
+                ArgumentNullException.ThrowIfNull(factory);
                 var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);
                 return builder.Load(
                     entry,
@@ -449,10 +449,10 @@ internal sealed class IrProgramTests
         {
             throw new System.ArgumentOutOfRangeException(nameof(sequence));
         }
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(returnOperation);
-        System.ArgumentNullException.ThrowIfNull(storeOperation);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(returnOperation);
+        ArgumentNullException.ThrowIfNull(storeOperation);
+        ArgumentNullException.ThrowIfNull(value);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
         var store = builder.Store(
@@ -490,7 +490,7 @@ internal sealed class IrProgramTests
         Func<IrFactory, IrProgramBuilder, IrBlockId, IrVarId, IrInstruction> append
     )
     {
-        System.ArgumentNullException.ThrowIfNull(append);
+        ArgumentNullException.ThrowIfNull(append);
         var factory = new IrFactory();
         var resultVariable = factory.CreateVariable("result", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
@@ -519,7 +519,7 @@ internal sealed class IrProgramTests
     // Reading an unbound variable stops evaluation; Total arithmetic never faults.
     private static IrVariableTerm UnboundRead(IrFactory factory)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         return factory.Variable(factory.CreateVariable("unbound", factory.IntegerType));
     }
 }

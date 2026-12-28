@@ -38,7 +38,7 @@ public sealed class NightlyRefutationRegressionTests
         // nightly runtime oracle does. Both admitted values throw; the source
         // has no normal-return statement, so this holds for all admitted x.
         var runtime = TestCompilation.CreateExact("NightlyRefutationRuntime", [("Subject.cs", "#undef SHARPPROOF_CONTRACTS\n" + source)]);
-        TestCompilation.AssertNoErrors(runtime);
+        CompilationAssert.NoErrors(runtime);
         using var image = new MemoryStream();
         var emission = runtime.Emit(image);
 
@@ -57,7 +57,7 @@ public sealed class NightlyRefutationRegressionTests
             Assert.That(exception!.InnerException, Is.TypeOf<InvalidOperationException>());
         }
 
-        var result = await RunExactNightlyPipeline(source);
+        var result = await RunExactNightlyPipelineAsync(source);
 
         Assert.That(
             result.Outcome,
@@ -82,22 +82,22 @@ public sealed class NightlyRefutationRegressionTests
                 }
             }
             """;
-        var invalid = await RunExactNightlyPipeline(
+        var invalid = await RunExactNightlyPipelineAsync(
             template.Replace("POSTCONDITION", "!(true || Contract.Result<int>() == 0)", StringComparison.Ordinal)
         );
 
         Assert.That(invalid.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), "A normal return really violates the false postcondition.");
 
-        var valid = await RunExactNightlyPipeline(
+        var valid = await RunExactNightlyPipelineAsync(
             template.Replace("POSTCONDITION", "true || Contract.Result<int>() == 0", StringComparison.Ordinal)
         );
 
         Assert.That(valid.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), "A true postcondition holds on the same normal return.");
     }
 
-    private static async Task<WorkerClaimResult> RunExactNightlyPipeline(string source)
+    private static async Task<WorkerClaimResult> RunExactNightlyPipelineAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(
             source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: []),
@@ -114,7 +114,7 @@ public sealed class NightlyRefutationRegressionTests
                 nullableContextOptions: NullableContextOptions.Enable
             )
         );
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         using var temp = new TempDirectory("sharpproof-nightly-regression-");
         var manifestPath = Path.Combine(temp.FullName, "manifest.json");
         var optionsBuilder = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -137,8 +137,8 @@ public sealed class NightlyRefutationRegressionTests
                 analyzerOptions,
                 (exception, analyzer, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(exception);
-                    System.ArgumentNullException.ThrowIfNull(analyzer);
+                    ArgumentNullException.ThrowIfNull(exception);
+                    ArgumentNullException.ThrowIfNull(analyzer);
                     lock (exceptions)
                     {
                         exceptions.Add(analyzer.GetType().Name + ": " + exception);
@@ -179,13 +179,13 @@ public sealed class NightlyRefutationRegressionTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return _options;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return _options;
         }
     }
@@ -197,7 +197,7 @@ public sealed class NightlyRefutationRegressionTests
 
         public override bool TryGetValue(string key, out string value)
         {
-            System.ArgumentNullException.ThrowIfNull(key);
+            ArgumentNullException.ThrowIfNull(key);
             return _guarded_values.TryGetValue(key, out value!);
         }
     }

@@ -227,7 +227,7 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
             );
             var provider = new CompilerTotalIlBodyProvider(consumer, references);
             TotalIlBody? decoded = null;
-            Assert.DoesNotThrow((Action)(() => decoded = provider.Resolve(method, TestContext.CurrentContext.CancellationToken)));
+            Assert.DoesNotThrow(() => decoded = provider.Resolve(method, TestContext.CurrentContext.CancellationToken));
             if (shipped)
             {
                 Assert.That(decoded, Is.Not.Null);
@@ -281,8 +281,8 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
 
     private static CSharpCompilation Create(string name, string source, ImmutableArray<MetadataReference> references)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(name);
         var compilation = CSharpCompilation.Create(
             name,
             [CSharpSyntaxTree.ParseText(source, ParseOptions)],
@@ -293,13 +293,13 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
                 nullableContextOptions: NullableContextOptions.Enable
             )
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
     private static ImmutableArray<byte> Emit(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         Assert.That(result.Success, Is.True, string.Join("\n", result.Diagnostics));

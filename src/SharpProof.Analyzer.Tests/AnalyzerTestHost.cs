@@ -27,8 +27,8 @@ internal static class AnalyzerTestHost
 
     internal static void AssertMessageContains(Diagnostic diagnostic, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostic);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(diagnostic);
+        ArgumentNullException.ThrowIfNull(expected);
         Assert.That(diagnostic.GetMessage(CultureInfo.InvariantCulture), Does.Contain(expected));
     }
 
@@ -38,7 +38,7 @@ internal static class AnalyzerTestHost
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(expected));
         }
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         var actual = diagnostics.ToImmutableArray();
         Assert.That(
             actual.Select(static diagnostic => diagnostic.Id),
@@ -55,8 +55,8 @@ internal static class AnalyzerTestHost
 
     internal static void AssertIds(IEnumerable<Diagnostic> diagnostics, string expected, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(expected);
         AssertIds(diagnostics, [.. Enumerable.Repeat(expected, count)]);
     }
 
@@ -72,9 +72,9 @@ internal static class AnalyzerTestHost
         bool allowCompilationErrors = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(enabledIds);
-        System.ArgumentNullException.ThrowIfNull(filePath);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(enabledIds);
+        ArgumentNullException.ThrowIfNull(filePath);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source, enabledIds, additionalReferences, filePath);
         return await AnalyzeAsync(compilation, mode, analyzer, profile, features, allowCompilationErrors).ConfigureAwait(false);
     }
@@ -86,9 +86,9 @@ internal static class AnalyzerTestHost
         string filePath = "input.cs"
     )
     {
-        System.ArgumentNullException.ThrowIfNull(enabledIds);
-        System.ArgumentNullException.ThrowIfNull(filePath);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(enabledIds);
+        ArgumentNullException.ThrowIfNull(filePath);
+        ArgumentNullException.ThrowIfNull(source);
         var enabled = enabledIds.ToImmutableHashSet(StringComparer.Ordinal);
         var tree = CSharpSyntaxTree.ParseText(source, ParseOptions, filePath);
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
@@ -113,7 +113,7 @@ internal static class AnalyzerTestHost
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(enabledIds));
         }
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var enabled = enabledIds.ToImmutableHashSet(StringComparer.Ordinal);
         var options = compilation.Options.WithSpecificDiagnosticOptions(
             enabled.ToImmutableDictionary(static id => id, static _ => ReportDiagnostic.Warn, StringComparer.Ordinal)
@@ -130,7 +130,7 @@ internal static class AnalyzerTestHost
         bool allowCompilationErrors = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return AnalyzeAsync(
             compilation,
             mode,
@@ -152,7 +152,7 @@ internal static class AnalyzerTestHost
         bool allowCompilationErrors = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var values = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
         if (mode != null)
         {
@@ -202,8 +202,8 @@ internal static class AnalyzerTestHost
         bool allowCompilationErrors = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(values);
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(compilation);
         return AnalyzeAsync(
             compilation,
             values,
@@ -223,8 +223,8 @@ internal static class AnalyzerTestHost
         bool allowCompilationErrors = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(values);
         var analyzerOptions = new AnalyzerOptions(
             additionalFiles.IsDefault ? [] : additionalFiles,
             new DictionaryAnalyzerConfigOptionsProvider(values)
@@ -240,7 +240,7 @@ internal static class AnalyzerTestHost
         CancellationToken cancellationToken
     )
     {
-        System.ArgumentNullException.ThrowIfNull(analyzerOptions);
+        ArgumentNullException.ThrowIfNull(analyzerOptions);
         if (!allowCompilationErrors)
         {
             EnsureCompilationHasNoErrors(compilation);
@@ -275,8 +275,8 @@ internal static class AnalyzerTestHost
         bool allowCompilationErrors = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(optionsProvider);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(optionsProvider);
         var analyzerOptions = new AnalyzerOptions([], optionsProvider);
         return await AnalyzeAsync(
                 compilation,
@@ -290,7 +290,7 @@ internal static class AnalyzerTestHost
 
     private static void EnsureCompilationHasNoErrors(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var errors = compilation
             .GetDiagnostics()
             .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
@@ -309,7 +309,7 @@ internal static class AnalyzerTestHost
 
     internal static ImmutableArray<byte> EmitImage(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         if (!result.Success)
@@ -324,8 +324,8 @@ internal static class AnalyzerTestHost
 
     internal static MetadataReference EmitReference(string source, string assemblyName)
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, ParseOptions, assemblyName + ".cs");
         var compilation = CSharpCompilation.Create(
             assemblyName,

@@ -77,7 +77,7 @@ public sealed class CapturedExplicitStoreTests
     )]
     public async Task AStoreThroughAReceiverWithABranchingValueGoesToTheReceiverEvaluatedFirst(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -108,7 +108,7 @@ public sealed class CapturedExplicitStoreTests
     [TestCase("[DoesNotThrow] public void M(Box b, bool x) { b.N = x ? 1 : 2; }")]
     public async Task AStoreThroughAReceiverWithABranchingValueIsNotMoreThanItIs(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -117,7 +117,7 @@ public sealed class CapturedExplicitStoreTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public sealed class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

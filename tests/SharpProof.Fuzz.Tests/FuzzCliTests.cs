@@ -98,8 +98,8 @@ public sealed class FuzzCliTests
         {
             throw new ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(error);
-        System.ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+        ArgumentNullException.ThrowIfNull(output);
         var originalOutput = Console.Out;
         var originalError = Console.Error;
         Console.SetOut(output);

@@ -84,7 +84,7 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(ref int? x) { x = 1; return x.GetValueOrDefault((x = null) ?? 2); }")]
     public async Task ReferenceParametersAreModeled(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -121,7 +121,7 @@ public sealed class RootReferenceParameterTests
     [TestCase("[EnforcePure] public static void M(ref int? x) { x++; }")]
     public async Task ModeledReferenceStoresAreNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -141,7 +141,7 @@ public sealed class RootReferenceParameterTests
     [TestCase("[EnforcePure] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
     public async Task ModeledOutStoresAreNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -160,7 +160,7 @@ public sealed class RootReferenceParameterTests
     [TestCase("public static int M(out Cell x) { Contract.Ensures(Contract.Result<int>() == 0); x = default; return 1; }")]
     public async Task UnmodeledOutStructUsesAreNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -221,7 +221,7 @@ public sealed class RootReferenceParameterTests
     )]
     public async Task CallerVisibleStoresAreNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -257,7 +257,7 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { S.TryCell(v, out x); return 10 / x.Number; }")]
     public async Task FaultsAfterReferenceStoresAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -269,14 +269,14 @@ public sealed class RootReferenceParameterTests
     [TestCase("public static int M(out int x) { Contract.Ensures(Contract.Result<int>() == 0); x = 0; return S.F * 0; }")]
     public async Task OutParameterClausesKeepTheMemoryFreeRule(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

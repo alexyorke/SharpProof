@@ -21,7 +21,7 @@ public sealed class WorkerCandidateConstructorInputCoverageTests
     [TestCase(" ")]
     public void MissingCallableIdentityIsRejected(string identity)
     {
-        System.ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(identity);
 
         var original = EnrollSourceControl();
 
@@ -46,7 +46,7 @@ public sealed class WorkerCandidateConstructorInputCoverageTests
     [TestCase("ensures")]
     public void UninitializedConstructorArraysAreRejected(string input)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(input);
 
         var original = EnrollSourceControl();
 

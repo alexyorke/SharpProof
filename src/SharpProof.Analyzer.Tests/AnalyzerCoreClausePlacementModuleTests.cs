@@ -48,8 +48,8 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
         string? reason
     )
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var (compilation, method, inventory) = await CompileAsync(shape, scenario);
 
@@ -87,7 +87,7 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
     [TestCase("delegate", 1)]
     public async Task AnonymousPreconditionReportingIsOwnedByOnePolicyInstance(string shape, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var (compilation, _, inventory) = await CompileAsync(shape, "requires");
         var policy = new ContractClausePlacementDiagnostics(compilation, TestContext.CurrentContext.CancellationToken);
@@ -129,8 +129,8 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
     [TestCase("delegate", "late-requires", 1)]
     public async Task OuterInventoryFindsActualNestedClauseOwner(string shape, string scenario, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var (compilation, _, _) = await CompileAsync(shape, scenario);
         var tree = compilation.SyntaxTrees.Single();
@@ -166,7 +166,7 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
     [TestCase("delegate")]
     public async Task CancelledNestedOwnerLookupReportsNoDiagnostics(string shape)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var (compilation, _, _) = await CompileAsync(shape, "late-requires");
         var tree = compilation.SyntaxTrees.Single();
@@ -220,7 +220,7 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
             + body
             + " } }";
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         using var emitted = new MemoryStream();
         Assert.That(compilation.Emit(emitted).Success, Is.True);
         var tree = compilation.SyntaxTrees.Single();

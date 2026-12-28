@@ -39,7 +39,7 @@ public sealed class CorpusRatchetParserTests
     [TestCase("maximumByReason")]
     public async Task RatchetPropertiesAreRequired(string property)
     {
-        System.ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(property);
 
         var json = await ReviewedInputAsync();
         json.Remove(property);
@@ -59,7 +59,7 @@ public sealed class CorpusRatchetParserTests
     [TestCase("maximumTotalUnknown")]
     public async Task ThresholdsCannotBeNegative(string property)
     {
-        System.ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(property);
 
         var json = await ReviewedInputAsync();
         json[property] = -1;
@@ -152,7 +152,7 @@ public sealed class CorpusRatchetParserTests
         }
         using var document = JsonDocument.Parse(Encoding.UTF8.GetString(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
 
-        var error = Assert.Throws<InvalidDataException>((Action)(() => CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement)));
+        var error = Assert.Throws<InvalidDataException>(() => CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement));
         Assert.That(error!.Message, Is.EqualTo($"Duplicate corpus Unknown reason: {duplicate}."));
     }
 
@@ -171,10 +171,10 @@ public sealed class CorpusRatchetParserTests
 
     private static void AssertError(JsonObject json, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(json);
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(message);
         using var document = JsonDocument.Parse(json.ToJsonString());
-        var error = Assert.Throws<InvalidDataException>((Action)(() => CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement)));
+        var error = Assert.Throws<InvalidDataException>(() => CorpusInputParsers.ReadUnknownReasonRatchet(document.RootElement));
         Assert.That(error!.Message, Is.EqualTo(message));
     }
 }

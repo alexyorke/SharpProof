@@ -31,7 +31,7 @@ public sealed class CollectionAndStringCatalogTests
     [TestCase("[ZeroAllocations] public static int M(string a, string b) { return string.CompareOrdinal(a, b); }")]
     public async Task SpecifiedMembersAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -43,7 +43,7 @@ public sealed class CollectionAndStringCatalogTests
     [TestCase("[DoesNotThrow] public static void M(Dictionary<int, int> d) { d.Clear(); }")]
     public async Task UnguardedReceiversAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -63,7 +63,7 @@ public sealed class CollectionAndStringCatalogTests
     [TestCase("[DoesNotThrow] public static string M(U[] a) { return a == null ? \"\" : string.Join(\",\", (object[])a); }")]
     public async Task UnspecifiedBehaviorStaysUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
@@ -74,7 +74,7 @@ public sealed class CollectionAndStringCatalogTests
     [TestCase("[DoesNotThrow] public static string M(string a, string b, string c, string d) { return string.Concat(a, b, c, d); }")]
     public async Task LongConcatenationsAreNotProvenThrowFree(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -86,7 +86,7 @@ public sealed class CollectionAndStringCatalogTests
     )]
     public async Task FromEndBuilderStoresRetainSetterEffects(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -110,14 +110,14 @@ public sealed class CollectionAndStringCatalogTests
     )]
     public async Task ClearInvalidatesKnownContents(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

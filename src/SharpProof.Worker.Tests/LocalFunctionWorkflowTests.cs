@@ -27,11 +27,11 @@ internal sealed class LocalFunctionWorkflowTests
     )]
     public async Task LocalFunctionMatchesStaticMethod(string local, string method, int result, WorkerClaimOutcome outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(local);
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(method);
 
-        var actual = await Verify(local, result);
-        var expected = await Verify(method, result);
+        var actual = await VerifyAsync(local, result);
+        var expected = await VerifyAsync(method, result);
 
         Assert.That(expected.Outcome, Is.EqualTo(outcome), expected.Reason);
         Assert.That(actual, Is.EqualTo(expected));
@@ -56,10 +56,10 @@ internal sealed class LocalFunctionWorkflowTests
     [TestCase("return Need(input - 5); static int Need(int a) { Contract.Requires(a > 0); return a; }", "return Need(input - 5);", 0)]
     public async Task LocalFunctionAgreesWithStaticMethod(string local, string method, int result)
     {
-        System.ArgumentNullException.ThrowIfNull(local);
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(method);
 
-        Assert.That(await Verify(local, result), Is.EqualTo(await Verify(method, result)));
+        Assert.That(await VerifyAsync(local, result), Is.EqualTo(await VerifyAsync(method, result)));
     }
 
     [TestCase("void Bump() { input++; } Bump(); return input;", 6, WorkerClaimOutcome.Proven)]
@@ -69,9 +69,9 @@ internal sealed class LocalFunctionWorkflowTests
     [TestCase("var y = input; void Bump() { y++; } int Read() => y; Bump(); Bump(); return Read();", 7, WorkerClaimOutcome.Proven)]
     public async Task DirectLocalCallsShareMutableScalarStorage(string body, int result, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
-        var (outcome, reason) = await Verify(body, result);
+        var (outcome, reason) = await VerifyAsync(body, result);
 
         Assert.That(outcome, Is.EqualTo(expected), reason);
     }
@@ -90,7 +90,7 @@ internal sealed class LocalFunctionWorkflowTests
     )]
     public async Task CapturingLocalFunctionIsNotProvenFalse(string body, int runtimeResult)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var runtimeSource = "public static class Subject { public static int Target(int input) { " + body + " } }";
         using var image = new MemoryStream();
@@ -108,14 +108,14 @@ internal sealed class LocalFunctionWorkflowTests
             context.Unload();
         }
 
-        var (outcome, reason) = await Verify(body, 1);
+        var (outcome, reason) = await VerifyAsync(body, 1);
 
         Assert.That(outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), reason);
     }
 
-    private static async Task<(WorkerClaimOutcome Outcome, string Reason)> Verify(string body, int result)
+    private static async Task<(WorkerClaimOutcome Outcome, string Reason)> VerifyAsync(string body, int result)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { "
                 + "private static int Add(int a, int b) => a + b; "

@@ -490,8 +490,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static FacetWitness<SpecEffect> Effect(string edgeInputs, Func<SpecEffect> observe, SpecEffect mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
-        System.ArgumentNullException.ThrowIfNull(observe);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(observe);
         return new(
             FacetKind.Effects,
             edgeInputs,
@@ -513,9 +513,9 @@ public sealed partial class ApiSpecRuntimeOracleTests
         {
             throw new ArgumentNullException(nameof(invokes));
         }
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
-        System.ArgumentNullException.ThrowIfNull(observeEffect);
-        System.ArgumentNullException.ThrowIfNull(prepare);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(observeEffect);
+        ArgumentNullException.ThrowIfNull(prepare);
         return ConstructorRow(edgeInputs, observeEffect, effectMutation, [.. invokes.Select(invoke => new RuntimeEdge(prepare, invoke))]);
     }
 
@@ -527,11 +527,11 @@ public sealed partial class ApiSpecRuntimeOracleTests
         Action directTrue
     )
     {
-        System.ArgumentNullException.ThrowIfNull(directFalse);
-        System.ArgumentNullException.ThrowIfNull(directTrue);
-        System.ArgumentNullException.ThrowIfNull(observeEffect);
-        System.ArgumentNullException.ThrowIfNull(preparedFalse);
-        System.ArgumentNullException.ThrowIfNull(preparedTrue);
+        ArgumentNullException.ThrowIfNull(directFalse);
+        ArgumentNullException.ThrowIfNull(directTrue);
+        ArgumentNullException.ThrowIfNull(observeEffect);
+        ArgumentNullException.ThrowIfNull(preparedFalse);
+        ArgumentNullException.ThrowIfNull(preparedTrue);
         const string edgeInputs = "false and true compiler-bound conditions";
         return Row(
             effects: Effect(edgeInputs, observeEffect, SpecEffect.WritesAmbientState),
@@ -551,8 +551,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
         ImmutableArray<RuntimeEdge> edges
     )
     {
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
-        System.ArgumentNullException.ThrowIfNull(observeEffect);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(observeEffect);
         if (edges.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(edges));
@@ -572,7 +572,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
         SpecAllocationBehavior mutation
     )
     {
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
         if (edges.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(edges));
@@ -588,7 +588,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static FacetWitness<SpecAllocationBehavior> ConservativeMayAllocate(string edgeInputs)
     {
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
         return new(
             FacetKind.Allocation,
             edgeInputs,
@@ -600,8 +600,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static FacetWitness<ThrowClaim> Throws(string edgeInputs, ImmutableArray<RuntimeEdge> edges, ThrowClaim mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(mutation);
         if (edges.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(edges));
@@ -617,9 +617,9 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static FacetWitness<ThrowClaim> Throws(string edgeInputs, Lazy<ThrowObservation> observed, ThrowClaim mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
-        System.ArgumentNullException.ThrowIfNull(mutation);
-        System.ArgumentNullException.ThrowIfNull(observed);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(observed);
         return new(
             FacetKind.Throws,
             edgeInputs,
@@ -631,8 +631,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static FacetWitness<SpecNullness> Nullness(string edgeInputs, Func<SpecNullness> observe, SpecNullness mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
-        System.ArgumentNullException.ThrowIfNull(observe);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(observe);
         return new(
             FacetKind.Nullness,
             edgeInputs,
@@ -648,8 +648,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
         SpecTerminationBehavior mutation
     )
     {
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
-        System.ArgumentNullException.ThrowIfNull(observed);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(observed);
         return new(
             FacetKind.Termination,
             edgeInputs,
@@ -661,8 +661,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static FacetWitness<SpecCardinality> Cardinality(string edgeInputs, Func<SpecCardinality> observe, SpecCardinality mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
-        System.ArgumentNullException.ThrowIfNull(observe);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(observe);
         return new(
             FacetKind.Cardinality,
             edgeInputs,
@@ -678,7 +678,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
         {
             throw new ArgumentNullException(nameof(edges));
         }
-        System.ArgumentNullException.ThrowIfNull(edgeInputs);
+        ArgumentNullException.ThrowIfNull(edgeInputs);
         return new(index, edgeInputs, edges);
     }
 
@@ -758,8 +758,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
         {
             throw new ArgumentNullException(nameof(invokes));
         }
-        System.ArgumentNullException.ThrowIfNull(prepare);
-        System.ArgumentNullException.ThrowIfNull(receiver);
+        ArgumentNullException.ThrowIfNull(prepare);
+        ArgumentNullException.ThrowIfNull(receiver);
         return invokes.All(invoke => ConstructorWritesReceiver(prepare, receiver, invoke))
             ? SpecEffect.WritesReceiverState
             : SpecEffect.Unknown;
@@ -768,9 +768,9 @@ public sealed partial class ApiSpecRuntimeOracleTests
     private static bool ConstructorWritesReceiver<TException>(Action prepare, Func<TException> receiver, Action invoke)
         where TException : Exception
     {
-        System.ArgumentNullException.ThrowIfNull(invoke);
-        System.ArgumentNullException.ThrowIfNull(prepare);
-        System.ArgumentNullException.ThrowIfNull(receiver);
+        ArgumentNullException.ThrowIfNull(invoke);
+        ArgumentNullException.ThrowIfNull(prepare);
+        ArgumentNullException.ThrowIfNull(receiver);
         prepare();
         var target = receiver();
         var fields = InstanceFields(target.GetType());
@@ -789,7 +789,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static ImmutableArray<FieldInfo> InstanceFields(Type type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
         var fields = ImmutableArray.CreateBuilder<FieldInfo>();
         for (var current = type; current != null; current = current.BaseType)
         {
@@ -905,7 +905,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static SpecTerminationBehavior ObserveTermination(ThrowObservation observation)
     {
-        System.ArgumentNullException.ThrowIfNull(observation);
+        ArgumentNullException.ThrowIfNull(observation);
         return observation.NormalCompletions == observation.InvocationCount
             ? SpecTerminationBehavior.Terminates
             : SpecTerminationBehavior.Unknown;
@@ -913,8 +913,8 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static bool MatchesThrowClaim(ThrowObservation observation, ThrowClaim claim)
     {
-        System.ArgumentNullException.ThrowIfNull(claim);
-        System.ArgumentNullException.ThrowIfNull(observation);
+        ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(observation);
         return claim.Behavior switch
         {
             SpecThrowBehavior.DoesNotThrow => observation.NormalCompletions == observation.InvocationCount
@@ -1013,15 +1013,15 @@ public sealed partial class ApiSpecRuntimeOracleTests
         Func<ImmutableArray<Func<object?>>, T> observe
     )
     {
-        System.ArgumentNullException.ThrowIfNull(objectFactory);
-        System.ArgumentNullException.ThrowIfNull(observe);
-        System.ArgumentNullException.ThrowIfNull(valueFactory);
+        ArgumentNullException.ThrowIfNull(objectFactory);
+        ArgumentNullException.ThrowIfNull(observe);
+        ArgumentNullException.ThrowIfNull(valueFactory);
         return observe([objectFactory, valueFactory]);
     }
 
     private static int Count(IEnumerable sequence)
     {
-        System.ArgumentNullException.ThrowIfNull(sequence);
+        ArgumentNullException.ThrowIfNull(sequence);
         var count = 0;
         foreach (var unused in sequence)
         {
@@ -1037,7 +1037,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
         ImmutableArray<Func<RuntimeCall>> edges
     )
     {
-        System.ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(template);
         if (edges.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(edges));
@@ -1068,7 +1068,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static object? Evaluate(SpecTermDeclaration term, ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
     {
-        System.ArgumentNullException.ThrowIfNull(bindings);
+        ArgumentNullException.ThrowIfNull(bindings);
         return term switch
         {
             SpecVariableDeclaration variable => bindings[(variable.Role, variable.Ordinal)],
@@ -1088,7 +1088,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static object EvaluateUnary(SpecUnaryDeclaration unary, ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
     {
-        System.ArgumentNullException.ThrowIfNull(bindings);
+        ArgumentNullException.ThrowIfNull(bindings);
         return unary.Operator switch
         {
             IrUnaryOperator.Not => !AsBoolean(Evaluate(unary.Operand, bindings)),
@@ -1099,7 +1099,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
     private static object EvaluateBinary(SpecBinaryDeclaration binary, ImmutableDictionary<(SpecVariableRole, int), object?> bindings)
     {
-        System.ArgumentNullException.ThrowIfNull(bindings);
+        ArgumentNullException.ThrowIfNull(bindings);
         var left = Evaluate(binary.Left, bindings);
         var right = Evaluate(binary.Right, bindings);
         return binary.Operator switch
@@ -1171,7 +1171,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
             ImmutableArray<Type>.Empty,
             static generator =>
             {
-                System.ArgumentNullException.ThrowIfNull(generator);
+                ArgumentNullException.ThrowIfNull(generator);
                 generator.Emit(OpCodes.Ldarg_0);
             },
             "constructor was unavailable."
@@ -1187,7 +1187,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
             [typeof(string)],
             static generator =>
             {
-                System.ArgumentNullException.ThrowIfNull(generator);
+                ArgumentNullException.ThrowIfNull(generator);
                 generator.Emit(OpCodes.Ldarg_0);
                 generator.Emit(OpCodes.Ldarg_1);
             },
@@ -1209,9 +1209,9 @@ public sealed partial class ApiSpecRuntimeOracleTests
         {
             throw new ArgumentNullException(nameof(delegateParameterTypes));
         }
-        System.ArgumentNullException.ThrowIfNull(emitArguments);
-        System.ArgumentNullException.ThrowIfNull(methodSuffix);
-        System.ArgumentNullException.ThrowIfNull(unavailableDescription);
+        ArgumentNullException.ThrowIfNull(emitArguments);
+        ArgumentNullException.ThrowIfNull(methodSuffix);
+        ArgumentNullException.ThrowIfNull(unavailableDescription);
         var method = new DynamicMethod(
             "SharpProof_" + typeof(TReceiver).Name + "_" + methodSuffix,
             typeof(void),
@@ -1609,7 +1609,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
 
         public bool AcceptsDeclared(ApiSpecTemplate template)
         {
-            System.ArgumentNullException.ThrowIfNull(template);
+            ArgumentNullException.ThrowIfNull(template);
             return validate(selectClaim(template));
         }
 
@@ -1652,13 +1652,13 @@ public sealed partial class ApiSpecRuntimeOracleTests
     {
         public static RuntimeEdge For(Action invoke)
         {
-            System.ArgumentNullException.ThrowIfNull(invoke);
+            ArgumentNullException.ThrowIfNull(invoke);
             return new(static () => { }, invoke);
         }
 
         public static RuntimeEdge For(Func<bool> invoke)
         {
-            System.ArgumentNullException.ThrowIfNull(invoke);
+            ArgumentNullException.ThrowIfNull(invoke);
             return new(static () => { }, () => _ = invoke());
         }
 
@@ -1684,7 +1684,7 @@ public sealed partial class ApiSpecRuntimeOracleTests
     {
         public static RuntimeCall ForReceiver(object receiver, object? result)
         {
-            System.ArgumentNullException.ThrowIfNull(receiver);
+            ArgumentNullException.ThrowIfNull(receiver);
             return new(receiver, [], result);
         }
 

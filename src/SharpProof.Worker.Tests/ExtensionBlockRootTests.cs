@@ -168,7 +168,7 @@ public sealed class ExtensionBlockRootTests
             [("Subject.cs", source)],
             Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         using var project = await ShadowTestProject.CreateAsync(
             CompilerManifestArtifactProducer.Create(

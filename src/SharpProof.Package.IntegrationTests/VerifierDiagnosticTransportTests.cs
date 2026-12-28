@@ -18,7 +18,7 @@ public sealed class VerifierDiagnosticTransportTests
     )]
     public void NonProtocolPayloadsReturnFalseWithoutDiagnostic(string json)
     {
-        System.ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(json);
 
         var result = VerifierDiagnosticTransport.TryDeserialize(VerifierDiagnosticTransport.Prefix + json, out var diagnostic);
 
@@ -37,8 +37,8 @@ public sealed class VerifierDiagnosticTransportTests
     [TestCase("column", "2147483648")]
     public void MalformedNumericFieldsReturnFalseWithoutThrowing(string field, string malformedValue)
     {
-        System.ArgumentNullException.ThrowIfNull(field);
-        System.ArgumentNullException.ThrowIfNull(malformedValue);
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(malformedValue);
 
         var schema = field == "schema" ? malformedValue : "1";
         var line = field == "line" ? malformedValue : "2";
@@ -52,12 +52,10 @@ public sealed class VerifierDiagnosticTransportTests
         var result = false;
 
         Assert.DoesNotThrow(
-            (Action)(
-                () =>
+            () =>
                 {
                     result = VerifierDiagnosticTransport.TryDeserialize(payload, out diagnostic);
                 }
-            )
         );
 
         using (Assert.EnterMultipleScope())

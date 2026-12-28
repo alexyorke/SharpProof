@@ -22,7 +22,7 @@ public sealed class NativeTotalCandidateCoreTests
     [TestCase("reference", true)]
     public async Task EveryReturnKindRetainsItsActualAdmissionAndAllUncheckedOrdinals(string kind, bool matched)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var factory = new IrFactory();
         IrTerm returned = kind switch
@@ -238,7 +238,7 @@ public sealed class NativeTotalCandidateCoreTests
     [TestCase("publish")]
     public async Task OrdinaryRequiredArgumentsFailBeforeAnyNativeWorkflow(string argument)
     {
-        System.ArgumentNullException.ThrowIfNull(argument);
+        ArgumentNullException.ThrowIfNull(argument);
 
         var candidate = BooleanCandidate(true);
         Action<TotalCandidateCheck> publish = static _ => { };
@@ -261,7 +261,7 @@ public sealed class NativeTotalCandidateCoreTests
     [TestCase("checked")]
     public async Task CallerCancellationKeepsExactlyTheAlreadyPublishedModuleEvidence(string stage)
     {
-        System.ArgumentNullException.ThrowIfNull(stage);
+        ArgumentNullException.ThrowIfNull(stage);
 
         var candidate = BooleanCandidate(true, 2);
         var budgets = new WorkerBudgets();
@@ -282,7 +282,7 @@ public sealed class NativeTotalCandidateCoreTests
                     budgets,
                     check =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(check);
+                        ArgumentNullException.ThrowIfNull(check);
                         checkBuilder.Add(check);
                         if (stage == "enrolled" || stage == "checked" && check.Checked)
                         {
@@ -377,7 +377,7 @@ public sealed class NativeTotalCandidateCoreTests
                     budgets,
                     check =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(check);
+                        ArgumentNullException.ThrowIfNull(check);
                         checkBuilder.Add(check);
                         if (check.Checked)
                         {
@@ -478,7 +478,7 @@ public sealed class NativeTotalCandidateCoreTests
 
     private static async Task<CoreRun> RunAsync(PassiveCallableCandidate candidate)
     {
-        System.ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(candidate);
         var budgets = new WorkerBudgets();
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         using var session = new CallableSolverSession(candidate.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
@@ -500,7 +500,7 @@ public sealed class NativeTotalCandidateCoreTests
 
     private static void AssertInitialAndProven(CoreRun run, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(run);
         Assert.That(run.Checks.Select(check => check.Ordinal), Is.EqualTo(Enumerable.Range(0, count).Concat(Enumerable.Range(0, count))));
         Assert.That(
             run.Checks.Take(count)
@@ -527,7 +527,7 @@ public sealed class NativeTotalCandidateCoreTests
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(

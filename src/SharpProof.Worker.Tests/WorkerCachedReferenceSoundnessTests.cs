@@ -10,7 +10,7 @@ public sealed class WorkerCachedReferenceSoundnessTests
     [TestCase("System.Array.Empty<int>()")]
     public async Task CachedValueCannotRefuteAnImpossibleSealedClassAlias(string value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public sealed class Cell { } "

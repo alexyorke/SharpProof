@@ -45,7 +45,7 @@ public sealed class OrdinaryBoundClauseCoordinatesWorkflowTests
             .RemoveAllSyntaxTrees()
             .AddSyntaxTrees(tree);
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var method = compilation.GetTypeByMetadataName("Helper")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var factory = new IrFactory();

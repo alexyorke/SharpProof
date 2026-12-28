@@ -91,7 +91,7 @@ internal sealed class ScalarPatternFlowTests
     [TestCase("return x is var k ? 10 / (k - k) : 0;", WorkerClaimOutcome.Refuted)]
     public async Task DoesNotThrowMatchesExecution(string body, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source = Prelude + "[DoesNotThrow] public static int Target(int x) { " + body + " } }";
         var thrown = Execute(source).FirstOrDefault(run => run.Exception != null);
@@ -101,7 +101,7 @@ internal sealed class ScalarPatternFlowTests
             Is.EqualTo(expected == WorkerClaimOutcome.Proven),
             "CLR oracle disagrees with the expected outcome: " + thrown.Exception + " at x=" + thrown.X
         );
-        Assert.That(await Verify(source), Is.EqualTo(expected));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(expected));
     }
 
     [TestCase("Contract.Ensures(Contract.Result<int>() >= 0); return x switch { < 0 => 0, _ => x };", WorkerClaimOutcome.Proven)]
@@ -116,9 +116,9 @@ internal sealed class ScalarPatternFlowTests
     )]
     public async Task PostconditionsMatchExecution(string body, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
-        Assert.That(await Verify(Prelude + "public static int Target(int x) { " + body + " } }"), Is.EqualTo(expected));
+        Assert.That(await VerifyAsync(Prelude + "public static int Target(int x) { " + body + " } }"), Is.EqualTo(expected));
     }
 
     [TestCase("switch (x) { case 7: State = 1; break; } return x;", WorkerClaimOutcome.Refuted)]
@@ -126,29 +126,29 @@ internal sealed class ScalarPatternFlowTests
     [TestCase("if (x is 7 && x != 7) State = 1; return x;", WorkerClaimOutcome.Proven)]
     public async Task PurityMatchesExecution(string body, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source = Prelude + "[EnforcePure] public static int Target(int x) { " + body + " } }";
 
         Assert.That(Execute(source).Any(run => run.State != 0), Is.EqualTo(expected == WorkerClaimOutcome.Refuted));
-        Assert.That(await Verify(source), Is.EqualTo(expected));
+        Assert.That(await VerifyAsync(source), Is.EqualTo(expected));
     }
 
     // Controls: type declaration patterns on scalar inputs are still not modeled.
     [TestCase("return x is int k ? 10 / (k - k) : 0;")]
     public async Task TypeAndDeclarationPatternsStayUnknown(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         Assert.That(
-            await Verify(Prelude + "[DoesNotThrow] public static int Target(int x) { " + body + " } }"),
+            await VerifyAsync(Prelude + "[DoesNotThrow] public static int Target(int x) { " + body + " } }"),
             Is.EqualTo(WorkerClaimOutcome.Unknown)
         );
     }
 
-    private static async Task<WorkerClaimOutcome> Verify(string source)
+    private static async Task<WorkerClaimOutcome> VerifyAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: false);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -161,7 +161,7 @@ internal sealed class ScalarPatternFlowTests
 
     private static ImmutableArray<(int X, string? Exception, int State)> Execute(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(
             source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol])
@@ -174,7 +174,7 @@ internal sealed class ScalarPatternFlowTests
         );
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var type = Assembly.Load(stream.ToArray()).GetType("C")!;
         var method = type.GetMethod("Target")!;
         var state = type.GetField("State")!;

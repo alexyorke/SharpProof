@@ -59,7 +59,7 @@ public sealed class TotalProgramAliasSourceReplayTests
         {
             throw new ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         var tree = CSharpSyntaxTree.ParseText(
             "public static class TotalGenerated { " + member + " }",
             new CSharpParseOptions(LanguageVersion.CSharp12),

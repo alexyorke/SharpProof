@@ -92,7 +92,7 @@ public sealed class OrdinarySummaryWriteWorkflowTests
             var declaring = assembly.GetType("OrdinarySummaryWrite", throwOnError: true)!;
             var field = declaring.GetField("Counter", BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)!;
             var method = declaring.GetMethod("Target", BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)!;
-            Assert.That(field.GetValue(null), Is.EqualTo(0));
+            Assert.That(field.GetValue(null), Is.Zero);
 
             method.Invoke(null, null);
 
@@ -136,7 +136,7 @@ public sealed class OrdinarySummaryWriteWorkflowTests
             TestContext.CurrentContext.CancellationToken,
             summary: true
         );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(compilation.GetTypeByMetadataName("OrdinarySummaryWrite")!.StaticConstructors, Is.Empty);
         return compilation;
     }

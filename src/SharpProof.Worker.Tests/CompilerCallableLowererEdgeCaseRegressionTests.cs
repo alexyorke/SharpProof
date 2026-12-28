@@ -35,8 +35,8 @@ public sealed class CompilerCallableLowererEdgeCaseRegressionTests
 
     private static CompilerCallablePreparation Prepare(string source, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(source);
         var (compilation, discovery) = CreateCompilation(source);
         var target = discovery.Targets.Values.Single(candidate => candidate.Method.MetadataName == methodName);
         return new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -44,7 +44,7 @@ public sealed class CompilerCallableLowererEdgeCaseRegressionTests
 
     private static (CSharpCompilation Compilation, ClaimManifestBuildResult Discovery) CreateCompilation(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact(
             "CompilerCallableLowererEdgeCaseRegressionTests",
             [(Path.Combine(TestContext.CurrentContext.WorkDirectory, "CompilerCallableLowererEdgeCaseSubject.cs"), source)]

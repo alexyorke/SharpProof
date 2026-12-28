@@ -101,9 +101,7 @@ public sealed class OwnedIrStructuralCandidateTests
         var selection = factory.Conditional(factory.Variable(flag), factory.Variable(text), factory.Variable(other));
 
         var error = Assert.Throws<ArgumentException>(
-            (Action)(
-                () => factory.SequenceAccess(selection, factory.Binary(IrBinaryOperator.Add, factory.Variable(index), factory.Integer(1)))
-            )
+            () => factory.SequenceAccess(selection, factory.Binary(IrBinaryOperator.Add, factory.Variable(index), factory.Integer(1)))
         );
         Assert.That(error!.ParamName, Is.EqualTo("sequence"));
         Assert.That(error.Message, Does.Contain("Sequence access requires a sequence value"));

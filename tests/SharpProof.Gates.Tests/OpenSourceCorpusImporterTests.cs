@@ -175,7 +175,7 @@ public sealed class OpenSourceCorpusImporterTests
     [TestCase("compilation", "invalid compilation options")]
     public void SourceConfigurationRejectsUnreviewedEntries(string field, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(message);
 
         var source = TestSource(new string('a', 40), "https://github.com/aalhour/C-Sharp-Algorithms", "license\n");
         source = field switch
@@ -192,12 +192,10 @@ public sealed class OpenSourceCorpusImporterTests
         };
 
         var error = Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     OpenSourceCorpusImporter.ValidateSources(
                         new OpenSourceCorpusSourcesDocument(OpenSourceCorpusImporter.SourcesSchemaVersion, [source])
                     )
-            )
         );
         Assert.That(error!.Message, Does.Contain(message));
     }
@@ -226,7 +224,7 @@ public sealed class OpenSourceCorpusImporterTests
         var fewMethods = ImmutableArray.Create(new OpenSourceCorpusImporter.ImportCandidate("Algorithms/A.cs", 1, 1, "hash-1", "A"));
 
         var insufficientMethods = Assert.Throws<InvalidDataException>(
-            (Action)(() => OpenSourceCorpusImporter.SelectDiverseCandidates(fewMethods, 2))
+            () => OpenSourceCorpusImporter.SelectDiverseCandidates(fewMethods, 2)
         );
         Assert.That(insufficientMethods!.Message, Does.Contain("Only 1 distinct"));
 
@@ -242,7 +240,7 @@ public sealed class OpenSourceCorpusImporterTests
             .ToImmutableArray();
 
         var insufficientFiles = Assert.Throws<InvalidDataException>(
-            (Action)(() => OpenSourceCorpusImporter.SelectDiverseCandidates(oneFile, OpenSourceCorpusCatalog.MinimumMethodCount))
+            () => OpenSourceCorpusImporter.SelectDiverseCandidates(oneFile, OpenSourceCorpusCatalog.MinimumMethodCount)
         );
         Assert.That(insufficientFiles!.Message, Does.Contain("spans 1 files"));
     }
@@ -377,9 +375,9 @@ public sealed class OpenSourceCorpusImporterTests
 
     internal static OpenSourceCorpusSourceConfig TestSource(string commit, string repository, string licenseText, int quota = 200)
     {
-        System.ArgumentNullException.ThrowIfNull(commit);
-        System.ArgumentNullException.ThrowIfNull(repository);
-        System.ArgumentNullException.ThrowIfNull(licenseText);
+        ArgumentNullException.ThrowIfNull(commit);
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(licenseText);
         return new(
             "aalhour-c-sharp-algorithms",
             repository,
@@ -396,8 +394,8 @@ public sealed class OpenSourceCorpusImporterTests
 
     internal static async Task WriteSourcesAsync(string repositoryRoot, OpenSourceCorpusSourceConfig source)
     {
-        System.ArgumentNullException.ThrowIfNull(repositoryRoot);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(repositoryRoot);
+        ArgumentNullException.ThrowIfNull(source);
         var path = OpenSourceCorpusCatalog.GetSourcesConfigPath(repositoryRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllTextAsync(
@@ -410,7 +408,7 @@ public sealed class OpenSourceCorpusImporterTests
 
     private static async Task InitializeRepositoryAsync(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         Directory.CreateDirectory(Path.Combine(path, "Algorithms"));
         Directory.CreateDirectory(Path.Combine(path, "DataStructures"));
         await GitAsync(path, ["init", "--quiet"]);
@@ -424,7 +422,7 @@ public sealed class OpenSourceCorpusImporterTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         return OpenSourceCorpusImporter.ReadGitAsync(path, arguments, TestContext.CurrentContext.CancellationToken);
     }
 }

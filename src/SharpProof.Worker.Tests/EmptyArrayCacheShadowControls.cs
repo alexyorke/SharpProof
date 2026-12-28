@@ -13,7 +13,7 @@ public sealed class EmptyArrayCacheShadowControls
     [TestCase("try { return Count(); } finally { x++; }")]
     public async Task CacheInitializationRemainsAnEffectBoundaryInEveryLowering(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source =
             "using SharpProof.Attributes; public sealed class Cell {} public static class Subject { "

@@ -54,7 +54,7 @@ internal sealed class StringStateTrustedBoundaryTests
         var mutate = runtime.GetType("Boundary")!.GetMethod("Mutate")!.CreateDelegate<Func<string, bool>>();
         if (throws)
         {
-            Assert.Throws<InvalidOperationException>((Action)(() => mutate(text)));
+            Assert.Throws<InvalidOperationException>(() => mutate(text));
         }
         else
         {
@@ -75,7 +75,7 @@ internal sealed class StringStateTrustedBoundaryTests
             external.References.Append(MetadataReference.CreateFromFile(path)),
             external.Options
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",

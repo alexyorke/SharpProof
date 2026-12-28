@@ -66,7 +66,7 @@ public sealed class LockTypeStatementTests
             TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var project = await ShadowTestProject.CreateAsync(
             CompilerManifestArtifactProducer.Create(
                 compilation,

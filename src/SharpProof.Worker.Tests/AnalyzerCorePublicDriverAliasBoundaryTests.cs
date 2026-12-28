@@ -55,12 +55,12 @@ public sealed class AnalyzerCorePublicDriverAliasBoundaryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var owner = compilation.GetTypeByMetadataName("Fixture")!;
         var method = owner.GetMembers("Target").OfType<IMethodSymbol>().Single();
@@ -99,7 +99,7 @@ public sealed class AnalyzerCorePublicDriverAliasBoundaryTests
                 new AnalyzerOptions([], new OptionsProvider()),
                 (exception, _, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(exception);
+                    ArgumentNullException.ThrowIfNull(exception);
                     lock (exceptions)
                     {
                         exceptions.Add(exception.ToString());
@@ -145,13 +145,13 @@ public sealed class AnalyzerCorePublicDriverAliasBoundaryTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return _options;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return _options;
         }
     }

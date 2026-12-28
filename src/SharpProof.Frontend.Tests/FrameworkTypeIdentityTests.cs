@@ -17,7 +17,7 @@ public sealed class FrameworkTypeIdentityTests
     [TestCase("[AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder)), AsyncMethodBuilder(typeof(AsyncValueTaskMethodBuilder))]")]
     public void ADefectiveBuilderAttributeDoesNotAdmitAnAsyncRoot(string attributes)
     {
-        System.ArgumentNullException.ThrowIfNull(attributes);
+        ArgumentNullException.ThrowIfNull(attributes);
 
         var compilation = Compile(
             "Builder",
@@ -81,8 +81,8 @@ public sealed class FrameworkTypeIdentityTests
         bool admitted
     )
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(declaration);
 
         var platform = Compile("Consumer", "public class C { }", new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var framework = platform.References.Single(static reference =>
@@ -125,7 +125,7 @@ public sealed class FrameworkTypeIdentityTests
     )]
     public async Task RuntimeBoxRequiresAFrameworkArrayDataReference(string body, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source =
             "using System.Runtime.CompilerServices; using System.Runtime.InteropServices; "
@@ -187,7 +187,7 @@ public sealed class FrameworkTypeIdentityTests
     [TestCase("Base64Url.TryDecodeFromUtf8(input, output, out counts[0])", true)]
     public async Task Base64UrlAcceptsLocalAndArrayOutputs(string expression, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var (lowered, _) = await LowerNet10Async(
             "using System; using System.Buffers.Text; public class C { "
@@ -236,7 +236,7 @@ public sealed class FrameworkTypeIdentityTests
     )]
     public async Task DecodingHexadecimalUsesDistinctCountStorage(string member, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var (lowered, _) = await LowerNet10Async(
             "public static class Subject { public static " + member + " }",
@@ -251,7 +251,7 @@ public sealed class FrameworkTypeIdentityTests
         bool admitsReferenceParameters = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), "framework.cs");
         var directory = Directory
             .GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*")
@@ -266,7 +266,7 @@ public sealed class FrameworkTypeIdentityTests
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()

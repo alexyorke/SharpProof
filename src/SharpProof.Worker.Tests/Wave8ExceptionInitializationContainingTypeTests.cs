@@ -14,7 +14,7 @@ internal sealed class Wave8ExceptionInitializationContainingTypeTests
     [TestCase("unused-containing-initializer", WorkerClaimOutcome.Proven)]
     public async Task NoFaultInitializationAndExistingCalleeBoundariesStayDistinct(string scenario, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var artifact = CreateAndRun(scenario);
         var preparation = Prepare(artifact);
@@ -27,7 +27,7 @@ internal sealed class Wave8ExceptionInitializationContainingTypeTests
             $"{scenario}: entryComplete={preparation.Total?.EffectsCompleteAtEntry}; native={result.Outcome?.GetType().Name}/{result.Reason}"
         );
 
-        Assert.That(await Publish(artifact), Is.EqualTo(expected));
+        Assert.That(await PublishAsync(artifact), Is.EqualTo(expected));
         if (expected == WorkerClaimOutcome.Proven)
         {
             Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
@@ -40,14 +40,14 @@ internal sealed class Wave8ExceptionInitializationContainingTypeTests
 
     private static string Source(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
         Assert.That(scenario, Is.EqualTo("unused-containing-initializer"));
         return "using SharpProof.Attributes; public class Outer { static Outer() { throw new System.InvalidOperationException(\"unused outer\"); } public static class Subject { [DoesNotThrow] public static int Target() { return 7; } } }";
     }
 
     private static CompilerManifestArtifact CreateAndRun(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
         var compilation = TestCompilation.CreateExact("Wave8InitializationContainingType", [("Subject.cs", Source(scenario))]);
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Debug));
         Assert.That(compilation.Options.NullableContextOptions, Is.EqualTo(NullableContextOptions.Enable));
@@ -107,7 +107,7 @@ internal sealed class Wave8ExceptionInitializationContainingTypeTests
 
     private static CompilerCallablePreparation Prepare(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
                 artifact,
@@ -119,9 +119,9 @@ internal sealed class Wave8ExceptionInitializationContainingTypeTests
         return preparations.Single(item => item.EffectClaims.Length != 0);
     }
 
-    private static async Task<WorkerClaimOutcome> Publish(CompilerManifestArtifact artifact)
+    private static async Task<WorkerClaimOutcome> PublishAsync(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         using var project = await ShadowTestProject.CreateAsync(artifact);
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);

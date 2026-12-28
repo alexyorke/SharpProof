@@ -17,7 +17,7 @@ public sealed class OrdinaryGitBlobWorkflowTests
     [TestCase("cancelled")]
     public async Task ActualCommittedBlobPreservesBytesAndCleansUpGitAfterCancellation(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         using var repository = new TempDirectory("SharpProof-ordinary-git-blob-");
         await GitAsync(repository.FullName, ["init", "--quiet"]);
@@ -83,13 +83,13 @@ public sealed class OrdinaryGitBlobWorkflowTests
         {
             throw new System.ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         return OpenSourceCorpusImporter.ReadGitAsync(path, arguments, TestContext.CurrentContext.CancellationToken);
     }
 
     private static ImmutableArray<int> GitProcessesIn(string directory)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(directory);
         var ids = ImmutableArray.CreateBuilder<int>();
         foreach (var process in Process.GetProcessesByName("git"))
         {

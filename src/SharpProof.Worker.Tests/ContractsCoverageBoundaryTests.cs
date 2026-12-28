@@ -43,7 +43,7 @@ public sealed class ContractsCoverageBoundaryTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
@@ -101,7 +101,7 @@ public sealed class ContractsCoverageBoundaryTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
@@ -152,7 +152,7 @@ public sealed class ContractsCoverageBoundaryTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var target = compilation.GetTypeByMetadataName("Target")!;
         var getter = target.GetMembers("Value").OfType<IPropertySymbol>().Single().GetMethod!;
 
@@ -194,7 +194,7 @@ public sealed class ContractsCoverageBoundaryTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var parameter = method.Parameters.Single();
         var selections = ContractSelectionInventory.ForCompilation(compilation);
@@ -243,7 +243,7 @@ public sealed class ContractsCoverageBoundaryTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         BasePropertyDeclarationSyntax declaration = indexer
@@ -326,7 +326,7 @@ public sealed class ContractsCoverageBoundaryTests
         if (!includeContractApi)
         {
             compilation = compilation.WithReferences(TestMetadataReferences.WithoutSharpProof);
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
         }
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
@@ -398,7 +398,7 @@ public sealed class ContractsCoverageBoundaryTests
     [TestCase("ref int", false)]
     public void MetadataBindingRejectsReferencesWithoutSourceWriteEvidence(string parameterType, bool byValue)
     {
-        System.ArgumentNullException.ThrowIfNull(parameterType);
+        ArgumentNullException.ThrowIfNull(parameterType);
 
         var compilation = CreateMetadataConsumer(
             $"public static class Library {{ public static int Target({parameterType} value) => 0; }}",
@@ -417,7 +417,7 @@ public sealed class ContractsCoverageBoundaryTests
 
     private static TotalMetadataRequiresBindingResult Bind(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var method = compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var factory = new IrFactory();
         return new TotalContractBinder(compilation, factory).BindTotalMetadataRequires(
@@ -428,7 +428,7 @@ public sealed class ContractsCoverageBoundaryTests
 
     private static CSharpCompilation CreateMetadataConsumer(string source, bool includeContractApi)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var library = TestCompilation.Create("ContractsMetadataBoundaryLibrary", source);
         using var image = new MemoryStream();
         var emitted = library.Emit(image);
@@ -442,7 +442,7 @@ public sealed class ContractsCoverageBoundaryTests
             ),
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
@@ -453,13 +453,13 @@ public sealed class ContractsCoverageBoundaryTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return _options;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return _options;
         }
     }
@@ -468,7 +468,7 @@ public sealed class ContractsCoverageBoundaryTests
     {
         public override bool TryGetValue(string key, out string value)
         {
-            System.ArgumentNullException.ThrowIfNull(key);
+            ArgumentNullException.ThrowIfNull(key);
             value = key switch
             {
                 "sharpproof_profile" => "strict",

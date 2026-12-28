@@ -13,7 +13,7 @@ public sealed class ConstantConcatenationUtf16DomainCoverageTests
     [TestCase("\\uDC00", 0xDC00)]
     public async Task ActualConstantConcatenationRetainsUnpairedCodeUnitAndAbstains(string escape, int codeUnit)
     {
-        System.ArgumentNullException.ThrowIfNull(escape);
+        ArgumentNullException.ThrowIfNull(escape);
 
         using var subject = TypedProgramSubject.Create($"string Target() => \"{escape}\" + \"\";");
         var native = subject.Invoke([]);

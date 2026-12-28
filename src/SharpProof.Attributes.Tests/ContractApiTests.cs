@@ -28,7 +28,7 @@ internal sealed class ContractApiTests
     [TestCase(0, 0, "falseWeight")]
     public void BooleanInputModelRejectsInvalidOrEmptyDistributions(int trueWeight, int falseWeight, string parameter)
     {
-        System.ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(parameter);
 
         Action construct = () =>
         {
@@ -43,7 +43,7 @@ internal sealed class ContractApiTests
     [TestCase(nameof(Contract.Assume))]
     public void ContractStatementsAreNormallyElidedFromIl(string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(methodName);
 
         var method = typeof(Contract).GetMethod(methodName, [typeof(bool)]);
 
@@ -59,18 +59,16 @@ internal sealed class ContractApiTests
     [TestCase(nameof(Contract.Assume))]
     public void ContractStatementsRemainRuntimeInertWhenInvokedThroughReflection(string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(methodName);
 
         var method = typeof(Contract).GetMethod(methodName, [typeof(bool)]);
 
         Assert.That(method, Is.Not.Null);
         Assert.DoesNotThrow(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = method!.Invoke(null, [false]);
                 }
-            )
         );
     }
 
@@ -123,9 +121,9 @@ internal sealed class ContractApiTests
     [Test]
     public void ContractValuePlaceholdersRejectRuntimeUse()
     {
-        var resultException = Assert.Throws<InvalidOperationException>((Action)(static () => _ = Contract.Result<int>()));
-        var oldException = Assert.Throws<InvalidOperationException>((Action)(static () => _ = Contract.Old(1)));
-        var valueAtReturnException = Assert.Throws<InvalidOperationException>((Action)(static () => _ = Contract.ValueAtReturn(out int _)));
+        var resultException = Assert.Throws<InvalidOperationException>(static () => _ = Contract.Result<int>());
+        var oldException = Assert.Throws<InvalidOperationException>(static () => _ = Contract.Old(1));
+        var valueAtReturnException = Assert.Throws<InvalidOperationException>(static () => _ = Contract.ValueAtReturn(out int _));
 
         Assert.That(resultException!.Message, Does.Contain("Contract.Ensures"));
         Assert.That(oldException!.Message, Does.Contain("Contract.Ensures"));
@@ -135,8 +133,8 @@ internal sealed class ContractApiTests
     [Test]
     public void TrustAndSuppressionReasonsAreRequired()
     {
-        Assert.Throws<ArgumentException>((Action)(static () => _ = new SharpProofTrustedAttribute(" ")));
-        Assert.Throws<ArgumentException>((Action)(static () => _ = new SharpProofSuppressAttribute("")));
+        Assert.Throws<ArgumentException>(static () => _ = new SharpProofTrustedAttribute(" "));
+        Assert.Throws<ArgumentException>(static () => _ = new SharpProofSuppressAttribute(""));
 
         Assert.That(new SharpProofTrustedAttribute("reviewed boundary").Reason, Is.EqualTo("reviewed boundary"));
         Assert.That(new SharpProofSuppressAttribute("tracked precision gap").Reason, Is.EqualTo("tracked precision gap"));
@@ -145,7 +143,7 @@ internal sealed class ContractApiTests
     [Test]
     public void ClosedRangeRejectsAnInvertedBound()
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(static () => _ = new InRangeAttribute(2, 1)));
+        Assert.Throws<ArgumentOutOfRangeException>(static () => _ = new InRangeAttribute(2, 1));
 
         var range = new InRangeAttribute(-1, 3);
 
@@ -171,11 +169,11 @@ internal sealed class ContractApiTests
             Assert.That(new AllowedCapabilitiesAttribute(capabilities).Capabilities, Is.EqualTo(capabilities));
             Assert.That(new ContractForAttribute(typeof(IDisposable)).TargetType, Is.EqualTo(typeof(IDisposable)));
             Assert.That(
-                Assert.Throws<ArgumentNullException>((Action)(() => _ = new AllowedExceptionsAttribute(null!)))!.ParamName,
+                Assert.Throws<ArgumentNullException>(() => _ = new AllowedExceptionsAttribute(null!))!.ParamName,
                 Is.EqualTo("exceptionTypes")
             );
             Assert.That(
-                Assert.Throws<ArgumentNullException>((Action)(() => _ = new ContractForAttribute(null!)))!.ParamName,
+                Assert.Throws<ArgumentNullException>(() => _ = new ContractForAttribute(null!))!.ParamName,
                 Is.EqualTo("targetType")
             );
         }
@@ -187,7 +185,7 @@ internal sealed class ContractApiTests
         var contract = new EffectContractAttribute(SharpProofEffect.Throws);
 
         Assert.That(
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => contract.Capabilities = (SharpProofCapability)(1 << 30)))!.ParamName,
+            Assert.Throws<ArgumentOutOfRangeException>(() => contract.Capabilities = (SharpProofCapability)(1 << 30))!.ParamName,
             Is.EqualTo("value")
         );
         contract.Capabilities = SharpProofCapability.Network | SharpProofCapability.NativeInterop;
@@ -195,7 +193,7 @@ internal sealed class ContractApiTests
         Assert.That(contract.Capabilities, Is.EqualTo(SharpProofCapability.Network | SharpProofCapability.NativeInterop));
 
         Assert.That(
-            Assert.Throws<ArgumentNullException>((Action)(() => contract.ThrownExceptions = null!))!.ParamName,
+            Assert.Throws<ArgumentNullException>(() => contract.ThrownExceptions = null!)!.ParamName,
             Is.EqualTo("value")
         );
 
@@ -229,14 +227,14 @@ internal sealed class ContractApiTests
         Assert.That(
             Assert
                 .Throws<ArgumentOutOfRangeException>(
-                    (Action)(static () => _ = new AllowedCapabilitiesAttribute((SharpProofCapability)(1 << 30)))
+                    static () => _ = new AllowedCapabilitiesAttribute((SharpProofCapability)(1 << 30))
                 )!
                 .ParamName,
             Is.EqualTo("capabilities")
         );
         Assert.That(
             Assert
-                .Throws<ArgumentOutOfRangeException>((Action)(static () => _ = new EffectContractAttribute((SharpProofEffect)(1L << 30))))!
+                .Throws<ArgumentOutOfRangeException>(static () => _ = new EffectContractAttribute((SharpProofEffect)(1L << 30)))!
                 .ParamName,
             Is.EqualTo("effects")
         );

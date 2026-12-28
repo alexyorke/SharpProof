@@ -35,7 +35,7 @@ namespace SharpProof.Package.Test
         [TestCase("other.exe", true, false)]
         public void DirectMuxerNameMatchesTheHostPlatform(string fileName, bool isWindows, bool expected)
         {
-            System.ArgumentNullException.ThrowIfNull(fileName);
+            ArgumentNullException.ThrowIfNull(fileName);
 
             Assert.That(DotNetMuxer.IsFileName(fileName, isWindows), Is.EqualTo(expected));
         }
@@ -67,7 +67,7 @@ namespace SharpProof.Package.Test
         [TestCase("SharpProof.Worker")]
         public async Task ProductRuntimeExecutablesDoNotLoadStartupHooks(string project)
         {
-            System.ArgumentNullException.ThrowIfNull(project);
+            ArgumentNullException.ThrowIfNull(project);
 
             TestRepository.RequireCanonicalContainer();
 
@@ -202,12 +202,12 @@ namespace SharpProof.Package.Test
         [TestCase("/untrusted/other")]
         public void InvalidDotNetMuxerPathIsRejectedWithoutChangingChildEnvironment(string path)
         {
-            System.ArgumentNullException.ThrowIfNull(path);
+            ArgumentNullException.ThrowIfNull(path);
 
             var startInfo = new System.Diagnostics.ProcessStartInfo();
             startInfo.Environment["MARKER"] = "unchanged";
 
-            Assert.Throws<InvalidOperationException>((Action)(() => TrustedChildEnvironment.Apply(startInfo, path, _ => null)));
+            Assert.Throws<InvalidOperationException>(() => TrustedChildEnvironment.Apply(startInfo, path, _ => null));
             Assert.That(startInfo.Environment["MARKER"], Is.EqualTo("unchanged"));
         }
 
@@ -215,7 +215,7 @@ namespace SharpProof.Package.Test
         [TestCase("DOTNET_ROOT_X64")]
         public void UnsafeRuntimeOverridesAreIdentifiedBeforeLaunch(string variable)
         {
-            System.ArgumentNullException.ThrowIfNull(variable);
+            ArgumentNullException.ThrowIfNull(variable);
 
             var inheritedEnvironmentBuilder = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
             inheritedEnvironmentBuilder[variable] = "/untrusted/dotnet";

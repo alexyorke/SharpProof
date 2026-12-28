@@ -80,7 +80,7 @@ public sealed class AdvisoryArgumentListTests
 
     private static void AssertValid(BuiltProgram built)
     {
-        System.ArgumentNullException.ThrowIfNull(built);
+        ArgumentNullException.ThrowIfNull(built);
         var result = Interpreter(built)
             .Run(Initial(built), markers: [built.BooleanMarker], token: TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Accepted, Is.True);
@@ -98,8 +98,8 @@ public sealed class AdvisoryArgumentListTests
 
     private static void AssertIncomplete(CoreIrAdvisoryResult result, string reason)
     {
-        System.ArgumentNullException.ThrowIfNull(reason);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(reason);
+        ArgumentNullException.ThrowIfNull(result);
         Assert.That(result.Accepted, Is.False);
         Assert.That(result.Gaps.Length, Is.EqualTo(1));
         Assert.That(result.Gaps[0], Is.EqualTo(reason));
@@ -111,13 +111,13 @@ public sealed class AdvisoryArgumentListTests
 
     private static CoreIrAdvisoryInterpreter Interpreter(BuiltProgram built)
     {
-        System.ArgumentNullException.ThrowIfNull(built);
+        ArgumentNullException.ThrowIfNull(built);
         return new(built.Program, [built.Input, built.IntegerTarget, built.BooleanTarget]);
     }
 
     private static ImmutableDictionary<IrVarId, IntervalValue> Initial(BuiltProgram built)
     {
-        System.ArgumentNullException.ThrowIfNull(built);
+        ArgumentNullException.ThrowIfNull(built);
         return ImmutableDictionary<IrVarId, IntervalValue>.Empty.Add(built.Input, IntervalValue.Constant(3));
     }
 

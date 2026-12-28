@@ -41,10 +41,7 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
             new CSharpCompilationOptions(OutputKind.NetModule)
         );
 
-        Assert.That(
-            moduleCompilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
-            Is.Empty
-        );
+        CompilationAssert.NoErrors(moduleCompilation);
 
         var sourceAttribute = moduleCompilation
             .Assembly.GetAttributes()
@@ -62,7 +59,7 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
         using var moduleImage = new MemoryStream();
         var moduleEmit = moduleCompilation.Emit(moduleImage);
 
-        Assert.That(moduleEmit.Success, Is.True, string.Join(Environment.NewLine, moduleEmit.Diagnostics));
+        CompilationAssert.EmitSucceeded(moduleEmit);
 
         var moduleName = moduleCompilation.Assembly.Modules.Single().Name;
         var moduleReference = MetadataReference.CreateFromImage(
@@ -91,12 +88,12 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var module = (IModuleSymbol)compilation.GetAssemblyOrModuleSymbol(moduleReference)!;
 
@@ -139,7 +136,7 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
                 new AnalyzerOptions([], new OptionsProvider()),
                 (exception, _, _) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(exception);
+                    ArgumentNullException.ThrowIfNull(exception);
                     lock (exceptions)
                     {
                         exceptions.Add(exception.ToString());
@@ -186,13 +183,13 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return _options;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return _options;
         }
     }

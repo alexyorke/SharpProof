@@ -58,8 +58,7 @@ public sealed class TestCompilationImmutableBoundaryTests
         ArgumentNullException.ThrowIfNull(parameter);
 
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     if (withOutputKind)
                     {
@@ -70,7 +69,6 @@ public sealed class TestCompilationImmutableBoundaryTests
                         TestCompilation.CreateExact(null!, default);
                     }
                 }
-            )
         );
         Assert.That(error!.ParamName, Is.EqualTo(parameter));
     }
@@ -100,8 +98,7 @@ public sealed class TestCompilationImmutableBoundaryTests
     public void ExactHelpersRejectDefaultSourcesWithValidName(bool withOutputKind)
     {
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     if (withOutputKind)
                     {
@@ -112,7 +109,6 @@ public sealed class TestCompilationImmutableBoundaryTests
                         TestCompilation.CreateExact("ImmutableDefaultCompilation", default);
                     }
                 }
-            )
         );
         Assert.That(error!.ParamName, Is.EqualTo("sources"));
     }

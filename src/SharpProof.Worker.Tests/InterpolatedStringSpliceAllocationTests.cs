@@ -33,8 +33,8 @@ public sealed class InterpolatedStringSpliceAllocationTests
     [TestCase("return $\"{$\"{x}\"}{a}\".Length;", "var t = $\"{x}\"; return $\"{t}{a}\".Length;")]
     public void InterpolationAllocatesAndEvaluatesAsItsSplicedForm(string body, string reference)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(reference);
 
         var source = Source(body);
         var explicitSource = Source(reference);
@@ -73,7 +73,7 @@ public sealed class InterpolatedStringSpliceAllocationTests
 
     private static string Source(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         return "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int Target(int x) { "
             + "string a = "
             + A
@@ -86,7 +86,7 @@ public sealed class InterpolatedStringSpliceAllocationTests
 
     private static (long Bytes, int Value) Measure(string source, OptimizationLevel optimization, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("InterpolatedStringSplice", source);
         using var image = new MemoryStream();
         var emission = compilation.WithOptions(compilation.Options.WithOptimizationLevel(optimization)).Emit(image);

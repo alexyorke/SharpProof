@@ -109,9 +109,9 @@ public sealed class CompositionalLongFuzzTests
             var generatedSource = "// Compositional LongFuzz seed " + seed;
             try
             {
-                await RunCase(session, seed, operation, scope, pair, recover, source =>
+                await RunCaseAsync(session, seed, operation, scope, pair, recover, source =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(source);
+                    ArgumentNullException.ThrowIfNull(source);
                     generatedSource = source;
                 });
             }
@@ -225,7 +225,7 @@ public sealed class CompositionalLongFuzzTests
         return new("checked-byte", "checked((byte)(y + " + delta + "))", 256);
     }
 
-    private static async Task RunCase(
+    private static async Task RunCaseAsync(
         LongFuzzSession session,
         int seed,
         Operation operation,
@@ -235,9 +235,9 @@ public sealed class CompositionalLongFuzzTests
         Action<string> rememberSource
     )
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
-        System.ArgumentNullException.ThrowIfNull(rememberSource);
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(rememberSource);
+        ArgumentNullException.ThrowIfNull(scope);
         var plainBody = scope.Template.Replace("@@", operation.Expression, StringComparison.Ordinal);
         var body = recover ? "try { " + plainBody + " } catch (Exception) { Mark(5); return 5; }" : plainBody;
         var inputs = s_inputs.Prepend(operation.Anchor).Distinct().ToImmutableArray();
@@ -430,10 +430,10 @@ public sealed class CompositionalLongFuzzTests
         {
             throw new ArgumentNullException(nameof(inputs));
         }
-        System.ArgumentNullException.ThrowIfNull(pair);
-        System.ArgumentNullException.ThrowIfNull(plainBody);
-        System.ArgumentNullException.ThrowIfNull(recoveredSource);
-        System.ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(pair);
+        ArgumentNullException.ThrowIfNull(plainBody);
+        ArgumentNullException.ThrowIfNull(recoveredSource);
+        ArgumentNullException.ThrowIfNull(session);
         var plain = RunClr(Source("", plainBody), inputs);
         if (plain.Error is not null)
         {
@@ -519,7 +519,7 @@ public sealed class CompositionalLongFuzzTests
 
     private static string Claim(Scope scope, Operation operation, Observation anchor)
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
         if (scope.ClaimMode == "EnforcePure" || (scope.ClaimMode == "AutoOrPurity" && anchor.Exception is null))
         {
             return "[EnforcePure]";
@@ -543,8 +543,8 @@ public sealed class CompositionalLongFuzzTests
         {
             throw new ArgumentException("Array must be initialized.", nameof(runs));
         }
-        System.ArgumentNullException.ThrowIfNull(atAnchor);
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(atAnchor);
+        ArgumentNullException.ThrowIfNull(operation);
         if (claim == "[DoesNotThrow]")
         {
             return runs.FirstOrDefault(run => run.Exception is not null);
@@ -559,7 +559,7 @@ public sealed class CompositionalLongFuzzTests
 
     private static string ClaimName(string claim)
     {
-        System.ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(claim);
         return claim == "[DoesNotThrow]" ? "DoesNotThrow"
             : claim == "[EnforcePure]" ? "EnforcePure"
             : "Ensures";
@@ -583,8 +583,8 @@ public sealed class CompositionalLongFuzzTests
 
     private static string Source(string claim, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(claim);
         var attribute = claim.StartsWith('[') ? claim : "";
         var inline = attribute.Length == 0 ? claim : "";
         return "using System; using SharpProof.Attributes; public static class C { "
@@ -603,7 +603,7 @@ public sealed class CompositionalLongFuzzTests
 
     private static CSharpCompilation Compile(string source, bool contractsEnabled)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         ImmutableArray<string> symbols = contractsEnabled ? [Contract.ConditionalSymbol] : [];
         var tree = CSharpSyntaxTree.ParseText(
             source,
@@ -628,7 +628,7 @@ public sealed class CompositionalLongFuzzTests
         {
             throw new ArgumentNullException(nameof(inputs));
         }
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source, contractsEnabled: false);
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         if (errors.Length != 0)

@@ -94,7 +94,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task RuntimeGuardMatchingTheDocumentedRangeIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using System;
             public static class Fixture {
@@ -115,7 +115,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task RuntimeGuardNarrowerThanTheDocumentationIsReported()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using System;
             public static class Fixture {
@@ -137,7 +137,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task ArgumentThrowIfGuardsAreReadAsRuntimeValidation()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using System;
             public static class Fixture {
@@ -159,7 +159,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task UndocumentedRuntimeGuardIsReportedAsInfo()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using System;
             public static class Fixture {
@@ -186,7 +186,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task GuardAfterOtherWorkIsNotReadAndStaysSilent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using System;
             public static class Fixture {
@@ -208,7 +208,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task HttpEntryWithoutRuntimeValidationIsReported()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             AspNetStubs
                 + """
 
@@ -234,7 +234,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task HttpEntryRejectingOutOfRangeInputIsConsistent()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             AspNetStubs
                 + """
 
@@ -262,7 +262,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task HttpEntryDataAnnotationRangeCountsAsDeclaredValidation()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             AspNetStubs
                 + DocumentedValidationSidecar.ValidationStubs
                 + """
@@ -289,7 +289,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task UndocumentedDataAnnotationOnAnHttpEntryIsReportedAsInfo()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             AspNetStubs
                 + DocumentedValidationSidecar.ValidationStubs
                 + """
@@ -316,7 +316,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task AnAnnotationThatTheHostDoesNotCheckIsNotReported()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             AspNetStubs
                 + """
 
@@ -339,7 +339,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task ControllerActionWithoutRuntimeValidationIsReported()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             namespace Microsoft.AspNetCore.Mvc
             {
@@ -370,7 +370,7 @@ public sealed class DocumentedValidationRuntimeTests
             {"openapi":"3.0.1","paths":{"/items/{id}":{"get":{"parameters":[
               {"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1,"maximum":1000}}]}}}}
             """;
-        var diagnostics = await AnalyzeWithOpenApi(
+        var diagnostics = await AnalyzeWithOpenApiAsync(
             AspNetStubs
                 + """
 
@@ -436,7 +436,7 @@ public sealed class DocumentedValidationRuntimeTests
                 + "{\"name\":\"id\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"integer\","
                 + constraint
                 + "}}]}}}}";
-            var diagnostics = await AnalyzeWithOpenApi(
+            var diagnostics = await AnalyzeWithOpenApiAsync(
                 program,
                 api,
                 DocumentedValidationSidecar.Interval("id", "Must be between 1 and 3.", 1, 3, "Must be between 1 and 3")
@@ -456,7 +456,7 @@ public sealed class DocumentedValidationRuntimeTests
             {"openapi":"3.0.1","paths":{"/items/{id}":{"get":{"parameters":[
               {"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}}]}}}}
             """;
-        var diagnostics = await AnalyzeWithOpenApi(
+        var diagnostics = await AnalyzeWithOpenApiAsync(
             AspNetStubs
                 + """
 
@@ -493,7 +493,7 @@ public sealed class DocumentedValidationRuntimeTests
             {"openapi":"VERSION","paths":{"/items":{"get":{"parameters":[
               {"name":"name","in":"query","schema":SCHEMA}]}}}}
             """.Replace("VERSION", version, StringComparison.Ordinal).Replace("SCHEMA", schema, StringComparison.Ordinal);
-        var diagnostics = await AnalyzeWithOpenApi(
+        var diagnostics = await AnalyzeWithOpenApiAsync(
             AspNetStubs
                 + """
 
@@ -532,7 +532,7 @@ public sealed class DocumentedValidationRuntimeTests
             {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[
               {"name":"name","in":"query","schema":{"type":"string","nullable":true}}]}}}}
             """;
-        var diagnostics = await AnalyzeWithOpenApi(
+        var diagnostics = await AnalyzeWithOpenApiAsync(
             AspNetStubs
                 + """
 
@@ -584,7 +584,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task AMalformedOpenApiDocumentIsNotCompared()
     {
-        var diagnostics = await AnalyzeWithOpenApi(
+        var diagnostics = await AnalyzeWithOpenApiAsync(
             AspNetStubs
                 + """
 
@@ -614,7 +614,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task AcceptedClauseIsComparedWithTheGuards()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using System;
             public static class Fixture {
@@ -641,7 +641,7 @@ public sealed class DocumentedValidationRuntimeTests
     public async Task PropertyDocumentedBoundsAreComparedWithItsRangeAttribute(bool inherited)
     {
         const string range = "[System.ComponentModel.DataAnnotations.Range(10, 500)]";
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             AspNetStubs
                 + $$"""
 
@@ -715,7 +715,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task UndocumentedPropertyRangeIsReportedAsInfo()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             AspNetStubs
                 + """
 
@@ -739,7 +739,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task RequiredAloneOnAnHttpEntryIsNotReportedAsUndocumentedValidation()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             AspNetStubs
                 + """
 
@@ -766,7 +766,7 @@ public sealed class DocumentedValidationRuntimeTests
             {"openapi":"3.0.1","paths":{"/api/items/{id}":{"get":{"parameters":[
               {"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1,"maximum":1000}}]}}}}
             """;
-        var diagnostics = await AnalyzeWithOpenApi(
+        var diagnostics = await AnalyzeWithOpenApiAsync(
             AspNetStubs
                 + """
 
@@ -798,7 +798,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task MethodGroupPassedAsADelegateIsAnHttpEntry()
     {
-        var diagnostics = await Analyze(
+        var diagnostics = await AnalyzeAsync(
             """
             using System;
             using Microsoft.AspNetCore.Builder;
@@ -828,12 +828,12 @@ public sealed class DocumentedValidationRuntimeTests
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "no runtime guard or DataAnnotation bounds it on this HTTP entry");
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string[] enabledIds, params string[] entries)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string[] enabledIds, params string[] entries)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(source, enabledIds, "strict", DocumentedValidationSidecar.File(entries));
     }
 
-    private static Task<ImmutableArray<Diagnostic>> AnalyzeWithOpenApi(string source, string openApi, params string[] entries)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeWithOpenApiAsync(string source, string openApi, params string[] entries)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(
             source,

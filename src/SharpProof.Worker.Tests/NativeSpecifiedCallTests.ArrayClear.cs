@@ -28,7 +28,7 @@ internal sealed partial class NativeSpecifiedCallTests
             + zero
             + " : Contract.Old(data[at]))); "
             + "var alias = data; System.Array.Clear(data, start, length); return alias[at];";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + "[] data, int start, int length, int at",
             body,
             WorkerClaimOutcome.Proven,
@@ -43,12 +43,12 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(clear);
 
         var body = "var data = new int[] { 4, 5, 6, 5 }; " + clear + "; return data[0] + data[1] + data[2] + data[3];";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + (expected + 1) + "); " + body,
             WorkerClaimOutcome.Refuted
@@ -58,13 +58,13 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ArrayClearSourceHelpersPreserveGenericStorageAndCallerOldState()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] data",
             "Contract.Requires(data != null && data.Length > 1); Contract.Ensures(Contract.Result<int>() == 0); Clear<int>(data); return data[1];",
             WorkerClaimOutcome.Proven,
             members: "static void Clear<T>(T[] data) { Forward<T>(data); } static void Forward<U>(U[] data) { System.Array.Clear(data, 0, data.Length); }"
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] data",
             "Contract.Requires(data != null && data.Length > 1); Contract.Ensures(Contract.Result<int>() == 1); Clear<int>(data); return data[1];",
             WorkerClaimOutcome.Refuted,
@@ -75,7 +75,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ArrayClearDoesNotSurviveAnOpaqueLaterWriter()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] data",
             "Contract.Requires(data != null && data.Length > 0); Contract.Ensures(Contract.Result<int>() == 0); System.Array.Clear(data); System.Array.Copy(new int[] { 17 }, data, 1); return data[0];",
             WorkerClaimOutcome.Unknown
@@ -94,7 +94,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven
@@ -104,7 +104,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ArrayClearValidRangeDoesNotThrowOrAllocateButWrites()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int[] data, int start, int length",
             "Contract.Requires(data != null && start >= 0 && length >= 0 && start <= data.Length && length <= data.Length - start); System.Array.Clear(data, start, length); return 0;",
@@ -117,7 +117,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ArrayClearUnpublishedArrayHasNoObservableWrite()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[EnforcePure]",
             "",
             "var data = new int[4]; System.Array.Clear(data, 0, 4); return data[0];",
@@ -130,7 +130,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ArrayClearEmptyRangeHasNoObservableWrite()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int[] data",
             "Contract.Requires(data != null); System.Array.Clear(data, data.Length, 0); return 0;",
@@ -143,7 +143,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ArrayClearDoesNotEraseFailingReferenceDowncast()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); try { System.Array.Clear((string[])(object)new object[] { new object() }, 0, 1); return 0; } catch (System.InvalidCastException) { return 1; }",
             WorkerClaimOutcome.Unknown
@@ -156,7 +156,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(invocation);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations]",
             "",
             invocation + "; return 0;",
@@ -174,7 +174,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(arguments);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations]",
             "int[] data",
             "Contract.Requires(data != null && data.Length == 4); System.Array.Clear(data, " + arguments + "); return 0;",
@@ -194,7 +194,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations]",
             element + "[] data",
             "Contract.Requires(data != null); System.Array.Clear(data); return 0;",
@@ -212,7 +212,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(clear);
 
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations]",
             parameters,
             "Contract.Requires(data != null); " + clear + " return 0;",

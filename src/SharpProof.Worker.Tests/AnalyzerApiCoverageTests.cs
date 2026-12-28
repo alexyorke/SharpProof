@@ -44,7 +44,7 @@ public sealed class AnalyzerApiCoverageTests
     [TestCase("conversion", "implicit")]
     public async Task CallableLocationsSelectTheirUserVisibleDeclarationToken(string declarationKind, string expectedToken)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedToken);
+        ArgumentNullException.ThrowIfNull(expectedToken);
 
         var tree = Compilation.SyntaxTrees.Single();
         var nodes = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().ToImmutableArray();
@@ -81,16 +81,16 @@ public sealed class AnalyzerApiCoverageTests
         var tree = Compilation.SyntaxTrees.Single();
 
         var nodeError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = AnalyzerSyntaxHelpers.GetCallableDeclarationLocation((SyntaxNode)null!))
+            () => _ = AnalyzerSyntaxHelpers.GetCallableDeclarationLocation((SyntaxNode)null!)
         );
         var methodError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = AnalyzerSyntaxHelpers.GetCallableDeclarationLocation((IMethodSymbol)null!, default))
+            () => _ = AnalyzerSyntaxHelpers.GetCallableDeclarationLocation((IMethodSymbol)null!, default)
         );
         var optionsError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = CompilerConfiguration.FromOptions((AnalyzerOptions)null!))
+            () => _ = CompilerConfiguration.FromOptions((AnalyzerOptions)null!)
         );
         var symbolError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = AnalyzerGeneratedCodePolicy.IsGenerated(null!, tree, Compilation, default))
+            () => _ = AnalyzerGeneratedCodePolicy.IsGenerated(null!, tree, Compilation, default)
         );
 
         Assert.That(nodeError!.ParamName, Is.EqualTo("node"));

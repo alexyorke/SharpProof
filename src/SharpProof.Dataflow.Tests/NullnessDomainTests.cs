@@ -65,7 +65,7 @@ public sealed class NullnessDomainTests
         {
             Assert.That(_domain.AreEquivalent(NullnessValue.Null, NullnessValue.Null), Is.True);
             Assert.That(_domain.LessThanOrEqual(NullnessValue.MaybeNull, NullnessValue.Null), Is.False);
-            Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _domain.AssumeNull((NullnessValue)int.MaxValue)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _domain.AssumeNull((NullnessValue)int.MaxValue));
         }
     }
 }

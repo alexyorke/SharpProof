@@ -76,7 +76,7 @@ internal sealed partial class WorkerTests
     [TestCase("cancellation", WorkerClaimReason.InfrastructureFailure)]
     public async Task BackendQueryExceptionsProduceTypedFailure(string kind, WorkerClaimReason expected)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         using var project = await TestProject.CreateAsync(TautologySource);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
@@ -122,7 +122,7 @@ internal sealed partial class WorkerTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromException<BackendCheckResult>(_guarded_failure);
         }

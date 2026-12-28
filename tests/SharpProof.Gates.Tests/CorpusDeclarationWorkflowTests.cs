@@ -12,14 +12,14 @@ public sealed class CorpusDeclarationWorkflowTests
     [TestCase("public static class C { public static int Value() => 1; public static int Other() => 2; }", 1, 2)]
     public void SourceLineSelectionRejectsMissingAndAmbiguousDeclarations(string source, int line, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         var document = SourceDocument(source);
         var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
         var selected = document.Methods.Single() with { StartLine = line, EndLine = line };
 
         var error = Assert.Throws<InvalidDataException>(
-            (Action)(() => OpenSourceCorpusCatalog.FindDeclaration(OpenSourceCorpusCatalog.BuildDeclarationIndex(root), selected))
+            () => OpenSourceCorpusCatalog.FindDeclaration(OpenSourceCorpusCatalog.BuildDeclarationIndex(root), selected)
         );
         Assert.That(error!.Message, Is.EqualTo($"OSS corpus method sample resolves to {count} declarations at ordinary.cs:{line}-{line}."));
     }
@@ -30,7 +30,7 @@ public sealed class CorpusDeclarationWorkflowTests
         var document = SourceDocument("public static class C { public static int Value() => 1; }") with { Files = [] };
 
         var error = Assert.Throws<InvalidDataException>(
-            (Action)(() => OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken))
+            () => OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken)
         );
         Assert.That(error!.Message, Is.EqualTo("Instrumented 0 OSS methods, expected 1."));
     }
@@ -41,7 +41,7 @@ public sealed class CorpusDeclarationWorkflowTests
         var document = SourceDocument("public static class C { public static int Value() => MissingValue; }");
 
         var error = Assert.Throws<InvalidDataException>(
-            (Action)(() => OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken))
+            () => OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken)
         );
         Assert.That(error!.Message, Does.StartWith("The pinned OSS corpus source '"));
         Assert.That(error.Message, Does.Contain("CS0103"));
@@ -56,20 +56,20 @@ public sealed class CorpusDeclarationWorkflowTests
         Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(Path.Combine(directory, "oss-methods.json"), "null", TestContext.CurrentContext.CancellationToken);
 
-        var error = Assert.Throws<InvalidDataException>((Action)(() => OpenSourceCorpusCatalog.Load(temporary.FullName)));
+        var error = Assert.Throws<InvalidDataException>(() => OpenSourceCorpusCatalog.Load(temporary.FullName));
         Assert.That(error!.Message, Is.EqualTo("The OSS corpus manifest is empty."));
     }
 
     [Test]
     public void VariantNamingRejectsUnknownEnumValues()
     {
-        var error = Assert.Throws<ArgumentOutOfRangeException>((Action)(() => CorpusCatalog.VariantKey((CorpusVariant)(-1))));
+        var error = Assert.Throws<ArgumentOutOfRangeException>(() => CorpusCatalog.VariantKey((CorpusVariant)(-1)));
         Assert.That(error!.ParamName, Is.EqualTo("variant"));
     }
 
     private static OpenSourceCorpusDocument SourceDocument(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
         var declaration = root.DescendantNodes()
             .OfType<MethodDeclarationSyntax>()

@@ -72,7 +72,7 @@ public sealed class OrdinaryAllocationOverloadWorkflowTests
     [TestCase("private static int Target<T>(int value) => 0;")]
     public async Task AllocationReplaySelectsTheActualPublicScalarOverload(string otherOverload)
     {
-        System.ArgumentNullException.ThrowIfNull(otherOverload);
+        ArgumentNullException.ThrowIfNull(otherOverload);
 
         var source = $$"""
             public static class C {

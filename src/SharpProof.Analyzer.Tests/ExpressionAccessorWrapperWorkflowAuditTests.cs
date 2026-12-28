@@ -49,7 +49,7 @@ public sealed class ExpressionAccessorWrapperWorkflowAuditTests
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, ["SP0002", "SP0047"], filePath: "Subject.cs");
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
@@ -68,10 +68,10 @@ public sealed class ExpressionAccessorWrapperWorkflowAuditTests
             AnalyzerTestHost.EmitImage(compilation),
             assembly =>
             {
-                System.ArgumentNullException.ThrowIfNull(assembly);
+                ArgumentNullException.ThrowIfNull(assembly);
                 var type = assembly.GetType("Subject", throwOnError: true)!;
                 var state = type.GetField("State", BindingFlags.Public | BindingFlags.Static)!;
-                Assert.That(state.GetValue(null), Is.EqualTo(0));
+                Assert.That(state.GetValue(null), Is.Zero);
                 Assert.That(
                     type.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null),
                     Is.EqualTo(mutates ? 1 : 7)

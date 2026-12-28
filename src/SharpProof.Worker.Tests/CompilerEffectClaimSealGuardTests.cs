@@ -10,7 +10,7 @@ public sealed class CompilerEffectClaimSealGuardTests
     [Test]
     public void SealRejectsNullClaimWithItsParameterName()
     {
-        var error = Assert.Throws<ArgumentNullException>((Action)(() => CompilerEffectClaimArtifactCodec.Seal(null!)));
+        var error = Assert.Throws<ArgumentNullException>(() => CompilerEffectClaimArtifactCodec.Seal(null!));
 
         Assert.That(error!.ParamName, Is.EqualTo("value"));
     }
@@ -35,7 +35,7 @@ public sealed class CompilerEffectClaimSealGuardTests
             }
         }
 
-        var error = Assert.Throws<InvalidDataException>((Action)(() => CompilerEffectClaimArtifactCodec.Seal(claim)));
+        var error = Assert.Throws<InvalidDataException>(() => CompilerEffectClaimArtifactCodec.Seal(claim));
 
         using (Assert.EnterMultipleScope())
         {

@@ -19,9 +19,9 @@ public sealed class ProtocolExactLengthStreamTests
         using var input = new MemoryStream([10, 20]);
         using var bounded = BoundedReadStream.ForExactLength(input, 2, "opening mismatch", "length changed");
 
-        Assert.That(await ReadOne(bounded, mode), Is.EqualTo(10));
-        Assert.That(await ReadOne(bounded, mode), Is.EqualTo(20));
-        Assert.That(await ReadOne(bounded, mode), Is.EqualTo(-1));
+        Assert.That(await ReadOneAsync(bounded, mode), Is.EqualTo(10));
+        Assert.That(await ReadOneAsync(bounded, mode), Is.EqualTo(20));
+        Assert.That(await ReadOneAsync(bounded, mode), Is.EqualTo(-1));
         Assert.That(bounded.ReadByte(), Is.EqualTo(-1));
     }
 
@@ -39,16 +39,16 @@ public sealed class ProtocolExactLengthStreamTests
         using var bounded = BoundedReadStream.ForExactLength(input, 2, "opening mismatch", "length changed");
         input.SetLength(extend ? 3 : 1);
 
-        Assert.That(await ReadOne(bounded, mode), Is.EqualTo(10));
+        Assert.That(await ReadOneAsync(bounded, mode), Is.EqualTo(10));
         if (extend)
         {
-            Assert.That(await ReadOne(bounded, mode), Is.EqualTo(20));
+            Assert.That(await ReadOneAsync(bounded, mode), Is.EqualTo(20));
         }
 
         await Assert.ThatAsync(
             async () =>
             {
-                await ReadOne(bounded, mode);
+                await ReadOneAsync(bounded, mode);
             },
             Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("length changed")
         );
@@ -60,20 +60,16 @@ public sealed class ProtocolExactLengthStreamTests
         using var input = new MemoryStream([10, 20]);
 
         var mismatch = Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     using var bounded = BoundedReadStream.ForExactLength(input, 1, "opening mismatch", "length changed");
                 }
-            )
         );
         var negative = Assert.Throws<ArgumentOutOfRangeException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     using var bounded = BoundedReadStream.ForExactLength(input, -1, "opening mismatch", "length changed");
                 }
-            )
         );
         Assert.That(mismatch!.Message, Is.EqualTo("opening mismatch"));
         Assert.That(negative!.ParamName, Is.EqualTo("expectedLength"));
@@ -89,7 +85,7 @@ public sealed class ProtocolExactLengthStreamTests
 
         Assert.That(bounded.Read(buffer, 0, 0), Is.Zero);
         Assert.That(await bounded.ReadAsync(buffer, 0, 0), Is.Zero);
-        Assert.That(await ReadOne(bounded, 1), Is.EqualTo(-1));
+        Assert.That(await ReadOneAsync(bounded, 1), Is.EqualTo(-1));
         Assert.That(bounded.ReadByte(), Is.EqualTo(-1));
     }
 
@@ -122,9 +118,9 @@ public sealed class ProtocolExactLengthStreamTests
         }
     }
 
-    private static async Task<int> ReadOne(BoundedReadStream bounded, int mode)
+    private static async Task<int> ReadOneAsync(BoundedReadStream bounded, int mode)
     {
-        System.ArgumentNullException.ThrowIfNull(bounded);
+        ArgumentNullException.ThrowIfNull(bounded);
         if (mode == 2)
         {
             return bounded.ReadByte();

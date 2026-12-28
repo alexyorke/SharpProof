@@ -155,8 +155,8 @@ internal sealed class TotalMaterializationIntrinsicBoundaryTests
 
     private static IMethodSymbol Method(CSharpCompilation compilation, string methodName)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(methodName);
         return compilation.GetTypeByMetadataName("IntrinsicSource")!.GetMembers(methodName).OfType<IMethodSymbol>().Single();
     }
 
@@ -181,10 +181,10 @@ internal sealed class TotalMaterializationIntrinsicBoundaryTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         return compilation;
     }
 }

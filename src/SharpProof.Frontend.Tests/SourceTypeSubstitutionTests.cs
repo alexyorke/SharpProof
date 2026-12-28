@@ -13,7 +13,7 @@ public sealed class SourceTypeSubstitutionTests
     [TestCase("[,]")]
     public async Task ConstructedNestedOwnersAndTupleArraysUseTheSameRuntimeType(string suffix)
     {
-        System.ArgumentNullException.ThrowIfNull(suffix);
+        ArgumentNullException.ThrowIfNull(suffix);
 
         var tree = CSharpSyntaxTree.ParseText(
             "public class Box<T> { public class Inner<U> { public void Target() { } "
@@ -31,7 +31,7 @@ public sealed class SourceTypeSubstitutionTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var target = (IMethodSymbol)
@@ -77,7 +77,7 @@ public sealed class SourceTypeSubstitutionTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var target = (IMethodSymbol)
             compilation

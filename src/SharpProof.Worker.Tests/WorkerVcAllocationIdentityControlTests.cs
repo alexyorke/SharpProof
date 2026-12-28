@@ -12,7 +12,7 @@ internal sealed class WorkerVcAllocationIdentityControlTests
     [TestCase("object first = new int[0]; object second = new bool[0]; return first == second;", false, WorkerClaimOutcome.Proven)]
     public async Task FreshnessPreservesAliasesAndOtherReferenceKinds(string body, bool contractResult, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public static class Subject { "

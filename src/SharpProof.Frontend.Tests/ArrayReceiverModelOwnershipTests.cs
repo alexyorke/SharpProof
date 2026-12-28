@@ -105,7 +105,7 @@ public sealed class ArrayReceiverModelOwnershipTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -162,7 +162,7 @@ public sealed class ArrayReceiverModelOwnershipTests
             compilation = compilation.AddReferences(compilation.WithAssemblyName("ArrayReceiverDependency").ToMetadataReference());
         }
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = CompilationModelProvider.GetRootSemanticModel(compilation, tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -210,7 +210,7 @@ public sealed class ArrayReceiverModelOwnershipTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -231,7 +231,7 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("(comparer == null ? ref comparer : ref comparer) = null; return comparer.Compare(1, 2);", false)]
     public async Task DefaultComparerSpecializationRejectsRefAliasedParameterStorage(string body, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var tree = CSharpSyntaxTree.ParseText(
             "public static class Subject { public static int Target() => Helper(System.Collections.Generic.Comparer<int>.Default); public static int Helper(System.Collections.Generic.Comparer<int> comparer) { "
@@ -245,7 +245,7 @@ public sealed class ArrayReceiverModelOwnershipTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -284,7 +284,7 @@ public sealed class ArrayReceiverModelOwnershipTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))

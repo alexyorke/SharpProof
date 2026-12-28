@@ -35,7 +35,7 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
     [TestCase("ULong", 6UL, false)]
     public async Task ActualObjectCountRefusesMutationAndIntegerCountReplaysExactly(string storageType, object input, bool leftShift)
     {
-        System.ArgumentNullException.ThrowIfNull(storageType);
+        ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(input);
 
         var assignment = leftShift ? "<<=" : ">>=";
@@ -65,12 +65,12 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var runtime = new AssemblyLoadContext("ObjectShiftCount", isCollectible: true);
         var expected = leftShift ? 12 : 3;

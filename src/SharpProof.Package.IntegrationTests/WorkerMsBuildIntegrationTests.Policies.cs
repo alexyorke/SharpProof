@@ -48,7 +48,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [TestCase("assembly")]
     public async Task SuppressedClaimsRemainInStrictVerification(string scope)
     {
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(scope);
 
         RequireContainerWorker();
         const string template = """

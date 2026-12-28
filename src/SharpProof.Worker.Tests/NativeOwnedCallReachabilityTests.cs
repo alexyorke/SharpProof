@@ -14,7 +14,7 @@ public sealed class NativeOwnedCallReachabilityTests
     [TestCase("conditional-true", true)]
     public async Task OwnedCallObligationsFollowActualOriginalMarkerReach(string topology, bool reached)
     {
-        System.ArgumentNullException.ThrowIfNull(topology);
+        ArgumentNullException.ThrowIfNull(topology);
 
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);

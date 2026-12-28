@@ -16,7 +16,7 @@ public sealed class ConstructedGenericContractTests
     [TestCase("object", false)]
     public async Task DynamicSignatureIdentityDoesNotCollapseIntoObject(string companionType, bool matches)
     {
-        System.ArgumentNullException.ThrowIfNull(companionType);
+        ArgumentNullException.ThrowIfNull(companionType);
 
         var source = $$"""
             using SharpProof.Attributes;
@@ -49,7 +49,7 @@ public sealed class ConstructedGenericContractTests
     [TestCase("(T Left, T Right)[]")]
     public async Task UnmappedTupleTypesInsideGenericClausesRemainUnsupported(string clauseType)
     {
-        System.ArgumentNullException.ThrowIfNull(clauseType);
+        ArgumentNullException.ThrowIfNull(clauseType);
 
         await AssertFailureAsync(
             $$"""
@@ -144,7 +144,7 @@ public sealed class ConstructedGenericContractTests
     [TestCase("delegate*<T, T>")]
     public async Task CompoundPointerTypesInsideGenericClausesCannotBecomeProofEvidence(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         await AssertFailureAsync(
             $$"""
@@ -171,8 +171,8 @@ public sealed class ConstructedGenericContractTests
     [TestCase("Cdecl, MemberFunction", "Cdecl, SuppressGCTransition")]
     public async Task FunctionPointerCompanionMustPreserveEveryCallingConvention(string targetConventions, string companionConventions)
     {
-        System.ArgumentNullException.ThrowIfNull(companionConventions);
-        System.ArgumentNullException.ThrowIfNull(targetConventions);
+        ArgumentNullException.ThrowIfNull(companionConventions);
+        ArgumentNullException.ThrowIfNull(targetConventions);
 
         await AssertFailureAsync(
             $$"""
@@ -833,7 +833,7 @@ public sealed class ConstructedGenericContractTests
 
     private static async Task AssertBindsAsync(string source, int expectedClauses)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source);
         var tree = compilation.SyntaxTrees.Single();
         var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -852,7 +852,7 @@ public sealed class ConstructedGenericContractTests
 
     private static async Task AssertFailureAsync(string source, ContractBindingFailure expectedFailure)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source);
         var tree = compilation.SyntaxTrees.Single();
         var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -885,8 +885,8 @@ public sealed class ConstructedGenericContractTests
         string expressionPrefix
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(expressionPrefix);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(expressionPrefix);
         var tree = compilation.SyntaxTrees.Single();
         var semanticModel = compilation.GetSemanticModel(tree);
         return
@@ -902,7 +902,7 @@ public sealed class ConstructedGenericContractTests
 
     private static CSharpCompilation CreateCompilation(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return TestCompilation.Create("ConstructedContracts", source, allowUnsafe: true);
     }
 

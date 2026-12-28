@@ -21,7 +21,7 @@ public sealed class EmptyArrayCollectionExpressionTests
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); IReadOnlyCollection<int> xs = []; return xs != null; }")]
     public async Task AClaimAboutAnEmptyCollectionIsProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -36,7 +36,7 @@ public sealed class EmptyArrayCollectionExpressionTests
     )]
     public async Task AClaimTheEmptyArrayBreaksIsRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -52,7 +52,7 @@ public sealed class EmptyArrayCollectionExpressionTests
     )]
     public async Task AClaimAboutACalleesEmptyArrayIsRefutedAndReplayed(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -69,7 +69,7 @@ public sealed class EmptyArrayCollectionExpressionTests
     )]
     public async Task AClaimAboutACalleesEmptyInterfaceStaysUnknownAndTheRunCompletes(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -83,7 +83,7 @@ public sealed class EmptyArrayCollectionExpressionTests
     [TestCase("public static IReadOnlyList<int> M() { Contract.Ensures(Contract.Result<IReadOnlyList<int>>() == null); return []; }")]
     public async Task AClaimAboutAnEmptyInterfaceViewInTheVerifiedBodyIsRefutedAndReplayed(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -94,7 +94,7 @@ public sealed class EmptyArrayCollectionExpressionTests
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); ICollection<int> xs = []; return xs.Count == 0; }")]
     public async Task AClaimAboutAFreshListIsNotDecided(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -103,7 +103,7 @@ public sealed class EmptyArrayCollectionExpressionTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

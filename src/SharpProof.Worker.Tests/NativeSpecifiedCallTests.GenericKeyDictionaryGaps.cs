@@ -38,7 +38,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task GenericKeyDictionaryInitializationDoesNotPreserveUnrelatedHeapFacts()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "Box box",
             "Contract.Requires(box != null && box.Value == 1); Contract.Ensures(Contract.Result<int>() == 1); "
                 + "try { var data = new System.Collections.Generic.Dictionary<string, int>(); } catch (System.Exception) { } return box.Value;",
@@ -50,7 +50,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task GenericKeyDictionaryWrongCountNeedsConcreteInitializationEvidence()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); "
                 + "var data = new System.Collections.Generic.Dictionary<string, int>(); return data.Count;",
@@ -61,7 +61,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task GenericKeyDictionaryOpaqueMutationCannotKeepZeroCount()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "string key",
             "Contract.Requires(key != null); Contract.Ensures(Contract.Result<int>() == 0); "
                 + "var data = new System.Collections.Generic.Dictionary<string, int>(); data.Add(key, 17); return data.Count;",
@@ -72,7 +72,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task GenericKeyDictionaryStringEmptyCountIsZero()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); "
                 + "var data = new System.Collections.Generic.Dictionary<string, int>(); return data.Count;",
@@ -103,7 +103,7 @@ internal sealed partial class NativeSpecifiedCallTests
         try
         {
             image.Position = 0;
-            Assert.That(runtime.LoadFromStream(image).GetType("C")!.GetMethod("Target")!.Invoke(null, null), Is.EqualTo(0));
+            Assert.That(runtime.LoadFromStream(image).GetType("C")!.GetMethod("Target")!.Invoke(null, null), Is.Zero);
         }
         finally
         {

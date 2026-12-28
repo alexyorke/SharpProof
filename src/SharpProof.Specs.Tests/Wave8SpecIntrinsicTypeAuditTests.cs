@@ -19,7 +19,7 @@ public sealed class Wave8SpecIntrinsicTypeAuditTests
     [TestCase("length", true)]
     public void RelabeledIntrinsicTypesAreRejectedDuringTableCreation(string shape, bool normalCompletion)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var declaration = Declaration(Condition(shape, relabeled: true), normalCompletion);
 
@@ -37,7 +37,7 @@ public sealed class Wave8SpecIntrinsicTypeAuditTests
     [TestCase("length", true)]
     public void CorrectIntrinsicTypesProduceBooleanConditions(string shape, bool normalCompletion)
     {
-        System.ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(shape);
 
         var template = ApiSpecTable.Create([Declaration(Condition(shape, relabeled: false), normalCompletion)]).Templates.Single();
         var factory = new IrFactory();
@@ -73,14 +73,14 @@ public sealed class Wave8SpecIntrinsicTypeAuditTests
 
     private static SpecBinaryDeclaration Equal(SpecTermDeclaration left, SpecTermDeclaration right)
     {
-        System.ArgumentNullException.ThrowIfNull(left);
-        System.ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
         return new(IrBinaryOperator.Equal, left, right, IrTypeKind.Boolean);
     }
 
     private static ApiSpecDeclaration Declaration(SpecTermDeclaration condition, bool normalCompletion)
     {
-        System.ArgumentNullException.ThrowIfNull(condition);
+        ArgumentNullException.ThrowIfNull(condition);
         return new(
             new ApiSpecTarget(
                 "wave8.term-type",

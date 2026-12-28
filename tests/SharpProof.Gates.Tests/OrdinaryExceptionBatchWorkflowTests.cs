@@ -30,7 +30,7 @@ public sealed class OrdinaryExceptionBatchWorkflowTests
             .OfType<MethodDeclarationSyntax>()
             .Select(declaration =>
             {
-                System.ArgumentNullException.ThrowIfNull(declaration);
+                ArgumentNullException.ThrowIfNull(declaration);
                 var span = declaration.GetLocation().GetLineSpan();
                 return new OpenSourceCorpusMethod(
                     "ordinary-" + declaration.Identifier.ValueText,

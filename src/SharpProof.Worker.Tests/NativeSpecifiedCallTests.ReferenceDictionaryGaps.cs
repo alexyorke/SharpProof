@@ -16,7 +16,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionaryBaselineObjectIdentity()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "object value",
             "Contract.Ensures(object.ReferenceEquals(Contract.Result<object>(), value)); return value;",
             WorkerClaimOutcome.Proven,
@@ -31,7 +31,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(claim);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] value",
             "Contract.Ensures(" + claim + "); return value;",
             WorkerClaimOutcome.Proven,
@@ -42,7 +42,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionaryBaselineBodyIdentity()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "object value",
             "Contract.Ensures(Contract.Result<int>() == 1); return object.ReferenceEquals(value, value) ? 1 : 0;",
             WorkerClaimOutcome.Proven
@@ -52,7 +52,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionaryInputObjectIdentityIsPreserved()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "object value",
             "Contract.Ensures(object.ReferenceEquals(Contract.Result<object>(), value)); "
                 + "var data = new System.Collections.Generic.Dictionary<int, object>(); data.Add(17, value); return data[17];",
@@ -64,7 +64,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionarySetterUpdatesIdentityWithoutGrowingCount()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "object first, object second",
             "Contract.Ensures(Contract.Result<int>() == 1); "
                 + "var data = new System.Collections.Generic.Dictionary<int, object>(); data[17] = first; var alias = data; alias[17] = second; "
@@ -76,7 +76,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionaryPresentNullIsDifferentFromMissing()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); "
                 + "var data = new System.Collections.Generic.Dictionary<int, string>(); data[17] = null; "
@@ -88,7 +88,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionaryArrayIdentityIsPreserved()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] value",
             "Contract.Ensures(object.ReferenceEquals(Contract.Result<int[]>(), value)); "
                 + "var data = new System.Collections.Generic.Dictionary<int, int[]>(); data.Add(17, value); return data[17];",
@@ -100,7 +100,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionaryWrongIdentityHasConcreteCounterexample()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "object first, object second",
             "Contract.Requires(!object.ReferenceEquals(first, second)); "
                 + "Contract.Ensures(object.ReferenceEquals(Contract.Result<object>(), second)); "
@@ -113,7 +113,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionaryWrongArrayIdentityHasConcreteCounterexample()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] first, int[] second",
             "Contract.Requires(!object.ReferenceEquals(first, second)); "
                 + "Contract.Ensures(object.ReferenceEquals(Contract.Result<int[]>(), second)); "
@@ -126,7 +126,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionarySymbolicLongKeysKeepDistinctIdentities()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "long key, object first, object second",
             "Contract.Ensures(Contract.Result<int>() == 1); "
                 + "var data = new System.Collections.Generic.Dictionary<long, object>(); data[key] = first; data[key ^ long.MinValue] = second; "
@@ -138,7 +138,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionaryClassValuesPreserveIdentityWithoutEqualityCallbacks()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "Value value",
             "Contract.Ensures(object.ReferenceEquals(Contract.Result<Value>(), value)); "
                 + "var data = new System.Collections.Generic.Dictionary<int, Value>(); data.Add(17, value); return data[17];",
@@ -151,7 +151,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ReferenceDictionaryIncomingReceiverRetainsUnknown()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Dictionary<int, object> data, object value",
             "Contract.Requires(data != null); "
                 + "Contract.Ensures(object.ReferenceEquals(Contract.Result<object>(), value)); return data[17];",
@@ -169,7 +169,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(type);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             type + " value",
             "Contract.Ensures(object.ReferenceEquals(Contract.Result<"
                 + type

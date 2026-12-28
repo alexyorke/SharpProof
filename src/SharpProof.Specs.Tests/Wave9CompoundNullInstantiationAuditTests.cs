@@ -64,7 +64,7 @@ public sealed class Wave9CompoundNullInstantiationAuditTests
 
     private static ApiSpecDeclaration Declaration(SpecTermDeclaration condition, bool normalCompletion)
     {
-        System.ArgumentNullException.ThrowIfNull(condition);
+        ArgumentNullException.ThrowIfNull(condition);
         return new ApiSpecDeclaration(
             new ApiSpecTarget(
                 "wave9.compound-null",

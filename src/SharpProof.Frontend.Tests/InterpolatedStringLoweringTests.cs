@@ -144,8 +144,8 @@ public sealed class InterpolatedStringLoweringTests
     [TestCase("void Target(System.Text.StringBuilder sb, int x, string s) { sb.Append($\"x={x}, s={s}\"); }", "")]
     public void ValueTypeHolesLowerExactly(string member, string declarations)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(declarations);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(declarations);
 
         using var subject = TypedProgramSubject.Create(member, declarations);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -164,8 +164,8 @@ public sealed class InterpolatedStringLoweringTests
     )]
     public void UnmodeledValueHolesStayRefused(string member, string declarations)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(declarations);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(declarations);
 
         using var subject = TypedProgramSubject.Create(member, declarations);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -194,8 +194,8 @@ public sealed class InterpolatedStringLoweringTests
     [TestCase("string Target(object o, bool f) => Show(o, f); static string Show(object o, bool f) => $\"{o}{(f ? 1 : 2)}\";", "")]
     public void HolesBeforeAHoistedHoleAreLowered(string member, string declarations)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(declarations);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(declarations);
 
         using var subject = TypedProgramSubject.Create(member, declarations);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);

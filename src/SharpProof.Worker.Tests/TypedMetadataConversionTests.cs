@@ -38,8 +38,8 @@ public sealed class TypedMetadataConversionTests
     [TestCaseSource(nameof(Conversions))]
     public async Task EveryNumericConversionMatchesCompiledBoundaryBehavior(string source, string target, bool checkedConversion)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(target);
 
         var mode = checkedConversion ? "checked" : "unchecked";
         using var subject = await MetadataTestSubject.CreateAsync(

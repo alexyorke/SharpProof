@@ -25,8 +25,8 @@ public sealed class ContractIntrinsicValidationTests
     )]
     public async Task ValueAtReturnMisuseIsReported(string body, string reason)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(reason);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(reason);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes;\npublic static class C {\n    public static int M(int value, out int rest) {\n        "

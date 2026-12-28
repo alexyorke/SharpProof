@@ -16,7 +16,7 @@ public sealed class ProtocolExpandedManifestAuditTests
     [TestCase("launcher")]
     public async Task CompactResponseWithOversizedCanonicalManifestIsRejected(string boundary)
     {
-        System.ArgumentNullException.ThrowIfNull(boundary);
+        ArgumentNullException.ThrowIfNull(boundary);
 
         var response = CreateResponse(new string('<', WorkerProtocolJson.MaximumJsonBytes / 6 + 1));
         var options = WorkerProtocolJson.Options;
@@ -106,7 +106,7 @@ public sealed class ProtocolExpandedManifestAuditTests
 
     private static WorkerVerifyResponse CreateResponse(string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(path);
         const string callableId = "M:Subject.Target";
         return new WorkerVerifyResponse
         {

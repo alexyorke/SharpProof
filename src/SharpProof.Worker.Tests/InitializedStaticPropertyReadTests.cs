@@ -57,7 +57,7 @@ public sealed class InitializedStaticPropertyReadTests
     )]
     public async Task AdmittedInitializerStaticPropertiesAreRead(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -86,7 +86,7 @@ public sealed class InitializedStaticPropertyReadTests
     )]
     public async Task TheReadStaysConservative(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -102,7 +102,7 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("public static object M(J? j) { Contract.Ensures(true); return (bool?)j; }")]
     public async Task ABoxedUnsupportedNullableIsApproximatedAsTheBox(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member, "public struct J { public static explicit operator bool(J v) { return false; } }\n");
 
@@ -111,8 +111,8 @@ public sealed class InitializedStaticPropertyReadTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, string extra = "")
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(extra);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(extra);
         using var project = await ShadowTestProject.CreateAsync(Types + extra + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

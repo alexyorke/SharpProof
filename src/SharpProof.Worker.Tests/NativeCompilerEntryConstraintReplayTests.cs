@@ -70,7 +70,7 @@ public sealed class NativeCompilerEntryConstraintReplayTests
 
     private static PassiveCallableVcPlan BuildPlan(PassiveCallableCandidate candidate)
     {
-        System.ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(candidate);
         var success = PassiveCallableVcBuilder.TryBuild(
             candidate,
             out var plan,

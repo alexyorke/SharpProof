@@ -85,7 +85,7 @@ public sealed class WorkerVcRegionTests
     [TestCase("assume")]
     public async Task NormalOnlyLocalAssignmentSurvivesExceptionalFinallyJoin(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var source = kind switch
         {
@@ -154,7 +154,7 @@ public sealed class WorkerVcRegionTests
     [TestCase("all-throw")]
     public async Task DecodedRegionCandidatePreservesNormalResultsReplayAndConditionalEvidence(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var source = kind switch
         {

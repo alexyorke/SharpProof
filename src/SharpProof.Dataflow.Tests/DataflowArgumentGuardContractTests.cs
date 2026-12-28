@@ -161,8 +161,7 @@ public sealed class DataflowArgumentGuardContractTests
     public void NotNullRejectsNullWithExactContract(bool customMessage)
     {
         var error = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     if (customMessage)
                     {
@@ -173,7 +172,6 @@ public sealed class DataflowArgumentGuardContractTests
                         _ = global::SharpProof.Dataflow.ArgumentNullGuard.NotNull<object>(null, ParameterName);
                     }
                 }
-            )
         );
         Assert.That(error!.ParamName, Is.EqualTo(ParameterName));
         if (customMessage)
@@ -188,7 +186,7 @@ public sealed class DataflowArgumentGuardContractTests
 
     private static void AssertOutOfRange(Action action)
     {
-        System.ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(action);
         var error = Assert.Throws<ArgumentOutOfRangeException>(action);
         Assert.That(error!.ParamName, Is.EqualTo(ParameterName));
     }

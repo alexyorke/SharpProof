@@ -22,7 +22,7 @@ internal sealed class EffectValueValidationTests
     [TestCase(EffectRegionKind.Receiver, 1)]
     public void RegionIdentifiersRejectInvalidKindAndOrdinalPairs(EffectRegionKind kind, int ordinal)
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = new EffectRegionId(kind, ordinal)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new EffectRegionId(kind, ordinal));
     }
 
     [Test]

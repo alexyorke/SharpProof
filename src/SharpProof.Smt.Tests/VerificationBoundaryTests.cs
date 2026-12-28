@@ -14,28 +14,22 @@ public sealed class VerificationBoundaryTests
 
         Assert.That(new SourceLocationId(42).ToString(), Is.EqualTo("location42"));
         Assert.Throws<ArgumentOutOfRangeException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = new SourceLocationId(-1);
                 }
-            )
         );
         Assert.Throws<ArgumentOutOfRangeException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = BackendCheckResult.Unknown(BackendFailureReason.None);
                 }
-            )
         );
         Assert.Throws<ArgumentException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     _ = new VerificationQuery(factory, [null!], goal);
                 }
-            )
         );
 
         Assert.That(new VerificationQuery(factory, [], goal).Assumptions, Is.Empty);
@@ -116,7 +110,7 @@ public sealed class VerificationBoundaryTests
 
     private static Goal FalseGoal(IrFactory factory)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         return new Goal(factory, factory.Boolean(false), ProofDiagnosticKind.Postcondition, new SourceLocationId(0));
     }
 
@@ -124,7 +118,7 @@ public sealed class VerificationBoundaryTests
     {
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(result!);
         }

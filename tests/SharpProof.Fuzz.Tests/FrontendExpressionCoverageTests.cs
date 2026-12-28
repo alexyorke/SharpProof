@@ -365,7 +365,7 @@ public sealed class FrontendExpressionCoverageTests
 
     private static GeneratedCSharpCase Case(GeneratedCSharpExpression expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
         return new(expression, Left: 8, Right: 2, Condition: true)
         {
             Text = "proof",
@@ -377,15 +377,15 @@ public sealed class FrontendExpressionCoverageTests
     private static void AssertParameter<TException>(Action action, string name)
         where TException : ArgumentException
     {
-        System.ArgumentNullException.ThrowIfNull(action);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(name);
         Assert.That(Assert.Throws<TException>(action)!.ParamName, Is.EqualTo(name));
     }
 
     private static void AssertThrows<TException>(Action action)
         where TException : Exception
     {
-        System.ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(action);
         Assert.Throws<TException>(action);
     }
 }

@@ -53,7 +53,7 @@ public sealed class GenericTestedTypePatternControlAuditTests
         var observationBuilder = ImmutableArray.CreateBuilder<PatternObservation>();
         foreach (var form in ImmutableArray.Create("discard-declaration", "parenthesized-type"))
         {
-            observationBuilder.Add(await ObserveForm(form, evidenceDirectory));
+            observationBuilder.Add(await ObserveFormAsync(form, evidenceDirectory));
         }
         var observations = observationBuilder.ToImmutable();
 
@@ -71,17 +71,17 @@ public sealed class GenericTestedTypePatternControlAuditTests
         }
     }
 
-    private static async Task<PatternObservation> ObserveForm(string form, string evidenceDirectory)
+    private static async Task<PatternObservation> ObserveFormAsync(string form, string evidenceDirectory)
     {
-        System.ArgumentNullException.ThrowIfNull(evidenceDirectory);
-        System.ArgumentNullException.ThrowIfNull(form);
+        ArgumentNullException.ThrowIfNull(evidenceDirectory);
+        ArgumentNullException.ThrowIfNull(form);
         var source = SourceFor(form);
         var sourceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
         Assert.That(sourceHash, Is.EqualTo(ExpectedSourceHash(form)), "Frozen pattern source changed.");
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, form + "-subject.cs"), source);
         var compilation = TestCompilation.CreateExact("GenericTestedTypePattern_" + form, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
@@ -91,7 +91,7 @@ public sealed class GenericTestedTypePatternControlAuditTests
         var graph = ControlFlowGraph.Create(method, model, TestContext.CurrentContext.CancellationToken)!;
         var flowPatterns = graph.Blocks.Select(block => block.BranchValue).OfType<IIsPatternOperation>().ToImmutableArray();
         var expectedPattern = form == "discard-declaration" ? OperationKind.DeclarationPattern : OperationKind.TypePattern;
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             form + "-shape.json",
             new
@@ -129,7 +129,7 @@ public sealed class GenericTestedTypePatternControlAuditTests
             var instructions = ReadIl(il.AsSpan());
             var hasBox = instructions.Any(instruction => instruction.OpCode == "box");
             var hasIsinst = instructions.Any(instruction => instruction.OpCode == "isinst");
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 form + "-runtime.json",
                 new
@@ -196,7 +196,7 @@ public sealed class GenericTestedTypePatternControlAuditTests
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             form + "-native.json",
             new
@@ -345,8 +345,8 @@ public sealed class GenericTestedTypePatternControlAuditTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static CaseObservation Measure(string name, Func<int, bool> target, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(target);
         var actual = target(InputValue);
         for (var index = 0; index < WarmupCount; index++)
         {
@@ -397,11 +397,11 @@ public sealed class GenericTestedTypePatternControlAuditTests
         return instructions.ToImmutable();
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 

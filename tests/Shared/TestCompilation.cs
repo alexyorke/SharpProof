@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using NUnit.Framework;
 using SharpProof.Attributes;
 
 internal static class TestCompilation
@@ -94,16 +93,6 @@ internal static class TestCompilation
         return CreateCore(assemblyName, sources, appendUniqueAssemblySuffix: false, referencePack: true);
     }
 
-    internal static void AssertNoErrors(Compilation compilation)
-    {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        var errors = compilation
-            .GetDiagnostics()
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToImmutableArray();
-        Assert.That(errors, Is.Empty, string.Join(Environment.NewLine, errors.Select(static diagnostic => diagnostic.ToString())));
-    }
-
     private static CSharpCompilation CreateCore(
         string assemblyName,
         IEnumerable<(string FileName, string Source)> sources,
@@ -126,7 +115,7 @@ internal static class TestCompilation
                 : TestMetadataReferences.WithoutSharpProof,
             new CSharpCompilationOptions(outputKind, nullableContextOptions: NullableContextOptions.Enable, allowUnsafe: allowUnsafe)
         );
-        AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 }

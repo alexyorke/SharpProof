@@ -462,8 +462,8 @@ internal sealed class LauncherArgumentTests
     [TestCase("provenance", "response.versions_mismatch")]
     public async Task BoundResultValidationRejectsMismatches(string mismatch, string expectedError)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedError);
-        System.ArgumentNullException.ThrowIfNull(mismatch);
+        ArgumentNullException.ThrowIfNull(expectedError);
+        ArgumentNullException.ThrowIfNull(mismatch);
 
         var request = CreateValidRequest();
         var manifest = new WorkerClaimManifest();
@@ -773,7 +773,7 @@ internal sealed class LauncherArgumentTests
 
     private static WorkerClaimManifest CreateTimeoutClassificationManifest(string timeoutCallableId)
     {
-        System.ArgumentNullException.ThrowIfNull(timeoutCallableId);
+        ArgumentNullException.ThrowIfNull(timeoutCallableId);
         var location = new WorkerSourceLocation
         {
             Path = @"C:\source\Subject.cs",
@@ -925,7 +925,7 @@ internal sealed class LauncherArgumentTests
             JsonAssert.Equal(results[2], "partialFingerprints.sharpProofSemanticId/v1", "C.M");
             var assumptionLocation = results[2].GetProperty("locations")[0].GetProperty("physicalLocation");
             JsonAssert.Equal(assumptionLocation, "artifactLocation.uri", "file:///C:/source/Subject.cs");
-            Assert.That(run.GetProperty("invocations")[0].GetProperty("toolExecutionNotifications").GetArrayLength(), Is.EqualTo(0));
+            Assert.That(run.GetProperty("invocations")[0].GetProperty("toolExecutionNotifications").GetArrayLength(), Is.Zero);
         }
     }
 
@@ -1077,7 +1077,7 @@ internal sealed class LauncherArgumentTests
 
         static JsonElement ResultEvidence(JsonDocument document)
         {
-            System.ArgumentNullException.ThrowIfNull(document);
+            ArgumentNullException.ThrowIfNull(document);
             return document.RootElement.GetProperty("runs")[0].GetProperty("results")[0].GetProperty("properties").GetProperty("result");
         }
     }
@@ -1091,8 +1091,8 @@ internal sealed class LauncherArgumentTests
         string expectedSarifLevel
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expectedSarifKind);
-        System.ArgumentNullException.ThrowIfNull(expectedSarifLevel);
+        ArgumentNullException.ThrowIfNull(expectedSarifKind);
+        ArgumentNullException.ThrowIfNull(expectedSarifLevel);
 
         var expectedVacuityText = vacuity == WorkerVacuityKind.None ? string.Empty : "[vacuous: " + vacuity + "]";
         var request = CreateValidRequest();
@@ -1202,8 +1202,8 @@ internal sealed class LauncherArgumentTests
         string expectedLevel
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expectedKind);
-        System.ArgumentNullException.ThrowIfNull(expectedLevel);
+        ArgumentNullException.ThrowIfNull(expectedKind);
+        ArgumentNullException.ThrowIfNull(expectedLevel);
 
         var response = new WorkerVerifyResponse
         {
@@ -1237,7 +1237,7 @@ internal sealed class LauncherArgumentTests
     [TestCase(WorkerVerifyPolicy.RequireProven, "error")]
     public void VerifyPolicyPresentationUsesNamedMappings(WorkerVerifyPolicy policy, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(expected);
 
         Assert.That(LauncherPresentation.Level(policy, "info"), Is.EqualTo(expected));
     }
@@ -1247,7 +1247,7 @@ internal sealed class LauncherArgumentTests
     [TestCase(WorkerAssumptionPolicy.Error, "error")]
     public void AssumptionPolicyPresentationUsesNamedMappings(WorkerAssumptionPolicy policy, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(expected);
 
         Assert.That(LauncherPresentation.Level(policy, "info"), Is.EqualTo(expected));
     }
@@ -1257,7 +1257,7 @@ internal sealed class LauncherArgumentTests
     [TestCase("require-proven", WorkerVerifyPolicy.RequireProven)]
     public void VerifyPolicyParsingUsesNames(string value, WorkerVerifyPolicy expected)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
 
         Assert.That(LauncherPresentation.ParseVerifyPolicy(value), Is.EqualTo(expected));
     }
@@ -1267,7 +1267,7 @@ internal sealed class LauncherArgumentTests
     [TestCase("error", WorkerAssumptionPolicy.Error)]
     public void AssumptionPolicyParsingUsesNames(string value, WorkerAssumptionPolicy expected)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
 
         Assert.That(LauncherPresentation.ParseAssumptionPolicy(value), Is.EqualTo(expected));
     }
@@ -1277,8 +1277,8 @@ internal sealed class LauncherArgumentTests
     {
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<ArgumentException>((Action)(() => LauncherPresentation.ParseVerifyPolicy("1")));
-            Assert.Throws<ArgumentException>((Action)(() => LauncherPresentation.ParseAssumptionPolicy("1")));
+            Assert.Throws<ArgumentException>(() => LauncherPresentation.ParseVerifyPolicy("1"));
+            Assert.Throws<ArgumentException>(() => LauncherPresentation.ParseAssumptionPolicy("1"));
         }
     }
 
@@ -1288,11 +1288,10 @@ internal sealed class LauncherArgumentTests
         using (Assert.EnterMultipleScope())
         {
             Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() => LauncherPresentation.ClaimKind(new WorkerClaimManifestEntry { Kind = (WorkerClaimKind)int.MaxValue }))
+                () => LauncherPresentation.ClaimKind(new WorkerClaimManifestEntry { Kind = (WorkerClaimKind)int.MaxValue })
             );
             Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(
-                    () =>
+                () =>
                         LauncherPresentation.ClaimKind(
                             new WorkerClaimManifestEntry
                             {
@@ -1300,7 +1299,6 @@ internal sealed class LauncherArgumentTests
                                 EffectContractKind = (WorkerEffectContractKind)int.MaxValue,
                             }
                         )
-                )
             );
         }
     }
@@ -1308,7 +1306,7 @@ internal sealed class LauncherArgumentTests
     [Test]
     public void UnknownPresentationPolicyIsRejectedExhaustively()
     {
-        Assert.Throws<InvalidOperationException>((Action)(() => LauncherPresentation.Level((WorkerVerifyPolicy)int.MaxValue, "info")));
+        Assert.Throws<InvalidOperationException>(() => LauncherPresentation.Level((WorkerVerifyPolicy)int.MaxValue, "info"));
     }
 
     [Test]
@@ -1444,10 +1442,10 @@ internal sealed class LauncherArgumentTests
         bool? cacheEnabled = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(compilerManifest);
-        System.ArgumentNullException.ThrowIfNull(request);
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(worker);
+        ArgumentNullException.ThrowIfNull(compilerManifest);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(worker);
         ImmutableArray<string> cacheArguments =
             cacheDirectory == null ? []
             : cacheEnabled.HasValue ? ["--cache-enabled", cacheEnabled.Value ? "true" : "false", "--cache-directory", cacheDirectory]

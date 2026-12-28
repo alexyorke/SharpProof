@@ -38,7 +38,7 @@ public sealed class ActualOwnedSessionEntryCompletionTests
             }
             """;
         var compilation = TestCompilation.CreateExact("OwnedSessionEntryCompletion", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
@@ -58,7 +58,7 @@ public sealed class ActualOwnedSessionEntryCompletionTests
             )
         );
         var runtimeCompilation = compilation.RemoveAllSyntaxTrees().AddSyntaxTrees(runtimeTrees);
-        TestCompilation.AssertNoErrors(runtimeCompilation);
+        CompilationAssert.NoErrors(runtimeCompilation);
         using var runtimeImage = new MemoryStream();
 
         Assert.That(runtimeCompilation.Emit(runtimeImage).Success, Is.True);

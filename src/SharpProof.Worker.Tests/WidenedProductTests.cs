@@ -18,8 +18,8 @@ public sealed class WidenedProductTests
     [TestCase("days <= 10675198", " + 1", false, TestName = "WrongWidenedSumProductIsRefuted")]
     public async Task DaysAndTickOfDayToTicks(string range, string offset, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(range);
-        System.ArgumentNullException.ThrowIfNull(offset);
+        ArgumentNullException.ThrowIfNull(range);
+        ArgumentNullException.ThrowIfNull(offset);
 
         using var project = await ShadowTestProject.CreateAsync(
             """

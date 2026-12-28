@@ -42,7 +42,7 @@ public sealed class ExtendedCommandRoutingTests
                 Arguments(command),
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.EqualTo(2)
@@ -65,7 +65,7 @@ public sealed class ExtendedCommandRoutingTests
                 Arguments(command),
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.EqualTo(2)
@@ -88,7 +88,7 @@ public sealed class ExtendedCommandRoutingTests
                 Arguments(command),
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.EqualTo(2)
@@ -111,7 +111,7 @@ public sealed class ExtendedCommandRoutingTests
                 ["compare", "--baseline", value, "--current", "missing.json"],
                 output,
                 error,
-                UnexpectedDiscovery,
+                UnexpectedDiscoveryAsync,
                 TestContext.CurrentContext.CancellationToken
             ),
             Is.EqualTo(2)
@@ -237,7 +237,7 @@ public sealed class ExtendedCommandRoutingTests
             .ToImmutableArray();
     }
 
-    private static Task<string> UnexpectedDiscovery(CancellationToken cancellationToken)
+    private static Task<string> UnexpectedDiscoveryAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         throw new AssertionException("SDK discovery must not start for extended commands.");

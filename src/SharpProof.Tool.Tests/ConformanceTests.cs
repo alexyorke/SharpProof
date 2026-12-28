@@ -27,7 +27,7 @@ public sealed class ConformanceTests
     public async Task AServerStricterThanItsDocumentedBoundsIsReportedAtThoseBounds()
     {
         using var service = new FakeService((uri, body) => Quantity(body) is >= 2 and <= 40 ? 200 : 400);
-        var result = await Run(BodyDocument, service, "--allow-writes");
+        var result = await RunAsync(BodyDocument, service, "--allow-writes");
 
         Assert.That(result.Probes, Is.EqualTo(4));
         Assert.That(
@@ -48,7 +48,7 @@ public sealed class ConformanceTests
     public async Task AServerLooserThanItsDocumentedUpperBoundIsReported()
     {
         using var service = new FakeService((uri, body) => Quantity(body) is >= 1 and <= 100 ? 200 : 400);
-        var result = await Run(BodyDocument, service, "--allow-writes");
+        var result = await RunAsync(BodyDocument, service, "--allow-writes");
 
         Assert.That(
             result.Findings.Select(static finding => (finding.Kind, finding.Value)),
@@ -62,7 +62,7 @@ public sealed class ConformanceTests
     public async Task APathParameterIsProbedAndLocated()
     {
         using var service = new FakeService((uri, body) => PathId(uri) is >= 1 and <= 90 ? 200 : 400);
-        var result = await Run(PathDocument, service);
+        var result = await RunAsync(PathDocument, service);
 
         Assert.That(result.Findings, Has.Length.EqualTo(1));
         Assert.That(result.Findings[0].Location, Is.EqualTo("path"));
@@ -74,7 +74,7 @@ public sealed class ConformanceTests
     {
         // The service accepts only 95 through 100, so the midpoint 50 and the value next to each bound are rejected.
         using var service = new FakeService((uri, body) => PathId(uri) is >= 95 and <= 100 ? 200 : 400);
-        var result = await Run(PathDocument, service);
+        var result = await RunAsync(PathDocument, service);
 
         Assert.That(result.Skipped, Is.Empty);
         Assert.That(
@@ -114,7 +114,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"x","in":"query","required":true,"schema":{"type":"integer","enum":[2,5,9],"minimum":1,"maximum":10}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
         using var service = new FakeService((uri, body) => 200);
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
 
         Assert.That(result.Probes, Is.Zero);
         Assert.That(result.Skipped, Has.Length.EqualTo(1));
@@ -130,7 +130,7 @@ public sealed class ConformanceTests
             "components":{"parameters":{"Limit":{"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":100}}}}}
             """;
         using var service = new FakeService((uri, body) => QueryInt(uri, "limit") is >= 1 and <= 90 ? 200 : 400);
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
 
         Assert.That(result.Findings, Has.Length.EqualTo(1));
         Assert.That(result.Findings[0].Parameter, Is.EqualTo("limit"));
@@ -160,7 +160,7 @@ public sealed class ConformanceTests
         using var service = new FakeService(
             (uri, body) => QueryInt(uri, "a") is >= 90 and <= 100 && QueryInt(uri, "b") is >= 1 and <= 10 ? 200 : 400
         );
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
 
         Assert.That(result.Skipped, Is.Empty);
         Assert.That(result.Probes, Is.EqualTo(8));
@@ -170,7 +170,7 @@ public sealed class ConformanceTests
     public async Task AWriteIsNotSentWithoutAllowWrites()
     {
         using var service = new FakeService((uri, body) => 200);
-        var result = await Run(BodyDocument, service);
+        var result = await RunAsync(BodyDocument, service);
 
         Assert.That(result.Probes, Is.Zero);
         Assert.That(result.Skipped, Is.EqualTo(WriteSkipped));
@@ -184,7 +184,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/items":{"post":{"requestBody":{"content":{"application/json":{"schema":{"allOf":[{"type":"object"}]}}}},"responses":{"200":{"description":"OK"}}}}}}
             """;
         using var service = new FakeService((uri, body) => 200);
-        var result = await Run(composed, service, "--allow-writes");
+        var result = await RunAsync(composed, service, "--allow-writes");
 
         Assert.That(result.Probes, Is.Zero);
         Assert.That(result.Skipped, Has.Length.EqualTo(1));
@@ -196,7 +196,7 @@ public sealed class ConformanceTests
     public async Task AFailedSampleRequestSkipsTheOperationInsteadOfJudgingItsBounds()
     {
         using var service = new FakeService((uri, body) => 404);
-        var result = await Run(PathDocument, service);
+        var result = await RunAsync(PathDocument, service);
 
         Assert.That(result.Probes, Is.Zero);
         Assert.That(result.Skipped, Has.Length.EqualTo(1));
@@ -322,7 +322,7 @@ public sealed class ConformanceTests
     [Test]
     public async Task TheCommandReportsFindingsWritesTheReportAndExitsWithOne()
     {
-        var document = await TempFile(BodyDocument);
+        var document = await TempFileAsync(BodyDocument);
         var report = Path.GetTempFileName();
         try
         {
@@ -367,7 +367,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/items/{id}":{"get":{"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}}],"responses":{"200":{"description":"OK"}}}},
             "/compose":{"post":{"requestBody":{"content":{"application/json":{"schema":{"allOf":[{"type":"object"}]}}}},"responses":{"200":{"description":"OK"}}}}}}
             """;
-        var path = await TempFile(document);
+        var path = await TempFileAsync(document);
         try
         {
             using var service = new FakeService((uri, body) => PathId(uri) is >= 1 and <= 100 ? 200 : 400);
@@ -392,7 +392,7 @@ public sealed class ConformanceTests
     public async Task AServiceThatAnswersProbesInconclusivelyIsNotJudged()
     {
         using var service = new FakeService((uri, body) => PathId(uri) == 50 ? 200 : 500);
-        var result = await Run(PathDocument, service);
+        var result = await RunAsync(PathDocument, service);
 
         Assert.That(result.Findings, Is.Empty);
         Assert.That(result.Inconclusive, Is.EqualTo(4));
@@ -405,7 +405,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/three":{"get":{"parameters":[{"name":"a","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}},{"name":"b","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}},{"name":"c","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
         using var service = new FakeService((uri, body) => 400);
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
 
         Assert.That(result.Skipped, Has.Length.EqualTo(1));
         Assert.That(result.Skipped[0], Does.Contain("returned 400"));
@@ -416,7 +416,7 @@ public sealed class ConformanceTests
     public async Task ATransportFailureLeavesTheOperationUnjudged()
     {
         using var service = new BrokenService();
-        var result = await Run(PathDocument, service);
+        var result = await RunAsync(PathDocument, service);
 
         Assert.That(result.Probes, Is.Zero);
         Assert.That(result.Skipped[0], Does.Contain("no response"));
@@ -453,7 +453,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"n","in":"query","required":true,"schema":{"type":"integer","minimum":1}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
         using var service = new FakeService((uri, body) => QueryInt(uri, "n") >= 2 ? 200 : 400);
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
 
         Assert.That(result.Findings, Has.Length.EqualTo(1));
         Assert.That(result.Findings[0].Message, Does.Contain("at least 1"));
@@ -468,7 +468,7 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"n","in":"query","required":true,"schema":{"type":"integer","maximum":100}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
         using var service = new FakeService((uri, body) => 200);
-        var result = await Run(document, service);
+        var result = await RunAsync(document, service);
 
         Assert.That(result.Findings, Has.Length.EqualTo(1));
         Assert.That(result.Findings[0].Message, Does.Contain("at most 100"));
@@ -609,7 +609,7 @@ public sealed class ConformanceTests
         Assert.That(error.ToString(), Does.Contain("SharpProof:"));
     }
 
-    private static async Task<string> TempFile(string content)
+    private static async Task<string> TempFileAsync(string content)
     {
         var path = Path.GetTempFileName();
         await File.WriteAllTextAsync(path, content, TestContext.CurrentContext.CancellationToken);
@@ -648,7 +648,7 @@ public sealed class ConformanceTests
         return long.Parse(uri.AbsolutePath.Split('/')[^1], CultureInfo.InvariantCulture);
     }
 
-    private static async Task<ConformanceResult> Run(string document, HttpMessageHandler service, params string[] extra)
+    private static async Task<ConformanceResult> RunAsync(string document, HttpMessageHandler service, params string[] extra)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(service);

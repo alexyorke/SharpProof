@@ -13,7 +13,7 @@ public sealed class FreshReceiverCompilationBoundaryCoverageTests
     [TestCase("different", false)]
     public async Task ParenthesizedFreshReceiverRequiresItsActualCompilation(string mode, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(mode);
 
         var tree = CSharpSyntaxTree.ParseText(
             "public sealed class Box { public int Value; } public static class Subject { public static int Target() { ((new Box())).Value = 17; return 17; } }"
@@ -25,7 +25,7 @@ public sealed class FreshReceiverCompilationBoundaryCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var receiver = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

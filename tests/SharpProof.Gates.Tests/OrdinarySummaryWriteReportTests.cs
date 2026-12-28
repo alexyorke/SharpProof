@@ -26,9 +26,9 @@ public sealed class OrdinarySummaryWriteReportTests
         int expectedWitnesses
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(expectedRuntime);
-        System.ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(expectedRuntime);
+        ArgumentNullException.ThrowIfNull(parameters);
 
         var compilation = await PrepareAsync(
             "public static class SummaryWriteReport { public static int Counter; "
@@ -90,7 +90,7 @@ public sealed class OrdinarySummaryWriteReportTests
 
     private static async Task<CSharpCompilation> PrepareAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = await CSharpSyntaxTree.ParseText(source).GetRootAsync();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = declaration.GetLocation().GetLineSpan();
@@ -117,7 +117,7 @@ public sealed class OrdinarySummaryWriteReportTests
             TestContext.CurrentContext.CancellationToken,
             summary: true
         );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 }

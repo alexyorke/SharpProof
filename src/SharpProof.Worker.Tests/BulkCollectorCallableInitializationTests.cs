@@ -19,7 +19,7 @@ public sealed class BulkCollectorCallableInitializationTests
         // Script events can introduce a static expression variable without a
         // VariableDeclaratorSyntax. This tests the SDK declaration boundary;
         // it makes no claim about script admission by an MSBuild host.
-        System.ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(input);
 
         var tree = CSharpSyntaxTree.ParseText(
             $$"""
@@ -37,7 +37,7 @@ public sealed class BulkCollectorCallableInitializationTests
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary),
             returnType: typeof(object)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var root = await tree.GetRootAsync();
         var designation = root.DescendantNodes().OfType<SingleVariableDesignationSyntax>().Single();
         var field = (IFieldSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(designation)!;
@@ -58,7 +58,7 @@ public sealed class BulkCollectorCallableInitializationTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("EventDesignation", isCollectible: true);
         try
@@ -96,7 +96,7 @@ public sealed class BulkCollectorCallableInitializationTests
     [TestCase("public static int Value { get; set; } = 7;", false)]
     public async Task OrdinaryScalarInitializersRetainTheirCompilerDeclarationAdmission(string declaration, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(declaration);
 
         var compilation = TestCompilation.Create(
             "ScalarInitialization",
@@ -113,7 +113,7 @@ public sealed class BulkCollectorCallableInitializationTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("ScalarInitialization", isCollectible: true);
         try
@@ -132,7 +132,7 @@ public sealed class BulkCollectorCallableInitializationTests
 
     private static CompilerTotalCallablePreparation Prepare(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single();
         var preparation = new CompilerCallableLowerer(compilation).Prepare(
             target,

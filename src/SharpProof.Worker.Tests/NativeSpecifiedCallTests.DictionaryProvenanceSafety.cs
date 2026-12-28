@@ -27,7 +27,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(members);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             parameters,
             "Contract.Requires(change != null); Contract.Ensures(Contract.Result<int>() == 23); var data = new System.Collections.Generic.Dictionary<int, int>(); return ChangeAndRead(data"
                 + arguments
@@ -73,7 +73,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(comparer);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 23); var data = new System.Collections.Generic.Dictionary<int, int>("
                 + comparer
@@ -114,7 +114,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(helper);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             parameters,
             "Contract.Ensures(Contract.Result<int>() == 17); var data = new System.Collections.Generic.Dictionary<int, int>(); data.Add(1, 17); "
                 + body,
@@ -129,7 +129,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(assignment);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 3); var data = new System.Collections.Generic.Dictionary<int, int>(); return Store(data);",
             WorkerClaimOutcome.Proven,
@@ -142,7 +142,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryReceiverIsEvaluatedBeforeAssignmentValueRebindsItsLocal()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1700); var data = new System.Collections.Generic.Dictionary<int, int>(); var original = data; var other = new System.Collections.Generic.Dictionary<int, int>(); data[1] = (data = other).Count + 17; return Read(original) * 100 + data.Count;",
             WorkerClaimOutcome.Proven,

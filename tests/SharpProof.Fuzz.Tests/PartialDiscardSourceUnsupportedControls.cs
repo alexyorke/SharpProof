@@ -24,7 +24,7 @@ public sealed class PartialDiscardSourceUnsupportedControls
         bool unsupported
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var source = $$"""
             public static class DiscardTryParsePartialReference
@@ -49,7 +49,7 @@ public sealed class PartialDiscardSourceUnsupportedControls
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var emission = GeneratedCompilationEmitter.Emit(compilation, TestContext.CurrentContext.CancellationToken);
         using var image = emission.Image;

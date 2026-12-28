@@ -40,7 +40,7 @@ public sealed class MetadataStackBoundaryInputCoverageTests
     [TestCaseSource(nameof(Bodies))]
     public async Task ActualPeStackAdmissionAgreesWithRuntime(string name, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
 
         using var directory = new TempDirectory("sharpproof-stack-input-");
         var image = CreateImage(Code(name));
@@ -52,7 +52,7 @@ public sealed class MetadataStackBoundaryInputCoverageTests
             TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(path)),
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var provider = new CompilerTotalIlBodyProvider(compilation, null);
         var session = new TotalSourceCallSession(compilation, null, provider.Resolve, TestContext.CurrentContext.CancellationToken);
@@ -79,7 +79,7 @@ public sealed class MetadataStackBoundaryInputCoverageTests
             if (admitted)
             {
                 Assert.That(target.Invoke(null, [17]), Is.EqualTo(name == "widening-control" ? 0 : 17));
-                Assert.That(target.Invoke(null, [0]), Is.EqualTo(0));
+                Assert.That(target.Invoke(null, [0]), Is.Zero);
             }
             else
             {

@@ -18,8 +18,8 @@ public sealed class WorkerVcDefaultFieldControlTests
     )]
     public async Task DefaultFieldsPreserveOtherHeapBehavior(string members, string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public class Cell { "

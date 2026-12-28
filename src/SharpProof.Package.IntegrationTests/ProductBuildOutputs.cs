@@ -4,7 +4,7 @@ internal static class ProductBuildOutputs
 {
     internal static string RuntimeAssemblyPath(string project)
     {
-        System.ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(project);
         return AssemblyPath(project, "net10.0", project + ".dll");
     }
 
@@ -20,9 +20,9 @@ internal static class ProductBuildOutputs
 
     private static string AssemblyPath(string project, string targetFramework, string assembly)
     {
-        System.ArgumentNullException.ThrowIfNull(assembly);
-        System.ArgumentNullException.ThrowIfNull(project);
-        System.ArgumentNullException.ThrowIfNull(targetFramework);
+        ArgumentNullException.ThrowIfNull(assembly);
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(targetFramework);
         var testAssemblyDirectory = new DirectoryInfo(Path.GetDirectoryName(typeof(ProductBuildOutputs).Assembly.Location)!);
         var configuration = testAssemblyDirectory.Parent?.Name
             ?? throw new InvalidOperationException("The test build configuration was not found.");

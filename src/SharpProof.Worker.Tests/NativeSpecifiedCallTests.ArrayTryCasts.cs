@@ -22,12 +22,12 @@ internal sealed partial class NativeSpecifiedCallTests
 
         var cast = "values as System.Collections.Generic." + collection + "<int>";
         var body = local ? "var list = " + cast + "; return list.Count;" : "return (" + cast + ").Count;";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null); Contract.Ensures(Contract.Result<int>() == values.Length); " + body,
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int[] values",
             "Contract.Requires(values != null); " + body,
@@ -61,7 +61,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + "[] values, int index, " + element + " replacement",
             "Contract.Requires(values != null && index >= 0 && index < values.Length); "
                 + "Contract.Ensures(Contract.Result<"
@@ -84,8 +84,8 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(collection);
 
         var body = "return (values as System.Collections.Generic." + collection + "<int>).Count;";
-        await CheckInterfaceArrayEffects("[DoesNotThrow]", "int[] values", body, false, null, null);
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow]", "int[] values", body, false, null, null);
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values == null); Contract.Ensures(Contract.Result<int>() == 17); "
                 + "try { "
@@ -203,7 +203,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(expected);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values, int[] other, bool choose",
             "Contract.Requires(values != null && other != null && values.Length > 0 && other.Length > 0 && values[0] == 17 && other[0] == 23); "
                 + "Contract.Ensures(Contract.Result<int>() == ("
@@ -217,7 +217,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ArrayTryCastArgumentsSpecializeGenericCollectionHelpers()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Requires(values != null); "
                 + "Contract.Ensures(Contract.Result<int>() == values.Length); "
@@ -242,25 +242,25 @@ internal sealed partial class NativeSpecifiedCallTests
             + argument
             + "); "
             + "static int Read<T>(System.Collections.Generic.IList<T> list) => list.Count == 0 ? 0 : 17;";
-        await CheckInterfaceArrayContract("int[] values", body, correct ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted);
+        await CheckInterfaceArrayContractAsync("int[] values", body, correct ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted);
     }
 
     [Test]
     public async Task ArrayTryCastNullCheckPreservesTheArrayIdentity()
     {
         const string body = "var list = values as System.Collections.Generic.IList<int>; if (list == null) return -1; return list.Count;";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "int[] values",
             "Contract.Ensures(Contract.Result<int>() == (values == null ? -1 : values.Length)); " + body,
             WorkerClaimOutcome.Proven
         );
-        await CheckInterfaceArrayEffects("[DoesNotThrow, ZeroAllocations, EnforcePure]", "int[] values", body, true, true, true);
+        await CheckInterfaceArrayEffectsAsync("[DoesNotThrow, ZeroAllocations, EnforcePure]", "int[] values", body, true, true, true);
     }
 
     [Test]
     public async Task MatchingArrayTryCastStoreRetainsMutationEffects()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "int[] values, int index, int replacement",
             "Contract.Requires(values != null && index >= 0 && index < values.Length); "
@@ -283,7 +283,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             parameters,
             "Contract.Ensures(Contract.Result<int>() == 17); " + body,
             WorkerClaimOutcome.Unknown

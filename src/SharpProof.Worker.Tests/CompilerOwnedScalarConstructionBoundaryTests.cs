@@ -25,11 +25,11 @@ public sealed class CompilerOwnedScalarConstructionBoundaryTests
             + bodySource
             + "} }";
         var compilation = TestCompilation.CreateExact("OwnedScalarConstructionBoundary", [("scalar-boundary.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         Assert.That(image.Length, Is.GreaterThan(0));
         image.Position = 0;
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("OwnedScalarConstructionBoundary", isCollectible: true);

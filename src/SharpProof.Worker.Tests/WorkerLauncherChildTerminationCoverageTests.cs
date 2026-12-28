@@ -96,8 +96,8 @@ internal sealed partial class WorkerTests
 
     private static async Task VerifyTerminatedLauncherChildAsync(string marker, string token)
     {
-        System.ArgumentNullException.ThrowIfNull(marker);
-        System.ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(marker);
+        ArgumentNullException.ThrowIfNull(token);
         using var project = await TestProject.CreateAsync(TautologySource);
         var originalRequest = await project.CreateRequestAsync(cacheEnabled: false);
         var requestPath = Path.Combine(project.DirectoryPath, "terminated-request.json");
@@ -127,7 +127,7 @@ internal sealed partial class WorkerTests
                 ],
                 async (request, cancellationToken) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(request);
+                    ArgumentNullException.ThrowIfNull(request);
                     using var worker = new SharpProofWorker(new SignalingDelayingBackend(started));
                     var verification = worker.VerifyAsync(request, cancellationToken);
                     await Task.WhenAny(started.Task, verification);

@@ -116,9 +116,9 @@ public sealed class CompilerMetadataAliasWorkflowTests
         bool expectedPrepared
     )
     {
-        System.ArgumentNullException.ThrowIfNull(initializer);
-        System.ArgumentNullException.ThrowIfNull(localType);
-        System.ArgumentNullException.ThrowIfNull(returned);
+        ArgumentNullException.ThrowIfNull(initializer);
+        ArgumentNullException.ThrowIfNull(localType);
+        ArgumentNullException.ThrowIfNull(returned);
 
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofMetadataLocals-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -225,7 +225,7 @@ public sealed class CompilerMetadataAliasWorkflowTests
                 [],
                 references
             );
-            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
             var captured = CompilerCompilationCapture.Capture(
                 compilation,
                 directory,
@@ -338,9 +338,9 @@ public sealed class CompilerMetadataAliasWorkflowTests
         {
             throw new ArgumentNullException(nameof(references));
         }
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(source);
         var path = Path.Combine(directory, name + ".json");
         var options = ImmutableDictionary.CreateBuilder<string, string>();
         options["build_property.SharpProofProfile"] = "advisory";

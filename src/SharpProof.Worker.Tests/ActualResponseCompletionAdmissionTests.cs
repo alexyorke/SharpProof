@@ -185,14 +185,14 @@ public sealed class ActualResponseCompletionAdmissionTests
 
     private static async Task<ShadowTestProject> CreateProjectAsync(string typeName, string assemblyName)
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(typeName);
         var source =
             "using SharpProof.Attributes; public static class "
             + typeName
             + " { public static int Target(int value) { Contract.Ensures(Contract.Result<int>() == value); return value; } }";
         var compilation = TestCompilation.CreateExact(assemblyName, [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));

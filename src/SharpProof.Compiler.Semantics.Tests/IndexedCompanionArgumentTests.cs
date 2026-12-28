@@ -14,7 +14,7 @@ public sealed class IndexedCompanionArgumentTests
         var index = ContractForSymbolMatcher.BuildCompanionTargetIndex([]);
 
         var exception = Assert.Throws<ArgumentNullException>(
-            (Action)(() => ContractForSymbolMatcher.ResolveCompanion(null!, nullIndex ? null! : index))
+            () => ContractForSymbolMatcher.ResolveCompanion(null!, nullIndex ? null! : index)
         );
         Assert.That(exception!.ParamName, Is.EqualTo("target"));
     }
@@ -24,7 +24,7 @@ public sealed class IndexedCompanionArgumentTests
     {
         var target = CreateTarget(constructor: false);
 
-        var exception = Assert.Throws<ArgumentNullException>((Action)(() => ContractForSymbolMatcher.ResolveCompanion(target, null!)));
+        var exception = Assert.Throws<ArgumentNullException>(() => ContractForSymbolMatcher.ResolveCompanion(target, null!));
         Assert.That(exception!.ParamName, Is.EqualTo("targetIndex"));
     }
 
@@ -52,7 +52,7 @@ public sealed class IndexedCompanionArgumentTests
             "Pr275IndexedCompanionInput",
             "public sealed class Subject { public Subject() {} public static int Target() => 0; }"
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         var type = compilation.GetTypeByMetadataName("Subject")!;

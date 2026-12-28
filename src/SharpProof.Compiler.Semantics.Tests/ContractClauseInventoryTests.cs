@@ -368,7 +368,7 @@ public sealed class ContractClauseInventoryTests
     [TestCase("ref readonly")]
     public void RefExpressionBodyResolvesMethodBodyOperation(string returnKind)
     {
-        System.ArgumentNullException.ThrowIfNull(returnKind);
+        ArgumentNullException.ThrowIfNull(returnKind);
 
         var inventory = CreateInventory(
             $$"""
@@ -574,8 +574,8 @@ public sealed class ContractClauseInventoryTests
         bool includeSharpProofReference = true
     )
     {
-        System.ArgumentNullException.ThrowIfNull(methodName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source, includeSharpProofReference);
         var type = compilation.GetTypeByMetadataName(typeName) ?? throw new InvalidOperationException(typeName);
         var method = type.GetMembers(methodName).OfType<IMethodSymbol>().Single();
@@ -588,7 +588,7 @@ public sealed class ContractClauseInventoryTests
         OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary
     )
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return TestCompilation.Create(
             "ClauseInventory",
             source,

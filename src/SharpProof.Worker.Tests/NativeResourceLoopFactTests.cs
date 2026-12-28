@@ -5,7 +5,7 @@ namespace SharpProof.Worker.Test;
 
 internal sealed partial class NativeResourceContractTests
 {
-    private static async Task<WorkerClaimResult> VerifyTarget(string attributes, string body)
+    private static async Task<WorkerClaimResult> VerifyTargetAsync(string attributes, string body)
     {
         ArgumentNullException.ThrowIfNull(attributes);
         ArgumentNullException.ThrowIfNull(body);
@@ -59,7 +59,7 @@ internal sealed partial class NativeResourceContractTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(reason);
 
-        var result = await VerifyTarget(attributes, body);
+        var result = await VerifyTargetAsync(attributes, body);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.ResourceBound?.InferredUpperBound);
         Assert.That(result.ResourceBound!.UnknownReason, Is.EqualTo(reason));
@@ -80,7 +80,7 @@ internal sealed partial class NativeResourceContractTests
         ArgumentNullException.ThrowIfNull(attributes);
         ArgumentNullException.ThrowIfNull(body);
 
-        var result = await VerifyTarget(attributes, body);
+        var result = await VerifyTargetAsync(attributes, body);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
     }

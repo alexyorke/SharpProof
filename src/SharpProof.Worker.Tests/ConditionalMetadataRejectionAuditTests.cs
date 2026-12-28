@@ -108,7 +108,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
     [TestCase("official-present")]
     public async Task IgnoredMetadataRowsDoNotContributeConditionalSymbols(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var settings = Settings(scenario);
         var repository = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT")!;
@@ -133,7 +133,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
         if (settings.External)
         {
             await File.WriteAllTextAsync(Path.Combine(directory, "Marker.cs"), NestedMarkerSource);
-            markerBytes = await Emit(
+            markerBytes = await EmitAsync(
                 directory,
                 "marker",
                 CreateCompilation("MarkerProducer", NestedMarkerSource, [], referenceBuilder.ToImmutable())
@@ -147,11 +147,11 @@ public sealed class ConditionalMetadataRejectionAuditTests
         }
         var references = referenceBuilder.ToImmutable();
         var producer = CreateCompilation("LogProducer", settings.Producer, [], references);
-        var originalBytes = await Emit(directory, "original-producer", producer);
+        var originalBytes = await EmitAsync(directory, "original-producer", producer);
         var sourceLog = producer.GetTypeByMetadataName("Sink")!.GetMembers("Log").OfType<IMethodSymbol>().Single();
         var sourceAttributes = sourceLog.GetAttributes();
         var officialType = producer.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute")!;
-        await Save(
+        await SaveAsync(
             directory,
             "source-binding.json",
             new
@@ -204,16 +204,16 @@ public sealed class ConditionalMetadataRejectionAuditTests
         var logToken = FindLogToken(originalBytes);
         if (settings.Mutation == null)
         {
-            await QualifyImage(directory, originalBytes, logToken, scenario, mutated: false);
-            await ObserveCaller(directory, "subject", originalBytes, markerBytes, logToken, settings.Symbols, settings.Retained);
+            await QualifyImageAsync(directory, originalBytes, logToken, scenario, mutated: false);
+            await ObserveCallerAsync(directory, "subject", originalBytes, markerBytes, logToken, settings.Symbols, settings.Retained);
         }
         else
         {
-            await QualifyImage(directory, originalBytes, logToken, scenario, mutated: false);
-            await ObserveCaller(directory, "unmutated-control", originalBytes, null, logToken, PrivateSymbols, retained: true);
-            var mutated = await Mutate(directory, originalBytes, logToken, settings.Mutation);
-            await QualifyImage(directory, mutated, logToken, scenario, mutated: true);
-            await ObserveCaller(directory, "mutated-subject", mutated, null, logToken, PrivateSymbols, retained: false);
+            await QualifyImageAsync(directory, originalBytes, logToken, scenario, mutated: false);
+            await ObserveCallerAsync(directory, "unmutated-control", originalBytes, null, logToken, PrivateSymbols, retained: true);
+            var mutated = await MutateAsync(directory, originalBytes, logToken, settings.Mutation);
+            await QualifyImageAsync(directory, mutated, logToken, scenario, mutated: true);
+            await ObserveCallerAsync(directory, "mutated-subject", mutated, null, logToken, PrivateSymbols, retained: false);
         }
     }
 
@@ -418,16 +418,16 @@ public sealed class ConditionalMetadataRejectionAuditTests
         );
     }
 
-    private static async Task QualifyImage(string directory, ImmutableArray<byte> bytes, int logToken, string scenario, bool mutated)
+    private static async Task QualifyImageAsync(string directory, ImmutableArray<byte> bytes, int logToken, string scenario, bool mutated)
     {
         if (bytes.IsDefault)
         {
             throw new ArgumentNullException(nameof(bytes));
         }
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(scenario);
         var image = DescribeImage(bytes, logToken);
-        await Save(directory, mutated ? "mutated-image.json" : "original-image.json", image);
+        await SaveAsync(directory, mutated ? "mutated-image.json" : "original-image.json", image);
         Assert.That(image.LogName, Is.EqualTo("Log"));
         Assert.That(image.LogSignature, Is.EqualTo("00010108"));
         Assert.That(image.LogIl, Is.EqualTo("2a"));
@@ -497,14 +497,14 @@ public sealed class ConditionalMetadataRejectionAuditTests
         }
     }
 
-    private static async Task<ImmutableArray<byte>> Mutate(string directory, ImmutableArray<byte> original, int logToken, string mutation)
+    private static async Task<ImmutableArray<byte>> MutateAsync(string directory, ImmutableArray<byte> original, int logToken, string mutation)
     {
         if (original.IsDefault)
         {
             throw new ArgumentNullException(nameof(original));
         }
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(mutation);
         using var pe = new PEReader(original);
         var reader = pe.GetMetadataReader();
         var attributes = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(logToken)).GetCustomAttributes();
@@ -556,7 +556,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
         var mutatedImage = ImmutableArray.Create<byte>(mutated.AsSpan());
         var after = DescribeImage(mutatedImage, logToken);
         await File.WriteAllBytesAsync(Path.Combine(directory, "mutated-producer.dll"), mutatedImage.AsMemory());
-        await Save(
+        await SaveAsync(
             directory,
             "mutation.json",
             new
@@ -589,13 +589,13 @@ public sealed class ConditionalMetadataRejectionAuditTests
 
     private static string? ReadSymbol(MetadataReader reader, BlobHandle value)
     {
-        System.ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(reader);
         var blob = reader.GetBlobReader(value);
         Assert.That(blob.ReadUInt16(), Is.EqualTo(1));
         return blob.ReadSerializedString();
     }
 
-    private static async Task ObserveCaller(
+    private static async Task ObserveCallerAsync(
         string directory,
         string version,
         ImmutableArray<byte> producerBytes,
@@ -609,8 +609,8 @@ public sealed class ConditionalMetadataRejectionAuditTests
         {
             throw new ArgumentNullException(nameof(producerBytes));
         }
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(version);
         var output = Path.Combine(directory, version);
         Directory.CreateDirectory(output);
         var producerPath = Path.Combine(output, "producer.dll");
@@ -633,11 +633,11 @@ public sealed class ConditionalMetadataRejectionAuditTests
         var callSyntax = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)compilation.GetSemanticModel(tree).GetOperation(callSyntax)!;
         var log = invocation.TargetMethod;
-        var callerBytes = await Emit(output, "caller", compilation);
+        var callerBytes = await EmitAsync(output, "caller", compilation);
         var importedReader = log.ContainingModule.GetMetadata()!.GetMetadataReader();
         var importedMvid = importedReader.GetGuid(importedReader.GetModuleDefinition().Mvid);
         var importedAssembly = (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(prior)!;
-        await Save(
+        await SaveAsync(
             output,
             "compiler-observations.json",
             new
@@ -680,10 +680,10 @@ public sealed class ConditionalMetadataRejectionAuditTests
         var assignment = (ISimpleAssignmentOperation)invocation.Arguments.Single().Value;
         Assert.That(((IParameterReferenceOperation)assignment.Target).Parameter.Ordinal, Is.Zero);
         Assert.That(assignment.Value.ConstantValue.Value, Is.EqualTo(1));
-        await ObserveEmission(output, producerBytes, markerBytes, callerBytes, logToken, retained);
+        await ObserveEmissionAsync(output, producerBytes, markerBytes, callerBytes, logToken, retained);
         // Compiler/PE/typed CLR observations and qualifiers precede policy evaluation.
         var actualElided = new CSharpInvocationEmissionPolicy(compilation).IsElided(invocation);
-        await Save(
+        await SaveAsync(
             output,
             "policy-observations.json",
             new
@@ -698,7 +698,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
         Assert.That(actualElided, Is.EqualTo(!retained));
     }
 
-    private static async Task ObserveEmission(
+    private static async Task ObserveEmissionAsync(
         string directory,
         ImmutableArray<byte> producerBytes,
         ImmutableArray<byte>? markerBytes,
@@ -715,7 +715,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
         {
             throw new ArgumentNullException(nameof(producerBytes));
         }
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(directory);
         var context = new AssemblyLoadContext("metadata-rejection-" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
@@ -739,7 +739,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
             var stores = targetIl.Instructions.Where(instruction => instruction.OpCode is "starg" or "starg.s").ToImmutableArray();
             var divisionInstruction = targetIl.Instructions.Single(instruction => instruction.OpCode == "div");
             var observations = (retained ? RetainedInputs : OmittedInputs).Select(input => Invoke(target, input)).ToImmutableArray();
-            await Save(
+            await SaveAsync(
                 directory,
                 "emission-and-clr.json",
                 new
@@ -822,8 +822,8 @@ public sealed class ConditionalMetadataRejectionAuditTests
         ImmutableArray<MetadataReference> references
     )
     {
-        System.ArgumentNullException.ThrowIfNull(prefix);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(prefix);
+        ArgumentNullException.ThrowIfNull(source);
         if (references.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(references));
@@ -842,26 +842,26 @@ public sealed class ConditionalMetadataRejectionAuditTests
         );
     }
 
-    private static async Task<ImmutableArray<byte>> Emit(string directory, string name, CSharpCompilation compilation)
+    private static async Task<ImmutableArray<byte>> EmitAsync(string directory, string name, CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        await Save(directory, name + "-diagnostics.json", Diagnostics(compilation.GetDiagnostics()));
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        await SaveAsync(directory, name + "-diagnostics.json", Diagnostics(compilation.GetDiagnostics()));
         using var image = new MemoryStream();
         var result = compilation.Emit(image);
-        await Save(directory, name + "-emit-diagnostics.json", Diagnostics(result.Diagnostics));
+        await SaveAsync(directory, name + "-emit-diagnostics.json", Diagnostics(result.Diagnostics));
         Assert.That(result.Success, Is.True);
         Assert.That(result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var bytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         await File.WriteAllBytesAsync(Path.Combine(directory, name + ".dll"), bytes.AsMemory());
-        await Save(directory, name + "-pe.json", DescribePe(bytes));
+        await SaveAsync(directory, name + "-pe.json", DescribePe(bytes));
         return bytes;
     }
 
     private static ClrObservation Invoke(Func<int, int> target, int input)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         try
         {
             return new(input, target(input), null);
@@ -878,7 +878,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
         {
             throw new ArgumentNullException(nameof(bytes));
         }
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         using var pe = new PEReader(bytes);
         var metadata = pe.GetMetadataReader();
         var definition = metadata.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(method.MetadataToken & 0x00ffffff));
@@ -946,7 +946,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
 
     private static ImmutableArray<object> Diagnostics(IEnumerable<Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         return diagnostics
             .Select(diagnostic =>
                 (object)
@@ -962,11 +962,11 @@ public sealed class ConditionalMetadataRejectionAuditTests
             .ToImmutableArray();
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value, JsonOptions) + "\n");
     }
 

@@ -126,7 +126,7 @@ public sealed class WorkerVcExceptionSearchTests
     [TestCase("nested-body-nonreturn")]
     public async Task NativeDecodedSearchAndUnwindPreserveProofReplayAndCache(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         using var project = await ShadowTestProject.CreateAsync(Source(kind), cacheEnabled: true);
         var preparation = project.Snapshot.Callables.Single();
@@ -202,7 +202,7 @@ public sealed class WorkerVcExceptionSearchTests
     [TestCase("replacement")]
     public void OptionalRegionEvidencePreservesLegacyGraphAndRows(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var compilation = TestCompilation.CreateExact("RegionLegacyPreservation", [("Subject.cs", Source(kind))]);
         var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single();
@@ -230,7 +230,7 @@ public sealed class WorkerVcExceptionSearchTests
     [TestCase("throw-target")]
     public void MalformedRegionArtifactRejectsInsteadOfDroppingTotal(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(SearchSource);
         var total = artifact.Callables.Single().Total!;

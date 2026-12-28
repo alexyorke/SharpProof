@@ -27,7 +27,7 @@ public sealed class AliasedStorageSoundnessTests
     [TestCase("foreach (var q in all) q.V = 1;")]
     public async Task AWriteThroughABoundVariableIsNotPure(string body)
     {
-        var claim = await Single(
+        var claim = await SingleAsync(
             Types + "public static class C { [EnforcePure] public static void M(object o, P p, E e, P[] all) { " + body + " } }"
         );
 
@@ -39,7 +39,7 @@ public sealed class AliasedStorageSoundnessTests
     [TestCase("for (var q = new P(); q.V == 0; ) q.V = 1;")]
     public async Task AWriteToANewObjectStaysPure(string body)
     {
-        var claim = await Single(Types + "public static class C { [EnforcePure] public static void M() { " + body + " } }");
+        var claim = await SingleAsync(Types + "public static class C { [EnforcePure] public static void M() { " + body + " } }");
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -52,7 +52,7 @@ public sealed class AliasedStorageSoundnessTests
     [TestCase("var a = new int[1]; try { ref int r = ref a[1]; return false; } catch { return true; }")]
     public async Task ARefLocalIsTheElementItWasBoundTo(string body)
     {
-        var claim = await Single(
+        var claim = await SingleAsync(
             "public static class C { public static bool M() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }"
         );
 
@@ -64,7 +64,7 @@ public sealed class AliasedStorageSoundnessTests
     [TestCase("ref int r = ref x[0]; var before = r; y[0] = before + 1; return r == before;")]
     public async Task AnAliasedElementIsNotACopy(string body)
     {
-        var claim = await Single(
+        var claim = await SingleAsync(
             "public static class C { public static bool M(int[] x, int[] y) { "
                 + "Contract.Ensures(Contract.Result<bool>()); "
                 + body
@@ -79,7 +79,7 @@ public sealed class AliasedStorageSoundnessTests
     [TestCase("ref int r = ref a[0]; r += 2;")]
     public async Task AWriteThroughARefLocalIsNotPure(string body)
     {
-        var claim = await Single("public static class C { [EnforcePure] public static void M(int[] a) { " + body + " } }");
+        var claim = await SingleAsync("public static class C { [EnforcePure] public static void M(int[] a) { " + body + " } }");
 
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -109,7 +109,7 @@ public sealed class AliasedStorageSoundnessTests
     )]
     public async Task ACapturedVariablePassedByReferenceIsNotACopy(string callee, string body, int copied)
     {
-        var claim = await Single(
+        var claim = await SingleAsync(
             "public static class C { "
                 + callee
                 + " public static int M() { Contract.Ensures(Contract.Result<int>() == "
@@ -126,7 +126,7 @@ public sealed class AliasedStorageSoundnessTests
     [TestCase("static void G(ref int v) { v++; }", "var x = 0; G(ref x); var r = x; Func<int> f = () => { x = 9; return x; }; return r;")]
     public async Task AVariableCapturedOnlyAfterTheCallIsPassedByReference(string callee, string body)
     {
-        var claim = await Single(
+        var claim = await SingleAsync(
             "public static class C { " + callee + " public static int M() { Contract.Ensures(Contract.Result<int>() == 1); " + body + " } }"
         );
 
@@ -155,7 +155,7 @@ public sealed class AliasedStorageSoundnessTests
     )]
     public async Task ACapturedStructReceiverIsNotACopy(string type, string body, int copied)
     {
-        var claim = await Single(
+        var claim = await SingleAsync(
             type
                 + "\npublic static class C { public static int M() { Contract.Ensures(Contract.Result<int>() == "
                 + copied
@@ -170,7 +170,7 @@ public sealed class AliasedStorageSoundnessTests
     [Test]
     public async Task AnUncapturedVariablePassedByReferenceIsStillFollowed()
     {
-        var claim = await Single(
+        var claim = await SingleAsync(
             "public static class C { static void G(ref int v) { v = 5; } "
                 + "public static int M() { Contract.Ensures(Contract.Result<int>() == 5); var y = 1; Func<int> f = () => y; var x = 0; G(ref x); return x; } }"
         );
@@ -185,20 +185,20 @@ public sealed class AliasedStorageSoundnessTests
     [TestCase("var t = \"a\"; t += \"b\"; return t.Length;", 2)]
     public async Task TheLengthOfAConcatenationIsTheSumOfItsOperands(string body, int length)
     {
-        var claim = await Single(
+        var claim = await SingleAsync(
             "public static class C { public static int M() { Contract.Ensures(Contract.Result<int>() == " + length + "); " + body + " } }"
         );
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    private static async Task<WorkerClaimResult> Single(string source)
+    private static async Task<WorkerClaimResult> SingleAsync(string source)
     {
         var compilation = TestCompilation.CreateExact(
             "Aliased",
             [("Subject.cs", "using System;\nusing SharpProof.Attributes;\n" + source + "\n")]
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",

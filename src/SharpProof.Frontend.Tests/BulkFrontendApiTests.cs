@@ -56,7 +56,7 @@ public sealed class BulkFrontendApiTests
     [TestCase("bool Target<T>(T value) => value is var _;", false)]
     public async Task GenericTypeTestsUseCompilerOwnedTypesForAllocationClassification(string targetMember, bool expectedMayAllocate)
     {
-        System.ArgumentNullException.ThrowIfNull(targetMember);
+        ArgumentNullException.ThrowIfNull(targetMember);
 
         using var subject = TypedProgramSubject.Create(targetMember, OpenTypeSource);
         var operation = await TargetExpressionAsync(subject);
@@ -111,7 +111,7 @@ public sealed class BulkFrontendApiTests
     [Test]
     public async Task FloatingPointEqualityRetainsItsExplicitUnsupportedClassification([Values("float", "double")] string scalarType)
     {
-        System.ArgumentNullException.ThrowIfNull(scalarType);
+        ArgumentNullException.ThrowIfNull(scalarType);
 
         using var subject = TypedProgramSubject.Create($"bool Target({scalarType} left, {scalarType} right) => left == right;");
         var operation = await TargetExpressionAsync(subject);
@@ -286,7 +286,7 @@ public sealed class BulkFrontendApiTests
 
     private static async Task<MethodDeclarationSyntax> TargetMethodAsync(TypedProgramSubject subject)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var tree = subject.Compilation.SyntaxTrees.Single();
         return (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
@@ -296,7 +296,7 @@ public sealed class BulkFrontendApiTests
 
     private static async Task<IOperation> TargetExpressionAsync(TypedProgramSubject subject)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var method = await TargetMethodAsync(subject);
         var model = subject.Compilation.GetSemanticModel(method.SyntaxTree);
         return model.GetOperation(method.ExpressionBody!.Expression)!;
@@ -304,8 +304,8 @@ public sealed class BulkFrontendApiTests
 
     private static bool IsPlainConstructor(TypedProgramSubject subject, string typeName)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
-        System.ArgumentNullException.ThrowIfNull(typeName);
+        ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(typeName);
         var type = subject.Compilation.GetTypeByMetadataName(typeName)!;
         var constructor = type.InstanceConstructors.Single();
         return CSharpOperationSemantics.IsPlainConstructor(constructor, TestContext.CurrentContext.CancellationToken);
@@ -321,8 +321,8 @@ public sealed class BulkFrontendApiTests
 
     private static void AssertArgumentNull(Action action, string parameterName)
     {
-        System.ArgumentNullException.ThrowIfNull(action);
-        System.ArgumentNullException.ThrowIfNull(parameterName);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(parameterName);
         var exception = Assert.Throws<ArgumentNullException>(action);
         Assert.That(exception!.ParamName, Is.EqualTo(parameterName));
     }

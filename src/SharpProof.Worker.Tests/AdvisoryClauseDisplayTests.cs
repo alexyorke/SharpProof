@@ -75,7 +75,7 @@ public sealed class AdvisoryClauseDisplayTests
     private static async Task<SyntaxNode> EmittedRootAsync()
     {
         var compilation = TestCompilation.Create("Pr275AdvisoryClauseDisplay", Source, includeSharpProofReference: false);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream);
         Assert.That(emitted.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);

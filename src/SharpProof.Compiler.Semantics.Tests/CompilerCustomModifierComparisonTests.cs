@@ -37,7 +37,7 @@ public sealed class CompilerCustomModifierComparisonTests
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary).WithAllowUnsafe(true)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var model = compilation.GetSemanticModel(tree);
         var methods = ImmutableDictionaryCapture.Create(

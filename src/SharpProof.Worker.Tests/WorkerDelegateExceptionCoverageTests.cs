@@ -9,7 +9,7 @@ internal sealed partial class WorkerTests
     [TestCase("System.ArithmeticException", WorkerClaimOutcome.Refuted)]
     public async Task InstanceDelegateConstructionPreservesDeclaredExceptionBoundary(string allowedException, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(allowedException);
+        ArgumentNullException.ThrowIfNull(allowedException);
 
         using var project = await TestProject.CreateAsync(
             $$"""

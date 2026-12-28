@@ -296,13 +296,11 @@ public sealed class CompilerManifestArtifactTests
                 };
             }
             Assert.Throws<JsonException>(
-                (Action)(
-                    () =>
+                () =>
                         CompilerManifestArtifactJson.DecodeCallables(
                             artifact,
                             cancellationToken: TestContext.CurrentContext.CancellationToken
-                        )
-                ),
+                        ),
                 reason.ToString()
             );
         }
@@ -333,9 +331,7 @@ public sealed class CompilerManifestArtifactTests
             );
         }
         Assert.DoesNotThrow(
-            (Action)(
-                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
+            () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
 
         {
@@ -346,9 +342,7 @@ public sealed class CompilerManifestArtifactTests
         }
 
         Assert.Throws<JsonException>(
-            (Action)(
-                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
+            () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
     }
 
@@ -417,15 +411,11 @@ public sealed class CompilerManifestArtifactTests
         );
 
         Assert.DoesNotThrow(
-            (Action)(
-                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
+            () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
         Assert.DoesNotThrow(
-            (Action)(
-                () =>
+            () =>
                     CompilerManifestArtifactJson.DecodeCallables(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
         );
         Assert.That(artifact.Callables.Single(item => item.CallableId.Contains(".B(", StringComparison.Ordinal)).Total?.Graph, Is.Not.Null);
     }
@@ -440,7 +430,7 @@ public sealed class CompilerManifestArtifactTests
         valid = BindDiagnostics(valid);
 
         Assert.DoesNotThrow(
-            (Action)(() => CompilerManifestArtifactJson.Serialize(valid, cancellationToken: TestContext.CurrentContext.CancellationToken))
+            () => CompilerManifestArtifactJson.Serialize(valid, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
 
         var none = CreateArtifact();
@@ -460,7 +450,7 @@ public sealed class CompilerManifestArtifactTests
         }
 
         Assert.DoesNotThrow(
-            (Action)(() => CompilerManifestArtifactJson.Serialize(none, cancellationToken: TestContext.CurrentContext.CancellationToken))
+            () => CompilerManifestArtifactJson.Serialize(none, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
 
         foreach (
@@ -516,9 +506,7 @@ public sealed class CompilerManifestArtifactTests
                 };
             }
             Assert.Throws<JsonException>(
-                (Action)(
-                    () => CompilerManifestArtifactJson.Serialize(malformed, cancellationToken: TestContext.CurrentContext.CancellationToken)
-                )
+                () => CompilerManifestArtifactJson.Serialize(malformed, cancellationToken: TestContext.CurrentContext.CancellationToken)
             );
         }
     }
@@ -535,7 +523,7 @@ public sealed class CompilerManifestArtifactTests
     [TestCase("compiler.CS/1001")]
     public void CompilerDiagnosticCodesRequireTheExactReservedNamespace(string code)
     {
-        System.ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(code);
 
         var artifact = CreateArtifact();
         {
@@ -550,9 +538,7 @@ public sealed class CompilerManifestArtifactTests
         }
 
         Assert.Throws<JsonException>(
-            (Action)(
-                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
+            () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
     }
 
@@ -578,9 +564,7 @@ public sealed class CompilerManifestArtifactTests
         }
 
         Assert.Throws<JsonException>(
-            (Action)(
-                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
+            () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
     }
 
@@ -589,7 +573,7 @@ public sealed class CompilerManifestArtifactTests
     [TestCase("compiler.A1_b2")]
     public void CompilerDiagnosticCodesAcceptCanonicalRoslynIdGrammar(string code)
     {
-        System.ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(code);
 
         var artifact = CreateArtifact();
         {
@@ -604,13 +588,11 @@ public sealed class CompilerManifestArtifactTests
         }
 
         Assert.DoesNotThrow(
-            (Action)(
-                () =>
+            () =>
                     CompilerManifestArtifactJson.Deserialize(
                         CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -621,7 +603,7 @@ public sealed class CompilerManifestArtifactTests
         [
             artifact =>
             {
-                System.ArgumentNullException.ThrowIfNull(artifact);
+                ArgumentNullException.ThrowIfNull(artifact);
                 {
                     artifact = artifact with { RelationalSummarySchemaVersion = 0 };
                 }
@@ -629,7 +611,7 @@ public sealed class CompilerManifestArtifactTests
             },
             artifact =>
             {
-                System.ArgumentNullException.ThrowIfNull(artifact);
+                ArgumentNullException.ThrowIfNull(artifact);
                 {
                     artifact = artifact with { RelationalSummarySchemaVersion = CompilerRelationalSummaryVersions.Current + 1 };
                 }
@@ -637,7 +619,7 @@ public sealed class CompilerManifestArtifactTests
             },
             artifact =>
             {
-                System.ArgumentNullException.ThrowIfNull(artifact);
+                ArgumentNullException.ThrowIfNull(artifact);
                 {
                     artifact = artifact with { SpecificationPackSchemaVersion = 0 };
                 }
@@ -645,7 +627,7 @@ public sealed class CompilerManifestArtifactTests
             },
             artifact =>
             {
-                System.ArgumentNullException.ThrowIfNull(artifact);
+                ArgumentNullException.ThrowIfNull(artifact);
                 {
                     artifact = artifact with { SpecificationPackSchemaVersion = CompilerSpecificationPackVersions.Current + 1 };
                 }
@@ -659,9 +641,7 @@ public sealed class CompilerManifestArtifactTests
             artifact = corrupt(artifact);
 
             Assert.Throws<JsonException>(
-                (Action)(
-                    () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-                )
+                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
             );
         }
     }
@@ -683,13 +663,11 @@ public sealed class CompilerManifestArtifactTests
         var withoutCatalogVersion = json.Replace(catalogVersionProperty, string.Empty, StringComparison.Ordinal);
 
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerManifestArtifactJson.Deserialize(
                         withoutCatalogVersion,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -707,13 +685,11 @@ public sealed class CompilerManifestArtifactTests
         };
 
         Assert.DoesNotThrow(
-            (Action)(
-                () =>
+            () =>
                     CompilerManifestArtifactJson.Deserialize(
                         CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -750,9 +726,7 @@ public sealed class CompilerManifestArtifactTests
             Assert.That(CompilerManifestArtifactFile.MaximumBytes, Is.GreaterThan(WorkerProtocolJson.MaximumJsonBytes));
             Assert.That(Encoding.UTF8.GetByteCount(json), Is.GreaterThan(WorkerProtocolJson.MaximumJsonBytes));
             Assert.DoesNotThrow(
-                (Action)(
-                    () => CompilerManifestArtifactJson.Deserialize(json, cancellationToken: TestContext.CurrentContext.CancellationToken)
-                )
+                () => CompilerManifestArtifactJson.Deserialize(json, cancellationToken: TestContext.CurrentContext.CancellationToken)
             );
         }
     }
@@ -800,9 +774,7 @@ public sealed class CompilerManifestArtifactTests
         }
 
         Assert.Throws<JsonException>(
-            (Action)(
-                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
+            () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
     }
 
@@ -834,7 +806,7 @@ public sealed class CompilerManifestArtifactTests
         [
             value =>
             {
-                System.ArgumentNullException.ThrowIfNull(value);
+                ArgumentNullException.ThrowIfNull(value);
                 {
                     value = value with { EffectClaims = [] };
                 }
@@ -842,7 +814,7 @@ public sealed class CompilerManifestArtifactTests
             },
             value =>
             {
-                System.ArgumentNullException.ThrowIfNull(value);
+                ArgumentNullException.ThrowIfNull(value);
                 {
                     value = value with { EffectClaims = [value.EffectClaims[0], value.EffectClaims[0]] };
                 }
@@ -850,7 +822,7 @@ public sealed class CompilerManifestArtifactTests
             },
             value =>
             {
-                System.ArgumentNullException.ThrowIfNull(value);
+                ArgumentNullException.ThrowIfNull(value);
                 {
                     value = value with
                     {
@@ -861,7 +833,7 @@ public sealed class CompilerManifestArtifactTests
             },
             value =>
             {
-                System.ArgumentNullException.ThrowIfNull(value);
+                ArgumentNullException.ThrowIfNull(value);
                 {
                     value = value with
                     {
@@ -878,7 +850,7 @@ public sealed class CompilerManifestArtifactTests
             },
             value =>
             {
-                System.ArgumentNullException.ThrowIfNull(value);
+                ArgumentNullException.ThrowIfNull(value);
                 {
                     value = value with
                     {
@@ -889,7 +861,7 @@ public sealed class CompilerManifestArtifactTests
             },
             value =>
             {
-                System.ArgumentNullException.ThrowIfNull(value);
+                ArgumentNullException.ThrowIfNull(value);
                 {
                     value = value with
                     {
@@ -910,13 +882,11 @@ public sealed class CompilerManifestArtifactTests
             var artifact = CloneArtifact(valid);
             artifact = artifact with { Callables = artifact.Callables.SetItem(0, corrupt(artifact.Callables[0])) };
             Assert.Throws<InvalidDataException>(
-                (Action)(
-                    () =>
+                () =>
                         CompilerManifestArtifactJson.DecodeCallables(
                             artifact,
                             cancellationToken: TestContext.CurrentContext.CancellationToken
                         )
-                )
             );
         }
     }
@@ -939,7 +909,7 @@ public sealed class CompilerManifestArtifactTests
 
         Assert.That(allowed, Has.Length.EqualTo(2));
         Assert.That(allowed, Is.EqualTo(allowed.OrderBy(static type => type, StringComparer.Ordinal).ToImmutableArray()));
-        Assert.DoesNotThrow((Action)(() => CompilerEffectClaimArtifactCodec.Validate(evidence)));
+        Assert.DoesNotThrow(() => CompilerEffectClaimArtifactCodec.Validate(evidence));
 
         var constraint = evidence.Constraint;
         {
@@ -958,7 +928,7 @@ public sealed class CompilerManifestArtifactTests
             };
         }
 
-        Assert.Throws<InvalidDataException>((Action)(() => CompilerEffectClaimArtifactCodec.Validate(evidence)));
+        Assert.Throws<InvalidDataException>(() => CompilerEffectClaimArtifactCodec.Validate(evidence));
         {
             evidence = evidence with { Constraint = constraint };
             artifact = artifact with
@@ -999,7 +969,7 @@ public sealed class CompilerManifestArtifactTests
                     ),
                 };
             }
-            Assert.Throws<InvalidDataException>((Action)(() => CompilerEffectClaimArtifactCodec.Validate(evidence)));
+            Assert.Throws<InvalidDataException>(() => CompilerEffectClaimArtifactCodec.Validate(evidence));
         }
     }
 
@@ -1081,15 +1051,13 @@ public sealed class CompilerManifestArtifactTests
             }
 
             Assert.Throws<InvalidDataException>(
-                (Action)(
-                    () =>
+                () =>
                         CompilerLoweredArtifact.Decode(
                             artifact.Callables,
                             artifact.Manifest,
                             artifact.Compilation,
                             cancellationToken: TestContext.CurrentContext.CancellationToken
-                        )
-                ),
+                        ),
                 mutation
             );
         }
@@ -1138,15 +1106,13 @@ public sealed class CompilerManifestArtifactTests
         }
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerLoweredArtifact.Decode(
                         artifact.Callables,
                         artifact.Manifest,
                         artifact.Compilation,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -1156,9 +1122,7 @@ public sealed class CompilerManifestArtifactTests
         var artifact = CreateContractArtifact();
 
         Assert.DoesNotThrow(
-            (Action)(
-                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
+            () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
 
         {
@@ -1178,9 +1142,7 @@ public sealed class CompilerManifestArtifactTests
         }
 
         var failure = Assert.Throws<JsonException>(
-            (Action)(
-                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
+            () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
         Assert.That(failure!.Message, Is.EqualTo("The compiler manifest callable payload is invalid."));
     }
@@ -1203,7 +1165,7 @@ public sealed class CompilerManifestArtifactTests
         [
             callable =>
             {
-                System.ArgumentNullException.ThrowIfNull(callable);
+                ArgumentNullException.ThrowIfNull(callable);
                 {
                     callable = callable with { Total = callable.Total! with { Result = callable.Total.Parameters[0].Entry } };
                 }
@@ -1211,7 +1173,7 @@ public sealed class CompilerManifestArtifactTests
             },
             callable =>
             {
-                System.ArgumentNullException.ThrowIfNull(callable);
+                ArgumentNullException.ThrowIfNull(callable);
                 {
                     callable = callable with
                     {
@@ -1231,7 +1193,7 @@ public sealed class CompilerManifestArtifactTests
             },
             callable =>
             {
-                System.ArgumentNullException.ThrowIfNull(callable);
+                ArgumentNullException.ThrowIfNull(callable);
                 {
                     callable = callable with
                     {
@@ -1273,8 +1235,7 @@ public sealed class CompilerManifestArtifactTests
         var discovery = new ClaimManifestBuilder(compilation).Build();
 
         Assert.Throws<InvalidOperationException>(
-            (Action)(
-                () =>
+            () =>
                     CompilerManifestArtifactProducer.Create(
                         compilation,
                         TestContext.CurrentContext.WorkDirectory,
@@ -1284,7 +1245,6 @@ public sealed class CompilerManifestArtifactTests
                         WorkerBudgets.DefaultMaximumExpressionDepth,
                         TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -1293,7 +1253,7 @@ public sealed class CompilerManifestArtifactTests
     [TestCase("manifest")]
     public void ArtifactSerializationRejectsMalformedCallableContainers(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CreateContractArtifact();
         switch (mutation)
@@ -1316,9 +1276,7 @@ public sealed class CompilerManifestArtifactTests
         }
 
         Assert.Throws<JsonException>(
-            (Action)(
-                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-            )
+            () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
         );
     }
 
@@ -1340,7 +1298,7 @@ public sealed class CompilerManifestArtifactTests
     [TestCase("valid")]
     public void ArtifactSerializationKeepsManifestEnumRejectionBoundary(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         var artifact = CreateContractArtifact();
         var callable = artifact.Manifest.Callables.Single();
@@ -1367,14 +1325,10 @@ public sealed class CompilerManifestArtifactTests
         else
         {
             Assert.Throws<JsonException>(
-                (Action)(
-                    () => CompilerManifestArtifactJson.Validate(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-                )
+                () => CompilerManifestArtifactJson.Validate(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
             );
             Assert.Throws<JsonException>(
-                (Action)(
-                    () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
-                )
+                () => CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
             );
         }
     }
@@ -1385,7 +1339,7 @@ public sealed class CompilerManifestArtifactTests
         ImmutableArray<string> specificationPacks = default
     )
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         return CreateArtifactCore(
             parse ?? new CSharpParseOptions(LanguageVersion.CSharp12),
             source,
@@ -1403,8 +1357,8 @@ public sealed class CompilerManifestArtifactTests
         ImmutableArray<string> specificationPacks = default
     )
     {
-        System.ArgumentNullException.ThrowIfNull(parse);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(parse);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(parse, source, includeContractReference);
         var discovery = new ClaimManifestBuilder(compilation, features, TestContext.CurrentContext.CancellationToken).Build();
         return CompilerManifestArtifactProducer.Create(
@@ -1461,7 +1415,7 @@ public sealed class CompilerManifestArtifactTests
 
     private static CompilerManifestArtifact CloneArtifact(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         return CompilerManifestArtifactJson.Deserialize(
             CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -1470,7 +1424,7 @@ public sealed class CompilerManifestArtifactTests
 
     private static CompilerAdditionalFileSnapshot AdditionalFile(string name, char hash)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
         return new()
         {
             Path = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.WorkDirectory, name)).Replace('\\', '/'),
@@ -1480,7 +1434,7 @@ public sealed class CompilerManifestArtifactTests
 
     private static CompilerManifestArtifact AddCaseVariantModule(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         var manifest = artifact.Compilation.References[0].Modules[0];
         var characters = manifest.Path.ToImmutableArray().ToBuilder();
         var index = Enumerable.Range(0, characters.Count).FirstOrDefault(position => char.IsLetter(characters[position]), -1);
@@ -1513,7 +1467,7 @@ public sealed class CompilerManifestArtifactTests
 
     private static CompilerDiagnosticArtifact Diagnostic(string message, int length, int line, int column)
     {
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(message);
         return new()
         {
             Code = "compiler.TEST",
@@ -1532,7 +1486,7 @@ public sealed class CompilerManifestArtifactTests
 
     private static CompilerManifestArtifact BindDiagnostics(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         var tree = artifact.Compilation.SyntaxTrees.Single();
         for (var index = 0; index < artifact.CompilerDiagnostics.Length; index++)
         {
@@ -1575,23 +1529,21 @@ public sealed class CompilerManifestArtifactTests
 
     private static void AssertWellFormedCapture(CompilerManifestArtifact artifact, string? message = null)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         Assert.DoesNotThrow(
-            (Action)(
-                () =>
+            () =>
                     CompilerManifestArtifactJson.Deserialize(
                         CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
                         cancellationToken: TestContext.CurrentContext.CancellationToken
-                    )
-            ),
+                    ),
             message ?? string.Empty
         );
     }
 
     private static CSharpCompilation CreateCompilation(CSharpParseOptions parse, string source, bool includeContractReference)
     {
-        System.ArgumentNullException.ThrowIfNull(parse);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(parse);
+        ArgumentNullException.ThrowIfNull(source);
         return CSharpCompilation.Create(
             "CompilerArtifactTest",
             [CSharpSyntaxTree.ParseText(source, parse, Path.Combine(TestContext.CurrentContext.WorkDirectory, "Subject.cs"))],

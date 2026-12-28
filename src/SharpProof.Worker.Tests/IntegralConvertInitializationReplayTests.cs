@@ -80,8 +80,8 @@ internal sealed class IntegralConvertInitializationReplayTests
     [Test]
     public void IntegralToInt64UnknownAndNonIntegralTypesCannotBeObserved()
     {
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => IrOpaqueCallSite.IntegralConvertInitialization("System_String")));
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => PassiveCallableVcPlan.WarmIntegralConvert("System_String")));
+        Assert.Throws<ArgumentOutOfRangeException>(() => IrOpaqueCallSite.IntegralConvertInitialization("System_String"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PassiveCallableVcPlan.WarmIntegralConvert("System_String"));
     }
 
     [TestCase("framework-integral-convert-ready:System_Double")]

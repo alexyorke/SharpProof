@@ -22,7 +22,7 @@ public sealed class NativeAssumptionMapTests
             }
             """;
         var compilation = TestCompilation.CreateExact("Pr275MappedAssumptionIds", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 

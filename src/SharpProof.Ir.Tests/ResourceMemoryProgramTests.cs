@@ -36,7 +36,7 @@ public sealed class ResourceMemoryProgramTests
             );
         };
 
-        Assert.That(store, Throws.ArgumentException);
+        Assert.That(store, Throws.TypeOf<ArgumentException>());
 
         var seed = builder.Write(entry, factory.CreateOperation(), IrWriteRegion.Local);
         var returned = builder.Return(entry, factory.CreateOperation(), factory.Variable(root));

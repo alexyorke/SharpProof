@@ -15,7 +15,7 @@ public sealed class StoredSourceValueAdmissionCoverageTests
     [TestCase("field", true)]
     public async Task ActualRefCalleeValueKeepsStoreAdmissionConservative(string storageKind, bool compound)
     {
-        System.ArgumentNullException.ThrowIfNull(storageKind);
+        ArgumentNullException.ThrowIfNull(storageKind);
 
         var array = storageKind == "array";
         var setup = array ? "var storage = new int[1];" : "var storage = new Cell();";

@@ -51,7 +51,7 @@ internal sealed class IrAccessorSemanticsTests
         string expectedArithmeticText
     )
     {
-        System.ArgumentNullException.ThrowIfNull(expectedArithmeticText);
+        ArgumentNullException.ThrowIfNull(expectedArithmeticText);
 
         var factory = new IrFactory();
         var left = factory.CreateVariable("left", factory.IntegerType);

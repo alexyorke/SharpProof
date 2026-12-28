@@ -38,7 +38,7 @@ public sealed class BulkFrontendCallsActiveSessionBoundaryTests
             subject.Compilation,
             frame =>
             {
-                System.ArgumentNullException.ThrowIfNull(frame);
+                ArgumentNullException.ThrowIfNull(frame);
                 prepared.Add(frame.Target);
                 return true;
             },

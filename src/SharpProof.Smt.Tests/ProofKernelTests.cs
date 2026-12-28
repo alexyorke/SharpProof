@@ -211,8 +211,8 @@ internal sealed class ProofKernelTests
         var foreign = foreignFactory.CreateVariable("foreign", foreignFactory.IntegerType);
         var goal = new Goal(factory, factory.Boolean(false), ProofDiagnosticKind.Postcondition, new SourceLocationId(0));
 
-        Assert.Throws<ArgumentException>((Action)(() => _ = new VerificationQuery(factory, [], goal, [variable, variable])));
-        Assert.Throws<ArgumentException>((Action)(() => _ = new VerificationQuery(factory, [], goal, [foreign])));
+        Assert.Throws<ArgumentException>(() => _ = new VerificationQuery(factory, [], goal, [variable, variable]));
+        Assert.Throws<ArgumentException>(() => _ = new VerificationQuery(factory, [], goal, [foreign]));
     }
 
     [Test]
@@ -428,7 +428,7 @@ internal sealed class ProofKernelTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(_result);
         }
@@ -440,7 +440,7 @@ internal sealed class ProofKernelTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             if (_throwSynchronously)
             {
@@ -455,7 +455,7 @@ internal sealed class ProofKernelTests
     {
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromException<BackendCheckResult>(new AggregateException(new TaskCanceledException("Backend task cancellation.")));
         }

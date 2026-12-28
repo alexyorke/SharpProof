@@ -10,7 +10,7 @@ public sealed class EmptyArrayCacheValueShadowTests
     [TestCase("Capture()")]
     public void CachedArrayValueRetainsPossibleInitializationAllocation(string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var source =
             "using SharpProof.Attributes; public static class Subject { "

@@ -36,7 +36,7 @@ public sealed class BitwiseOperatorSemanticsTests
     [TestCase("int n = 0; bool r = p & (++n > 0); r = r | (++n > 0); return n == 2;")]
     public async Task ClrBitwiseFactsAreProven(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var (falses, claim) = await ObserveAndVerifyAsync(body);
 
@@ -56,7 +56,7 @@ public sealed class BitwiseOperatorSemanticsTests
     [TestCase("int n = 0; bool r = p & (++n > 0); return n == 0 || r;")]
     public async Task FalseBitwiseFactsAreRefuted(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var (falses, claim) = await ObserveAndVerifyAsync(body);
 
@@ -66,7 +66,7 @@ public sealed class BitwiseOperatorSemanticsTests
 
     private static async Task<(int ClrFalses, WorkerClaimResult Claim)> ObserveAndVerifyAsync(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         var source =
             """
                 #undef SHARPPROOF_CONTRACTS
@@ -79,7 +79,7 @@ public sealed class BitwiseOperatorSemanticsTests
                 }
                 """.Replace("__BODY__", body, StringComparison.Ordinal) + "\n";
         var compilation = TestCompilation.CreateExact("BitwiseOperatorSemantics", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));

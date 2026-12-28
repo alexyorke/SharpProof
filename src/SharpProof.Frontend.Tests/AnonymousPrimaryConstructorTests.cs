@@ -27,7 +27,7 @@ public sealed class AnonymousPrimaryConstructorTests
     {
         var (compilation, model, method, creation) = await SubjectAsync(source);
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.True);
 
         var target = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
@@ -97,7 +97,7 @@ public sealed class AnonymousPrimaryConstructorTests
         const string source = "public class C(int value) { public System.Func<string> Target() => () => nameof(value); }";
         var (compilation, _, _, creation) = await SubjectAsync(source);
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
@@ -108,7 +108,7 @@ public sealed class AnonymousPrimaryConstructorTests
     {
         var (compilation, model, method, _) = await SubjectAsync(source);
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method)!);
         context.ModelReceiver();

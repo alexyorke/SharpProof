@@ -122,7 +122,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         var compilerDiagnostics = compilation.GetDiagnostics();
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(
+        await SaveAsync(
             evidence,
             "compilation.json",
             new
@@ -162,7 +162,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         var attribute = target.GetAttributes().Single();
         var attributeSyntax = (AttributeSyntax)(await attribute.ApplicationSyntaxReference!.GetSyntaxAsync());
         var callableId = DocumentationCommentId.CreateDeclarationId(target)!;
-        await Save(
+        await SaveAsync(
             evidence,
             "symbol-ownership.json",
             new
@@ -235,7 +235,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         }
 
         var runtime = ObserveRuntime(bytes, subject.Method, caseIndex);
-        await Save(
+        await SaveAsync(
             evidence,
             "runtime-observations.json",
             new
@@ -277,13 +277,13 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
             optionsBuilder[key] = value;
         }
         var options = optionsBuilder.ToImmutable();
-        await SaveOptions(evidence, optionEntries);
+        await SaveOptionsAsync(evidence, optionEntries);
         var analyzerOptions = new AnalyzerOptions([], new OptionsProvider(options));
         var collectorDiagnostics = await compilation
             .WithAnalyzers([new FinalCompilationCollectorAnalyzer()], analyzerOptions)
             .GetAnalyzerDiagnosticsAsync();
         var outputExists = File.Exists(manifestPath);
-        await Save(
+        await SaveAsync(
             evidence,
             "collector-observations.json",
             new
@@ -355,7 +355,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
             .Where(write => write.Operation == native.WriteWitness)
             .ToImmutableArray()
             ?? [];
-        await Save(
+        await SaveAsync(
             evidence,
             "native-observations.json",
             new
@@ -514,7 +514,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(bytes));
         }
-        System.ArgumentNullException.ThrowIfNull(methodName);
+        ArgumentNullException.ThrowIfNull(methodName);
         using var stream = new MemoryStream(bytes.ToArray(), writable: false);
         var context = new AssemblyLoadContext("CapturedStorage_" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
@@ -607,7 +607,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
 
     private static void QualifyRuntime(RuntimeObservation observation, int caseIndex, int expectedAfter)
     {
-        System.ArgumentNullException.ThrowIfNull(observation);
+        ArgumentNullException.ThrowIfNull(observation);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(observation.Before, Is.EqualTo(1));
@@ -674,7 +674,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(bytes));
         }
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var body = method.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
         using var pe = new PEReader(bytes);
         var metadata = pe.GetMetadataReader();
@@ -721,7 +721,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
 
     private static IEnumerable<IOperation> Walk(IOperation operation)
     {
-        System.ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(operation);
         var pending = ImmutableStack<IOperation>.Empty.Push(operation);
         while (!pending.IsEmpty)
         {
@@ -737,7 +737,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
 
     private static object DiagnosticObservation(Diagnostic diagnostic)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostic);
+        ArgumentNullException.ThrowIfNull(diagnostic);
         return new
         {
             diagnostic.Id,
@@ -754,17 +754,17 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
         return Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 
-    private static async Task Save(string directory, string name, object value)
+    private static async Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         await File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value));
     }
 
-    private static async Task SaveOptions(string directory, ImmutableArray<(string Key, string Value)> entries)
+    private static async Task SaveOptionsAsync(string directory, ImmutableArray<(string Key, string Value)> entries)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(directory);
         if (entries.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(entries));
@@ -791,13 +791,13 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return _options;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return _options;
         }
     }

@@ -54,7 +54,7 @@ public sealed class CompilerCoreLibraryGraphSampleTests
         var compilations = leaves.Append(caller).ToImmutableArray();
         foreach (var compilation in compilations)
         {
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            CompilationAssert.NoErrors(compilation);
         }
 
         using (Assert.EnterMultipleScope())

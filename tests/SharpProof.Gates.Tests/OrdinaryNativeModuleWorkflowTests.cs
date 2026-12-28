@@ -44,7 +44,7 @@ public sealed class OrdinaryNativeModuleWorkflowTests
         );
         compilation = compilation.WithOptions(compilation.Options.WithOutputKind(outputKind));
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = NativeSourceEmission.EmitImage(
             compilation,
@@ -56,7 +56,7 @@ public sealed class OrdinaryNativeModuleWorkflowTests
         {
             if (outputKind == OutputKind.NetModule)
             {
-                Assert.Throws<BadImageFormatException>((Action)(() => context.LoadFromStream(image)));
+                Assert.Throws<BadImageFormatException>(() => context.LoadFromStream(image));
                 await Assert.ThatAsync(
                     async () =>
                         await NativeEffectOracleGate.ObserveAsync(

@@ -95,7 +95,7 @@ public sealed class EmptyIteratorAllocationAuditTests
         var diagnostics = compilation.GetDiagnostics();
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(
+        await SaveAsync(
             evidence,
             "compilation.json",
             new
@@ -140,7 +140,7 @@ public sealed class EmptyIteratorAllocationAuditTests
             .OfType<YieldStatementSyntax>()
             .Count();
         var allYields = syntax.DescendantNodes().OfType<YieldStatementSyntax>().Count();
-        await Save(
+        await SaveAsync(
             evidence,
             "symbol-ownership.json",
             new
@@ -179,7 +179,7 @@ public sealed class EmptyIteratorAllocationAuditTests
         }
 
         var runtime = ObserveRuntime(bytes, caseIndex);
-        await Save(
+        await SaveAsync(
             evidence,
             "clr-allocation-observations.json",
             new
@@ -220,13 +220,13 @@ public sealed class EmptyIteratorAllocationAuditTests
             optionsBuilder[key] = value;
         }
         var options = optionsBuilder.ToImmutable();
-        await SaveOptions(evidence, optionEntries);
+        await SaveOptionsAsync(evidence, optionEntries);
         var analyzerOptions = new AnalyzerOptions([], new OptionsProvider(options));
         var collectorDiagnostics = await compilation
             .WithAnalyzers([new FinalCompilationCollectorAnalyzer()], analyzerOptions)
             .GetAnalyzerDiagnosticsAsync();
         var outputExists = File.Exists(manifestPath);
-        await Save(
+        await SaveAsync(
             evidence,
             "collector-observations.json",
             new
@@ -281,7 +281,7 @@ public sealed class EmptyIteratorAllocationAuditTests
             .OfType<IrAllocationInstruction>()
             .ToImmutableArray()
             ?? [];
-        await Save(
+        await SaveAsync(
             evidence,
             "native-observations.json",
             new
@@ -507,7 +507,7 @@ public sealed class EmptyIteratorAllocationAuditTests
     private static MeasuredCalls MeasureCalls<T>(Func<T?> target)
         where T : class
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         Func<T?> control = Null<T>;
         for (var repeat = 0; repeat < WarmupIterations; repeat++)
         {
@@ -547,7 +547,7 @@ public sealed class EmptyIteratorAllocationAuditTests
     private static long Measure<T>(Func<T?> target)
         where T : class
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var repeat = 0; repeat < MeasuredIterations; repeat++)
         {
@@ -561,7 +561,7 @@ public sealed class EmptyIteratorAllocationAuditTests
 
     private static void QualifyRuntime(RuntimeObservation observation, int caseIndex)
     {
-        System.ArgumentNullException.ThrowIfNull(observation);
+        ArgumentNullException.ThrowIfNull(observation);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(observation.LoadedMvid, Is.EqualTo(observation.PeMvid));
@@ -641,7 +641,7 @@ public sealed class EmptyIteratorAllocationAuditTests
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(bytes));
         }
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var body = method.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
         using var pe = new PEReader(bytes);
         var metadata = pe.GetMetadataReader();
@@ -689,7 +689,7 @@ public sealed class EmptyIteratorAllocationAuditTests
 
     private static object DiagnosticObservation(Diagnostic diagnostic)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostic);
+        ArgumentNullException.ThrowIfNull(diagnostic);
         return new
         {
             diagnostic.Id,
@@ -705,17 +705,17 @@ public sealed class EmptyIteratorAllocationAuditTests
         return Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 
-    private static async Task Save(string directory, string name, object value)
+    private static async Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         await File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value));
     }
 
-    private static async Task SaveOptions(string directory, ImmutableArray<(string Key, string Value)> entries)
+    private static async Task SaveOptionsAsync(string directory, ImmutableArray<(string Key, string Value)> entries)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(directory);
         if (entries.IsDefault)
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(entries));
@@ -742,13 +742,13 @@ public sealed class EmptyIteratorAllocationAuditTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return _options;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return _options;
         }
     }

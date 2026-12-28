@@ -16,7 +16,7 @@ public sealed class ContainerNativeLibrarySetupTests
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
 
         Assert.Throws<InvalidOperationException>(
-            (Action)(() => ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(ContainerContract).Assembly))
+            () => ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(ContainerContract).Assembly)
         );
     }
 
@@ -33,7 +33,7 @@ public sealed class ContainerNativeLibrarySetupTests
             var nativeLibrary = host.GetType("SharpProof.Host.ContainerNativeLibrary")!;
             var install = nativeLibrary.GetMethod("InstallZ3ResolverRequired")!;
 
-            var failure = Assert.Throws<TargetInvocationException>((Action)(() => install.Invoke(null, [z3])));
+            var failure = Assert.Throws<TargetInvocationException>(() => install.Invoke(null, [z3]));
             Assert.That(failure!.InnerException, Is.TypeOf<InvalidOperationException>());
             using (Assert.EnterMultipleScope())
             {
@@ -58,7 +58,7 @@ public sealed class ContainerNativeLibrarySetupTests
         Assert.That(resolve, Is.Not.Null);
 
         var failure = Assert.Throws<TargetInvocationException>(
-            (Action)(() => resolve!.Invoke(null, ["libc", typeof(Microsoft.Z3.Context).Assembly, null]))
+            () => resolve!.Invoke(null, ["libc", typeof(Microsoft.Z3.Context).Assembly, null])
         );
         Assert.That(failure!.InnerException, Is.TypeOf<DllNotFoundException>());
     }

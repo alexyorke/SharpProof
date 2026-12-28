@@ -27,7 +27,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven
@@ -37,7 +37,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryStateGapIncorrectValueClaimHasAConcreteWitness()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 24); "
                 + "var data = new System.Collections.Generic.Dictionary<int, int>(); data.Add(17, 23); return data[17];",
@@ -48,7 +48,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryStateGapUnknownEntryComparersCannotAcquireDefaultSemantics()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Dictionary<int, int> data",
             "Contract.Ensures(Contract.Result<int>() == 23); data.Add(17, 23); return data[17];",
             WorkerClaimOutcome.Unknown
@@ -67,7 +67,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(body);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Unknown
@@ -102,14 +102,14 @@ internal sealed partial class NativeSpecifiedCallTests
             + ".MinValue] && !data["
             + type
             + ".MaxValue] ? 1 : 0;";
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
-        await CheckInterfaceArrayContract("", "Contract.Ensures(Contract.Result<int>() == 0); " + body, WorkerClaimOutcome.Refuted);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 1); " + body, WorkerClaimOutcome.Proven);
+        await CheckInterfaceArrayContractAsync("", "Contract.Ensures(Contract.Result<int>() == 0); " + body, WorkerClaimOutcome.Refuted);
     }
 
     [Test]
     public async Task DictionaryStateGapUnknownWriterInvalidatesEntries()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "Mutator change",
             "Contract.Requires(change != null); Contract.Ensures(Contract.Result<int>() == 23); "
                 + "var data = new System.Collections.Generic.Dictionary<int, int>(); data.Add(17, 23); change.Change(data); return data[17];",
@@ -121,7 +121,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryStateGapAliasBeforeParameterResetRemainsUnknown()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.Dictionary<int, int> data",
             "Contract.Ensures(Contract.Result<int>() == 23); var alias = data; data = new System.Collections.Generic.Dictionary<int, int>(); "
                 + "alias.Add(17, 23); return alias[17];",
@@ -132,7 +132,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryStateGapCustomComparerConstructorRemainsUnknown()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.IEqualityComparer<int> comparer",
             "Contract.Ensures(Contract.Result<int>() == 23); var data = new System.Collections.Generic.Dictionary<int, int>(comparer); "
                 + "data.Add(17, 23); return data[17];",
@@ -143,7 +143,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryStateGapSnapshotsKeyBeforeRightHandSideMutation()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); "
                 + "var data = new System.Collections.Generic.Dictionary<int, int>(); data[data.Count] = (data[17] = 23); "
@@ -155,7 +155,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryStateGapFrameworkInitializationRetainsFaultUncertainty()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow]",
             "",
             "var data = new System.Collections.Generic.Dictionary<int, int>(); " + "data.Add(17, 23); return data[17];",
@@ -172,7 +172,7 @@ internal sealed partial class NativeSpecifiedCallTests
     {
         ArgumentNullException.ThrowIfNull(type);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             type + " key, " + type + " other",
             "Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.Dictionary<"
                 + type
@@ -186,7 +186,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryStateGapMixedReceiverJoinRemainsUnknown()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose, System.Collections.Generic.Dictionary<int, int> incoming",
             "Contract.Ensures(Contract.Result<int>() == 23); var data = choose ? new System.Collections.Generic.Dictionary<int, int>() : incoming; "
                 + "data.Add(17, 23); return data[17];",
@@ -197,7 +197,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryStateGapFreshReceiverJoinsKeepEmptyState()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "bool choose",
             "Contract.Ensures(Contract.Result<int>() == 0); "
                 + "var data = choose ? new System.Collections.Generic.Dictionary<int, int>() : new System.Collections.Generic.Dictionary<int, int>(); return data.Count;",
@@ -208,7 +208,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryStateGapRefEscapeCannotRetainDefaultComparerProvenance()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.IEqualityComparer<int> comparer",
             "Contract.Ensures(Contract.Result<int>() == 23); var data = new System.Collections.Generic.Dictionary<int, int>(); "
                 + "Reset(ref data, comparer); data.Add(17, 23); return data[17];",
@@ -220,7 +220,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task DictionaryStateGapCapturedMutableReceiverRemainsUnknown()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.IEqualityComparer<int> comparer",
             "Contract.Ensures(Contract.Result<int>() == 23); var data = new System.Collections.Generic.Dictionary<int, int>(); "
                 + "System.Action reset = () => data = new System.Collections.Generic.Dictionary<int, int>(comparer); "

@@ -38,8 +38,8 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
         int expectedValue
     )
     {
-        System.ArgumentNullException.ThrowIfNull(secondType);
-        System.ArgumentNullException.ThrowIfNull(firstType);
+        ArgumentNullException.ThrowIfNull(secondType);
+        ArgumentNullException.ThrowIfNull(firstType);
         var selectedType = selectedOrdinal == 0 ? firstType : secondType;
         var expectedResult = expectedValue == 7;
         var compilation = AnalyzerTestHost.CreateCompilation(
@@ -61,7 +61,7 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
             [],
             filePath: "nested-generic-predicate.cs"
         );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);

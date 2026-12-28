@@ -25,7 +25,7 @@ public sealed class OrdinaryNativeCancellationWorkflowTests
             "using SharpProof.Attributes; public static class OrdinaryCancellation { [EnforcePure] public static int Identity(int value) => value; }";
         var compilation = AnalyzerGateHost.CreateCompilation(source, "OrdinaryNativeCancellation", includeExternalEffectsFixture: false);
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var temporary = new TempDirectory("SharpProof-ordinary-native-cancellation-");
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All).Build();
@@ -72,7 +72,7 @@ public sealed class OrdinaryNativeCancellationWorkflowTests
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.Errors, Is.Empty);
             Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
-            Assert.DoesNotThrow((Action)(() => NativeCorpusVerifier.EnsureComplete(response, request.Budgets)));
+            Assert.DoesNotThrow(() => NativeCorpusVerifier.EnsureComplete(response, request.Budgets));
             var verdicts = await NativeCorpusVerifier.VerifyAsync(compilation, TestContext.CurrentContext.CancellationToken);
             Assert.That(verdicts.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
             return;
@@ -81,7 +81,7 @@ public sealed class OrdinaryNativeCancellationWorkflowTests
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Canceled));
         Assert.That(response.Errors.Select(static error => error.Code), Does.Contain("worker.canceled"));
         var failure = Assert.Throws<InvalidOperationException>(
-            (Action)(() => NativeCorpusVerifier.EnsureComplete(response, request.Budgets))
+            () => NativeCorpusVerifier.EnsureComplete(response, request.Budgets)
         );
         Assert.That(
             failure!.Message,

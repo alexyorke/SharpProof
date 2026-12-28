@@ -148,7 +148,7 @@ public sealed class WorkerVcCrossFrameSearchTests
     [TestCase(RepeatedFilterSource, 2, 2, false)]
     public async Task OwnedSearchAndUnwindProveRefuteReplayAndCache(string source, int expected, int current, bool incomplete)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var project = await ShadowTestProject.CreateAsync(source, cacheEnabled: true);
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));

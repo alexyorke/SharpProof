@@ -76,9 +76,9 @@ public sealed class LauncherResultPresentationTests
             Assert.That(LauncherPresentation.IncompleteGuidance(reason), Is.Not.Empty, reason.ToString());
         }
 
-        Assert.Throws<ArgumentOutOfRangeException>((Action)(() => LauncherPresentation.UnknownGuidance(WorkerClaimReason.None)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LauncherPresentation.UnknownGuidance(WorkerClaimReason.None));
         Assert.Throws<ArgumentOutOfRangeException>(
-            (Action)(() => LauncherPresentation.IncompleteGuidance(WorkerCallableCoverageReason.None))
+            () => LauncherPresentation.IncompleteGuidance(WorkerCallableCoverageReason.None)
         );
     }
 

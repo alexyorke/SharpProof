@@ -53,7 +53,7 @@ public sealed class CompilerIlSnapshotBoundaryTests
                 .WithAssemblyName("SnapshotCurrentCaller");
             foreach (var compilation in ImmutableArray.Create(first, second, earlier, current))
             {
-                Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+                CompilationAssert.NoErrors(compilation);
             }
             var earlierSnapshot = CompilerCompilationCapture.Capture(
                 earlier,

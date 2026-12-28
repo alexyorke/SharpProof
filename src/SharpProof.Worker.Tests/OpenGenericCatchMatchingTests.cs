@@ -19,21 +19,21 @@ public sealed class OpenGenericCatchMatchingTests
 
     private static string Subject(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         return Types + "public static class Subject { public static int State; " + members + " }";
     }
 
     private static string Run(string call)
     {
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(call);
         return " public static int Run() { try { return " + call + "; } catch (System.Exception) { return 2; } }";
     }
 
     private static string Claim(string signature, string body, string call)
     {
-        System.ArgumentNullException.ThrowIfNull(signature);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(call);
         return Subject("public static int " + signature + " { " + Postcondition + "if (x > 0) return 0; " + body + " }" + Run(call));
     }
 
@@ -181,15 +181,15 @@ public sealed class OpenGenericCatchMatchingTests
 
     private static TestCaseData Case(string name, string source)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(source);
         return new TestCaseData(source) { TestName = "{m}(" + name + ")" };
     }
 
     [TestCaseSource(nameof(FalseProofs))]
     public async Task HandlerThatTheClrRunsIsNotProvenUnreachable(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         Assert.That(RunOnClr(source), Is.EqualTo(1));
         await AssertPostconditionAsync(source, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
@@ -198,7 +198,7 @@ public sealed class OpenGenericCatchMatchingTests
     [TestCaseSource(nameof(TypeParameterHandlers))]
     public async Task TypeParameterHandlerIsNotProvenUnreachable(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         Assert.That(RunOnClr(source), Is.EqualTo(1));
         await AssertPostconditionAsync(source, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
@@ -208,9 +208,9 @@ public sealed class OpenGenericCatchMatchingTests
     [TestCase("Target<T>(E<int> e)", "E<T>", "Target<int>(new E<int>())")]
     public async Task HandlerEffectsAreNotHidden(string signature, string handler, string call)
     {
-        System.ArgumentNullException.ThrowIfNull(signature);
-        System.ArgumentNullException.ThrowIfNull(handler);
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(call);
 
         var source = Subject(
             "[EnforcePure] public static void "
@@ -238,9 +238,9 @@ public sealed class OpenGenericCatchMatchingTests
     [TestCase("Target<T>(E<int> e)", "E<T>", "Target<int>(new E<int>())")]
     public async Task HandlerThrowsAreNotHidden(string signature, string handler, string call)
     {
-        System.ArgumentNullException.ThrowIfNull(signature);
-        System.ArgumentNullException.ThrowIfNull(handler);
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(call);
 
         var source = Subject(
             "[DoesNotThrow] public static void "
@@ -275,9 +275,9 @@ public sealed class OpenGenericCatchMatchingTests
     [TestCase("Target<T>(int x)", "try { throw new Outer<T>.N(); } catch (Outer<int>.N) { return 1; }", "Target<int>(0)")]
     public async Task ExactThrowInvolvingAnOpenTypeLeavesItsHandlerUncertain(string signature, string body, string call)
     {
-        System.ArgumentNullException.ThrowIfNull(signature);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(call);
 
         var source = Claim(signature, body, call);
 
@@ -293,9 +293,9 @@ public sealed class OpenGenericCatchMatchingTests
     [TestCase("Target<T>(int x)", "try { throw new E<T>(); } catch (System.Exception) { return 1; }", "Target<int>(0)", 1)]
     public async Task ExactThrowWithAKnownAnswerStaysDefinite(string signature, string body, string call, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(signature);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(call);
 
         var source = Claim(signature, body, call);
 
@@ -323,9 +323,9 @@ public sealed class OpenGenericCatchMatchingTests
     [TestCase("Target(int x)", "try { throw new System.Exception(); } catch (System.ArgumentException) { return 1; }", "Target(0)")]
     public async Task ClosedUnrelatedHandlerStaysExcluded(string signature, string body, string call)
     {
-        System.ArgumentNullException.ThrowIfNull(signature);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(call);
 
         var source = Claim(signature, body, call);
 
@@ -364,9 +364,9 @@ public sealed class OpenGenericCatchMatchingTests
     )]
     public async Task DefiniteHandlerOfAnOpenThrowKeepsItsOutcome(string signature, string body, string call, int expected, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(signature);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(call);
 
         var source = Claim(signature, body, call);
 
@@ -376,8 +376,8 @@ public sealed class OpenGenericCatchMatchingTests
 
     private static async Task AssertPostconditionAsync(string source, NUnit.Framework.Constraints.IResolveConstraint expected)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expected);
         using var project = await ShadowTestProject.CreateAsync(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -392,7 +392,7 @@ public sealed class OpenGenericCatchMatchingTests
     // Counts the approximate handler choices taken at `throw new` sites.
     private static async Task<int> UncertainMatchesAtExactThrowsAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var project = await ShadowTestProject.CreateAsync(source);
         var program = project
             .Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal))
@@ -405,7 +405,7 @@ public sealed class OpenGenericCatchMatchingTests
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
@@ -421,7 +421,7 @@ public sealed class OpenGenericCatchMatchingTests
     // Contract.Result<T>() throws outside the rewriter, so the CLR runs the body alone.
     private static object? RunOnClr(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         using var image = new MemoryStream();
         Assert.That(
             TestCompilation

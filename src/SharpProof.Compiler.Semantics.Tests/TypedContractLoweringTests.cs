@@ -66,7 +66,7 @@ internal sealed class TypedContractLoweringTests
     [TestCase("(checked((value + 1)))", true)]
     public void ExpressionBodyWrappersRetainCheckedSemantics(string expression, bool throws)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var subject = Subject.Create(
             $$"""
@@ -104,7 +104,7 @@ internal sealed class TypedContractLoweringTests
     [TestCase("Contract.Old(x) * Contract.Old(y)", -2, -3, true)]
     public void CheckedClauseValueAndSafetyRetainOriginalOperands(string expression, int first, int second, bool safe)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var subject = Subject.Create(
             $$"""
@@ -133,7 +133,7 @@ internal sealed class TypedContractLoweringTests
     [TestCase("checked(x + 1) > x || x == int.MaxValue", false)]
     public void CheckedClauseSafetyFollowsSelectedOperand(string expression, bool safe)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var subject = Subject.Create(
             $$"""
@@ -156,7 +156,7 @@ internal sealed class TypedContractLoweringTests
     [TestCase("Ensures")]
     public void UndefinedClausesRetainSafetySeparatelyFromTheirValue(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var subject = Subject.Create(
             $$"""
@@ -181,7 +181,7 @@ internal sealed class TypedContractLoweringTests
     [TestCase("true || 10 / d > 0", true)]
     public void UnselectedClauseOperandsDoNotCreateFaults(string expression, bool expectedValue)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var subject = Subject.Create(
             $$"""
@@ -509,7 +509,7 @@ internal sealed class TypedContractLoweringTests
     [TestCase("invalid-intrinsic", ContractBindingFailure.ResultOutsideEnsures)]
     public async Task RejectedContractsRetainEarlierClausesAndBodyMutations(string scenario, ContractBindingFailure failure)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var returnAttribute = scenario == "closed-return" ? "[return: InRange(2, 1)]" : "";
         var parameterAttribute = scenario == "closed-parameter" ? "[InRange(2, 1)]" : "";
@@ -669,7 +669,7 @@ internal sealed class TypedContractLoweringTests
 
     private static async Task AssertRejectedBodyRetainedAsync(Subject subject)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var method = (await subject.Compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
@@ -709,7 +709,7 @@ internal sealed class TypedContractLoweringTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(
                 BackendCheckResult.Satisfiable(new BackendModel(_guarded_values.Where(pair => query.ModelVariables.Contains(pair.Key))))
@@ -735,9 +735,9 @@ internal sealed class TypedContractLoweringTests
             bool includeSharpProofReference = true
         )
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             var compilation = TestCompilation.Create("TypedContracts", source, includeSharpProofReference: includeSharpProofReference);
-            TestCompilation.AssertNoErrors(compilation);
+            CompilationAssert.NoErrors(compilation);
             var methods = compilation
                 .SyntaxTrees.Single()
                 .GetRoot()

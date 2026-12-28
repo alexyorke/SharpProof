@@ -12,7 +12,7 @@ public sealed class WorkerValueProjectionCoverageTests
     [TestCase("  ")]
     public void FactoryCreatedStringsRetainTheirRawAndProtocolPresentations(string text)
     {
-        System.ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(text);
 
         var factory = new IrFactory();
         var value = factory.CreateStringValue(text);

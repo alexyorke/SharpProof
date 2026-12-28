@@ -67,9 +67,9 @@ internal sealed class CallableTotalReplayTests
     [TestCase("unbound-input", AbstentionReason.CounterexampleReplayFailed)]
     public async Task UnvalidatedNondeterminismCannotCreateARefutation(string scenario, AbstentionReason reason)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
-        var outcome = await Replay(scenario);
+        var outcome = await ReplayAsync(scenario);
 
         Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
         Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(reason));
@@ -78,7 +78,7 @@ internal sealed class CallableTotalReplayTests
     [Test]
     public async Task MissingApproximationProviderBindingFailsClosed()
     {
-        var outcome = await Replay("provider-missing-binding");
+        var outcome = await ReplayAsync("provider-missing-binding");
 
         Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
         Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.CounterexampleReplayFailed));
@@ -91,9 +91,9 @@ internal sealed class CallableTotalReplayTests
     [TestCase("input-no-provider")]
     public async Task OnlyValuesActuallyReadByBodyOrContractNeedReplayEvidence(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
-        var outcome = await Replay(scenario);
+        var outcome = await ReplayAsync(scenario);
 
         Assert.That(outcome, Is.TypeOf<RefutedOutcome>());
 
@@ -107,7 +107,7 @@ internal sealed class CallableTotalReplayTests
     [TestCase("unresolved", AbstentionReason.CounterexampleReplayFailed)]
     public async Task TotalPostconditionRequiresAnExplicitSuccessfulGuard(string scenario, AbstentionReason reason)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var factory = new IrFactory();
         var context = new CallableReplayContext(
@@ -211,9 +211,9 @@ internal sealed class CallableTotalReplayTests
         }
     }
 
-    private static async Task<ProofOutcome> Replay(string scenario)
+    private static async Task<ProofOutcome> ReplayAsync(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
         var factory = new IrFactory();
         var parameter = factory.CreateVariable("canonical", factory.IntegerType);
         var bodyParameter = factory.CreateVariable("body", factory.IntegerType);
@@ -336,7 +336,7 @@ internal sealed class CallableTotalReplayTests
     [TestCase("returns", false, true, AbstentionReason.CounterexampleReplayFailed)]
     public async Task AChoiceTheReplayDidNotFollowCannotFailTheReplay(string scenario, bool reached, bool chosen, AbstentionReason reason)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var factory = new IrFactory();
         var flag = factory.CreateVariable("flag", factory.BooleanType);
@@ -360,7 +360,7 @@ internal sealed class CallableTotalReplayTests
         }
         builder.ExceptionalExit(exit, factory.CreateOperation());
 
-        var outcome = await ReplayChoice(
+        var outcome = await ReplayChoiceAsync(
             factory,
             builder.Build(),
             result,
@@ -386,7 +386,7 @@ internal sealed class CallableTotalReplayTests
         builder.Havoc(entry, factory.CreateOperation(), IrHavocKind.Variables, IrHavocOrigin.Approximation, comparer);
         builder.Return(entry, factory.CreateOperation(), factory.Integer(1));
 
-        var outcome = await ReplayChoice(
+        var outcome = await ReplayChoiceAsync(
             factory,
             builder.Build(),
             result,
@@ -400,7 +400,7 @@ internal sealed class CallableTotalReplayTests
     }
 
     // The postcondition `result == 1` holds on the observed path, which returns 1.
-    private static async Task<ProofOutcome> ReplayChoice(
+    private static async Task<ProofOutcome> ReplayChoiceAsync(
         IrFactory factory,
         IrProgram program,
         IrVarId result,
@@ -438,7 +438,7 @@ internal sealed class CallableTotalReplayTests
         {
             throw new ArgumentNullException(nameof(variables));
         }
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         return new VerificationQuery(
             factory,
             [],
@@ -453,7 +453,7 @@ internal sealed class CallableTotalReplayTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(BackendCheckResult.Satisfiable(_guarded_model));
         }

@@ -56,7 +56,7 @@ public sealed class CompilerProbeInputConsistencyTests
 
     private static CSharpCompilation CreateCompilation(CSharpParseOptions parseOptions)
     {
-        System.ArgumentNullException.ThrowIfNull(parseOptions);
+        ArgumentNullException.ThrowIfNull(parseOptions);
         return CSharpCompilation.Create(
             "ProbeInputConsistency",
             [CSharpSyntaxTree.ParseText("internal static class Subject { }", parseOptions, "Subject.cs")],
@@ -107,13 +107,13 @@ public sealed class CompilerProbeInputConsistencyTests
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
         {
-            System.ArgumentNullException.ThrowIfNull(tree);
+            ArgumentNullException.ThrowIfNull(tree);
             return DictionaryAnalyzerConfigOptions.Empty;
         }
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
         {
-            System.ArgumentNullException.ThrowIfNull(textFile);
+            ArgumentNullException.ThrowIfNull(textFile);
             return ReferenceEquals(textFile, input) ? _input : DictionaryAnalyzerConfigOptions.Empty;
         }
     }

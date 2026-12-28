@@ -48,8 +48,8 @@ public sealed class AsyncCallPreconditionTests
     [TestCase("public static async void Caller() { _ = Positive(0); }", "Refuted")]
     public async Task CallsInAsyncBodiesAreChecked(string caller, string outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         using var project = await ShadowTestProject.CreateAsync(Types + caller + "\n}\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);

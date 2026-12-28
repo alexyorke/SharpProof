@@ -134,11 +134,11 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private static string Wrap(string attribute, string requires, string ensures, string body, string postExpression)
     {
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(ensures);
-        System.ArgumentNullException.ThrowIfNull(postExpression);
-        System.ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(ensures);
+        ArgumentNullException.ThrowIfNull(postExpression);
+        ArgumentNullException.ThrowIfNull(requires);
         return """
             using System;
             using SharpProof.Attributes;
@@ -246,8 +246,8 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private void Statements(StringBuilder sb, ImmutableArray<string>.Builder scope, int depth, int count)
     {
-        System.ArgumentNullException.ThrowIfNull(sb);
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(sb);
+        ArgumentNullException.ThrowIfNull(scope);
         var local = ImmutableArray.CreateBuilder<string>();
         local.AddRange(scope);
         for (var i = 0; i < count; i++)
@@ -258,8 +258,8 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private void Block(StringBuilder sb, ImmutableArray<string>.Builder scope, int depth)
     {
-        System.ArgumentNullException.ThrowIfNull(sb);
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(sb);
+        ArgumentNullException.ThrowIfNull(scope);
         sb.Append("{ ");
         Statements(sb, scope, depth, Next(3) + 1);
         sb.Append("} ");
@@ -267,8 +267,8 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private void Statement(StringBuilder sb, ImmutableArray<string>.Builder scope, int depth)
     {
-        System.ArgumentNullException.ThrowIfNull(sb);
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(sb);
+        ArgumentNullException.ThrowIfNull(scope);
         var choice = Next(depth > 0 ? 26 : 13);
         if (_simple)
         {
@@ -467,8 +467,8 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private void FinallyBlock(StringBuilder sb, ImmutableArray<string>.Builder scope, int depth)
     {
-        System.ArgumentNullException.ThrowIfNull(sb);
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(sb);
+        ArgumentNullException.ThrowIfNull(scope);
         var wasInsideFinally = _insideFinally;
         _insideFinally = true;
         try
@@ -483,7 +483,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private string Target(ImmutableArray<string>.Builder scope)
     {
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(scope);
         var assignable = ImmutableArray.CreateBuilder<string>();
         assignable.AddRange(scope.Where(name => name.StartsWith('v') || name.StartsWith('t')));
         assignable.Add("x");
@@ -494,7 +494,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private string Int(ImmutableArray<string>.Builder scope, int depth)
     {
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(scope);
         if (depth == 0 || Chance(30))
         {
             return Next(10) switch
@@ -553,7 +553,7 @@ internal sealed class ContractClaimProgramGenerator(Random random)
 
     private string Bool(ImmutableArray<string>.Builder scope, int depth, bool requiresOnly = false)
     {
-        System.ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(scope);
         if (depth == 0 || Chance(25))
         {
             return Next(10) switch

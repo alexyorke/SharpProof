@@ -142,7 +142,7 @@ internal sealed class RuntimePremiseWorkerCoverageTests
         var originalAssumptions = result.Assumptions;
         var originalCore = result.ProofCore;
 
-        var failure = Assert.Throws<ArgumentException>((Action)(() => NativeResourceTaskRuntimeBinding.Project(target, result, binding)));
+        var failure = Assert.Throws<ArgumentException>(() => NativeResourceTaskRuntimeBinding.Project(target, result, binding));
 
         Assert.That(failure!.ParamName, Is.EqualTo("binding"));
         Assert.That(failure.Message, Does.StartWith("Conditional runtime publication requires complete bound premises and a proof."));

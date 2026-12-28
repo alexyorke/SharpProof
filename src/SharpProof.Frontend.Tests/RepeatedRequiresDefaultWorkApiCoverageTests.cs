@@ -40,12 +40,12 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var load = new AssemblyLoadContext("RequiresImportWorkSubject", isCollectible: true);
         try
@@ -73,7 +73,7 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
             var preparedCount = 0;
             bool Prepare(TotalLoweringContext candidate)
             {
-                System.ArgumentNullException.ThrowIfNull(candidate);
+                ArgumentNullException.ThrowIfNull(candidate);
                 preparedCount++;
                 Assert.That(candidate.Factory, Is.SameAs(factory));
                 Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, helperSymbol), Is.True);

@@ -47,7 +47,7 @@ public sealed class CompilerScriptQueryIdentityBoundaryTests
             regular.Options,
             returnType: typeof(object)
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var model = compilation.GetSemanticModel(tree);
         var root = await tree.GetRootAsync();
         var syntax = root.DescendantNodes()

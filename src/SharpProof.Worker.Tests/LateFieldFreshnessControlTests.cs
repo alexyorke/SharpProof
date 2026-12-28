@@ -31,10 +31,10 @@ internal sealed class LateFieldFreshnessControlTests
         WorkerClaimOutcome expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(fieldType);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(fieldType);
 
-        await Verify(
+        await VerifyAsync(
             "public " + fieldType + " Data;",
             "",
             "Contract.Result<bool>() == " + (expectedResult ? "true" : "false"),
@@ -47,9 +47,9 @@ internal sealed class LateFieldFreshnessControlTests
     [TestCase("Contract.Result<bool>() == allocate", WorkerClaimOutcome.Refuted)]
     public async Task FreshnessIsGuardedByAllocationReachability(string ensures, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(ensures);
+        ArgumentNullException.ThrowIfNull(ensures);
 
-        await Verify(
+        await VerifyAsync(
             "public int[] Data;",
             ", bool allocate",
             ensures,
@@ -61,7 +61,7 @@ internal sealed class LateFieldFreshnessControlTests
     [Test]
     public async Task StoredFreshArrayRemainsDistinctFromOldFieldSnapshot()
     {
-        await Verify(
+        await VerifyAsync(
             "public int[] Data;",
             "",
             "box.Data != Contract.Old(box.Data)",
@@ -70,12 +70,12 @@ internal sealed class LateFieldFreshnessControlTests
         );
     }
 
-    private static async Task Verify(string field, string parameters, string ensures, string body, WorkerClaimOutcome expected)
+    private static async Task VerifyAsync(string field, string parameters, string ensures, string body, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(ensures);
-        System.ArgumentNullException.ThrowIfNull(field);
-        System.ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(ensures);
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(parameters);
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public sealed class Node { } "
                 + "public sealed class Box { "

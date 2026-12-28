@@ -17,7 +17,7 @@ public sealed class LocalFunctionFramePlacementTests
     )]
     public async Task DirectCallsAndMethodGroupsHaveDifferentAllocationRequirements(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source =
             "using System.Linq; using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int M(int n) { "

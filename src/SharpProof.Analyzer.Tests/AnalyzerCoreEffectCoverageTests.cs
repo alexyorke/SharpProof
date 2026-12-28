@@ -90,9 +90,9 @@ public sealed class AnalyzerCoreEffectCoverageTests
     [TestCase("throw new System.InvalidOperationException();", "Allocates", "SharpProofEffect.Throws")]
     public async Task EffectContractReportsUndeclaredReachableEffects(string body, string detail, string declaredEffects)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(declaredEffects);
-        System.ArgumentNullException.ThrowIfNull(detail);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(declaredEffects);
+        ArgumentNullException.ThrowIfNull(detail);
 
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
@@ -124,8 +124,8 @@ public sealed class AnalyzerCoreEffectCoverageTests
     [TestCase("SharpProofEffect.UsesReflection", "UsesReflection")]
     public async Task ExternalBoundaryEffectsRemainVisibleToCaller(string effects, string detail)
     {
-        System.ArgumentNullException.ThrowIfNull(detail);
-        System.ArgumentNullException.ThrowIfNull(effects);
+        ArgumentNullException.ThrowIfNull(detail);
+        ArgumentNullException.ThrowIfNull(effects);
 
         var exceptions = effects == "SharpProofEffect.Throws" ? ", ThrownExceptions = new[] { typeof(System.Exception) }" : "";
         var external = AnalyzerTestHost.EmitReference(

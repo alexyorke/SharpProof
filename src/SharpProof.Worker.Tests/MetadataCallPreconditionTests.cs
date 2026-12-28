@@ -42,17 +42,17 @@ public sealed class MetadataCallPreconditionTests
 
     private static CSharpCompilation Compile(string name, string path, string source, params MetadataReference[] references)
     {
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(path);
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(references);
         var compilation = CSharpCompilation.Create(
             name,
             [CSharpSyntaxTree.ParseText(source, path: path)],
             TestMetadataReferences.WithSharpProof.AddRange(references),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
@@ -62,8 +62,8 @@ public sealed class MetadataCallPreconditionTests
         bool referenceAssembly = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(source);
         var path = Path.Combine(directory.FullName, referenceAssembly ? "RemoteLibrary.ref.dll" : "RemoteLibrary.dll");
         var options = referenceAssembly ? new EmitOptions(metadataOnly: true) : new EmitOptions();
         using (var stream = File.Create(path))
@@ -83,8 +83,8 @@ public sealed class MetadataCallPreconditionTests
 
     private static CompilerManifestArtifact Artifact(string source, MetadataReference library)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(library);
         var compilation = Compile("Consumer", "Consumer.cs", source, library);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         return CompilerManifestArtifactProducer.Create(
@@ -98,9 +98,9 @@ public sealed class MetadataCallPreconditionTests
         );
     }
 
-    private static async Task<WorkerVerifyResponse> Verify(CompilerManifestArtifact artifact)
+    private static async Task<WorkerVerifyResponse> VerifyAsync(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         using var project = await ShadowTestProject.CreateAsync(artifact);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
@@ -115,8 +115,8 @@ public sealed class MetadataCallPreconditionTests
         string caller
     )
     {
-        System.ArgumentNullException.ThrowIfNull(response);
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(caller);
         return
         [
             .. response
@@ -129,7 +129,7 @@ public sealed class MetadataCallPreconditionTests
 
     private static string Consumer(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         return "using SharpProof.Attributes;\npublic static class Consumer {\n    " + members + "\n}\n";
     }
 
@@ -142,14 +142,14 @@ public sealed class MetadataCallPreconditionTests
     [TestCase("public static int Caller() { return Remote.Describe(null); }", "Remote.Describe(null)", "NonNull", 0)]
     public async Task ViolatedAttributeIsRefutedAtTheCall(string caller, string call, string attribute, int parameter)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
-        System.ArgumentNullException.ThrowIfNull(call);
-        System.ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(attribute);
 
         using var directory = new TempDirectory("sharpproof-metadata-call-");
         var source = Consumer(caller);
         var artifact = Artifact(source, Library(directory));
-        var response = await Verify(artifact);
+        var response = await VerifyAsync(artifact);
         var refuted = CallClaims(response, "Consumer.Caller")
             .Where(static row => row.Result.Outcome == WorkerClaimOutcome.Refuted)
             .ToImmutableArray();
@@ -182,11 +182,11 @@ public sealed class MetadataCallPreconditionTests
     )]
     public async Task SatisfiedAttributeIsProven(string caller)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(caller);
 
         using var directory = new TempDirectory("sharpproof-metadata-call-");
         var artifact = Artifact(Consumer(caller), Library(directory));
-        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        var claims = CallClaims(await VerifyAsync(artifact), "Consumer.Caller");
 
         using (Assert.EnterMultipleScope())
         {
@@ -201,7 +201,7 @@ public sealed class MetadataCallPreconditionTests
     {
         using var directory = new TempDirectory("sharpproof-metadata-call-");
         var claims = CallClaims(
-            await Verify(Artifact(Consumer("public static int Caller() { return Remote.Pick(3, 0); }"), Library(directory))),
+            await VerifyAsync(Artifact(Consumer("public static int Caller() { return Remote.Pick(3, 0); }"), Library(directory))),
             "Consumer.Caller"
         );
 
@@ -219,7 +219,7 @@ public sealed class MetadataCallPreconditionTests
             Consumer("public static int Caller() { return Remote.Count(0); }"),
             Library(directory, referenceAssembly: true)
         );
-        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        var claims = CallClaims(await VerifyAsync(artifact), "Consumer.Caller");
 
         Assert.That(claims.Select(static row => row.Result.Outcome), Is.EqualTo(new[] { WorkerClaimOutcome.Refuted }));
     }
@@ -263,7 +263,7 @@ public sealed class MetadataCallPreconditionTests
     )]
     public void UncheckedCallIsCounted(string caller)
     {
-        System.ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(caller);
 
         using var directory = new TempDirectory("sharpproof-metadata-call-");
         var artifact = Artifact(Consumer(caller), Library(directory));
@@ -281,7 +281,7 @@ public sealed class MetadataCallPreconditionTests
     public async Task CalleeAttributeIsNotAssumedAfterTheCall()
     {
         using var directory = new TempDirectory("sharpproof-metadata-call-");
-        var response = await Verify(
+        var response = await VerifyAsync(
             Artifact(
                 Consumer(
                     """
@@ -320,7 +320,7 @@ public sealed class MetadataCallPreconditionTests
             }
             """
         );
-        var response = await Verify(Artifact(source, Library(directory, referenceAssembly: true)));
+        var response = await VerifyAsync(Artifact(source, Library(directory, referenceAssembly: true)));
         var postcondition = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Postcondition);
 
         Assert.That(CallClaims(response, "Consumer.Caller").Single().Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
@@ -334,7 +334,7 @@ public sealed class MetadataCallPreconditionTests
     public async Task InlinedHelperAnswersForItsOwnCall()
     {
         using var directory = new TempDirectory("sharpproof-metadata-call-");
-        var response = await Verify(
+        var response = await VerifyAsync(
             Artifact(
                 Consumer(
                     """
@@ -419,7 +419,7 @@ public sealed class MetadataCallPreconditionTests
             )
         );
 
-        var response = await Verify(artifact);
+        var response = await VerifyAsync(artifact);
 
         using (Assert.EnterMultipleScope())
         {
@@ -455,7 +455,7 @@ public sealed class MetadataCallPreconditionTests
             }
             """;
         var artifact = Artifact(source, Library(directory));
-        var response = await Verify(artifact);
+        var response = await VerifyAsync(artifact);
         var (bad, badResult) = CallClaims(response, "Consumer.Bad").Single();
 
         using (Assert.EnterMultipleScope())
@@ -491,7 +491,7 @@ public sealed class MetadataCallPreconditionTests
             """,
             Library(directory)
         );
-        var (claim, result) = CallClaims(await Verify(artifact), "Consumer.Caller").Single();
+        var (claim, result) = CallClaims(await VerifyAsync(artifact), "Consumer.Caller").Single();
 
         using (Assert.EnterMultipleScope())
         {
@@ -541,9 +541,9 @@ public sealed class MetadataCallPreconditionTests
     )]
     public void ACalleeWithAClauseThatCannotBeBoundIsCounted(string member, string companion, string call)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(companion);
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(companion);
+        ArgumentNullException.ThrowIfNull(call);
 
         using var directory = new TempDirectory("sharpproof-metadata-call-");
         var library = Library(directory, "using SharpProof.Attributes;\npublic static class Remote { " + member + " }");
@@ -571,7 +571,7 @@ public sealed class MetadataCallPreconditionTests
     [TestCase("parameter")]
     public void ArtifactRejectsAForgedMetadataTarget(string field)
     {
-        System.ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(field);
 
         using var directory = new TempDirectory("sharpproof-metadata-call-");
         var artifact = Artifact(Consumer("public static int Caller() { return Remote.Pick(10, 1); }"), Library(directory));
@@ -622,7 +622,7 @@ public sealed class MetadataCallPreconditionTests
     [TestCase("caller-declared-metadata")]
     public void ManifestRejectsAMalformedMetadataTarget(string mutation)
     {
-        System.ArgumentNullException.ThrowIfNull(mutation);
+        ArgumentNullException.ThrowIfNull(mutation);
 
         using var directory = new TempDirectory("sharpproof-metadata-call-");
         var artifact = Artifact(Consumer("public static int Caller() { return Remote.Count(0); }"), Library(directory));

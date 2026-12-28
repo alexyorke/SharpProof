@@ -99,7 +99,7 @@ public sealed class ApiSpecTests
             Assert.That(output.IsOut, Is.True);
             Assert.That(annotation.GetType().Assembly, Is.EqualTo(typeof(ApiSpecTable).Assembly));
             Assert.That(returnValue, Is.Not.Null);
-            Assert.That(returnValue!.GetValue(annotation), Is.EqualTo(true));
+            Assert.That(returnValue!.GetValue(annotation), Is.True);
         }
     }
 
@@ -677,7 +677,7 @@ public sealed class ApiSpecTests
     [TestCase("net472")]
     public void DefaultRowsResolveAgainstEverySupportedReferenceSurface(string targetFramework)
     {
-        System.ArgumentNullException.ThrowIfNull(targetFramework);
+        ArgumentNullException.ThrowIfNull(targetFramework);
 
         var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(CreateTargetFrameworkCompilation(targetFramework));
         // DateOnly and TimeOnly first ship in .NET 6; on older surfaces their
@@ -1088,8 +1088,8 @@ public sealed class ApiSpecTests
 
     private static SpecInstantiationResult InstantiateStringLength(ApiSpecTemplate template, IrFactory factory)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(template);
         var receiver = factory.CreateVariable("receiver", factory.StringType);
         var result = factory.CreateVariable("result", factory.IntegerType);
         return ApiSpecInstantiator.InstantiatePostconditions(
@@ -1110,10 +1110,10 @@ public sealed class ApiSpecTests
         ImmutableArray<ApiSpecAssemblyIdentity>? approvedAssemblies = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(containingType);
-        System.ArgumentNullException.ThrowIfNull(documentationId);
-        System.ArgumentNullException.ThrowIfNull(memberName);
-        System.ArgumentNullException.ThrowIfNull(witness);
+        ArgumentNullException.ThrowIfNull(containingType);
+        ArgumentNullException.ThrowIfNull(documentationId);
+        ArgumentNullException.ThrowIfNull(memberName);
+        ArgumentNullException.ThrowIfNull(witness);
         var evidence = new SpecEvidence(SpecEvidenceKind.Observed, "test-witness");
         return new ApiSpecDeclaration(
             new ApiSpecTarget(
@@ -1142,8 +1142,8 @@ public sealed class ApiSpecTests
 
     private static ApiSpecDeclaration DeclarationWithTarget(ApiSpecTemplate template, ApiSpecTarget target)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
-        System.ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(template);
         return new ApiSpecDeclaration(
             target,
             template.Facets,
@@ -1158,8 +1158,8 @@ public sealed class ApiSpecTests
 
     private static bool ResolverMatchesTarget(ISymbol symbol, ApiSpecTarget target)
     {
-        System.ArgumentNullException.ThrowIfNull(symbol);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(symbol);
+        ArgumentNullException.ThrowIfNull(target);
         var method = typeof(ApiSpecResolver).GetMethod("MatchesTarget", BindingFlags.NonPublic | BindingFlags.Static);
         Assert.That(method, Is.Not.Null);
         return (bool)method!.Invoke(null, [symbol, target])!;
@@ -1173,8 +1173,8 @@ public sealed class ApiSpecTests
 
     private static ResolvedApiSpecTable ResolveContractRequires(MetadataReference attributesReference, string publicKeyToken)
     {
-        System.ArgumentNullException.ThrowIfNull(attributesReference);
-        System.ArgumentNullException.ThrowIfNull(publicKeyToken);
+        ArgumentNullException.ThrowIfNull(attributesReference);
+        ArgumentNullException.ThrowIfNull(publicKeyToken);
         var compilation = CSharpCompilation.Create(
             "ContractSpecConsumer",
             references: TestMetadataReferences.WithoutSharpProof.Append(attributesReference),
@@ -1185,7 +1185,7 @@ public sealed class ApiSpecTests
 
     private static ApiSpecDeclaration ContractRequiresDeclaration(string publicKeyToken)
     {
-        System.ArgumentNullException.ThrowIfNull(publicKeyToken);
+        ArgumentNullException.ThrowIfNull(publicKeyToken);
         var evidence = new SpecEvidence(SpecEvidenceKind.Documented, "test-contract-semantics");
         return new ApiSpecDeclaration(
             new ApiSpecTarget(
@@ -1208,7 +1208,7 @@ public sealed class ApiSpecTests
 
     private static string CreateContractSource(Version assemblyVersion, bool includeConditionalAttributes)
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyVersion);
+        ArgumentNullException.ThrowIfNull(assemblyVersion);
         var conditional = includeConditionalAttributes ? "[Conditional(ConditionalSymbol)]" : string.Empty;
         return $$"""
             using System.Diagnostics;
@@ -1331,8 +1331,8 @@ public sealed class ApiSpecTests
         string? filePath = null
     )
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(source);
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
         if (!publicKey.IsDefaultOrEmpty)
         {

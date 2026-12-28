@@ -88,7 +88,7 @@ public sealed class AnonymousFunctionReflectionReferenceTests
         try
         {
             var run = runtime.LoadFromStream(image).GetType("Driver")!.GetMethod("Run")!;
-            Assert.That(run.Invoke(null, null), Is.EqualTo(false));
+            Assert.That(run.Invoke(null, null), Is.False);
         }
         finally
         {

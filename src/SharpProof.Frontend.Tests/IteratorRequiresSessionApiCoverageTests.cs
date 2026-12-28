@@ -37,12 +37,12 @@ public sealed class IteratorRequiresSessionApiCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var output = new MemoryStream();
         var emitted = compilation.Emit(output);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var loadContext = new AssemblyLoadContext("IteratorRequiresSessionApi", isCollectible: true);
         try
@@ -75,7 +75,7 @@ public sealed class IteratorRequiresSessionApiCoverageTests
         var prepared = 0;
         bool PrepareCallee(TotalLoweringContext candidate)
         {
-            System.ArgumentNullException.ThrowIfNull(candidate);
+            ArgumentNullException.ThrowIfNull(candidate);
             Assert.That(candidate.Factory, Is.SameAs(factory));
             Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, invocation.TargetMethod), Is.True);
             var binding = new TotalContractBinder(compilation, factory).BindTotalRequires(candidate);

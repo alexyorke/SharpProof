@@ -75,7 +75,7 @@ public sealed class LongConcatenationTests
     [TestCase("return $\"{a}{\"\"}{\"\"}{\"\"}\".Length;")]
     public async Task ShortSplicedChainsStillProveZeroAllocations(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source = ZeroAllocations(body);
 
@@ -88,7 +88,7 @@ public sealed class LongConcatenationTests
 
     private static string ZeroAllocations(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         return "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int Target(int x) { "
             + Letter
             + body
@@ -97,7 +97,7 @@ public sealed class LongConcatenationTests
 
     private static async Task<PassiveCallableCheckResult> VerifyAllocationsAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(
             CompilerTotalCallableArtifactTests.CreateArtifact(source),
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -119,7 +119,7 @@ public sealed class LongConcatenationTests
     [TestCase("object r = $\"{a}{\"\"}{\"\"}{\"\"}{\"\"}\" + \"\"; return a == null || a.Length == 0 || r == (object)a ? 1 : 0;")]
     public async Task HandlerStringIsNotItsOperand(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         Assert.That((await VerifyAsync("string a", body)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -133,8 +133,8 @@ public sealed class LongConcatenationTests
     [TestCase("string a, string b", "if (a == null) { throw new System.ArgumentException($\"x {a} y {b} z\"); } return 1;")]
     public async Task LongChainsLower(string parameters, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await VerifyAsync(parameters, body);
 
@@ -174,7 +174,7 @@ public sealed class LongConcatenationTests
 
     private static long AllocatedBytes(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("LongConcatenationRuntime", source);
         using var image = new MemoryStream();
         var emission = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release)).Emit(image);

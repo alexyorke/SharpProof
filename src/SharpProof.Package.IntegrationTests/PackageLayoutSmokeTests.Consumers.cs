@@ -209,9 +209,9 @@ public sealed partial class PackageLayoutSmokeTests
     [TestCase("SharpProofPortableAnalyzerPath", "legacy.dll", "SharpProofPortableAnalyzerPath is not supported")]
     public async Task SourceConsumerRejectsRetiredConfiguration(string property, string value, string expectedMessage)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedMessage);
-        System.ArgumentNullException.ThrowIfNull(property);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(expectedMessage);
+        ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(value);
 
         using var workspace = PackageWorkspace.Create();
         await workspace.WriteSourceConsumerEvaluationProjectAsync([(property, value)]);
@@ -229,7 +229,7 @@ public sealed partial class PackageLayoutSmokeTests
     [TestCase("net472")]
     public async Task PortablePackageBuildsFrameworkConsumerFromIsolatedFeed(string targetFramework)
     {
-        System.ArgumentNullException.ThrowIfNull(targetFramework);
+        ArgumentNullException.ThrowIfNull(targetFramework);
 
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();
@@ -572,7 +572,7 @@ public sealed partial class PackageLayoutSmokeTests
     [TestCase("9.0.299")]
     public async Task VerifierPackageRejectsOlderCompilerHosts(string sdkVersion)
     {
-        System.ArgumentNullException.ThrowIfNull(sdkVersion);
+        ArgumentNullException.ThrowIfNull(sdkVersion);
 
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = PackageWorkspace.Create();

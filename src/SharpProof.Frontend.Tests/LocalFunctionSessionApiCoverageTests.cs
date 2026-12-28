@@ -102,7 +102,7 @@ public sealed class LocalFunctionSessionApiCoverageTests
         var preparations = 0;
         bool PrepareCallee(TotalLoweringContext candidate)
         {
-            System.ArgumentNullException.ThrowIfNull(candidate);
+            ArgumentNullException.ThrowIfNull(candidate);
             preparations++;
             Assert.That(localGraph, Is.Not.Null);
             Assert.That(candidate.CaptureOwner, captures ? Is.SameAs(subject.Context) : Is.Null);

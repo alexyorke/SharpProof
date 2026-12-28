@@ -24,7 +24,7 @@ internal sealed class NativeFieldReadTests
     [TestCase("return cell.Count;", false)]
     public async Task NullReceiverIsTheOnlyFault(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare("[DoesNotThrow] public static int Target(Cell cell) { " + body + " }");
         var result = await NativeExceptionEffectVerifier.VerifyAsync(
@@ -93,7 +93,7 @@ internal sealed class NativeFieldReadTests
     [TestCase("return cell.Virtual;", WorkerClaimReason.CounterexampleNotReplayable)]
     public async Task DispatchedReadsStayUnknown(string body, WorkerClaimReason reason)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(
             "[DoesNotThrow] public static int Target(Cell cell) { " + "Contract.Requires(cell != null); " + body + " }"
@@ -114,8 +114,8 @@ internal sealed class NativeFieldReadTests
     [TestCase("cell.Value *= 3; return 0;", typeof(RefutedOutcome))]
     public async Task FieldMutationsFaultOnlyOnNull(string body, Type outcome)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(outcome);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
 
         var result = await NativeExceptionEffectVerifier.VerifyAsync(
             Prepare("[DoesNotThrow] public static int Target(Cell cell) { " + body + " }"),
@@ -141,7 +141,7 @@ internal sealed class NativeFieldReadTests
 
     private static CompilerCallablePreparation Prepare(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         return Prepare(
             CompilerTotalCallableArtifactTests.CreateArtifact(
                 "using SharpProof.Attributes; " + Cell + " public static class C { " + method + " }"
@@ -151,7 +151,7 @@ internal sealed class NativeFieldReadTests
 
     private static CompilerCallablePreparation Prepare(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
                 artifact,

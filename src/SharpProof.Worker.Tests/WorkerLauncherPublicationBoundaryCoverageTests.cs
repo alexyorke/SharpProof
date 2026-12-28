@@ -9,7 +9,7 @@ internal sealed partial class WorkerTests
     [TestCase("none")]
     public async Task PublicationPreservesPrivateInputsAndPublishesDistinctMembers(string alias)
     {
-        System.ArgumentNullException.ThrowIfNull(alias);
+        ArgumentNullException.ThrowIfNull(alias);
 
         using var project = await TestProject.CreateAsync(TautologySource);
         var sourceRequest = await project.CreateRequestAsync(cacheEnabled: false);

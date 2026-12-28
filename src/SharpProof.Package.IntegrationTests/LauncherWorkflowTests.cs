@@ -41,7 +41,7 @@ internal sealed class LauncherWorkflowTests
     [TestCase(WorkerRunFailureReason.BackendUnavailable, "backend.unavailable")]
     public void HostFallbackFailurePreservesTypedReasonAndErrorContext(WorkerRunFailureReason reason, string code)
     {
-        System.ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(code);
 
         var error = new WorkerProtocolError { Code = code, Message = "Original initialization failure." };
         var response = WorkerHost.Failure(reason, [error], new WorkerBudgets());
@@ -80,7 +80,7 @@ internal sealed class LauncherWorkflowTests
     [TestCase("policy")]
     public async Task InvalidInvocationProducesUsageWithoutWritingEvidence(string invalid)
     {
-        System.ArgumentNullException.ThrowIfNull(invalid);
+        ArgumentNullException.ThrowIfNull(invalid);
 
         using var directory = new TempDirectory("sharpproof-direct-invalid-");
         ImmutableArray<string> arguments = invalid == "missing" ? [] : await ArgumentsAsync(directory.FullName);
@@ -332,7 +332,7 @@ internal sealed class LauncherWorkflowTests
     [TestCase("malformed", WorkerRunFailureReason.MalformedResult)]
     public async Task LauncherFailuresReplaceStaleEvidenceWithBoundFailure(string failure, WorkerRunFailureReason expected)
     {
-        System.ArgumentNullException.ThrowIfNull(failure);
+        ArgumentNullException.ThrowIfNull(failure);
 
         using var directory = new TempDirectory("sharpproof-direct-failure-");
         var arguments = await ArgumentsAsync(directory.FullName);
@@ -419,7 +419,7 @@ internal sealed class LauncherWorkflowTests
 
     private static async Task<ImmutableArray<string>> ArgumentsAsync(string directory)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(directory);
         var manifest = new WorkerClaimManifest();
         WorkerProtocolJson.SealManifest(manifest);
         var artifact = new CompilerManifestArtifact

@@ -80,7 +80,7 @@ public sealed class SequenceCardinalityDomainTests
         var joined = _domain.Join(SequenceCardinalityValue.Empty, SequenceCardinalityValue.KnownLength(2));
 
         Assert.That(joined.Kind, Is.EqualTo(SequenceCardinalityKind.Top));
-        Assert.That(joined.Length.LowerBound, Is.EqualTo(0));
+        Assert.That(joined.Length.LowerBound, Is.Zero);
         Assert.That(joined.Length.UpperBound, Is.EqualTo(2));
     }
 

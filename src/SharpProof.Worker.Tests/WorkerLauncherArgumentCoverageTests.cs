@@ -70,7 +70,7 @@ public sealed class WorkerLauncherArgumentCoverageTests
     [TestCase("sarif-without-publication")]
     public async Task InvalidInvocationReportsUsageBeforeCreatingPrivateFiles(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         using var directory = new TempDirectory("SharpProof.Worker.Test-cli-");
         var request = Path.Combine(directory.FullName, "request.json");

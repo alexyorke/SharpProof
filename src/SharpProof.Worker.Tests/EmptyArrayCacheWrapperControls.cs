@@ -11,7 +11,7 @@ public sealed class EmptyArrayCacheWrapperControls
     [TestCase("return Count();")]
     public async Task SourceWrapperCannotLosePossibleCacheAllocation(string helperBody)
     {
-        System.ArgumentNullException.ThrowIfNull(helperBody);
+        ArgumentNullException.ThrowIfNull(helperBody);
 
         var source =
             "using SharpProof.Attributes; public sealed class Cell {} public static class Subject { "

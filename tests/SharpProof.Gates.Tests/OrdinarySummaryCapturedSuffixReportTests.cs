@@ -43,7 +43,7 @@ public sealed class OrdinarySummaryCapturedSuffixReportTests
         var suffix = CSharpSyntaxTree.ParseText(suffixSource, (CSharpParseOptions)targetTree.Options, suffixPath);
         compilation = compilation.RemoveAllSyntaxTrees().AddSyntaxTrees(originals[0], prefix, targetTree, suffix);
 
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.Effects).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
@@ -113,7 +113,7 @@ public sealed class OrdinarySummaryCapturedSuffixReportTests
 
     private static async Task<CSharpCompilation> PrepareAsync(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         var root = await CSharpSyntaxTree.ParseText(source).GetRootAsync();
         var declaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = declaration.GetLocation().GetLineSpan();
@@ -140,7 +140,7 @@ public sealed class OrdinarySummaryCapturedSuffixReportTests
             TestContext.CurrentContext.CancellationToken,
             summary: true
         );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 }

@@ -28,9 +28,9 @@ public sealed class VisualBasicDefaultLocalNearbyTests
     [TestCase("function-result-assignment", "Integer", "Target = 17", 17)]
     public async Task OrdinaryDefaultStorageAndAssignmentsMatchTheCompiledProgram(string name, string returnType, string body, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(returnType);
 
         var source = "Public Class Subject\nPublic Shared Function Target() As " + returnType + "\n" + body + "\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: name + ".vb");
@@ -100,7 +100,7 @@ public sealed class VisualBasicDefaultLocalNearbyTests
             )
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
 
@@ -138,7 +138,7 @@ public sealed class VisualBasicDefaultLocalNearbyTests
     [TestCase("int Target() { int value; if (true) value = 9; else value = 7; return value; }", 9)]
     public void CSharpDefiniteAssignmentControlsKeepTheirExistingSemantics(string source, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
 
         using var subject = TypedProgramSubject.Create(source);
 

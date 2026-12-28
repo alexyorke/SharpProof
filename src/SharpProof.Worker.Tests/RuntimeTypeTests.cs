@@ -59,7 +59,7 @@ public sealed class RuntimeTypeTests
     )]
     public async Task RuntimeTypeClaimsAreProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -77,7 +77,7 @@ public sealed class RuntimeTypeTests
     )]
     public async Task WrongRuntimeTypeClaimsAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -92,7 +92,7 @@ public sealed class RuntimeTypeTests
     [TestCase("[DoesNotThrow] public static int M(object o) { return (int)o; }")]
     public async Task UnknownObjectsStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
@@ -103,7 +103,7 @@ public sealed class RuntimeTypeTests
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a[0][0] : 0; }")]
     public async Task UnsupportedOrUnguardedJaggedArrayCastsStayUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
@@ -120,7 +120,7 @@ public sealed class RuntimeTypeTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

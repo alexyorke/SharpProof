@@ -10,7 +10,7 @@ public sealed class WorkerCachedOpenClassSoundnessTests
     [TestCase("System.Array.Empty<int>()")]
     public async Task CachedValueCannotAliasAnUnrelatedClass(string value)
     {
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(value);
 
         using var project = await ShadowTestProject.CreateAsync(
             "using SharpProof.Attributes; public class Cell { } "

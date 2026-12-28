@@ -87,14 +87,12 @@ public sealed class PortableIrGraphCodecTests
         graph = graph with { Types = graph.Types.SetItem(rowIndex, row) };
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         graph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -184,8 +182,7 @@ public sealed class PortableIrGraphCodecTests
         graph = graph with { Types = graph.Types.SetItem(rowIndex, row) };
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     PortableIrGraphCodec.Decode(
                         graph,
@@ -193,7 +190,6 @@ public sealed class PortableIrGraphCodecTests
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     );
                 }
-            )
         );
     }
 
@@ -279,8 +275,7 @@ public sealed class PortableIrGraphCodecTests
         graph = graph with { Types = graph.Types.SetItem(rowIndex, row) };
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     PortableIrGraphCodec.Decode(
                         graph,
@@ -288,7 +283,6 @@ public sealed class PortableIrGraphCodecTests
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     );
                 }
-            )
         );
     }
 
@@ -297,7 +291,7 @@ public sealed class PortableIrGraphCodecTests
     {
         var error = AssertDecoderRejects(graph =>
         {
-            System.ArgumentNullException.ThrowIfNull(graph);
+            ArgumentNullException.ThrowIfNull(graph);
             var malformedType = graph.Types[0] with { ImplementedInterfaces = default(ImmutableArray<int>) };
             Assert.That(malformedType.ImplementedInterfaces.HasValue, Is.True);
             return graph with { Types = graph.Types.SetItem(0, malformedType) };
@@ -310,7 +304,7 @@ public sealed class PortableIrGraphCodecTests
     public void PortableArrayConverterRejectsNonArrayTokens()
     {
         Assert.Throws<JsonException>(
-            (Action)(() => JsonSerializer.Deserialize<PortableIrMember>("{\"parameterTypes\":1}", WorkerProtocolJson.Options))
+            () => JsonSerializer.Deserialize<PortableIrMember>("{\"parameterTypes\":1}", WorkerProtocolJson.Options)
         );
     }
 
@@ -322,14 +316,12 @@ public sealed class PortableIrGraphCodecTests
             new SharpProof.Worker.Protocol.ProtocolArrayJsonConverter().CreateConverter(typeof(ImmutableArray<int>), options);
 
         Assert.Throws<JsonException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     var reader = new Utf8JsonReader("[1"u8, isFinalBlock: false, state: default);
                     Assert.That(reader.Read(), Is.True);
                     _ = converter.Read(ref reader, typeof(ImmutableArray<int>), options);
                 }
-            )
         );
     }
 
@@ -388,8 +380,7 @@ public sealed class PortableIrGraphCodecTests
         var fixture = CreateFixture();
 
         Assert.Throws<ArgumentException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Encode(
                         new IrFactory(),
                         fixture.Program,
@@ -397,11 +388,9 @@ public sealed class PortableIrGraphCodecTests
                         variables: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
         Assert.DoesNotThrow(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Encode(
                         fixture.Factory,
                         fixture.Program,
@@ -409,7 +398,6 @@ public sealed class PortableIrGraphCodecTests
                         variables: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -452,7 +440,7 @@ public sealed class PortableIrGraphCodecTests
         var corruptedJson = JsonSerializer.Serialize(corrupted, WorkerProtocolJson.SharedOptions);
 
         var error = Assert.Throws<JsonException>(
-            (Action)(() => CompilerManifestArtifactJson.DeserializePrepared(corruptedJson, out _, cancellationToken: token))
+            () => CompilerManifestArtifactJson.DeserializePrepared(corruptedJson, out _, cancellationToken: token)
         );
         Assert.That(error!.InnerException, Is.TypeOf<InvalidDataException>());
     }
@@ -745,7 +733,7 @@ public sealed class PortableIrGraphCodecTests
             Assert.That(graph.Types[sequenceIndex].Kind, Is.EqualTo(IrTypeKind.Sequence));
             Assert.That(graph.Types[sequenceIndex].Element, Is.EqualTo(integerIndex));
             Assert.That(variable.Type, Is.EqualTo(sequenceIndex));
-            Assert.That(memberRow.Identity, Is.EqualTo(0));
+            Assert.That(memberRow.Identity, Is.Zero);
             Assert.That(memberRow.DeclaringType, Is.GreaterThanOrEqualTo(0));
             Assert.That(memberRow.Name, Is.EqualTo("Transform"));
             Assert.That(memberRow.ReturnType, Is.EqualTo(integerIndex));
@@ -941,14 +929,12 @@ public sealed class PortableIrGraphCodecTests
         graph = graph.ReplaceRow(callMember, callMember with { DocumentationCommentId = "M:System.Linq.Enumerable.Empty``1" });
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         graph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -990,14 +976,12 @@ public sealed class PortableIrGraphCodecTests
         );
 
         Assert.DoesNotThrow(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         graph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -1008,27 +992,25 @@ public sealed class PortableIrGraphCodecTests
 
         Assert.That(graph.Members.Single().DocumentationCommentId, Is.Null);
         Assert.DoesNotThrow(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         graph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
     private static void AssertGraphJsonEqual(PortableIrGraph expected, PortableIrGraph actual)
     {
-        System.ArgumentNullException.ThrowIfNull(actual);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(actual);
+        ArgumentNullException.ThrowIfNull(expected);
         Assert.That(JsonSerializer.Serialize(actual), Is.EqualTo(JsonSerializer.Serialize(expected)));
     }
 
     private static PortableIrGraph CreateCallIdentityGraph(string name = "call:SubjectAssembly::M:Subject.Transform(System.Int32)")
     {
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(name);
         var factory = new IrFactory();
         var member = factory.GetOrCreateMember(
             factory.CreateIdentity(),
@@ -1061,7 +1043,7 @@ public sealed class PortableIrGraphCodecTests
     {
         AssertDecoderRejects(graph =>
         {
-            System.ArgumentNullException.ThrowIfNull(graph);
+            ArgumentNullException.ThrowIfNull(graph);
             var call = graph
                 .Blocks.SelectMany(static block => block.Instructions)
                 .First(static instruction => instruction.Kind == IrInstructionKind.Call);
@@ -1081,7 +1063,7 @@ public sealed class PortableIrGraphCodecTests
     {
         AssertDecoderRejects(graph =>
         {
-            System.ArgumentNullException.ThrowIfNull(graph);
+            ArgumentNullException.ThrowIfNull(graph);
             switch (mutation)
             {
                 case UnreachableMetadataMutation.Type:
@@ -1158,7 +1140,7 @@ public sealed class PortableIrGraphCodecTests
         var exception = AssertDecoderRejects(
             graph =>
             {
-                System.ArgumentNullException.ThrowIfNull(graph);
+                ArgumentNullException.ThrowIfNull(graph);
                 switch (mutation)
                 {
                     case CanonicalSlotMutation.TermUnusedIndex:
@@ -1257,7 +1239,7 @@ public sealed class PortableIrGraphCodecTests
     {
         var exception = AssertDecoderRejects(graph =>
         {
-            System.ArgumentNullException.ThrowIfNull(graph);
+            ArgumentNullException.ThrowIfNull(graph);
             switch (mutation)
             {
                 case WireEnumMutation.OpaquePurity:
@@ -1314,7 +1296,7 @@ public sealed class PortableIrGraphCodecTests
     {
         var failure = AssertDecoderRejects(graph =>
         {
-            System.ArgumentNullException.ThrowIfNull(graph);
+            ArgumentNullException.ThrowIfNull(graph);
             var opaque = graph.Terms.Single(static row => row.Kind == IrTermKind.Opaque && row.C != 0);
             Assert.That(opaque.D, Is.GreaterThanOrEqualTo(0));
             graph = graph.ReplaceRow(opaque, opaque with { C = 0 });
@@ -1329,7 +1311,7 @@ public sealed class PortableIrGraphCodecTests
     {
         var failure = AssertDecoderRejects(graph =>
         {
-            System.ArgumentNullException.ThrowIfNull(graph);
+            ArgumentNullException.ThrowIfNull(graph);
             graph = graph.ReplaceRow(
                 graph.Terms.First(static row => row.Kind == IrTermKind.Boolean),
                 graph.Terms.First(static row => row.Kind == IrTermKind.Boolean) with
@@ -1393,7 +1375,7 @@ public sealed class PortableIrGraphCodecTests
     {
         var exception = AssertDecoderRejects(graph =>
         {
-            System.ArgumentNullException.ThrowIfNull(graph);
+            ArgumentNullException.ThrowIfNull(graph);
             switch (mutation)
             {
                 case MalformedMutation.TermIndex:
@@ -1509,14 +1491,12 @@ public sealed class PortableIrGraphCodecTests
         var graph = DeepGraph(kind, cyclic, 4096);
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         graph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
@@ -1533,8 +1513,7 @@ public sealed class PortableIrGraphCodecTests
         };
 
         Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Encode(
                         factory,
                         null,
@@ -1542,13 +1521,12 @@ public sealed class PortableIrGraphCodecTests
                         variables: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         );
     }
 
     private static IrTerm DeepTerm(IrFactory factory)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         IrTerm term = factory.Variable(factory.CreateVariable("value", factory.BooleanType));
         for (var index = 0; index < PortableIrGraphCodec.MaximumGraphDepth; index++)
         {
@@ -1559,7 +1537,7 @@ public sealed class PortableIrGraphCodecTests
 
     private static IrVariableTerm DeepTypeTerm(IrFactory factory)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         var type = factory.IntegerType;
         for (var index = 0; index < PortableIrGraphCodec.MaximumGraphDepth; index++)
         {
@@ -1570,7 +1548,7 @@ public sealed class PortableIrGraphCodecTests
 
     private static InvalidDataException AssertDecoderRejects(Func<PortableIrGraph, PortableIrGraph> mutate, bool serialize = false)
     {
-        System.ArgumentNullException.ThrowIfNull(mutate);
+        ArgumentNullException.ThrowIfNull(mutate);
         var fixture = CreateFixture();
         var graph = PortableIrGraphCodec
             .Encode(fixture.Program, fixture.Roots, cancellationToken: TestContext.CurrentContext.CancellationToken)
@@ -1583,14 +1561,12 @@ public sealed class PortableIrGraphCodecTests
 
         graph = mutate(graph);
         return Assert.Throws<InvalidDataException>(
-            (Action)(
-                () =>
+            () =>
                     PortableIrGraphCodec.Decode(
                         graph,
                         externalVariableIndices: null,
                         cancellationToken: TestContext.CurrentContext.CancellationToken
                     )
-            )
         )!;
     }
 

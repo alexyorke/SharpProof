@@ -102,7 +102,7 @@ public sealed class GenericCatchSemanticAgreementTests
         var preparations = 0;
         bool Prepare(TotalLoweringContext candidate)
         {
-            System.ArgumentNullException.ThrowIfNull(candidate);
+            ArgumentNullException.ThrowIfNull(candidate);
             preparations++;
             Assert.That(candidate.Factory, Is.SameAs(subject.Factory));
             Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, helperSymbol), Is.True);

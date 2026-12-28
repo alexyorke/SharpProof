@@ -148,7 +148,7 @@ public sealed class FrontendSemanticEdgeCaseTests
 
     private static void AssertValidPeerIsolation(string injectedExpression)
     {
-        System.ArgumentNullException.ThrowIfNull(injectedExpression);
+        ArgumentNullException.ThrowIfNull(injectedExpression);
         var results = FrontendDifferentialOracle.CompareSemanticEdges(
             [Exact("long", "", "0L", []), Exact("long", "", injectedExpression, [])],
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -171,9 +171,9 @@ public sealed class FrontendSemanticEdgeCaseTests
         {
             throw new ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(returnType);
         return new(returnType, parameters, expression, arguments, FrontendSubsetDecision.Exact, FrontendAbstention.None);
     }
 
@@ -189,9 +189,9 @@ public sealed class FrontendSemanticEdgeCaseTests
         {
             throw new ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(returnType);
         return new(returnType, parameters, expression, arguments, FrontendSubsetDecision.ClosedAbstention, abstention);
     }
 

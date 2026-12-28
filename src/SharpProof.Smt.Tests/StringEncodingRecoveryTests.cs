@@ -30,7 +30,7 @@ public sealed class StringEncodingRecoveryTests
         var sameText = factory.Binary(IrBinaryOperator.StringEquals, input, left);
 
         Assert.Throws<SmtResourceLimitException>(
-            (Action)(() => encoder.EncodeBoolean(sameText, new SmtQueryResourceMeter(8, TestContext.CurrentContext.CancellationToken)))
+            () => encoder.EncodeBoolean(sameText, new SmtQueryResourceMeter(8, TestContext.CurrentContext.CancellationToken))
         );
 
         var encoded = encoder.EncodeBoolean(sameText, new SmtQueryResourceMeter(10_000, TestContext.CurrentContext.CancellationToken));

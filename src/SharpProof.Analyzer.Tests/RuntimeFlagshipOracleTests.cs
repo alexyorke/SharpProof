@@ -88,7 +88,7 @@ public sealed class RuntimeFlagshipOracleTests
         var image = AnalyzerTestHost.EmitImage(compilation);
         RuntimeAssemblyTestHost.WithRuntimeAssembly("SharpProof.Analyzer.Test.RuntimeFlagship", image, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             var fixture = assembly.GetType("RuntimeFlagshipFixture", throwOnError: true)!;
             var random = new Random(23063);
             var pure = Delegate<Func<int, int>>(fixture, "Pure");
@@ -167,7 +167,7 @@ public sealed class RuntimeFlagshipOracleTests
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(expected));
         }
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         var actual = diagnostics
             .Select(static diagnostic => (diagnostic.Id, Method: ExtractQuotedName(diagnostic.GetMessage(CultureInfo.InvariantCulture))))
             .OrderBy(static item => item.Id, StringComparer.Ordinal)
@@ -182,7 +182,7 @@ public sealed class RuntimeFlagshipOracleTests
 
     private static string ExtractQuotedName(string message)
     {
-        System.ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(message);
         var first = message.IndexOf('\'', StringComparison.Ordinal);
         var second = first < 0 ? -1 : message.IndexOf('\'', first + 1);
         return first >= 0 && second > first
@@ -193,7 +193,7 @@ public sealed class RuntimeFlagshipOracleTests
     private static void AssertThrows<TException>(Func<int, int> method)
         where TException : Exception
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         Action invocation = () => method(0);
         Assert.Throws<TException>(invocation);
     }

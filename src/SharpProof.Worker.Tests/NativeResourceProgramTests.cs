@@ -444,7 +444,7 @@ public sealed class NativeResourceProgramTests
             + body
             + " } private static void Leaf(int size) { for(int i=0;i<size;i++) { var a = new int[2]; } } }";
         var compilation = TestCompilation.Create("ResourceProgram", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()

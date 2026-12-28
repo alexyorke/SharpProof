@@ -101,7 +101,7 @@ public sealed class GlobalizationResilienceTests
             """;
 
         var compilation = TestCompilation.CreateExact("InvariantWorkerTest", [(sourceFile, source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var pe = new MemoryStream();
 
         Assert.That(compilation.Emit(pe).Success, Is.True);
@@ -179,7 +179,7 @@ public sealed class GlobalizationResilienceTests
         const string projectDir = "/workspace";
         var sourcePath = projectDir + "/" + UnicodeDirectorySuffix + "/Program.cs";
         var compilation = TestCompilation.CreateExact("GlobalizationWorkerFixture", [(sourcePath, VerificationSource)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var pe = new MemoryStream();
         Assert.That(compilation.Emit(pe, cancellationToken: cancellationToken).Success, Is.True);
 

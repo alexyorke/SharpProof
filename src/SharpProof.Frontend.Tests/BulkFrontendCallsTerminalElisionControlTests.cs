@@ -94,7 +94,7 @@ public sealed class BulkFrontendCallsTerminalElisionControlTests
 
     private static async Task AssertRuntimeAssignmentsRemainOwnedAsync(TypedProgramSubject subject)
     {
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(subject);
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
         var assignments = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -114,8 +114,8 @@ public sealed class BulkFrontendCallsTerminalElisionControlTests
     private static async Task AssertReplayAsync(TypedProgramSubject subject, object input, int expected)
     {
         // TypedProgramSubject also checks Emit and loads the emitted CLR image.
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(subject);
         Assert.That(subject.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         Assert.That(subject.Context.OwnsBody(subject.Graph.OriginalOperation), Is.True);
         Assert.That(subject.Graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(subject.Compilation));

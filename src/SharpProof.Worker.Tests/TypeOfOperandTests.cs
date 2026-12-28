@@ -32,7 +32,7 @@ public sealed class TypeOfOperandTests
     )]
     public async Task TypeOfIsAnEffectFreeValue(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -50,7 +50,7 @@ public sealed class TypeOfOperandTests
     )]
     public async Task TheTypeObjectIsUnknown(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -60,7 +60,7 @@ public sealed class TypeOfOperandTests
     [TestCase("static int s_count; [EnforcePure] public static object M() { s_count = 1; return typeof(Loud); }")]
     public async Task EffectsBesideTypeOfAreRefuted(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -69,7 +69,7 @@ public sealed class TypeOfOperandTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "\npublic static class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -39,16 +39,15 @@ public sealed class CompanionApiCoverageTests
     [TestCase("signature companion", "companion")]
     public void CompanionApisReportTheMissingArgument(string api, string expectedParameter)
     {
-        System.ArgumentNullException.ThrowIfNull(api);
-        System.ArgumentNullException.ThrowIfNull(expectedParameter);
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(expectedParameter);
 
-        TestCompilation.AssertNoErrors(Compilation);
+        CompilationAssert.NoErrors(Compilation);
         var type = Compilation.GetTypeByMetadataName("Target")!;
         var method = type.GetMembers("Read").OfType<IMethodSymbol>().Single();
 
         var exception = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     switch (api)
                     {
@@ -89,7 +88,6 @@ public sealed class CompanionApiCoverageTests
                             throw new ArgumentOutOfRangeException(nameof(api));
                     }
                 }
-            )
         );
         Assert.That(exception!.ParamName, Is.EqualTo(expectedParameter));
     }
@@ -97,7 +95,7 @@ public sealed class CompanionApiCoverageTests
     [Test]
     public void OrdinaryMethodEnumerationOmitsConstructorsAndPropertyAccessors()
     {
-        TestCompilation.AssertNoErrors(Compilation);
+        CompilationAssert.NoErrors(Compilation);
         var type = Compilation.GetTypeByMetadataName("Target")!;
         var methods = ContractForSymbolMatcher.GetOrdinaryMethods(type).ToImmutableArray();
 

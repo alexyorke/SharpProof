@@ -18,9 +18,9 @@ public sealed class ToolLocalizationTests
     {
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<ArgumentNullException>((Action)(() => ToolResources.GetString(null!)));
-            Assert.Throws<ArgumentNullException>((Action)(() => ToolResources.Format(null!, "x")));
-            Assert.Throws<ArgumentNullException>((Action)(() => ToolResources.Format(nameof(ToolResources.Error_RequiredOption), null!)));
+            Assert.Throws<ArgumentNullException>(() => ToolResources.GetString(null!));
+            Assert.Throws<ArgumentNullException>(() => ToolResources.Format(null!, "x"));
+            Assert.Throws<ArgumentNullException>(() => ToolResources.Format(nameof(ToolResources.Error_RequiredOption), null!));
         }
     }
 

@@ -24,7 +24,7 @@ public sealed class CompilerOrdinaryControlAndAbstractionCoverageTests
             + (emptyReason ? "[SharpProofSuppress(\"\")]" : string.Empty)
             + "public static int Root() { Contract.Ensures(Contract.Result<int>()==1); return 1; } }";
         var compilation = TestCompilation.CreateExact("ControlReasonBoundary", [("control-reason.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         EmitAndInvoke(compilation, false);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
@@ -84,7 +84,7 @@ public sealed class CompilerOrdinaryControlAndAbstractionCoverageTests
 
     private static CompilerManifestArtifact CreateArtifact(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -98,10 +98,10 @@ public sealed class CompilerOrdinaryControlAndAbstractionCoverageTests
 
     private static void EmitAndInvoke(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, bool instance)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         Assert.That(image.Length, Is.GreaterThan(0));
         image.Position = 0;
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("ControlAndAbstractionBoundary", isCollectible: true);

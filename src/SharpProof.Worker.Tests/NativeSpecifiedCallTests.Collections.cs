@@ -13,7 +13,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("System.Collections.Generic.Stack<int>")]
     public async Task ConcreteCountGettersProveAllocationAndExceptionClaims(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var preparation = Prepare(
             "[DoesNotThrow, ZeroAllocations] public static int Target("
@@ -44,8 +44,8 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("System.Collections.Generic.List<int>", "value[-1]")]
     public async Task AbstractAndPotentiallyThrowingGettersDoNotGainExceptionFreedom(string type, string expression)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(expression);
 
         var preparation = Prepare(
             "[DoesNotThrow] public static int Target(" + type + " value) { Contract.Requires(value != null); return " + expression + "; }"
@@ -66,7 +66,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase("System.Collections.Generic.Stack<int>")]
     public async Task CountGettersProveNonnegativeResults(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         using var project = await WorkerTests.TestProject.CreateAsync(
             "using SharpProof.Attributes; public static class C { public static int Target("

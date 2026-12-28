@@ -32,7 +32,7 @@ public sealed class BulkCollectorWireConversionBoundaryTests
             }
             """
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
@@ -71,10 +71,10 @@ public sealed class BulkCollectorWireConversionBoundaryTests
         // never written into a binding, IR object, manifest or proof result.
         var error = evidence
             ? Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() => CompilerLoweringWireMappings.ToWorkerEvidence((BoundContractEvidence)int.MaxValue))
+                () => CompilerLoweringWireMappings.ToWorkerEvidence((BoundContractEvidence)int.MaxValue)
             )
             : Assert.Throws<ArgumentOutOfRangeException>(
-                (Action)(() => CompilerLoweringWireMappings.ToCompiler((BoundContractKind)int.MaxValue))
+                () => CompilerLoweringWireMappings.ToCompiler((BoundContractKind)int.MaxValue)
             );
 
         Assert.That(error!.ParamName, Is.EqualTo("value"));
@@ -82,11 +82,11 @@ public sealed class BulkCollectorWireConversionBoundaryTests
 
     private static void Execute(CSharpCompilation compilation, bool contractCallsEnabled)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        TestCompilation.AssertNoErrors(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("WireConversionBoundary", isCollectible: true);
         try
         {
@@ -94,7 +94,7 @@ public sealed class BulkCollectorWireConversionBoundaryTests
             var read = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Read")!;
             if (contractCallsEnabled)
             {
-                var error = Assert.Throws<System.Reflection.TargetInvocationException>((Action)(() => read.Invoke(null, [7])));
+                var error = Assert.Throws<System.Reflection.TargetInvocationException>(() => read.Invoke(null, [7]));
                 Assert.That(error!.InnerException, Is.TypeOf<InvalidOperationException>());
                 Assert.That(error.InnerException!.Message, Is.EqualTo("Contract.Result<T>() is valid only inside Contract.Ensures(...)."));
             }

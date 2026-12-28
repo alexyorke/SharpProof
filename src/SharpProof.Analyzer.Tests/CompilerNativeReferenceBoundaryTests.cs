@@ -37,7 +37,7 @@ public sealed class CompilerNativeReferenceBoundaryTests
             []
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var image = AnalyzerTestHost.EmitImage(compilation);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofNativeReference-" + Guid.NewGuid().ToString("N"));

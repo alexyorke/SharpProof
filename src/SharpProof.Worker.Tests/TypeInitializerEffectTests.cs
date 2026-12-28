@@ -77,7 +77,7 @@ internal sealed class TypeInitializerEffectTests
     )]
     public async Task FreshValuesProvePurityAndCapabilities(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
         var capabilities = await VerifyAsync(
@@ -110,7 +110,7 @@ internal sealed class TypeInitializerEffectTests
     )]
     public async Task ConstantsProveAllocationClaims(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var allocation = await VerifyAsync(members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync);
 
@@ -166,7 +166,7 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16, true);")]
     public async Task OtherInitializersLeavePurityUnknown(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync);
 
@@ -225,7 +225,7 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly int[] Cache = new int[3];")]
     public async Task AnImpureBodyIsStillRefuted(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var purity = await VerifyAsync(
             members,
@@ -251,7 +251,7 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("public static void Target(int[] items) { Store(items); } private static void Store(int[] items) { items[0] = 1; }")]
     public async Task AdmissionDoesNotChangeTheBodyVerdict(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var without = await VerifyAsync("", "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
         var with = await VerifyAsync(
@@ -278,7 +278,7 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly string Name = \"CE\";")]
     public async Task SameTypeCalleeIsInlinedUnderAnAdmittedInitializer(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, SameTypeCall);
 
@@ -304,7 +304,7 @@ internal sealed class TypeInitializerEffectTests
     )]
     public async Task SameTypeCalleeDoesNotAdmitAnEffectfulInitializer(string members)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
 
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, SameTypeCall);
 
@@ -327,8 +327,8 @@ internal sealed class TypeInitializerEffectTests
     )]
     public async Task CalleeOutsideTheCallerTypeKeepsTheStricterRule(string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
 
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
 
@@ -353,8 +353,8 @@ internal sealed class TypeInitializerEffectTests
     )]
     public async Task CalleeOutsideTheCallerTypeIsInlinedUnderFreshValueInitializers(string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
 
         var purity = await VerifyAsync(members, "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
         var allocation = await VerifyAsync(members, "[ZeroAllocations]", NativeEffectSiteVerifier.VerifyAsync, body);
@@ -394,10 +394,10 @@ internal sealed class TypeInitializerEffectTests
         string body = Body
     )
     {
-        System.ArgumentNullException.ThrowIfNull(members);
-        System.ArgumentNullException.ThrowIfNull(attribute);
-        System.ArgumentNullException.ThrowIfNull(verify);
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(attribute);
+        ArgumentNullException.ThrowIfNull(verify);
+        ArgumentNullException.ThrowIfNull(body);
         var source =
             "using SharpProof.Attributes; "
             + "public sealed class Era { public Era(string name) { Name = name; } public string Name { get; } } "
@@ -426,7 +426,7 @@ internal sealed class TypeInitializerEffectTests
 
     private static CompilerCallablePreparation Prepare(string source)
     {
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(source);
         // The verdicts here depend on what framework initializers and bodies do.
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source, implementationReferences: true);
         CompilerManifestArtifactJson.DeserializePrepared(

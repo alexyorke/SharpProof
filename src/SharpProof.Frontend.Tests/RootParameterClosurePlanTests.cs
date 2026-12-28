@@ -24,7 +24,7 @@ internal sealed class RootParameterClosurePlanTests
     [TestCase("string", ResourceStorageKind.Reference)]
     public void PrimitiveCapturesHaveOwnedFieldKinds(string type, ResourceStorageKind storage)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var (compilation, method) = Compile("Action", type + " value", "=>()=>GC.KeepAlive(value);");
         var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
@@ -40,7 +40,7 @@ internal sealed class RootParameterClosurePlanTests
     [TestCase("decimal")]
     public void UnmodeledValueTypesDoNotPublishPartialFields(string type)
     {
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(type);
 
         var (compilation, method) = Compile("Action", type + " value", "=>()=>GC.KeepAlive(value);");
 
@@ -73,7 +73,7 @@ internal sealed class RootParameterClosurePlanTests
     [TestCase("()=>SetOut(out value)")]
     public void WritesThroughAnyAdmittedCaptureFormRejectThePlan(string callback)
     {
-        System.ArgumentNullException.ThrowIfNull(callback);
+        ArgumentNullException.ThrowIfNull(callback);
 
         var (compilation, method) = Compile(
             "Action",
@@ -89,7 +89,7 @@ internal sealed class RootParameterClosurePlanTests
     [TestCase("int local;")]
     public void PreludeDeclarationsNeedInitializedMutableLocals(string prelude)
     {
-        System.ArgumentNullException.ThrowIfNull(prelude);
+        ArgumentNullException.ThrowIfNull(prelude);
 
         var (compilation, method) = Compile("Action", "int value", "{" + prelude + "return()=>GC.KeepAlive(value);}");
 
@@ -216,7 +216,7 @@ internal sealed class RootParameterClosurePlanTests
     [TestCase("cache-fields-at-limit")]
     public void StorageAndTraversalLimitsDoNotPublishPartialPlans(string budget)
     {
-        System.ArgumentNullException.ThrowIfNull(budget);
+        ArgumentNullException.ThrowIfNull(budget);
 
         var parameters = "int value";
         var result = "Action";
@@ -378,11 +378,11 @@ internal sealed class RootParameterClosurePlanTests
         string imports = ""
     )
     {
-        System.ArgumentNullException.ThrowIfNull(result);
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(extra);
-        System.ArgumentNullException.ThrowIfNull(imports);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(extra);
+        ArgumentNullException.ThrowIfNull(imports);
         var tree = CSharpSyntaxTree.ParseText(
             "using System; "
                 + imports
@@ -401,7 +401,7 @@ internal sealed class RootParameterClosurePlanTests
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return (compilation, compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single());
     }
 }

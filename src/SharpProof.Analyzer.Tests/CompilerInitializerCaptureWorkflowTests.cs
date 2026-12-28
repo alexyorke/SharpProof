@@ -60,7 +60,7 @@ public sealed class CompilerInitializerCaptureWorkflowTests
 
     private static CSharpCompilation InitializerCompilation(bool property, string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         var declaration = property
             ? $"internal static System.Func<int> {member} {{ get; }} ="
             : $"internal static readonly System.Func<int> {member} =";
@@ -81,8 +81,8 @@ public sealed class CompilerInitializerCaptureWorkflowTests
 
     private static async Task<CompilerManifestArtifact> CaptureAsync(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofInitializerCapture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try

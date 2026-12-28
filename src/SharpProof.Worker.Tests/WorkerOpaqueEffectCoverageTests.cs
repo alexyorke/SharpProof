@@ -14,8 +14,8 @@ internal sealed partial class WorkerTests
     [TestCase("UsesReflection", "Reflection")]
     public async Task CompleteEffectContractAllowsReviewedOpaqueCall(string effect, string capability)
     {
-        System.ArgumentNullException.ThrowIfNull(capability);
-        System.ArgumentNullException.ThrowIfNull(effect);
+        ArgumentNullException.ThrowIfNull(capability);
+        ArgumentNullException.ThrowIfNull(effect);
 
         var deterministic = effect == "UsesNondeterminism" ? "false" : "true";
         using var project = await TestProject.CreateAsync(

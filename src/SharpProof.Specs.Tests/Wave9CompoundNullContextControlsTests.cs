@@ -158,10 +158,10 @@ public sealed class Wave9CompoundNullContextControlsTests
 
     private static SpecInstantiationResult Instantiate(ApiSpecTemplate template, IrFactory factory, IrTerm flag, IrTerm value)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(flag);
-        System.ArgumentNullException.ThrowIfNull(template);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(flag);
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(value);
         return ApiSpecInstantiator.InstantiatePostconditions(
             template,
             factory,
@@ -176,7 +176,7 @@ public sealed class Wave9CompoundNullContextControlsTests
         bool twoValues = false
     )
     {
-        System.ArgumentNullException.ThrowIfNull(condition);
+        ArgumentNullException.ThrowIfNull(condition);
         return new ApiSpecDeclaration(
             new ApiSpecTarget(
                 "wave9.compound-null-controls",

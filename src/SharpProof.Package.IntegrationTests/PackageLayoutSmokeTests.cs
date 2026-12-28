@@ -160,7 +160,7 @@ public sealed partial class PackageLayoutSmokeTests
         {
             throw new ArgumentNullException(nameof(properties));
         }
-        System.ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(workspace);
         var arguments = ImmutableArray.CreateBuilder<string>();
         arguments.AddRange(ImmutableArray.Create<string>("msbuild", workspace.ConsumerProject, "-getItem:Analyzer", "--nologo"));
         arguments.AddRange(properties.Select(static property => "-p:" + property.Name + "=" + property.Value));
@@ -171,7 +171,7 @@ public sealed partial class PackageLayoutSmokeTests
 
     private static ImmutableArray<PackagedAnalyzerItem> GetPackagedAnalyzerItems(string output)
     {
-        System.ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(output);
         using var document = JsonDocument.Parse(output);
         var result = ImmutableArray.CreateBuilder<PackagedAnalyzerItem>();
         foreach (var item in document.RootElement.GetProperty("Items").GetProperty("Analyzer").EnumerateArray())

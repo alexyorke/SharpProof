@@ -191,8 +191,8 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
 
     private static string CreateSource(bool property, string expression, string type = "int")
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(type);
         var member = property ? $"public {type} Value {{ get; }} = {expression};" : $"public {type} Value = {expression};";
         return $$"""
             using SharpProof.Attributes;
@@ -204,13 +204,13 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
 
     private static void AssertNoCompilationErrors(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
     }
 
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         return string.Join(
             "\n",
             diagnostics.Select(diagnostic =>

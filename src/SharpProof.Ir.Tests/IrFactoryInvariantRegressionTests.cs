@@ -228,7 +228,7 @@ public sealed class IrFactoryInvariantRegressionTests
 
     private static void AssertFactoryCanMakeProgressFromAnotherThread(IrFactory factory)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(factory);
         var worker = new Thread(() => factory.CreateIdentity()) { IsBackground = true };
         worker.Start();
 
@@ -251,7 +251,7 @@ public sealed class IrFactoryInvariantRegressionTests
 
         public int GetHashCode(object value)
         {
-            System.ArgumentNullException.ThrowIfNull(value);
+            ArgumentNullException.ThrowIfNull(value);
             if (!checkEquality)
             {
                 AssertFactoryCanMakeProgressFromAnotherThread(_guarded_factory);

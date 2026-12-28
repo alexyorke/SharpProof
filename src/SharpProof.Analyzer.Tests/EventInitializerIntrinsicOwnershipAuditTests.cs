@@ -189,8 +189,8 @@ public sealed class EventInitializerIntrinsicOwnershipAuditTests
 
     private static async Task AssertEventInitializerOwnerAsync(CSharpCompilation compilation, VariableDeclaratorSyntax declaration)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        System.ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(declaration);
         var tree = declaration.SyntaxTree;
         var model = compilation.GetSemanticModel(tree);
         var declaredEvent = model.GetDeclaredSymbol(declaration) as IEventSymbol;
@@ -242,13 +242,13 @@ public sealed class EventInitializerIntrinsicOwnershipAuditTests
 
     private static void AssertNoCompilationErrors(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        ArgumentNullException.ThrowIfNull(compilation);
+        CompilationAssert.NoErrors(compilation);
     }
 
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(diagnostics);
         return string.Join(
             "\n",
             diagnostics.Select(static diagnostic =>

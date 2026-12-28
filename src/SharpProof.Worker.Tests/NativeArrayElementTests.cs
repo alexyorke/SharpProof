@@ -21,7 +21,7 @@ internal sealed class NativeArrayElementTests
     [TestCase("Contract.Requires(values != null); values[^1] += 1;", IrExceptionKind.IndexOutOfRange)]
     public async Task StoresFaultOnNullAndBounds(string body, IrExceptionKind kind)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await NativeExceptionEffectVerifier.VerifyAsync(
             Prepare("[DoesNotThrow] public static void Target(int[] values) { " + body + " }"),
@@ -91,7 +91,7 @@ internal sealed class NativeArrayElementTests
     [TestCase("values[index] = new object(); return null;", false)]
     public async Task UnsignedReferenceElementsKeepBoundsAndCovariance(string body, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await NativeExceptionEffectVerifier.VerifyAsync(
             Prepare(
@@ -135,7 +135,7 @@ internal sealed class NativeArrayElementTests
     public async Task ReadsAfterStoresAreNeverStale(string body)
     {
         // The entry value is 2; a pure read model would prove the stale value.
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(
             "public static int Target(int[] values) { "
@@ -154,7 +154,7 @@ internal sealed class NativeArrayElementTests
     [TestCase("T")]
     public async Task NonScalarElementReadsKeepExactBounds(string element)
     {
-        System.ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(element);
 
         var result = await NativeExceptionEffectVerifier.VerifyAsync(
             Prepare(
@@ -195,14 +195,14 @@ internal sealed class NativeArrayElementTests
 
     private static async Task<WorkerClaimOutcome> PostconditionAsync(CompilerCallablePreparation preparation)
     {
-        System.ArgumentNullException.ThrowIfNull(preparation);
+        ArgumentNullException.ThrowIfNull(preparation);
         var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
         await TotalCallableVerifier.VerifyAsync(
             preparation,
             new WorkerBudgets(),
             check =>
             {
-                System.ArgumentNullException.ThrowIfNull(check);
+                ArgumentNullException.ThrowIfNull(check);
                 resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check));
             },
             null,
@@ -214,7 +214,7 @@ internal sealed class NativeArrayElementTests
 
     private static CompilerCallablePreparation Prepare(string method, bool effects = true)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { " + method + " }"
         );

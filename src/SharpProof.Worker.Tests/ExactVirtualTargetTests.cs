@@ -40,7 +40,7 @@ internal sealed class ExactVirtualTargetTests
     [TestCase("C c, int x", "((A)c).F(x)", "x + 2", WorkerClaimOutcome.Unknown)]
     public async Task ExactTargetsRunTheirBody(string parameters, string call, string expected, WorkerClaimOutcome outcome)
     {
-        var claim = await Verify(
+        var claim = await VerifyAsync(
             Types
                 + "public static class T { public static int Target("
                 + parameters
@@ -90,12 +90,12 @@ internal sealed class ExactVirtualTargetTests
     [Test]
     public async Task ANullSealedReceiverIsNotPure()
     {
-        var claim = await Verify(Types + "public static class T { [DoesNotThrow] public static int Target(S s, int x) => s.F(x); }");
+        var claim = await VerifyAsync(Types + "public static class T { [DoesNotThrow] public static int Target(S s, int x) => s.F(x); }");
 
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> Verify(string types)
+    private static async Task<WorkerClaimResult> VerifyAsync(string types)
     {
         var source = "using SharpProof.Attributes; " + types;
         var tree = CSharpSyntaxTree.ParseText(
@@ -109,7 +109,7 @@ internal sealed class ExactVirtualTargetTests
             TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

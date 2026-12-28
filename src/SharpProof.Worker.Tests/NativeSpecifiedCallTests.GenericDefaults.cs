@@ -11,7 +11,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         const string helper = "static T Reset<T>(T value) => default(T);";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + " value",
             "Contract.Ensures(Contract.Result<"
                 + element
@@ -35,7 +35,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(element);
 
         const string helper = "static T Reset<T>(T[] values, int index) { values[index] = default(T); return values[index]; }";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             element + "[] values, int index",
             "Contract.Requires(values != null && index >= 0 && index < values.Length); Contract.Ensures(Contract.Result<"
                 + element
@@ -56,7 +56,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task GenericScalarDefaultsRetainKnownEffects()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "bool value",
             "return Reset<bool>(value); static T Reset<T>(T input) => default(T);",
@@ -70,7 +70,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ClosedGenericDefaultRetainsKnownEffects()
     {
-        await CheckInterfaceArrayEffects(
+        await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "",
             "return Reset<int>(); static T Reset<T>() => default(T);",

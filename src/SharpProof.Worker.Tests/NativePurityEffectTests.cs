@@ -18,7 +18,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("return x++;")]
     public async Task SourceLocalMutationsAndFreshAllocationsRemainPure(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(Source(body)));
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
@@ -81,7 +81,7 @@ internal sealed class NativePurityEffectTests
             var type = runtime.LoadFromStream(image).GetType("C")!;
             var run = type.GetMethod("Target")!.CreateDelegate<Func<int, int>>();
             Assert.That(run(7), Is.EqualTo(7));
-            Assert.That(type.GetField("State")!.GetValue(null), Is.EqualTo(0));
+            Assert.That(type.GetField("State")!.GetValue(null), Is.Zero);
         }
         finally
         {
@@ -301,8 +301,8 @@ internal sealed class NativePurityEffectTests
     [TestCase("[System.ThreadStatic] public static object State = new object();", "return x;")]
     public async Task UnmodeledEffectsAndInitializationRemainUnknown(string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
 
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(Source(body, members));
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
@@ -322,7 +322,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("var buffer = new int[1]; buffer[0] = x; Keep = buffer; return x;", false)]
     public async Task FreshArrayWritesArePure(string body, bool pure)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(Source(body, "public static int[]? Keep;")));
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
@@ -345,7 +345,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("var cell = new Cell(); cell.State = x; cell.State += 1; return cell.State;")]
     public async Task FreshObjectWritesArePure(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
             Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(Source(body, "public sealed class Cell { public int State; }"))),
@@ -361,7 +361,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("State = x; return State;")]
     public async Task SourceStaticFieldStoreRefutesPurity(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(Source(body, "public static int State;")));
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
@@ -411,7 +411,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("cell == null", true)]
     public async Task SourceParameterFieldStoreUsesFaultReachability(string requirement, bool pure)
     {
-        System.ArgumentNullException.ThrowIfNull(requirement);
+        ArgumentNullException.ThrowIfNull(requirement);
 
         var preparation = Prepare(
             CompilerTotalCallableArtifactTests.CreateArtifact(
@@ -541,7 +541,7 @@ internal sealed class NativePurityEffectTests
             {
                 WriteObserver = write =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(write);
+                    ArgumentNullException.ThrowIfNull(write);
                     writesBuilder.Add(write.Region);
                 },
             }
@@ -571,12 +571,12 @@ internal sealed class NativePurityEffectTests
                     new Action(() => method.Invoke(null, [original, replacement]))
                 );
                 Assert.That(thrown!.InnerException, Is.TypeOf<NullReferenceException>());
-                Assert.That(cellType.GetField("Value")!.GetValue(replacement), Is.EqualTo(false));
+                Assert.That(cellType.GetField("Value")!.GetValue(replacement), Is.False);
             }
             else
             {
-                Assert.That(method.Invoke(null, [original, replacement]), Is.EqualTo(0));
-                Assert.That(cellType.GetField("Value")!.GetValue(original), Is.EqualTo(true));
+                Assert.That(method.Invoke(null, [original, replacement]), Is.Zero);
+                Assert.That(cellType.GetField("Value")!.GetValue(original), Is.True);
             }
         }
         finally
@@ -636,7 +636,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("while (x > 0) { lock (gate) { x--; } }")]
     public async Task SynchronizationAttemptsRefutePurityWithoutInventingCompletion(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(SynchronizationSource(body)));
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
@@ -916,7 +916,7 @@ internal sealed class NativePurityEffectTests
     [TestCase("_ = (ulong)(short)State++;", 1)]
     public async Task DiscardedUncheckedStaticIntMutationRefutesPurity(string body, int expectedState)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var source = Source(body + " return x;", "public static int State;");
         using var image = new MemoryStream();
@@ -970,7 +970,7 @@ internal sealed class NativePurityEffectTests
             {
                 WritePrefixObserver = (write, approximate) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(write);
+                    ArgumentNullException.ThrowIfNull(write);
                     Assert.That(approximate, Is.False);
                     Assert.That(write.Operation, Is.EqualTo(result.WriteWitness));
                     observed++;
@@ -993,8 +993,8 @@ internal sealed class NativePurityEffectTests
     [TestCase("public static int State = 1;", "State = x; return x;")]
     public async Task InitializedStaticWritesRefutePurity(string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
 
         var preparation = Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(Source(body, members)));
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
@@ -1035,8 +1035,8 @@ internal sealed class NativePurityEffectTests
     )]
     public async Task StaticFieldMutationsLowerAsStaticWrites(string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
 
         var preparation = Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(Source(body, members)));
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
@@ -1060,8 +1060,8 @@ internal sealed class NativePurityEffectTests
     [TestCase("public static int State;", "_ = (System.Index?)(int?)State++; return x;")]
     public async Task UnsupportedStaticFieldMutationSlicesRemainUnknown(string members, string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
 
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
             Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(Source(body, members))),
@@ -1096,7 +1096,7 @@ internal sealed class NativePurityEffectTests
         int returned
     )
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var rebind = body?.StartsWith("(cell = other)", StringComparison.Ordinal) == true;
         var source = InstanceMutationSource(
@@ -1185,7 +1185,7 @@ internal sealed class NativePurityEffectTests
             {
                 WritePrefixObserver = (item, approximate) =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(item);
+                    ArgumentNullException.ThrowIfNull(item);
                     Assert.That(approximate, Is.False);
                     if (item.Region != IrWriteRegion.Local)
                     {
@@ -1217,8 +1217,8 @@ internal sealed class NativePurityEffectTests
     [TestCase("cell.Value++;", "public int Value; static Cell() { }")]
     public async Task ValueObservingMutationsAreRefuted(string body, string field)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(field);
 
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
             Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(InstanceMutationSource(body + " return x;", field))),
@@ -1233,8 +1233,8 @@ internal sealed class NativePurityEffectTests
     [TestCase("cell.Value++;", "public volatile int Value;")]
     public async Task OtherInstanceMutationShapesRemainClosed(string body, string field)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
-        System.ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(field);
 
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(
             Prepare(CompilerTotalCallableArtifactTests.CreateArtifact(InstanceMutationSource(body + " return x;", field))),
@@ -1267,8 +1267,8 @@ internal sealed class NativePurityEffectTests
 
     private static string InstanceMutationSource(string body, string field = "public int Value;")
     {
-        System.ArgumentNullException.ThrowIfNull(body, nameof(body));
-        System.ArgumentNullException.ThrowIfNull(field, nameof(field));
+        ArgumentNullException.ThrowIfNull(body, nameof(body));
+        ArgumentNullException.ThrowIfNull(field, nameof(field));
         return "using SharpProof.Attributes; public sealed class Cell { "
             + field
             + " } public static class C { [EnforcePure] public static int Target(Cell cell, Cell other, int x) { "
@@ -1278,7 +1278,7 @@ internal sealed class NativePurityEffectTests
 
     private static string SynchronizationSource(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         return "using SharpProof.Attributes; public static class C { [EnforcePure, ZeroAllocations] "
             + "public static int Target(object gate, int x) { Contract.Ensures(Contract.Result<int>() == x); "
             + body
@@ -1287,8 +1287,8 @@ internal sealed class NativePurityEffectTests
 
     private static string Source(string body, string members = "")
     {
-        System.ArgumentNullException.ThrowIfNull(body, nameof(body));
-        System.ArgumentNullException.ThrowIfNull(members, nameof(members));
+        ArgumentNullException.ThrowIfNull(body, nameof(body));
+        ArgumentNullException.ThrowIfNull(members, nameof(members));
         return "using SharpProof.Attributes; public static class C { "
             + members
             + " [EnforcePure] public static int Target(int x) { "
@@ -1298,7 +1298,7 @@ internal sealed class NativePurityEffectTests
 
     private static CompilerCallablePreparation Prepare(CompilerManifestArtifact artifact)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
+        ArgumentNullException.ThrowIfNull(artifact);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
                 artifact,

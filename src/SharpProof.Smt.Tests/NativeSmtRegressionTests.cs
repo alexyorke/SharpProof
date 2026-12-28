@@ -224,7 +224,7 @@ public sealed class NativeSmtRegressionTests
         var factory = new IrFactory();
         var variable = factory.CreateVariable("text", factory.StringType);
         var goal = factory.Binary(IrBinaryOperator.GreaterThan, factory.Length(factory.Variable(variable)), factory.Integer(0));
-        await AssertRefuted(factory, goal, ProofDiagnosticKind.Precondition);
+        await AssertRefutedAsync(factory, goal, ProofDiagnosticKind.Precondition);
     }
 
     [Test]
@@ -257,8 +257,8 @@ public sealed class NativeSmtRegressionTests
     [TestCase("left\0right", "leftright")]
     public async Task DistinctStringLiteralBranchesRemainDistinct(string first, string second)
     {
-        System.ArgumentNullException.ThrowIfNull(first);
-        System.ArgumentNullException.ThrowIfNull(second);
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
 
         var factory = new IrFactory();
         var flag = factory.CreateVariable("flag", factory.BooleanType);
@@ -280,13 +280,13 @@ public sealed class NativeSmtRegressionTests
         var variable = factory.CreateVariable("text", factory.StringType);
         var concatenated = factory.Binary(IrBinaryOperator.StringConcat, factory.Variable(variable), factory.String(string.Empty));
         var goal = factory.Binary(IrBinaryOperator.Equal, concatenated, factory.Variable(variable));
-        await AssertRefuted(factory, goal, ProofDiagnosticKind.Postcondition);
+        await AssertRefutedAsync(factory, goal, ProofDiagnosticKind.Postcondition);
     }
 
-    private static async Task AssertRefuted(IrFactory factory, IrTerm goal, ProofDiagnosticKind diagnosticKind)
+    private static async Task AssertRefutedAsync(IrFactory factory, IrTerm goal, ProofDiagnosticKind diagnosticKind)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(goal);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(goal);
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var query = new VerificationQuery(factory, [], new Goal(factory, goal, diagnosticKind, new SourceLocationId(0)));
         Assert.That(
@@ -301,7 +301,7 @@ public sealed class NativeSmtRegressionTests
         var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(64, false);
         var variable = factory.CreateVariable("value", type);
-        await AssertRefuted(
+        await AssertRefutedAsync(
             factory,
             factory.Binary(IrBinaryOperator.GreaterThan, factory.Variable(variable), factory.Integer(type, ulong.MaxValue)),
             ProofDiagnosticKind.Postcondition
@@ -317,7 +317,7 @@ public sealed class NativeSmtRegressionTests
         var value = factory.Conditional(factory.Variable(choice), factory.Integer(type, int.MaxValue), factory.Integer(type, 1));
         var wrapped = factory.Binary(IrBinaryOperator.Add, value, factory.Integer(type, 1));
         // The selected maximum wraps to a negative signed bitvector.
-        await AssertRefuted(
+        await AssertRefutedAsync(
             factory,
             factory.Binary(IrBinaryOperator.GreaterThan, wrapped, factory.Integer(type, 0)),
             ProofDiagnosticKind.Postcondition
@@ -542,7 +542,7 @@ public sealed class NativeSmtRegressionTests
         using var cancellation = new CancellationTokenSource();
         AssertOwnedExpressionDisposed<OperationCanceledException>(context, expression =>
         {
-            System.ArgumentNullException.ThrowIfNull(expression);
+            ArgumentNullException.ThrowIfNull(expression);
             cancellation.Cancel();
             cancellation.Token.ThrowIfCancellationRequested();
         });
@@ -694,8 +694,8 @@ public sealed class NativeSmtRegressionTests
 
         static IrTerm NestNot(IrFactory factory, IrTerm term, int count)
         {
-            System.ArgumentNullException.ThrowIfNull(factory);
-            System.ArgumentNullException.ThrowIfNull(term);
+            ArgumentNullException.ThrowIfNull(factory);
+            ArgumentNullException.ThrowIfNull(term);
             for (var index = 0; index < count; index++)
             {
                 term = factory.Unary(IrUnaryOperator.Not, term);
@@ -709,8 +709,8 @@ public sealed class NativeSmtRegressionTests
             {
                 throw new System.ArgumentOutOfRangeException(nameof(variable));
             }
-            System.ArgumentNullException.ThrowIfNull(factory);
-            System.ArgumentNullException.ThrowIfNull(goal);
+            ArgumentNullException.ThrowIfNull(factory);
+            ArgumentNullException.ThrowIfNull(goal);
             return new VerificationQuery(
                 factory,
                 [],
@@ -736,13 +736,13 @@ public sealed class NativeSmtRegressionTests
 
     private static bool IsLiveNativeObject(Z3Expr expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
         return NativeObject(expression) != IntPtr.Zero;
     }
 
     private static IntPtr NativeObject(Z3Object expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
         var property = typeof(Z3Object).GetProperty(
             "NativeObject",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public
@@ -753,8 +753,8 @@ public sealed class NativeSmtRegressionTests
 
     private static void ThrowAfterOwning(Z3Context context, Action<Z3Expr> afterOwn)
     {
-        System.ArgumentNullException.ThrowIfNull(afterOwn);
-        System.ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(afterOwn);
+        ArgumentNullException.ThrowIfNull(context);
         using var owner = new Z3ExpressionOwner();
         var expression = owner.Own(context.MkInt(7));
         afterOwn(expression);
@@ -764,12 +764,12 @@ public sealed class NativeSmtRegressionTests
     private static void AssertOwnedExpressionDisposed<TException>(Z3Context context, Action<Z3Expr> afterOwn)
         where TException : Exception
     {
-        System.ArgumentNullException.ThrowIfNull(afterOwn);
-        System.ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(afterOwn);
+        ArgumentNullException.ThrowIfNull(context);
         Z3Expr? expression = null;
         Action throwAction = () => ThrowAfterOwning(context, owned =>
             {
-                System.ArgumentNullException.ThrowIfNull(owned);
+                ArgumentNullException.ThrowIfNull(owned);
                 expression = owned;
                 afterOwn(owned);
             });
@@ -796,7 +796,7 @@ public sealed class NativeSmtRegressionTests
 
     private static SmtNativeRunner GetRunner(CallableSolverSession backend)
     {
-        System.ArgumentNullException.ThrowIfNull(backend);
+        ArgumentNullException.ThrowIfNull(backend);
         return (SmtNativeRunner)
             typeof(CallableSolverSession)
                 .GetField("_runner", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!

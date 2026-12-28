@@ -177,8 +177,8 @@ public sealed class CompilationModelProviderTests
         {
             throw new ArgumentNullException(nameof(references));
         }
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(tree);
         return CSharpCompilation.Create(name, [tree], references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
     }
 }

@@ -94,7 +94,7 @@ internal sealed class NativeTaskRuntimePremiseTests
             Assert.That(declarations.Quantities[index].UpperBound, Is.EqualTo(QuantityValues[index]));
             Assert.That(declarations.Quantities[index].Evidence, Is.EqualTo(QuantityEvidence(index)));
         }
-        var result = await Verify(target);
+        var result = await VerifyAsync(target);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.ExecutionScope, Is.EqualTo(RuntimeScope));
@@ -160,7 +160,7 @@ internal sealed class NativeTaskRuntimePremiseTests
         Assert.That(capture.UnknownReason, Is.Null);
         Assert.That(capture.Inventory!.Declarations.DeploymentManifestSha256, Is.EqualTo(DeploymentHash));
 
-        var result = await Verify(target);
+        var result = await VerifyAsync(target);
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
         Assert.That(result.ResourceBound!.RuntimePremises!.DeploymentManifestSha256, Is.EqualTo(DeploymentHash));
@@ -200,13 +200,13 @@ internal sealed class NativeTaskRuntimePremiseTests
         };
         CompilerEffectClaimArtifactCodec.Seal(malformed);
         var changed = target with { EffectClaims = target.EffectClaims.SetItem(0, malformed) };
-        var rejected = await Verify(changed);
+        var rejected = await VerifyAsync(changed);
         AssertUnknown(rejected);
 
         Assert.That(rejected.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedContract));
         Assert.That(rejected.ResourceBound!.UnknownReason, Is.EqualTo("ForkJoinDeclaredBoundInvalid"));
         Assert.That(rejected.EffectWitness, Is.Null);
-        Assert.That((await Verify(target)).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That((await VerifyAsync(target)).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [TestCase("none")]
@@ -221,7 +221,7 @@ internal sealed class NativeTaskRuntimePremiseTests
         ArgumentNullException.ThrowIfNull(mutation);
 
         var target = Prepare(OptimizationLevel.Release, false, Attributes(mutation));
-        var result = await Verify(target);
+        var result = await VerifyAsync(target);
         AssertUnknown(result);
         if (mutation == "none")
         {
@@ -249,7 +249,7 @@ internal sealed class NativeTaskRuntimePremiseTests
         var compilation = initial
             .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var target = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build().Targets.Values.Single();
         var lowerer = new CompilerCallableLowerer(compilation);
@@ -418,7 +418,7 @@ internal sealed class NativeTaskRuntimePremiseTests
             projection = projection with { RuntimePremises = new(changed, null) };
         }
         target = target with { Entry = entry, Compilation = compilation, ForkJoinProjection = projection };
-        AssertUnknown(await Verify(target));
+        AssertUnknown(await VerifyAsync(target));
     }
 
     [TestCase(false)]
@@ -426,7 +426,7 @@ internal sealed class NativeTaskRuntimePremiseTests
     public async Task AnUpperPremiseSumAboveTheContractDoesNotBecomeAnExactRefutation(bool configured)
     {
         var target = Prepare(OptimizationLevel.Release, configured, Attributes("complete"), 0);
-        var result = await Verify(target);
+        var result = await VerifyAsync(target);
         AssertUnknown(result);
 
         Assert.That(result.EffectWitness, Is.Null);
@@ -649,7 +649,7 @@ internal sealed class NativeTaskRuntimePremiseTests
         }
     }
 
-    private static async Task<WorkerClaimResult> Verify(CompilerCallablePreparation target)
+    private static async Task<WorkerClaimResult> VerifyAsync(CompilerCallablePreparation target)
     {
         ArgumentNullException.ThrowIfNull(target);
         return (
@@ -711,7 +711,7 @@ internal sealed class NativeTaskRuntimePremiseTests
         var compilation = initial
             .WithReferences(ReviewedRuntimeReferences.Net8)
             .WithOptions(initial.Options.WithPlatform(Platform.X64).WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All, cancellation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(

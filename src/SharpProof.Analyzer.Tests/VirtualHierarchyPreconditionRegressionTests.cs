@@ -14,8 +14,8 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("(E)x", "object", 0)]
     public async Task ConversionPreservesTheOverflowContext(string cast, string type, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(cast);
-        System.ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(cast);
+        ArgumentNullException.ThrowIfNull(type);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -41,9 +41,9 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("(v += 1)", "(v -= 1)")]
     public async Task LambdaMutationOperatorsAreDistinct(string inherited, string local, string type = "int")
     {
-        System.ArgumentNullException.ThrowIfNull(type);
-        System.ArgumentNullException.ThrowIfNull(inherited);
-        System.ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(local);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -184,8 +184,8 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("Ready", "base.Ready", 0)]
     public async Task BaseAccessCannotBypassVirtualPreconditionDispatch(string inherited, string local, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(inherited);
-        System.ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(local);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -214,7 +214,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("W", 1)]
     public async Task GenericDefaultValuePreservesItsType(string local, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(local);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -237,7 +237,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("x", 1)]
     public async Task LambdaParametersAreDistinctFromCapturedMethodParameters(string right, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(right);
+        ArgumentNullException.ThrowIfNull(right);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -271,8 +271,8 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("Match.Less(x, y)", "Match.Less(b: x, a: y)", 1)]
     public async Task OverridePreservesConstructedMembersAndArgumentTargets(string inherited, string local, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(inherited);
-        System.ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(local);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -313,8 +313,8 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("System.Collections.IEnumerable or int", "string or int", 1)]
     public async Task OverrideCannotChangePreconditionPatterns(string inherited, string local, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(inherited);
-        System.ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(local);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -341,7 +341,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("V", 1)]
     public async Task OverridePreservesOpenContainingTypeArguments(string local, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(local);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -366,8 +366,8 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("T[]", "string[]", 0)]
     public async Task OverrideUsesTheConstructedBaseType(string inherited, string local, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(inherited);
-        System.ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(local);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -405,8 +405,8 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     )]
     public async Task OverrideTypeOperandsUseGenericParameterPositions(string inherited, string local, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(inherited);
-        System.ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(local);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -431,8 +431,8 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("value is ({ } b, { }) && b > 0", 0, "value is ({ } a, { }) && a > 0")]
     public async Task PositionalPatternUsesTheBoundLocal(string local, int expected, string inherited = "value is (var a, var b) && a > b")
     {
-        System.ArgumentNullException.ThrowIfNull(inherited);
-        System.ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(local);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -455,7 +455,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("y", 1)]
     public async Task InterfaceCompanionRequiresUseTheTargetParameterPositions(string operand, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(operand);
+        ArgumentNullException.ThrowIfNull(operand);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
@@ -517,8 +517,8 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("same", "same", 0)]
     public async Task RequiresNormalizationPreservesStringLiterals(string inherited, string local, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(inherited);
-        System.ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(local);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             "using SharpProof.Attributes; public class Base { public virtual void Run(string original) { "

@@ -118,8 +118,8 @@ public sealed class FuzzRunnerTests
 
         static void Collect(GeneratedCSharpExpression expression, ImmutableHashSet<GeneratedExpressionKind>.Builder observed)
         {
-            System.ArgumentNullException.ThrowIfNull(expression);
-            System.ArgumentNullException.ThrowIfNull(observed);
+            ArgumentNullException.ThrowIfNull(expression);
+            ArgumentNullException.ThrowIfNull(observed);
             observed.Add(expression.Kind);
             foreach (var child in expression.Children)
             {
@@ -432,7 +432,7 @@ public sealed class FuzzRunnerTests
 
         static void AssertAgreement(FiniteDomainDifferentialResult result, FiniteDomainSatisfiability expected, int assumptions)
         {
-            System.ArgumentNullException.ThrowIfNull(result);
+            ArgumentNullException.ThrowIfNull(result);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result.Status, Is.EqualTo(FuzzOracleStatus.Agreement));
@@ -554,7 +554,7 @@ public sealed class FuzzRunnerTests
 
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
-            System.ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(query);
             return Task.FromResult(_guarded_result);
         }
     }
@@ -574,7 +574,7 @@ public sealed class FuzzRunnerTests
         var generated = new GeneratedCSharpCase(expression, Left: 3, Right: 4, Condition: true);
         static bool Preserves(GeneratedCSharpCase candidate)
         {
-            System.ArgumentNullException.ThrowIfNull(candidate);
+            ArgumentNullException.ThrowIfNull(candidate);
             return candidate.Expression.Render().Contains("left", StringComparison.Ordinal);
         }
 
@@ -611,7 +611,7 @@ public sealed class FuzzRunnerTests
         );
         Task<bool> Preserves(IrTerm candidate, CancellationToken _)
         {
-            System.ArgumentNullException.ThrowIfNull(candidate);
+            ArgumentNullException.ThrowIfNull(candidate);
             return Task.FromResult(IrTermAnalysis.CollectVariables(candidate).Contains(variable));
         }
 
@@ -638,8 +638,8 @@ public sealed class FuzzRunnerTests
     [TestCase("--unknown", "1")]
     public void InvalidOptionsFailClosed(string option, string value)
     {
-        System.ArgumentNullException.ThrowIfNull(option);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(value);
 
         Action parse = () => FuzzOptions.Parse([option, value]);
 

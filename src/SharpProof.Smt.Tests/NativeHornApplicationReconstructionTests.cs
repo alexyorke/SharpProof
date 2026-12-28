@@ -208,8 +208,8 @@ public sealed class NativeHornApplicationReconstructionTests
     // This closed-term component traversal has no state names or caller substitutes.
     private static IrTerm? DecodeGround(IrFactory factory, Expr expression)
     {
-        System.ArgumentNullException.ThrowIfNull(expression);
-        System.ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(factory);
         var literal = SmtNativeUtilities.DecodeIntegerLiteral(factory, expression, out var kind);
         if (kind == Z3_decl_kind.Z3_OP_TRUE)
         {
@@ -249,7 +249,7 @@ public sealed class NativeHornApplicationReconstructionTests
         {
             throw new ArgumentNullException(nameof(expectedArguments));
         }
-        System.ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(expression);
         using var declaration = expression.FuncDecl;
         var arguments = expression.Args.ToImmutableArray();
         try

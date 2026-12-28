@@ -65,9 +65,9 @@ internal sealed class IrKernelTests
         var interpreter = new IrInterpreter(factory);
         bool Evaluate(IrTerm term, IrValue a, IrValue b)
         {
-            System.ArgumentNullException.ThrowIfNull(a);
-            System.ArgumentNullException.ThrowIfNull(b);
-            System.ArgumentNullException.ThrowIfNull(term);
+            ArgumentNullException.ThrowIfNull(a);
+            ArgumentNullException.ThrowIfNull(b);
+            ArgumentNullException.ThrowIfNull(term);
             return interpreter
                 .Evaluate(
                     term,
@@ -522,7 +522,7 @@ internal sealed class IrKernelTests
     [TestCase(IrUnaryOperator.Negate, IrTypeKind.Integer, "(-v0)")]
     public void UnaryOperatorMetadataPreservesTypesKeysAndTokens(IrUnaryOperator @operator, IrTypeKind operandKind, string expectedText)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedText);
+        ArgumentNullException.ThrowIfNull(expectedText);
 
         var factory = new IrFactory();
         var type = operandKind == IrTypeKind.Boolean ? factory.BooleanType : factory.IntegerType;
@@ -557,7 +557,7 @@ internal sealed class IrKernelTests
     [TestCase(IrBinaryOperator.StringEquals, IrTypeKind.String, "string==")]
     public void BinaryOperatorMetadataPreservesTypesKeysAndTokens(IrBinaryOperator @operator, IrTypeKind operandKind, string token)
     {
-        System.ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(token);
 
         var factory = new IrFactory();
         var type = operandKind switch
@@ -730,7 +730,7 @@ internal sealed class IrKernelTests
     [TestCase(IrBinaryOperator.GreaterThanOrEqual, "Integer comparison requires integer values.")]
     public void InterpreterRejectsNonIntegerRuntimeKindsForIntegerBinaryOperators(IrBinaryOperator @operator, string expectedDetail)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedDetail);
+        ArgumentNullException.ThrowIfNull(expectedDetail);
 
         var factory = new IrFactory();
         var left = factory.CreateVariable("left", factory.IntegerType);
@@ -1088,9 +1088,9 @@ internal sealed class IrKernelTests
 
     private static IrTerm CreatePrintableTerm(IrFactory factory, string flagName, string textName)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(flagName);
-        System.ArgumentNullException.ThrowIfNull(textName);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(flagName);
+        ArgumentNullException.ThrowIfNull(textName);
         var flag = factory.CreateVariable(flagName, factory.BooleanType);
         var text = factory.CreateVariable(textName, factory.StringType);
         return factory.Conditional(
@@ -1102,9 +1102,9 @@ internal sealed class IrKernelTests
 
     private static IrTerm BuildAdditionChain(IrFactory factory, IrTerm seed, IrTerm operand, int depth)
     {
-        System.ArgumentNullException.ThrowIfNull(factory);
-        System.ArgumentNullException.ThrowIfNull(operand);
-        System.ArgumentNullException.ThrowIfNull(seed);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(operand);
+        ArgumentNullException.ThrowIfNull(seed);
         var term = seed;
         for (var index = 0; index < depth; index++)
         {
@@ -1149,7 +1149,7 @@ internal sealed class IrKernelTests
 
         IrTerm Nest(IrTerm leaf)
         {
-            System.ArgumentNullException.ThrowIfNull(leaf);
+            ArgumentNullException.ThrowIfNull(leaf);
             var term = leaf;
             for (var index = 0; index < maximumDepth; index++)
             {
@@ -1247,8 +1247,8 @@ internal sealed class IrKernelTests
 
         public ChangingIrTermList(IrTerm first, IrTerm later)
         {
-            System.ArgumentNullException.ThrowIfNull(first);
-            System.ArgumentNullException.ThrowIfNull(later);
+            ArgumentNullException.ThrowIfNull(first);
+            ArgumentNullException.ThrowIfNull(later);
             _first = first;
             _later = later;
         }

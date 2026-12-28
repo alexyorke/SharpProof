@@ -29,7 +29,7 @@ internal sealed class WorkerVcArrayInitializerAfterLoopControlTests
 
     private static async Task CheckAsync(string body, int claimed, int actual, WorkerClaimOutcome expected)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
         using var image = new MemoryStream();
         Assert.That(
             TestCompilation

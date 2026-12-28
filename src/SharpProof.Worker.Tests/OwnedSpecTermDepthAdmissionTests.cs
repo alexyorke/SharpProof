@@ -26,7 +26,7 @@ public sealed class OwnedSpecTermDepthAdmissionTests
             }
             """;
         var compilation = TestCompilation.CreateExact("OwnedSpecTermDepthAdmission", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
@@ -64,14 +64,14 @@ public sealed class OwnedSpecTermDepthAdmissionTests
             .AddSyntaxTrees(tree.WithRootAndOptions(await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken), runtimeOptions));
 
         Assert.That(runtimeCompilation.SyntaxTrees.Single().ToString(), Is.EqualTo(tree.ToString()));
-        TestCompilation.AssertNoErrors(runtimeCompilation);
+        CompilationAssert.NoErrors(runtimeCompilation);
         using var runtimeImage = new MemoryStream();
         var runtimeEmitted = runtimeCompilation.Emit(runtimeImage);
 
         Assert.That(runtimeEmitted.Success, Is.True, string.Join("\n", runtimeEmitted.Diagnostics));
         RuntimeAssemblyTestHost.WithRuntimeAssembly("OwnedSpecTermDepthRuntimeControl", runtimeImage, assembly =>
         {
-            System.ArgumentNullException.ThrowIfNull(assembly);
+            ArgumentNullException.ThrowIfNull(assembly);
             Assert.That(assembly.GetType("Subject")!.GetMethod("Target")!.Invoke(null, []), Is.True);
         });
         var artifact = CompilerManifestArtifactProducer.Create(

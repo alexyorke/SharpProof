@@ -175,7 +175,7 @@ internal sealed class NativeTaskCarrierOwnershipGapTests
             """;
         var initial = TestCompilation.Create("CarrierAsyncOwnership", [("Subject.cs", source + "\n" + additionalDeclarations)]);
         var compilation = initial.WithOptions(initial.Options.WithOptimizationLevel(optimization));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("Subjects.Owner")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var plan = ResourceForkJoinPlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
         Assert.That(plan, Is.Not.Null, "Source admission must succeed before emitted ownership is checked.");

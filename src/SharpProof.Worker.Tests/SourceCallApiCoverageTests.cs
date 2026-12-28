@@ -107,7 +107,7 @@ public sealed class SourceCallApiCoverageTests
 
     private static bool PrepareCallee(TotalLoweringContext context)
     {
-        System.ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(context);
         return new TotalContractBinder(Compilation, context.Factory).BindTotalRequires(context).IsSuccess;
     }
 
@@ -120,12 +120,12 @@ public sealed class SourceCallApiCoverageTests
     public void SourceSessionConstructionRequiresItsCompilationAndPreparationCallback()
     {
         var compilationError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = new TotalSourceCallSession(null!, PrepareCallee, null, default))
+            () => _ = new TotalSourceCallSession(null!, PrepareCallee, null, default)
         );
         var callbackError = Assert.Throws<ArgumentNullException>(
-            (Action)(() => _ = TotalSourceCallSession.CreatePrepared(Compilation, null!, null, default))
+            () => _ = TotalSourceCallSession.CreatePrepared(Compilation, null!, null, default)
         );
-        var modelError = Assert.Throws<ArgumentNullException>((Action)(() => _ = new TotalScalarCallModel(0, null!)));
+        var modelError = Assert.Throws<ArgumentNullException>(() => _ = new TotalScalarCallModel(0, null!));
 
         Assert.That(compilationError!.ParamName, Is.EqualTo("compilation"));
         Assert.That(callbackError!.ParamName, Is.EqualTo("prepareCallee"));
@@ -140,14 +140,13 @@ public sealed class SourceCallApiCoverageTests
     [TestCase("empty params", "argument")]
     public void SourceSessionReportsMissingOperationOrMethod(string api, string expectedParameter)
     {
-        System.ArgumentNullException.ThrowIfNull(api);
-        System.ArgumentNullException.ThrowIfNull(expectedParameter);
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(expectedParameter);
 
         var session = CreateSession();
 
         var exception = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                 {
                     switch (api)
                     {
@@ -173,7 +172,6 @@ public sealed class SourceCallApiCoverageTests
                             throw new ArgumentOutOfRangeException(nameof(api));
                     }
                 }
-            )
         );
 
         Assert.That(exception!.ParamName, Is.EqualTo(expectedParameter));
@@ -184,15 +182,14 @@ public sealed class SourceCallApiCoverageTests
     [TestCase("arguments")]
     public void SourceFramePreparationRequiresItsContextMethodAndArgumentArray(string missing)
     {
-        System.ArgumentNullException.ThrowIfNull(missing);
+        ArgumentNullException.ThrowIfNull(missing);
 
         var method = Compilation.GetTypeByMetadataName("Subject")!.GetMembers("Callee").OfType<IMethodSymbol>().Single();
         var caller = new TotalLoweringContext(new IrFactory(), method);
         var session = CreateSession();
 
         var exception = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                     _ = session.TryPrepare(
                         missing == "caller" ? null! : caller,
                         missing == "method" ? null! : method,
@@ -201,7 +198,6 @@ public sealed class SourceCallApiCoverageTests
                         out _,
                         out _
                     )
-            )
         );
 
         Assert.That(exception!.ParamName, Is.EqualTo(missing));
@@ -212,22 +208,20 @@ public sealed class SourceCallApiCoverageTests
     [TestCase("model")]
     public async Task SourceGraphCreationRequiresItsRoslynInputs(string missing)
     {
-        System.ArgumentNullException.ThrowIfNull(missing);
+        ArgumentNullException.ThrowIfNull(missing);
 
         var method = Compilation.GetTypeByMetadataName("Subject")!.GetMembers("Callee").OfType<IMethodSymbol>().Single();
         var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var model = Compilation.GetSemanticModel(declaration.SyntaxTree);
 
         var exception = Assert.Throws<ArgumentNullException>(
-            (Action)(
-                () =>
+            () =>
                     _ = SourceBodyGraphs.CreateGraph(
                         missing == "declaration" ? null! : declaration,
                         missing == "method" ? null! : method,
                         missing == "model" ? null! : model,
                         default
                     )
-            )
         );
 
         Assert.That(exception!.ParamName, Is.EqualTo(missing));

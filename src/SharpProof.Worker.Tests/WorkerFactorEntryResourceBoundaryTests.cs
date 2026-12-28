@@ -47,7 +47,7 @@ public sealed class WorkerFactorEntryResourceBoundaryTests
             }
             """;
         var compilation = TestCompilation.CreateExact("FactorCompanionEntryObservation", [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var assembly = new MemoryStream();
         var emitted = compilation.Emit(assembly);
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));

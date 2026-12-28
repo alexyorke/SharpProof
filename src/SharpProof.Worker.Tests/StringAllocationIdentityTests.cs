@@ -34,7 +34,7 @@ public sealed class StringAllocationIdentityTests
     )]
     public async Task SeparateEvaluationsProveNothingAboutIdentity(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         Assert.That(await OutcomeAsync(Inputs + body + " }"), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -47,7 +47,7 @@ public sealed class StringAllocationIdentityTests
     [TestCase(Claim + "var s = a + b; object boxed = s; " + Abstracted + "return s == a + b;")]
     public async Task ACopyIsTheSameObjectAndEqualTextStaysProven(string body)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         Assert.That(await OutcomeAsync(Inputs + body + " }"), Is.EqualTo(WorkerClaimOutcome.Proven));
     }
@@ -70,7 +70,7 @@ public sealed class StringAllocationIdentityTests
     [TestCase("public static void M(string a) { Contract.Ensures((a + a.Trim()).Length >= 0); }", false)]
     public async Task ClauseConcatenationsHaveNoComparableIdentity(string member, bool proven)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That(await OutcomeAsync(member), proven ? Is.EqualTo(WorkerClaimOutcome.Proven) : Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
@@ -81,8 +81,8 @@ public sealed class StringAllocationIdentityTests
     [TestCase("\"\" + a", "\"\"", "Refuted")]
     public async Task SingleOperandClauseConcatenationKeepsTheOriginalString(string concat, string other, string expected)
     {
-        System.ArgumentNullException.ThrowIfNull(concat);
-        System.ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(concat);
+        ArgumentNullException.ThrowIfNull(other);
 
         var member =
             "public static void M(string a) { Contract.Requires(a != null && a.Length == 0); "

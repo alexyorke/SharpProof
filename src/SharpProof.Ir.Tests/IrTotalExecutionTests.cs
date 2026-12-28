@@ -107,8 +107,8 @@ internal sealed class IrTotalExecutionTests
         {
             AssignmentObserver = (instruction, value, approximation) =>
             {
-                System.ArgumentNullException.ThrowIfNull(instruction);
-                System.ArgumentNullException.ThrowIfNull(value);
+                ArgumentNullException.ThrowIfNull(instruction);
+                ArgumentNullException.ThrowIfNull(value);
                 observed.Add((instruction, value.Boolean, approximation));
             },
         };
@@ -138,7 +138,7 @@ internal sealed class IrTotalExecutionTests
         {
             AssignmentObserver = (instruction, _, _) =>
             {
-                System.ArgumentNullException.ThrowIfNull(instruction);
+                ArgumentNullException.ThrowIfNull(instruction);
                 observed.Add(instruction);
             },
         };
@@ -154,7 +154,7 @@ internal sealed class IrTotalExecutionTests
     [TestCase("lock", false)]
     public void EffectPrefixObservationsIncludeOperandApproximation(string kind, bool supplied)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var factory = new IrFactory();
         var operand = factory.CreateVariable("operand", kind == "allocation" ? factory.IntegerType : factory.ObjectType);
@@ -184,12 +184,12 @@ internal sealed class IrTotalExecutionTests
         {
             AllocationPrefixObserver = (instruction, approximation) =>
             {
-                System.ArgumentNullException.ThrowIfNull(instruction);
+                ArgumentNullException.ThrowIfNull(instruction);
                 observed.Add((instruction.Operation, approximation));
             },
             LockPrefixObserver = (instruction, approximation) =>
             {
-                System.ArgumentNullException.ThrowIfNull(instruction);
+                ArgumentNullException.ThrowIfNull(instruction);
                 observed.Add((instruction.Operation, approximation));
             },
         };
@@ -300,7 +300,7 @@ internal sealed class IrTotalExecutionTests
     [TestCase("untaken", false)]
     public void ApproximationIsConsumedOnlyByAnActualRead(string scenario, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var factory = new IrFactory();
         var x = factory.CreateVariable("x", factory.IntegerType);
@@ -392,7 +392,7 @@ internal sealed class IrTotalExecutionTests
     [TestCase("naked-exit", IrProgramExecutionStatus.Unsupported)]
     public void ExceptionalContinuationsAreDistinctFromNormalReturn(string scenario, IrProgramExecutionStatus expected)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
@@ -462,7 +462,7 @@ internal sealed class IrTotalExecutionTests
             100,
             new IrProgramReplayOptions(request =>
             {
-                System.ArgumentNullException.ThrowIfNull(request);
+                ArgumentNullException.ThrowIfNull(request);
                 requests.Add(request);
                 return factory.CreateIntegerValue(request.Occurrence);
             })
@@ -483,7 +483,7 @@ internal sealed class IrTotalExecutionTests
     [TestCase("memory")]
     public void UnsupportedHavocModelsFailClosed(string scenario)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var factory = new IrFactory();
         var x = factory.CreateVariable("x", factory.IntegerType);
@@ -512,7 +512,7 @@ internal sealed class IrTotalExecutionTests
     [TestCase("earlier-unsupported-argument", false)]
     public void CallOperandsUseTheSameActualReadObserver(string scenario, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var factory = new IrFactory();
         var x = factory.CreateVariable("x", scenario == "receiver" ? factory.ObjectType : factory.IntegerType);
@@ -562,7 +562,7 @@ internal sealed class IrTotalExecutionTests
     [TestCase("unused", false, true)]
     public void SkippedCallsStillEvaluateTheirOperands(string scenario, bool consumed, bool returned)
     {
-        System.ArgumentNullException.ThrowIfNull(scenario);
+        ArgumentNullException.ThrowIfNull(scenario);
 
         var factory = new IrFactory();
         var unknown = factory.CreateVariable("unknown", factory.IntegerType);
@@ -694,7 +694,7 @@ internal sealed class IrTotalExecutionTests
         var hostCalls = 0;
         IrValue? Host(IrCallInstruction call, IrValue? receiver, ImmutableArray<IrValue> arguments)
         {
-            System.ArgumentNullException.ThrowIfNull(call, nameof(call));
+            ArgumentNullException.ThrowIfNull(call, nameof(call));
             if (arguments.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(arguments));
@@ -827,7 +827,7 @@ internal sealed class IrTotalExecutionTests
     [TestCase(true, "nonnull", true)]
     public void MemberLocationOperandsPreserveReadOrderBeforeMemoryFailure(bool store, string receiverKind, bool consumed)
     {
-        System.ArgumentNullException.ThrowIfNull(receiverKind);
+        ArgumentNullException.ThrowIfNull(receiverKind);
 
         var factory = new IrFactory();
         var receiver = factory.CreateVariable("receiver", factory.ObjectType);
@@ -955,7 +955,7 @@ internal sealed class IrTotalExecutionTests
 
         IrEvaluationResult Evaluate(bool selected, ImmutableArray<IrVarId>.Builder observed)
         {
-            System.ArgumentNullException.ThrowIfNull(observed);
+            ArgumentNullException.ThrowIfNull(observed);
             var values = ImmutableDictionary<IrVarId, IrValue>
                 .Empty.Add(flag, factory.CreateBooleanValue(selected))
                 .Add(x, factory.CreateIntegerValue(11))

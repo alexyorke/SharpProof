@@ -57,7 +57,7 @@ public sealed class DocumentedValidationDeclaredFormTests
     [TestCase("Contract.Requires(value == 7 || value == 8);", null)]
     public async Task IntegralRequiresClauseIsReadAsItsDeclaredBounds(string clause, string? admitted)
     {
-        var diagnostics = await Analyze(IntBody.Replace("CONTRACT", clause, StringComparison.Ordinal), "value", "Any value.");
+        var diagnostics = await AnalyzeAsync(IntBody.Replace("CONTRACT", clause, StringComparison.Ordinal), "value", "Any value.");
         if (admitted is null)
         {
             AnalyzerTestHost.AssertIds(diagnostics, []);
@@ -77,7 +77,7 @@ public sealed class DocumentedValidationDeclaredFormTests
             .Replace("int value", "uint value", StringComparison.Ordinal)
             .Replace("return value;", "return 0;", StringComparison.Ordinal)
             .Replace("CONTRACT", clause, StringComparison.Ordinal);
-        var diagnostics = await Analyze(source, "value", "Any value.");
+        var diagnostics = await AnalyzeAsync(source, "value", "Any value.");
         if (admitted is null)
         {
             AnalyzerTestHost.AssertIds(diagnostics, []);
@@ -93,7 +93,7 @@ public sealed class DocumentedValidationDeclaredFormTests
     [TestCase("Contract.Ensures(Contract.Result<int>() > 0);")]
     public async Task AClauseThatSaysNothingOfTheParameterDoesNotBoundIt(string clause)
     {
-        var diagnostics = await Analyze(IntBody.Replace("CONTRACT", clause, StringComparison.Ordinal), "value", "Any value.");
+        var diagnostics = await AnalyzeAsync(IntBody.Replace("CONTRACT", clause, StringComparison.Ordinal), "value", "Any value.");
 
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
         AnalyzerTestHost.AssertMessageContains(
@@ -107,7 +107,7 @@ public sealed class DocumentedValidationDeclaredFormTests
     [TestCase("Contract.Requires(name == null);")]
     public async Task NonNullRequiresClauseIsConsistentWithANonNullClaim(string clause)
     {
-        var diagnostics = await AnalyzeName(NameBody.Replace("CONTRACT", clause, StringComparison.Ordinal));
+        var diagnostics = await AnalyzeNameAsync(NameBody.Replace("CONTRACT", clause, StringComparison.Ordinal));
 
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
@@ -115,7 +115,7 @@ public sealed class DocumentedValidationDeclaredFormTests
     [Test]
     public async Task NoDeclarationAgainstANonNullClaimIsReported()
     {
-        var diagnostics = await AnalyzeName(NameBody.Replace("CONTRACT", string.Empty, StringComparison.Ordinal));
+        var diagnostics = await AnalyzeNameAsync(NameBody.Replace("CONTRACT", string.Empty, StringComparison.Ordinal));
 
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
         AnalyzerTestHost.AssertMessageContains(
@@ -149,7 +149,7 @@ public sealed class DocumentedValidationDeclaredFormTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string subject, string text)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string subject, string text)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(
             source,
@@ -160,7 +160,7 @@ public sealed class DocumentedValidationDeclaredFormTests
     }
 
     // The name parameter's documentation is reviewed as a non-null claim.
-    private static Task<ImmutableArray<Diagnostic>> AnalyzeName(string source)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeNameAsync(string source)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(
             source,

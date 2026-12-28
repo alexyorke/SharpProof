@@ -191,7 +191,7 @@ public sealed class ActualNativeProjectionAdmissionTests
                 project.Request.Budgets,
                 check =>
                 {
-                    System.ArgumentNullException.ThrowIfNull(check);
+                    ArgumentNullException.ThrowIfNull(check);
                     actual = check;
                 },
                 TestContext.CurrentContext.CancellationToken
@@ -221,10 +221,10 @@ public sealed class ActualNativeProjectionAdmissionTests
 
     private static async Task<ShadowTestProject> CreateProjectAsync(string source, string assemblyName)
     {
-        System.ArgumentNullException.ThrowIfNull(assemblyName);
-        System.ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact(assemblyName, [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
@@ -242,8 +242,8 @@ public sealed class ActualNativeProjectionAdmissionTests
 
     private static void ValidateRoundTrip(ShadowTestProject project, WorkerClaimResult result)
     {
-        System.ArgumentNullException.ThrowIfNull(project);
-        System.ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(result);
         var target = project.Snapshot.Callables.Single();
         var reason = WorkerResultAssembler.ProjectCallableReason([result]);
         var callable = new WorkerCallableResult

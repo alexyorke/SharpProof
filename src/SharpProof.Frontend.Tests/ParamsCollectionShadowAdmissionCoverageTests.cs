@@ -87,7 +87,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
@@ -124,12 +124,12 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
 
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
 
         var load = new AssemblyLoadContext("ParamsCollectionShadowSubject", isCollectible: true);
         try
@@ -164,7 +164,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
             var policyCalls = 0;
             bool PreserveActualHelper(IMethodSymbol method)
             {
-                System.ArgumentNullException.ThrowIfNull(method);
+                ArgumentNullException.ThrowIfNull(method);
                 policyCalls++;
                 return SymbolEqualityComparer.Default.Equals(method, invocation.TargetMethod.OriginalDefinition);
             }

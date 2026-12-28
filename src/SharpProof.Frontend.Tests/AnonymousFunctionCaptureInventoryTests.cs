@@ -43,7 +43,7 @@ public sealed class AnonymousFunctionCaptureInventoryTests
     {
         var (compilation, owner) = await SubjectAsync(source);
 
-        Assert.That(compilation.GetDiagnostics().Where(static item => item.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var captured = AnonymousFunctionCreation.OwnerCapturedStorage(
             owner,
@@ -158,7 +158,7 @@ public sealed class AnonymousFunctionCaptureInventoryTests
             + " }";
         var (compilation, owner) = await SubjectAsync(source);
 
-        Assert.That(compilation.GetDiagnostics().Where(static item => item.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var declaration = await owner.DeclaringSyntaxReferences[0].GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(declaration.SyntaxTree);

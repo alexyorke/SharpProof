@@ -31,7 +31,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         private PackageWorkspace(TempDirectory temporary)
         {
-            System.ArgumentNullException.ThrowIfNull(temporary);
+            ArgumentNullException.ThrowIfNull(temporary);
             _temporary = temporary;
             _root = temporary.FullName;
             PackageCache = s_sharedPackageCache.FullName;
@@ -82,8 +82,8 @@ public sealed partial class PackageLayoutSmokeTests
 
         internal async Task WriteConsumerAsync(string version, string packageId)
         {
-            System.ArgumentNullException.ThrowIfNull(packageId);
-            System.ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(packageId);
+            ArgumentNullException.ThrowIfNull(version);
             await WriteAnalyzerConsumerAsync(
                 version,
                 packageId,
@@ -106,8 +106,8 @@ public sealed partial class PackageLayoutSmokeTests
 
         internal async Task WritePassingVerifierConsumerAsync(string version, string packageId)
         {
-            System.ArgumentNullException.ThrowIfNull(packageId);
-            System.ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(packageId);
+            ArgumentNullException.ThrowIfNull(version);
             await WriteAnalyzerConsumerAsync(
                 version,
                 packageId,
@@ -129,7 +129,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         internal async Task WriteRuntimeAssetIsolationConsumerAsync(string version)
         {
-            System.ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(version);
             await WriteSourceAsync("public static class Subject { public static int Value => 1; }");
             var escapedVersion = SecurityElement.Escape(version);
             await WriteUtf8Async(
@@ -164,7 +164,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         internal async Task WriteEffectReplayVerifierConsumerAsync(string version)
         {
-            System.ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(version);
             await WriteAnalyzerConsumerAsync(
                 version,
                 PackagedProductFeed.VerifierPackageId,
@@ -207,9 +207,9 @@ public sealed partial class PackageLayoutSmokeTests
 
         private static void CopyGlobalPackageToSource(string destination, string packageId, string version)
         {
-            System.ArgumentNullException.ThrowIfNull(destination);
-            System.ArgumentNullException.ThrowIfNull(packageId);
-            System.ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(destination);
+            ArgumentNullException.ThrowIfNull(packageId);
+            ArgumentNullException.ThrowIfNull(version);
             var configuredPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
             var globalPackages = string.IsNullOrWhiteSpace(configuredPackages)
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages")
@@ -228,8 +228,8 @@ public sealed partial class PackageLayoutSmokeTests
 
         internal async Task WriteFrameworkConsumerAsync(string version, string targetFramework)
         {
-            System.ArgumentNullException.ThrowIfNull(targetFramework);
-            System.ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(targetFramework);
+            ArgumentNullException.ThrowIfNull(version);
             await WriteSourceAsync(
                 """
                 using SharpProof.Attributes;
@@ -304,7 +304,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         internal async Task WriteLinkedMappedVerifierConsumerAsync(string version)
         {
-            System.ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(version);
             Directory.CreateDirectory(Path.GetDirectoryName(LinkedSourcePath)!);
             await WriteUtf8Async(
                 LinkedSourcePath,
@@ -360,10 +360,10 @@ public sealed partial class PackageLayoutSmokeTests
             {
                 throw new ArgumentNullException(nameof(enabledDiagnosticIds));
             }
-            System.ArgumentNullException.ThrowIfNull(features);
-            System.ArgumentNullException.ThrowIfNull(packageId);
-            System.ArgumentNullException.ThrowIfNull(source);
-            System.ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(features);
+            ArgumentNullException.ThrowIfNull(packageId);
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(version);
             await WriteSourceAsync(source);
             await WriteUtf8Async(
                 Path.Combine(ConsumerDirectory, ".globalconfig"),
@@ -397,13 +397,13 @@ public sealed partial class PackageLayoutSmokeTests
 
         internal async Task WriteSourceAsync(string source)
         {
-            System.ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(source);
             await WriteUtf8Async(Path.Combine(ConsumerDirectory, "Subject.cs"), source);
         }
 
         internal async Task WriteCompilerProbeConsumerAsync(string version)
         {
-            System.ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(version);
             await WriteSourceAsync(
                 """
                 extern alias probealias;
@@ -466,7 +466,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         internal async Task WriteProbeInputAsync(string value)
         {
-            System.ArgumentNullException.ThrowIfNull(value);
+            ArgumentNullException.ThrowIfNull(value);
             await WriteUtf8Async(ProbeInputPath, value + "\n");
         }
 
@@ -498,7 +498,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         public void AddDependencyLocation(string fullPath)
         {
-            System.ArgumentNullException.ThrowIfNull(fullPath);
+            ArgumentNullException.ThrowIfNull(fullPath);
             var name = AssemblyName.GetAssemblyName(fullPath).Name;
             if (!string.IsNullOrWhiteSpace(name))
             {
@@ -506,7 +506,7 @@ public sealed partial class PackageLayoutSmokeTests
                     ref _dependencies,
                     static (map, entry) =>
                     {
-                        System.ArgumentNullException.ThrowIfNull(map);
+                        ArgumentNullException.ThrowIfNull(map);
                         return map.SetItem(entry.Name, entry.Path);
                     },
                     (Name: name, Path: Path.GetFullPath(fullPath))
@@ -516,7 +516,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         public Assembly LoadFromPath(string fullPath)
         {
-            System.ArgumentNullException.ThrowIfNull(fullPath);
+            ArgumentNullException.ThrowIfNull(fullPath);
             return _context.LoadPackageAssembly(Path.GetFullPath(fullPath));
         }
 
@@ -532,7 +532,7 @@ public sealed partial class PackageLayoutSmokeTests
 
             internal Assembly LoadPackageAssembly(string path)
             {
-                System.ArgumentNullException.ThrowIfNull(path);
+                ArgumentNullException.ThrowIfNull(path);
                 var identity = AssemblyName.GetAssemblyName(path);
                 var loaded = Assemblies.FirstOrDefault(assembly => AssemblyName.ReferenceMatchesDefinition(assembly.GetName(), identity));
                 return loaded ?? LoadWithoutLock(path);
@@ -540,7 +540,7 @@ public sealed partial class PackageLayoutSmokeTests
 
             protected override Assembly? Load(AssemblyName identity)
             {
-                System.ArgumentNullException.ThrowIfNull(identity);
+                ArgumentNullException.ThrowIfNull(identity);
                 var compilerAssembly = Default.Assemblies.FirstOrDefault(assembly =>
                     AssemblyName.ReferenceMatchesDefinition(assembly.GetName(), identity)
                 );
@@ -554,7 +554,7 @@ public sealed partial class PackageLayoutSmokeTests
 
             private Assembly LoadWithoutLock(string path)
             {
-                System.ArgumentNullException.ThrowIfNull(path);
+                ArgumentNullException.ThrowIfNull(path);
                 using var assembly = File.OpenRead(path);
                 var symbolsPath = Path.ChangeExtension(path, ".pdb");
                 if (!File.Exists(symbolsPath))

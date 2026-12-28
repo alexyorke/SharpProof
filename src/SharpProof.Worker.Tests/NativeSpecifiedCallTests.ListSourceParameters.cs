@@ -50,7 +50,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(helper);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); " + body,
             WorkerClaimOutcome.Proven,
@@ -79,13 +79,13 @@ internal sealed partial class NativeSpecifiedCallTests
             + ">(data), item) ? 1 : 0;";
         var helper =
             "static T Read<T>(System.Collections.Generic.IList<T> data) " + (constrained ? "where T : class " : "") + "=> data[0];";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); " + body,
             WorkerClaimOutcome.Proven,
             members: helper
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); " + body,
             WorkerClaimOutcome.Unknown,
@@ -96,7 +96,7 @@ internal sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task ConcreteGenericReferenceHelperReadsTheExistingValue()
     {
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.List<object> data, object item",
             "Contract.Requires(data != null && data.Count == 1 && item != null && object.ReferenceEquals(data[0], item)); Contract.Ensures(Contract.Result<int>() == 1); return object.ReferenceEquals(Read<object>(data), item) ? 1 : 0;",
             WorkerClaimOutcome.Proven,
@@ -156,7 +156,7 @@ internal sealed partial class NativeSpecifiedCallTests
     public async Task TypedReferenceRebindingDoesNotPreserveListImplementation(bool helper)
     {
         const string replace = "__refvalue(__makeref(data), System.Collections.Generic.IList<int>) = other; return data.Count;";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "System.Collections.Generic.IList<int> other",
             "Contract.Ensures(Contract.Result<int>() >= 0); System.Collections.Generic.IList<int> data = new System.Collections.Generic.List<int>(); "
                 + (helper ? "return Replace(data, other);" : replace),
@@ -200,13 +200,13 @@ internal sealed partial class NativeSpecifiedCallTests
             + high
             + " ? 1 : 0;";
         const string helper = "static T Store<T>(System.Collections.Generic.IList<T> data, T item) { data[0] = item; return data[0]; }";
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 1); " + body,
             WorkerClaimOutcome.Proven,
             members: helper
         );
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             "",
             "Contract.Ensures(Contract.Result<int>() == 0); " + body,
             WorkerClaimOutcome.Unknown,
@@ -255,7 +255,7 @@ internal sealed partial class NativeSpecifiedCallTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(helper);
 
-        await CheckInterfaceArrayContract(
+        await CheckInterfaceArrayContractAsync(
             parameters,
             "Contract.Ensures(Contract.Result<int>() == 17); " + body,
             WorkerClaimOutcome.Unknown,

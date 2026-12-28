@@ -138,19 +138,19 @@ public sealed class MetadataSourceNativeProducerControls
 
     private static SyntaxTree Parse(string text, string path)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
-        System.ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(text);
         return CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.CSharp12), path);
     }
 
     private static MemoryStream EmitActual(CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var image = new MemoryStream();
         try
         {
             var emitted = compilation.Emit(image);
-            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+            CompilationAssert.EmitSucceeded(emitted);
             image.Position = 0;
             return image;
         }

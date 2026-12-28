@@ -170,7 +170,7 @@ public sealed class WorkerVcAutoPropertyTests
     [TestCase("MaskCount")]
     public void PostconditionIsProven(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         var claim = Claim(method);
 
@@ -240,7 +240,7 @@ public sealed class WorkerVcAutoPropertyTests
     [TestCase(".MakeKeyed(")]
     public async Task UnknownCallKeepsItsPrecondition(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
 
         using var project = await ShadowTestProject.CreateAsync(Source);
         var caller = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains(method, StringComparison.Ordinal));
@@ -251,7 +251,7 @@ public sealed class WorkerVcAutoPropertyTests
 
     private static WorkerClaimResult Claim(string method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var name = "M:Holder." + method;
         var callable = response.Manifest.Callables.Single(callable =>

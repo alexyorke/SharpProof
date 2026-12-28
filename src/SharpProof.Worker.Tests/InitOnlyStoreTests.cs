@@ -30,7 +30,7 @@ public sealed class InitOnlyStoreTests
     )]
     public async Task AnInitOnlyStoreIsWhatTheObjectHolds(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -45,7 +45,7 @@ public sealed class InitOnlyStoreTests
     [TestCase("public int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); var p = new P { A = x, B = 1 }; return p.A; }")]
     public async Task AnInitOnlyStoreIsNotMoreThanItIs(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -54,7 +54,7 @@ public sealed class InitOnlyStoreTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Types + "public sealed class C { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

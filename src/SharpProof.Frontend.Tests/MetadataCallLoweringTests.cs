@@ -23,7 +23,7 @@ public sealed class MetadataCallLoweringTests
     [TestCase("exported", false)]
     public void BinaryOperatorRetainsItsObligation(string kind, bool nameable)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var result = Lower("Scale scale = null; return scale * 1;", kind, nameable, opaqueCalls: true).Lowering;
 
@@ -39,7 +39,7 @@ public sealed class MetadataCallLoweringTests
     [TestCase("exported")]
     public void AnObligationThatCanBeNamedKeepsTheCallExact(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         var lowering = Lower("Library.Text(s)", kind, nameable: true);
 
@@ -52,7 +52,7 @@ public sealed class MetadataCallLoweringTests
     [TestCase("exported")]
     public void AnObligationThatCannotBeNamedIsNotDropped(string kind)
     {
-        System.ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(kind);
 
         Assert.That(Lower("Library.Text(s)", kind, nameable: false).IsExact, Is.False);
     }
@@ -65,7 +65,7 @@ public sealed class MetadataCallLoweringTests
     [TestCase("Library.Items(new string[1])", false)]
     public void AnArgumentLowersWithItsCall(string call, bool exact)
     {
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(call);
 
         var lowering = Lower(call, "source", nameable: true);
 
@@ -80,7 +80,7 @@ public sealed class MetadataCallLoweringTests
     [TestCase("int x = 0; string[] items = null; Library.Counted(x, items); return x;", true)]
     public void AnArgumentEffectRunsOnce(string body, bool exact)
     {
-        System.ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(body);
 
         var lowering = Lower(body, "source", nameable: true, opaqueCalls: true).Lowering;
 
@@ -116,8 +116,8 @@ public sealed class MetadataCallLoweringTests
     )]
     public void MetadataFallbackDependsOnSignatureAndStorage(string member, string target, bool admitted)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(target);
 
         var token = TestContext.CurrentContext.CancellationToken;
         var (syntax, model) = Subject("public static class External { " + member + " }", target);

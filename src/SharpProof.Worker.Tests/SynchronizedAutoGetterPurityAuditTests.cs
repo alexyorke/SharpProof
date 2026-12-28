@@ -62,7 +62,7 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
 
         var compilation = TestCompilation.CreateExact("SynchronizedAutoGetterPurity_" + caseName, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var accessorSyntax = root.DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
@@ -112,7 +112,7 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
             Assert.That(discovery.Manifest.Claims, Has.Length.EqualTo(1));
             Assert.That(discovery.Manifest.Claims.Single().CallableId, Is.EqualTo(accessorId));
         }
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "source-bindings.json",
             new
@@ -135,7 +135,7 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
 
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "emission.json",
             new
@@ -188,7 +188,7 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
                 Convert.ToHexStringLower(il.AsSpan()),
                 subject.Module.ModuleVersionId.ToString("D")
             );
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 "runtime-observations.json",
                 new
@@ -281,7 +281,7 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
             project.Request,
             await Program.ExpectedVersionsAsync()
         );
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             "native-observations.json",
             new
@@ -375,11 +375,11 @@ public sealed class SynchronizedAutoGetterPurityAuditTests
         return Convert.ToHexStringLower(SHA256.HashData(value.AsSpan()));
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 

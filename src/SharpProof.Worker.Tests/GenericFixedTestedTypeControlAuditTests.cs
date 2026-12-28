@@ -71,7 +71,7 @@ public sealed class GenericFixedTestedTypeControlAuditTests
         var observationBuilder = ImmutableArray.CreateBuilder<BoundaryObservation>();
         foreach (var form in Forms)
         {
-            observationBuilder.Add(await ObserveForm(form, evidenceDirectory));
+            observationBuilder.Add(await ObserveFormAsync(form, evidenceDirectory));
         }
         var observations = observationBuilder.ToImmutable();
 
@@ -109,17 +109,17 @@ public sealed class GenericFixedTestedTypeControlAuditTests
         }
     }
 
-    private static async Task<BoundaryObservation> ObserveForm(string form, string evidenceDirectory)
+    private static async Task<BoundaryObservation> ObserveFormAsync(string form, string evidenceDirectory)
     {
-        System.ArgumentNullException.ThrowIfNull(evidenceDirectory);
-        System.ArgumentNullException.ThrowIfNull(form);
+        ArgumentNullException.ThrowIfNull(evidenceDirectory);
+        ArgumentNullException.ThrowIfNull(form);
         var source = SourceFor(form);
         var sourceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
         Assert.That(sourceHash, Is.EqualTo(ExpectedSourceHash(form)), "Frozen fixed-type subject changed.");
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, form + "-subject.cs"), source);
         var compilation = TestCompilation.CreateExact("GenericFixedTestedType_" + form, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
@@ -136,7 +136,7 @@ public sealed class GenericFixedTestedTypeControlAuditTests
             var controlFlags = control.GetMethodImplementationFlags();
             var il = target.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
             var instructions = ReadIl(il.AsSpan());
-            await Save(
+            await SaveAsync(
                 evidenceDirectory,
                 form + "-runtime.json",
                 new
@@ -199,7 +199,7 @@ public sealed class GenericFixedTestedTypeControlAuditTests
         artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await Save(
+        await SaveAsync(
             evidenceDirectory,
             form + "-native.json",
             new
@@ -245,9 +245,9 @@ public sealed class GenericFixedTestedTypeControlAuditTests
 
     private static ImmutableArray<CaseObservation> ObserveCases(string form, MethodInfo target, MethodInfo control)
     {
-        System.ArgumentNullException.ThrowIfNull(control);
-        System.ArgumentNullException.ThrowIfNull(form);
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(form);
+        ArgumentNullException.ThrowIfNull(target);
         return
         [
             Observe<int>(form + "/int7", form, target, control, 7, expected: true),
@@ -266,10 +266,10 @@ public sealed class GenericFixedTestedTypeControlAuditTests
         bool expected
     )
     {
-        System.ArgumentNullException.ThrowIfNull(control);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(target);
-        System.ArgumentNullException.ThrowIfNull(testedType);
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(testedType);
         var typedTarget = target.MakeGenericMethod(typeof(TValue)).CreateDelegate<Func<TValue, int, bool>>();
         var typedControl = control.MakeGenericMethod(typeof(TValue)).CreateDelegate<Func<TValue, int, bool>>();
         return new(
@@ -284,7 +284,7 @@ public sealed class GenericFixedTestedTypeControlAuditTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Measurement Measure<TValue>(Func<TValue, int, bool> target, TValue value, bool expected)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         var actual = target(value, InputGuard);
         for (var index = 0; index < WarmupCount; index++)
         {
@@ -305,8 +305,8 @@ public sealed class GenericFixedTestedTypeControlAuditTests
 
     private static void AssertMeasurement(string name, Measurement measured)
     {
-        System.ArgumentNullException.ThrowIfNull(measured);
-        System.ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(measured);
+        ArgumentNullException.ThrowIfNull(name);
         Assert.That(measured.Actual, Is.EqualTo(measured.Expected), name);
         Assert.That(measured.TrueResults, Is.EqualTo(measured.Expected ? MeasurementCount : 0), name);
         Assert.That(measured.AllocatedBytes, Is.GreaterThanOrEqualTo(0), name);
@@ -367,11 +367,11 @@ public sealed class GenericFixedTestedTypeControlAuditTests
         return instructions.ToImmutable();
     }
 
-    private static Task Save(string directory, string name, object value)
+    private static Task SaveAsync(string directory, string name, object value)
     {
-        System.ArgumentNullException.ThrowIfNull(directory);
-        System.ArgumentNullException.ThrowIfNull(name);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
         return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
     }
 

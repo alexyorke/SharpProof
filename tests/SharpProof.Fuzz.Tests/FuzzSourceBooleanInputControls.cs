@@ -93,7 +93,7 @@ public sealed class FuzzSourceBooleanInputControls
         {
             throw new ArgumentException("Array must be initialized.", nameof(inputs));
         }
-        System.ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(members);
         var tree = CSharpSyntaxTree.ParseText(
             "#nullable enable\npublic static class SharpProofSourceCampaignBoolean {\n" + members + "\n}\n",
             new CSharpParseOptions(LanguageVersion.CSharp12)

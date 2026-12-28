@@ -14,7 +14,7 @@ public sealed class CompiledGateEntryPointInputTests
     [TestCase("CORPUS")]
     public void ActualCompiledEntryPointRejectsUnknownCommands(string command)
     {
-        System.ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(command);
 
         var result = InvokeCompiledEntryPoint([command]);
 
@@ -40,10 +40,10 @@ public sealed class CompiledGateEntryPointInputTests
     [TestCase("effectcontract-oracle", "--limit", "2147483648", "OverflowException")]
     public void ActualCompiledEntryPointRejectsMalformedOracleArguments(string command, string option, string value, string exceptionType)
     {
-        System.ArgumentNullException.ThrowIfNull(command);
-        System.ArgumentNullException.ThrowIfNull(exceptionType);
-        System.ArgumentNullException.ThrowIfNull(option);
-        System.ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(exceptionType);
+        ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(value);
 
         var result = InvokeCompiledEntryPoint([command, option, value]);
 

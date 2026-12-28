@@ -345,7 +345,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         async Task AssertFrameworkScopedSarifAsync(string output)
         {
-            System.ArgumentNullException.ThrowIfNull(output);
+            ArgumentNullException.ThrowIfNull(output);
             var markerIdentities = ImmutableArray.CreateBuilder<string>();
             foreach (var framework in ImmutableArray.Create("net9.0", "net8.0", "netstandard2.0"))
             {
@@ -473,7 +473,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     [TestCase("final-apphost")]
     public async Task PublicationRejectsAppHostOutputsBeforeMutation(string outputKind)
     {
-        System.ArgumentNullException.ThrowIfNull(outputKind);
+        ArgumentNullException.ThrowIfNull(outputKind);
 
         RequireContainerWorker();
         using var project = await ConsumerProject.CreateConfiguredAsync(

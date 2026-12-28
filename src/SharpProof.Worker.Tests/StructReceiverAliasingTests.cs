@@ -106,7 +106,7 @@ public sealed class StructReceiverAliasingTests
     )]
     public async Task AReceiverTheArgumentsStoreIntoIsNotProven(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         Assert.That(Execute(member), Is.Not.EqualTo(1));
 
@@ -156,7 +156,7 @@ public sealed class StructReceiverAliasingTests
     )]
     public async Task CodeTheMemberRunsMayStoreIntoItsReceiver(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -191,7 +191,7 @@ public sealed class StructReceiverAliasingTests
     [TestCase("Kind")]
     public async Task AReadOnlyOverrideOrAnInheritedMemberIsNotRefuted(string call)
     {
-        System.ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(call);
 
         var member =
             Overrides
@@ -199,7 +199,7 @@ public sealed class StructReceiverAliasingTests
             + call
             + "(ref s); return s.N; }";
 
-        Assert.That(Execute(member), Is.EqualTo(0));
+        Assert.That(Execute(member), Is.Zero);
 
         var result = await ResultAsync(member);
 
@@ -215,8 +215,8 @@ public sealed class StructReceiverAliasingTests
     [TestCase("Holder h", "h == null ? default : h.Auto")]
     public async Task ArgumentsThatOnlyReadKeepTheReceiver(string parameters, string argument)
     {
-        System.ArgumentNullException.ThrowIfNull(parameters);
-        System.ArgumentNullException.ThrowIfNull(argument);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(argument);
 
         var result = await ResultAsync(
             "public static int M("
@@ -245,7 +245,7 @@ public sealed class StructReceiverAliasingTests
     )]
     public async Task AReceiverNoArgumentCanChangeIsStillRead(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
 
         var result = await ResultAsync(member);
 
@@ -254,14 +254,14 @@ public sealed class StructReceiverAliasingTests
 
     private static string Source(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         return Types + "\npublic static class C { " + member + " }\n";
     }
 
     // What `C.M` returns when run, with the contract calls compiled out.
     private static object? Execute(string member)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         var source = Source(member);
         using var image = new MemoryStream();
         var emission = TestCompilation
@@ -296,7 +296,7 @@ public sealed class StructReceiverAliasingTests
 
     private static async Task<WorkerClaimResult> ResultAsync(string member, WorkerClaimKind kind = WorkerClaimKind.Postcondition)
     {
-        System.ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(member);
         using var project = await ShadowTestProject.CreateAsync(Source(member));
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

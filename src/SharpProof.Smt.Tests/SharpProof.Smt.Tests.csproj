@@ -21,6 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\tests\Shared\CompilationAssert.cs" />
     <Compile Include="..\..\tests\Shared\ContainerNativeLibrarySetup.cs" />
     <Compile Include="..\..\tests\Shared\ParameterGuardContractTests.cs" />
     <Compile Include="..\..\tests\Shared\RepositoryRoot.cs" />

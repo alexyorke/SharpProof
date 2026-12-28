@@ -72,8 +72,8 @@ internal sealed class EffectAliasSoundnessAuditTests
     [TestCase("SharpProofEffect.None", true, typeof(RefutedOutcome))]
     public async Task InlinedStoreFollowsCallerOwner(string effects, bool writeReceiver, Type expected)
     {
-        System.ArgumentNullException.ThrowIfNull(effects);
-        System.ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(effects);
+        ArgumentNullException.ThrowIfNull(expected);
 
         var source =
             "using SharpProof.Attributes; public sealed class C { "
@@ -580,10 +580,10 @@ internal sealed class EffectAliasSoundnessAuditTests
             var other = Activator.CreateInstance(type)!;
             Assert.That(type.GetMethod("Target")!.Invoke(receiver, [other, true, 7]), Is.EqualTo(7));
             Assert.That(type.GetField("Stored")!.GetValue(receiver), Is.EqualTo(7));
-            Assert.That(type.GetField("Stored")!.GetValue(other), Is.EqualTo(0));
+            Assert.That(type.GetField("Stored")!.GetValue(other), Is.Zero);
             var secondReceiver = Activator.CreateInstance(type)!;
             Assert.That(type.GetMethod("Target")!.Invoke(secondReceiver, [other, false, 9]), Is.EqualTo(9));
-            Assert.That(type.GetField("Stored")!.GetValue(secondReceiver), Is.EqualTo(0));
+            Assert.That(type.GetField("Stored")!.GetValue(secondReceiver), Is.Zero);
             Assert.That(type.GetField("Stored")!.GetValue(other), Is.EqualTo(9));
         }
         finally

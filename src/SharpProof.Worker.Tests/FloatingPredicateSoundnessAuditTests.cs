@@ -29,7 +29,7 @@ public sealed class FloatingPredicateSoundnessAuditTests
     [TestCase("float")]
     public async Task NaNEqualityCannotProveFalsePostcondition(string valueType)
     {
-        System.ArgumentNullException.ThrowIfNull(valueType);
+        ArgumentNullException.ThrowIfNull(valueType);
 
         object witness = valueType == "double" ? (object)double.NaN : float.NaN;
         var claim = await ObserveAndVerifyAsync(valueType, witness, expectedRuntime: false);
@@ -51,8 +51,8 @@ public sealed class FloatingPredicateSoundnessAuditTests
 
     private static async Task<WorkerClaimResult> ObserveAndVerifyAsync(string valueType, object witness, bool expectedRuntime)
     {
-        System.ArgumentNullException.ThrowIfNull(valueType);
-        System.ArgumentNullException.ThrowIfNull(witness);
+        ArgumentNullException.ThrowIfNull(valueType);
+        ArgumentNullException.ThrowIfNull(witness);
         var source = SourceTemplate.Replace("__VALUE_TYPE__", valueType, StringComparison.Ordinal);
         var repository = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT")
             ?? throw new AssertionException("Canonical container repository root is missing.");
@@ -60,7 +60,7 @@ public sealed class FloatingPredicateSoundnessAuditTests
         Directory.CreateDirectory(evidence);
         await File.WriteAllTextAsync(Path.Combine(evidence, valueType + ".observed.cs"), source);
         var compilation = TestCompilation.CreateExact("FloatingPredicateSoundness_" + valueType, [("Subject.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));

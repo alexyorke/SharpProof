@@ -24,7 +24,7 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
             + new string(';', emptyStatements)
             + "return 1; } }";
         var compilation = TestCompilation.CreateExact("DeconstructionCollectionBoundary", [("deconstruction.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         EmitAndInvoke(compilation, [(3, 4)]);
         var tree = compilation.SyntaxTrees.Single();
         var syntax = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
@@ -101,7 +101,7 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
             + methods
             + "}";
         var compilation = TestCompilation.CreateExact("ReachableBodyBoundary", [("call-tree.cs", source)]);
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
         EmitAndInvoke(compilation, []);
         var tree = compilation.SyntaxTrees.Single();
         var syntax = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
@@ -142,7 +142,7 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
 
     private static CompilerManifestArtifact CreateArtifact(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         return CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -160,10 +160,10 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
         {
             throw new ArgumentNullException(nameof(arguments));
         }
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         Assert.That(image.Length, Is.GreaterThan(0));
         image.Position = 0;
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("SourceCollectionBoundary", isCollectible: true);

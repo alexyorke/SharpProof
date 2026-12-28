@@ -20,7 +20,7 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
     [TestCase("UShort", (ushort)6)]
     public async Task NarrowObjectCountRemainsUnsupported(string storageType, object input)
     {
-        System.ArgumentNullException.ThrowIfNull(storageType);
+        ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(input);
 
         var compilation = CreateCompilation(storageType, "Object", true, OptionStrict.Off);
@@ -55,7 +55,7 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
     [TestCase("ULong", 9223372036854775808UL, -1, false, 1)]
     public async Task WideTypedCountKeepsNativeMaskAndSign(string storageType, object input, int count, bool leftShift, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(storageType);
+        ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(input);
 
         var compilation = CreateCompilation(storageType, "Integer", leftShift, OptionStrict.On);
@@ -89,8 +89,8 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
 
     private static VisualBasicCompilation CreateCompilation(string storageType, string countType, bool leftShift, OptionStrict strict)
     {
-        System.ArgumentNullException.ThrowIfNull(countType);
-        System.ArgumentNullException.ThrowIfNull(storageType);
+        ArgumentNullException.ThrowIfNull(countType);
+        ArgumentNullException.ThrowIfNull(storageType);
         var source =
             "Public Class Subject\nPublic Shared Function Target(value As "
             + storageType
@@ -113,7 +113,7 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
                 optimizationLevel: OptimizationLevel.Release
             )
         );
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
         return compilation;
     }
 
@@ -124,7 +124,7 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
         IrFactory Factory
     )> CreateCandidateAsync(VisualBasicCompilation compilation)
     {
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -152,11 +152,11 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
 
     private static void AssertRuntime(VisualBasicCompilation compilation, object input, int count, int expected)
     {
-        System.ArgumentNullException.ThrowIfNull(input);
-        System.ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+        CompilationAssert.EmitSucceeded(emitted);
         var runtime = new AssemblyLoadContext("CompoundShiftNearbyControl", isCollectible: true);
         try
         {

@@ -147,7 +147,7 @@ public sealed class FuzzClosedDomainTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        CompilationAssert.NoErrors(compilation);
 
         var root = await tree.GetRootAsync();
         var syntax = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
@@ -250,7 +250,7 @@ public sealed class FuzzClosedDomainTests
             var runtimeCompleted = runtimeResult is bool;
             Assert.That(runtimeCompleted, Is.True);
             Assert.That(runtimeResult, Is.TypeOf<bool>());
-            Assert.That(runtimeResult, Is.EqualTo(true));
+            Assert.That(runtimeResult, Is.True);
             var scenarioBuilder = ImmutableDictionary.CreateBuilder<ScopedIrId<IrVariableTag>, IrValue>();
             foreach (var variable in IrTermAnalysis.CollectVariables(lowering.Term))
             {
@@ -327,7 +327,7 @@ public sealed class FuzzClosedDomainTests
             ImmutableArray<object?> falseArguments = [-2L];
             var falseRuntimeResult = target!.Invoke(null, falseArguments.ToArray());
             Assert.That(falseRuntimeResult, Is.TypeOf<bool>());
-            Assert.That(falseRuntimeResult, Is.EqualTo(false));
+            Assert.That(falseRuntimeResult, Is.False);
             var falseFormula = factory.Boolean((bool)falseRuntimeResult!);
             Assert.That(
                 FiniteDomainSmtDifferentialOracle.ValidatedFiniteDomain.TryCreate(

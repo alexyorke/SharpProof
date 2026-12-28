@@ -101,7 +101,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
             Path.Combine(evidence, "caller-compiler-diagnostics.txt"),
             string.Join("\n", compilation.GetDiagnostics()) + "\n"
         );
-        TestCompilation.AssertNoErrors(compilation);
+        CompilationAssert.NoErrors(compilation);
 
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
 
@@ -191,8 +191,8 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         );
 
         Assert.That(effect.ConstructorArguments.Single().Value, Is.EqualTo(0L));
-        Assert.That(effect.NamedArguments.Single(pair => pair.Key == "Complete").Value.Value, Is.EqualTo(true));
-        Assert.That(effect.NamedArguments.Single(pair => pair.Key == "PreconditionFree").Value.Value, Is.EqualTo(true));
+        Assert.That(effect.NamedArguments.Single(pair => pair.Key == "Complete").Value.Value, Is.True);
+        Assert.That(effect.NamedArguments.Single(pair => pair.Key == "PreconditionFree").Value.Value, Is.True);
 
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
@@ -393,7 +393,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static (long Bytes, IComparable? Result) Measure(Func<IComparable?> target)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         IComparable? result = null;
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var repeat = 0; repeat < MeasuredIterations; repeat++)
@@ -410,7 +410,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static (long Bytes, IComparable? Result) MeasureIdentity(Func<IComparable?, IComparable?> target)
     {
-        System.ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(target);
         IComparable? result = null;
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var repeat = 0; repeat < MeasuredIterations; repeat++)
@@ -426,7 +426,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
 
     private static IlObservation DescribeIl(MethodInfo method)
     {
-        System.ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(method);
         var bytes = method.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
         var rows = ImmutableArray.CreateBuilder<IlInstruction>();
         var offset = 0;
