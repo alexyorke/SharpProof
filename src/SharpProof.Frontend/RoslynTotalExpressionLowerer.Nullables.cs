@@ -675,8 +675,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                         : CSharpOperationSemantics.ConvertInteger(_factory, parts.Value, _factory.IntegerType, false).Value;
                     return Capture(member, new(_factory.Conditional(parts.HasValue, hash, _factory.Integer(0)), current, FrontendSubsetClassification.Exact));
                 };
-            case "ToString" when member.Arguments.IsEmpty:
-                return (parts, current) => NullableToString(member, underlying, parts, current);
+            case "ToString" when member.Arguments.IsEmpty && FormattedToString(underlying, _context.Compilation) is { } format:
+                return (parts, current) => NullableToString(member, underlying, format, parts, current);
             default:
                 return null;
         }
@@ -708,7 +708,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // "" without a value; "True" or "False" for bool; otherwise the value's
     // ToString, which may use the current culture: an unknown call. Enums
     // inherit the parameterless method from System.Enum.
-    private TotalBodyValue NullableToString(IInvocationOperation operation, ITypeSymbol underlying, NullableParts parts, IrBlockId block)
+    private TotalBodyValue NullableToString(IInvocationOperation operation, ITypeSymbol underlying, IMethodSymbol format, NullableParts parts, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var empty = _factory.String(string.Empty);
@@ -717,8 +717,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return Capture(operation, new(_factory.Conditional(parts.HasValue,
                 _factory.Conditional(parts.Value, _factory.String("True"), _factory.String("False")), empty), block, FrontendSubsetClassification.Exact));
         }
-        if (FormattedToString(underlying, _context.Compilation) is not { } format)
-        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var site = _context.Site(operation);
         var result = _context.Temporary(empty.Type);
         var present = _builder!.CreateBlock("nullable:format");
