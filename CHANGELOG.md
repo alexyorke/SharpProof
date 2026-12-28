@@ -85,6 +85,8 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ### Structs
 
+- A `ref readonly` return of a struct's own static field now has an effect
+  summary, as does one of a field of a generic class or struct.
 - SharpProof can analyze a plain assignment to a nullable or unmodeled
   struct field of a class, including an auto-property with a compiler-generated
   setter. The verifier checks for exceptions and records the write. Each
