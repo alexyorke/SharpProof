@@ -23,6 +23,35 @@ public sealed class FrameworkTypeIdentityTests
         Assert.That(CSharpOperationSemantics.IsFrameworkValueCreation(creation, out _, out _), Is.False);
     }
 
+    [TestCase("System.Threading.Tasks", true, "class Task", true)]
+    [TestCase("System.Threading.Tasks", true, "class Task<T>", true)]
+    [TestCase("System.Threading.Tasks", false, "class Task", false)]
+    [TestCase("System.Threading.Tasks", true, "struct Task", false)]
+    [TestCase("System.Threading.Tasks", true, "class Task<T, U>", false)]
+    [TestCase("Other", true, "class Task<T>", false)]
+    public void OnlyTheFrameworkTaskReferenceAssemblySuppliesAnEarlyTask(
+        string name, bool useFrameworkIdentity, string declaration, bool admitted)
+    {
+        System.ArgumentNullException.ThrowIfNull(name);
+        System.ArgumentNullException.ThrowIfNull(declaration);
+        var platform = Compile("Consumer", "public class C { }", new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var framework = platform.References.Single(static reference =>
+            reference.Display?.EndsWith("System.Threading.Tasks.dll", System.StringComparison.OrdinalIgnoreCase) == true);
+        var identity = ((IAssemblySymbol)platform.GetAssemblyOrModuleSymbol(framework)!).Identity;
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, publicSign: useFrameworkIdentity,
+            cryptoPublicKey: useFrameworkIdentity ? identity.PublicKey : default);
+        var library = Compile(name, "namespace System.Threading.Tasks { public " + declaration + " { } }", options);
+        using var image = new System.IO.MemoryStream();
+        Assert.That(library.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken).Success, Is.True);
+        var reference = MetadataReference.CreateFromImage(image.ToArray());
+        var consumer = platform.RemoveReferences(framework).AddReferences(reference);
+        var assembly = (IAssemblySymbol)consumer.GetAssemblyOrModuleSymbol(reference)!;
+        var type = assembly.GlobalNamespace.GetNamespaceMembers().Single(static ns => ns.Name == "System")
+            .GetNamespaceMembers().Single(static ns => ns.Name == "Threading")
+            .GetNamespaceMembers().Single(static ns => ns.Name == "Tasks").GetTypeMembers("Task").Single();
+        Assert.That(TotalLoweringContext.IsTaskType(type), Is.EqualTo(admitted));
+    }
+
     // The .NET Framework signs mscorlib with the ECMA key.
     [Test]
     public void ATypeOfAnEcmaSignedMscorlibIsAFrameworkType()
