@@ -53,6 +53,25 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
         { return null; }
+        var fromEnd = operation switch
+        {
+            ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation store } => store,
+            ICompoundAssignmentOperation { Target: IImplicitIndexerReferenceOperation append } compound
+                when CSharpOperationSemantics.IsStringAppend(compound) => append,
+            IImplicitIndexerReferenceOperation read when IsElementValueUse(read) => read,
+            _ => null
+        };
+        if (fromEnd is { Type.SpecialType: SpecialType.System_String } target &&
+            AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+            target.Argument is IUnaryOperation
+            {
+                OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
+                Operand.ConstantValue: { HasValue: true, Value: int offset }
+            } && offset >= 0 && (operation is not ICompoundAssignmentOperation || offset == 1) &&
+            target.LengthSymbol is IPropertySymbol { GetMethod: { } length } &&
+            target.IndexerSymbol is IPropertySymbol { GetMethod: { } getter, SetMethod: not null } item &&
+            CSharpOperationSemantics.IsConcreteListStateMember(length) && CSharpOperationSemantics.IsConcreteListStateMember(getter))
+        { return ListFromEnd(operation, target, item, offset, block, depth); }
         if (CSharpOperationSemantics.IsEmptyListCreation(operation))
         {
             // The framework initializer allocates its empty array and writes its
@@ -129,18 +148,61 @@ internal sealed partial class RoslynTotalExpressionLowerer
             // size update. Do not overwrite its effects with a known count.
             return new(_factory.Boolean(false), asksObject ? AskObject(operation, values[0], block) : block, FrontendSubsetClassification.Exact);
         }
-        var index = values[0];
+        var itemResult = ListItem(property!.Property, operation, owner, values[0], count, contents, assigned == null ? null : values[1], block);
+        return asksObject ? new(itemResult.Value, AskObject(operation, values[1], itemResult.Continuation), itemResult.Classification) : itemResult;
+    }
+
+    // The setter uses the original receiver and index. It checks the current
+    // count again because the right-hand side may have changed the list.
+    private TotalBodyValue ListFromEnd(IOperation operation, IImplicitIndexerReferenceOperation target,
+        IPropertySymbol property, int offset, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(offset < 0, nameof(offset));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var receiver = LowerBodyValue(target.Instance, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
+        receiver = Pin(target.Instance, receiver);
+        block = CheckReceiver(target, receiver.Value, receiver.Continuation);
+        var owner = AsObject(receiver.Value);
+        var count = ListCount(owner);
+        var index = Pin(target.Argument, _factory.Binary(IrBinaryOperator.Subtract, count, _factory.Integer(offset)), block);
+        var contents = ListField("value", _context.Type(property.Type));
+        // The simple setter's bounds check follows its value. A compound
+        // assignment first invokes the getter, which can fail before the value.
+        TotalBodyValue next;
+        if (operation is ISimpleAssignmentOperation assignment)
+        { next = LowerBodyValue(assignment.Value, block, depth + 1); }
+        else
+        {
+            var read = ListItem(property, target, owner, index, count, contents, null, block);
+            if (operation is not ICompoundAssignmentOperation compound)
+            { return read; }
+            var old = Pin(target, read.Value, read.Continuation);
+            next = AppendString(compound, old, read.Continuation, depth);
+        }
+        if (!next.Classification.IsExact)
+        { return Approximate(operation, next.Continuation, next.Classification.Abstention); }
+        var stored = Pin(operation, next.Value, next.Continuation);
+        return ListItem(property, operation, owner, index, ListCount(owner), contents, stored, next.Continuation);
+    }
+
+    private TotalBodyValue ListItem(IPropertySymbol property, IOperation operation, IrTerm owner, IrTerm index,
+        IrTerm count, IrMemberId contents, IrTerm? assigned, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(contents.IsDefault, nameof(contents));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var outside = _factory.Binary(IrBinaryOperator.OrElse,
             _factory.Binary(IrBinaryOperator.LessThan, index, _factory.Integer(0)),
             _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, index, count));
         // The invalid accessor retains resource/culture callback effects and
         // arbitrary ancillary faults before ArgumentOutOfRangeException.
-        block = ArrayInterfaceBoundsEffects(property!, operation, index, outside, block);
+        block = ArrayInterfaceBoundsEffects(property, operation, index, outside, block);
         if (assigned != null)
         {
-            var stored = _context.BridgeValue(values[1], valueType);
+            var stored = _context.BridgeValue(assigned, _context.Type(property.Type));
             _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, stored, index);
-            return new(stored, asksObject ? AskObject(operation, values[1], block) : block, FrontendSubsetClassification.Exact);
+            return new(stored, block, FrontendSubsetClassification.Exact);
         }
         return new(_factory.PureOpaque(contents, owner, index), block, FrontendSubsetClassification.Exact);
     }

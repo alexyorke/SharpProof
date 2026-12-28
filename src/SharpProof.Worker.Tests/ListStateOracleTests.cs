@@ -34,7 +34,13 @@ public sealed class ListStateOracleTests
     [TestCase("var data = new System.Collections.Generic.List<bool>(); data.Add(false); data.Add(true); data[0] = true; return data.Count == 2 && data[0] && data[1] ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.List<object>(); var value = new object(); data.Add(value); data.Add(null); return object.ReferenceEquals(data[0], value) && data[1] == null && data.Count == 2 ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.List<string>(); data.Add(\"first\"); data.Add(null); data[0] = \"second\"; return data[0] == \"second\" && data[1] == null ? data.Count : -1;")]
+    [TestCase("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); return (data[^1] += \"b\") == \"ab\" && data[0] == \"ab\" ? 1 : 0;")]
+    [TestCase("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); data[^1] += data[0] = \"b\"; return data[0] == \"ab\" ? 1 : 0;")]
+    [TestCase("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); var original = data; var other = new System.Collections.Generic.List<string>(); other.Add(\"b\"); data[^1] += (data = other)[0]; return original[0] == \"ab\" && other[0] == \"b\" ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.List<decimal>(); return data.Count;")]
+    [TestCase("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); data.Add(\"b\"); return (data[^2] = data[^1]) == \"b\" && data[0] == \"b\" ? 1 : 0;")]
+    [TestCase("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); var original = data; var other = new System.Collections.Generic.List<string>(); other.Add(\"b\"); data[^1] = (data = other)[0]; return original[0] == \"b\" ? 1 : 0;")]
+    [TestCase("var data = new System.Collections.Generic.List<string>(); int zero = 0; try { data[^1] = (1 / zero).ToString(); } catch (System.DivideByZeroException) { return 1; } return 0;")]
     [TestCase("var data = new System.Collections.Generic.List<int>(); var other = new System.Collections.Generic.List<int>(); data.Add(17); other.Add(29); return data[0] + other[0];")]
     [TestCase("var data = new System.Collections.Generic.List<int>(); data.Add(17); var alias = data; data[0] = (data = new System.Collections.Generic.List<int>()).Count; return alias[0];")]
     [TestCase("var data = new System.Collections.Generic.List<int>(); data.Add(17); data.Add(29); int index = 0; data[index++] = (index = 0) + 31; return data[0] * 100 + data[1];")]
@@ -45,11 +51,35 @@ public sealed class ListStateOracleTests
         Compare(body);
     }
 
+    [Test]
+    public void NullListFaultsBeforeTheAssignmentValue()
+    {
+        Compare("System.Collections.Generic.List<string> data = null; int zero = 0; try { data[^1] = (1 / zero).ToString(); } catch (System.NullReferenceException) { return 1; } return 0;",
+            expectsApproximation: false);
+    }
+
+    [Test]
+    public void FromEndStoreChecksTheCountAfterGrowth()
+    {
+        Compare("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); data[^0] = Helper.Add(data); return data[0] == \"a\" && data[1] == \"b\" ? 1 : 0;",
+            "public static class Helper { public static string Add(System.Collections.Generic.List<string> data) { data.Add(\"c\"); return \"b\"; } }");
+    }
+
+    [Test]
+    public void LastItemAppendKeepsTheIndexWhenTheListGrows()
+    {
+        Compare("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); data[^1] += Helper.Add(data); return data[0] == \"ab\" && data[1] == \"c\" ? 1 : 0;",
+            "public static class Helper { public static string Add(System.Collections.Generic.List<string> data) { data.Add(\"c\"); return \"b\"; } }");
+    }
+
     [TestCase("return data[-1];")]
     [TestCase("return data[1];")]
     [TestCase("data[-1] = 23; return 0;")]
     [TestCase("data[1] = 23; return 0;")]
     [TestCase("return data[int.MaxValue];")]
+    [TestCase("var empty = new System.Collections.Generic.List<string>(); int zero = 0; empty[^1] += (1 / zero).ToString(); return 0;")]
+    [TestCase("var empty = new System.Collections.Generic.List<string>(); empty[^1] = \"x\"; return 0;")]
+    [TestCase("var items = new System.Collections.Generic.List<string>(); items.Add(\"x\"); items[^0] = \"y\"; return 0;")]
     public void BoundsFaultKindAgreesWithCompiledRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -86,7 +116,7 @@ public sealed class ListStateOracleTests
         }
     }
 
-    private static void Compare(string body, string members = "")
+    private static void Compare(string body, string members = "", bool expectsApproximation = true)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(members);
@@ -97,7 +127,7 @@ public sealed class ListStateOracleTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(";", emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,
@@ -121,7 +151,7 @@ public sealed class ListStateOracleTests
                 return factory.GetVariableInfo(request.Variable).Type == factory.BooleanType ? factory.CreateBooleanValue(false) : null;
             });
             var result = new IrProgramInterpreter(factory).Execute(lowered.Program, ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty, 5000, options);
-            Assert.That(result.ConsumedApproximation, Is.True);
+            Assert.That(result.ConsumedApproximation, Is.EqualTo(expectsApproximation));
             if (fault != null)
             {
                 Assert.That(fault, Is.TypeOf<ArgumentOutOfRangeException>());

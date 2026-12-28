@@ -106,6 +106,33 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
     }
 
+    // `map[key] = value` whose value branches: C# evaluates the receiver and
+    // the indices before the value, so both are held here, and the setter runs
+    // on them after the branches. A struct receiver is a place, and holding its
+    // value would store into a copy. Null when the indexer is not admitted.
+    internal TotalBodyValue? PinIndexerStoreTarget(IPropertyReferenceOperation target, IrBlockId block)
+    {
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var receiver = target.Instance;
+        var self = IsImplicitThis(receiver);
+        if (!AllowOpaqueCalls || receiver == null ||
+            target.Property is not { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, SetMethod: not null } ||
+            target.Arguments.IsEmpty || !HasPlainArguments(target.Arguments) ||
+            (self ? !_context.Target.ContainingType.IsReferenceType
+                : receiver is IInstanceReferenceOperation || receiver.Type is not { IsReferenceType: true }))
+        { return null; }
+        if (!self)
+        {
+            var pinned = PinStoreReceiver(receiver, block);
+            if (!pinned.Classification.IsExact)
+            { return pinned; }
+            block = pinned.Continuation;
+        }
+        return PinIndexerArguments(target, target.Arguments, ref block, 0) ??
+            new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact);
+    }
+
     // The setter of `target`, run with `assigned` as its value: its body when
     // the source has one, else an unknown call. A setter the compiler
     // implements is not run, since it only stores the backing field.
