@@ -909,6 +909,31 @@ class ToolingTests(unittest.TestCase):
         return subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "eng/scripts" / script), *arguments],
                               env=self.env, capture_output=True, text=True, timeout=30)
 
+    def test_embedded_symbol_export_preserves_current_files_and_repairs_stale_bytes(self):
+        self.copy("eng/scripts/Export-SharpProofEmbeddedSymbols.ps1")
+        self.write("eng/scripts/SharpProof.EmbeddedSymbols.psm1", '''
+            function Get-SharpProofEmbeddedPdb {
+                param($AssemblyPath)
+                Write-Output -NoEnumerate -InputObject ([byte[]](0..255))
+            }
+        ''')
+        self.write("SharpProof.slnx", '<Solution><Project Path="src/Sample.csproj" /></Solution>')
+        output = self.repo / "artifacts/bin/Sample/Release"
+        output.mkdir(parents=True)
+        expected = bytes(range(256))
+        for name in ("Missing", "Stale", "Current"):
+            (output / f"SharpProof.{name}.dll").touch()
+        (output / "SharpProof.Stale.pdb").write_bytes(expected[:-1] + b"\x00")
+        current = output / "SharpProof.Current.pdb"
+        current.write_bytes(expected)
+        os.utime(current, (1, 1))
+
+        result = self.pwsh("Export-SharpProofEmbeddedSymbols.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        for assembly in output.glob("*.dll"):
+            self.assertEqual(expected, assembly.with_suffix(".pdb").read_bytes())
+        self.assertEqual(1, current.stat().st_mtime)
+
     def test_ci_distributes_gates_and_fuzz_once_without_changing_semantic_tasks(self):
         self.copy("SharpProof.Semantic.Tests.slnf")
         self.copy("eng/scripts/SharpProof.SemanticBuildPlan.ps1")
