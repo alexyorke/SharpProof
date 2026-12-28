@@ -1,16 +1,38 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
     <NeutralLanguage>en</NeutralLanguage>
     <EmbeddedResourceUseDependentUponConvention>false</EmbeddedResourceUseDependentUponConvention>
     <RollForward>Major</RollForward>
-    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_TOOL</DefineConstants>
   </PropertyGroup>
+
   <ItemGroup>
-    <ProjectReference Include="..\SharpProof.Worker.Protocol\SharpProof.Worker.Protocol.csproj" />
-    <InternalsVisibleTo Include="SharpProof.Tool.Tests" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="NuGet.Configuration" />
   </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SharpProof.Compiler.Semantics\SharpProof.Compiler.Semantics.csproj" />
+    <ProjectReference Include="..\SharpProof.CompilerArtifact\SharpProof.CompilerArtifact.csproj" />
+    <ProjectReference Include="..\SharpProof.CompilerCollector\SharpProof.CompilerCollector.csproj" />
+    <ProjectReference Include="..\SharpProof.Frontend\SharpProof.Frontend.csproj" />
+    <ProjectReference Include="..\SharpProof.Specs\SharpProof.Specs.csproj" />
+    <ProjectReference Include="..\SharpProof.Worker.Protocol\SharpProof.Worker.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\InputValidation.cs" Link="Reporting\InputValidation.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\SharpProof.Templates\content\container\compose.yaml.template" LogicalName="SharpProof.Tool.compose.yaml.template" />
+    <EmbeddedResource Include="..\SharpProof.Templates\content\container\Directory.Build.props.template" LogicalName="SharpProof.Tool.Directory.Build.props.template" />
+  </ItemGroup>
+
   <ItemGroup>
     <AssemblyMetadata Include="SharpProof.TestSdk" Value="18.11.0" />
     <AssemblyMetadata Include="SharpProof.NUnit" Value="4.6.1" />
@@ -19,22 +41,11 @@
     <AssemblyMetadata Include="SharpProof.XunitAdapter" Value="3.0.2" />
     <AssemblyMetadata Include="SharpProof.MSTestFramework" Value="3.8.3" />
     <AssemblyMetadata Include="SharpProof.MSTestAdapter" Value="3.8.3" />
-    <Compile Include="../Shared/InputValidation.cs" Link="Reporting/InputValidation.cs" />
-    <EmbeddedResource Include="../SharpProof.Templates/content/container/compose.yaml.template"
-                      LogicalName="SharpProof.Tool.compose.yaml.template" />
-    <EmbeddedResource Include="../SharpProof.Templates/content/container/Directory.Build.props.template"
-                      LogicalName="SharpProof.Tool.Directory.Build.props.template" />
-    <ProjectReference Include="../SharpProof.Compiler.Semantics/SharpProof.Compiler.Semantics.csproj" />
-    <ProjectReference Include="../SharpProof.CompilerCollector/SharpProof.CompilerCollector.csproj" />
-    <ProjectReference Include="../SharpProof.CompilerArtifact/SharpProof.CompilerArtifact.csproj" />
-    <ProjectReference Include="../SharpProof.Specs/SharpProof.Specs.csproj" />
-    <ProjectReference Include="../SharpProof.Frontend/SharpProof.Frontend.csproj" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-    <PackageReference Include="NuGet.Configuration" />
-    <InternalsVisibleTo Include="SharpProof.DeveloperExperience.Tests" />
   </ItemGroup>
+
   <ItemGroup>
-    <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
-    <Using Include="SharpProof.Internal.SharpProofTool.ParameterGuard" Alias="RepositoryParameterGuard" />
+    <InternalsVisibleTo Include="SharpProof.DeveloperExperience.Tests" />
+    <InternalsVisibleTo Include="SharpProof.Tool.Tests" />
   </ItemGroup>
+
 </Project>

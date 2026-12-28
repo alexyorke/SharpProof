@@ -1,29 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_COMPILERPROBE_TESTASSET</DefineConstants>
   </PropertyGroup>
+
   <ItemGroup>
-    <Compile Include="..\..\src\Shared\CompilerAdditionalTextStability.cs"
-             Link="CompilerAdditionalTextStability.cs" />
-    <Compile Include="..\..\src\Shared\HashEncoding.cs"
-             Link="HashEncoding.cs" />
-    <Compile Include="..\..\src\Shared\ArgumentNullGuard.cs"
-             Link="ArgumentNullGuard.cs" />
-    <Compile Include="..\..\src\SharpProof.Ir\AtomicFile.cs"
-             Link="AtomicFile.cs" />
-    <Compile Include="..\..\src\Shared\Polyfills\NotNullAttribute.cs"
-             Link="Polyfills\NotNullAttribute.cs" />
-    <Compile Include="..\..\src\Shared\Polyfills\EmbeddedAttribute.cs"
-             Link="Polyfills\EmbeddedAttribute.cs" />
-    <Using Include="System.Threading.Tasks" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="System.Collections.Immutable" />
   </ItemGroup>
+
   <ItemGroup>
-    <Compile Include="../../src/Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
-    <Using Include="SharpProof.Internal.SharpProofCompilerProbeTestAsset.ParameterGuard" Alias="RepositoryParameterGuard" />
+    <Compile Include="..\..\src\Shared\ArgumentNullGuard.cs" />
+    <Compile Include="..\..\src\Shared\CompilerAdditionalTextStability.cs" />
+    <Compile Include="..\..\src\Shared\HashEncoding.cs" />
+    <Compile Include="..\..\src\Shared\ParameterGuard.cs" />
+    <Compile Include="..\..\src\Shared\Polyfills\EmbeddedAttribute.cs" Link="Polyfills\EmbeddedAttribute.cs" />
+    <Compile Include="..\..\src\Shared\Polyfills\NotNullAttribute.cs" Link="Polyfills\NotNullAttribute.cs" />
+    <Compile Include="..\..\src\SharpProof.Ir\AtomicFile.cs" />
   </ItemGroup>
+
 </Project>

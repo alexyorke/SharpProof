@@ -52,8 +52,9 @@ public sealed class ParameterGuardContractTests
             if (name.Name?.StartsWith("SharpProof.", StringComparison.Ordinal) != true || !visited.Add(name.FullName))
             { continue; }
             var assembly = Assembly.Load(name);
-            var component = name.Name;
-            if (assembly.GetType("SharpProof.Internal." + component.Replace(".", "", StringComparison.Ordinal) + ".ParameterGuard") is { } guard)
+            var guardNamespace = name.Name is "SharpProof.Worker.Protocol" or "SharpProof.Dataflow"
+                ? name.Name : "SharpProof";
+            if (assembly.GetType(guardNamespace + ".RepositoryParameterGuard") is { } guard)
             { yield return guard; }
             foreach (var reference in assembly.GetReferencedAssemblies())
             { pending.Add(reference); }

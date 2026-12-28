@@ -525,7 +525,10 @@ internal static class ContainerContract
         Func<JsonElement, string, T> accessor,
         IEqualityComparer<T>? comparer = null)
     {
-        RepositoryParameterGuard.RequireInitialized(element.ValueKind == System.Text.Json.JsonValueKind.Undefined, nameof(element), "Value must be initialized.");
+        if (element.ValueKind == JsonValueKind.Undefined)
+        {
+            throw new ArgumentException("Value must be initialized.", nameof(element));
+        }
         var actual = accessor(element, name);
         if (!(comparer ?? EqualityComparer<T>.Default).Equals(actual, expected))
         {

@@ -1,40 +1,40 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_GATES</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
   </PropertyGroup>
+
   <ItemGroup>
-    <Compile Include="..\Shared\RepositoryRoot.cs"
-             Link="RepositoryRoot.cs" />
-    <Compile Include="..\Shared\SharpProof.JsonDefaults.cs"
-             Link="SharpProof.JsonDefaults.cs" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" VersionOverride="5.12.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="5.12.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" VersionOverride="5.12.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" PrivateAssets="all" GeneratePathProperty="true" />
-  </ItemGroup>
-  <ItemGroup>
     <PackageDownload Include="Microsoft.NETCore.App.Ref" Version="[6.0.36]" />
-    <EmbeddedResource Include="$(NuGetPackageRoot)/microsoft.netcore.app.ref/6.0.36/ref/net6.0/netstandard.dll"
-                      Link="Facades/Runtime/netstandard.dll" LogicalName="SharpProof.Gates.Audit.NetStandardRuntimeFacade" />
-    <EmbeddedResource Include="$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net472)/build/.NETFramework/v4.7.2/Facades/netstandard.dll"
-                      Link="Facades/Framework/netstandard.dll" LogicalName="SharpProof.Gates.Audit.NetStandardFacade" />
   </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\SharpProof.Analyzer\SharpProof.Analyzer.csproj" />
     <ProjectReference Include="..\..\src\SharpProof.Attributes\SharpProof.Attributes.csproj" />
     <ProjectReference Include="..\..\src\SharpProof.CompilerCollector\SharpProof.CompilerCollector.csproj" />
     <ProjectReference Include="..\..\src\SharpProof.Worker\SharpProof.Worker.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\DictionaryAnalyzerConfigOptions.cs" />
+    <Compile Include="..\Shared\RepositoryRoot.cs" />
+    <Compile Include="..\Shared\SharpProof.JsonDefaults.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(NuGetPackageRoot)\microsoft.netcore.app.ref\6.0.36\ref\net6.0\netstandard.dll" Link="Facades\Runtime\netstandard.dll" LogicalName="SharpProof.Gates.Audit.NetStandardRuntimeFacade" />
+    <EmbeddedResource Include="$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net472)\build\.NETFramework\v4.7.2\Facades\netstandard.dll" Link="Facades\Framework\netstandard.dll" LogicalName="SharpProof.Gates.Audit.NetStandardFacade" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="SharpProof.Gates.Tests" />
   </ItemGroup>
-  <ItemGroup>
-    <Compile Include="../Shared/DictionaryAnalyzerConfigOptions.cs" Link="DictionaryAnalyzerConfigOptions.cs" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Include="../../src/Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
-    <Using Include="SharpProof.Internal.SharpProofGates.ParameterGuard" Alias="RepositoryParameterGuard" />
-  </ItemGroup>
+
 </Project>

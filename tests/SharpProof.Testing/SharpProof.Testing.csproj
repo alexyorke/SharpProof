@@ -1,25 +1,29 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
-    <DefineConstants>$(DefineConstants);SHARPPROOF_PLATFORM_REFERENCES_ONLY;SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_TESTING</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_PLATFORM_REFERENCES_ONLY</DefineConstants>
   </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\SharpProof.Ir\SharpProof.Ir.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\SharpProof.Ir\IrIdentifierAliases.cs" />
+    <Compile Include="..\Shared\TestMetadataReferences.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="SharpProof.Fuzz" />
     <InternalsVisibleTo Include="SharpProof.Fuzz.Tests" />
     <InternalsVisibleTo Include="SharpProof.Testing.Tests" />
   </ItemGroup>
-  <ItemGroup>
-    <Compile Include="../Shared/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Include="../../src/SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
-    <Compile Include="../../src/Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
-    <Using Include="SharpProof.Internal.SharpProofTesting.ParameterGuard" Alias="RepositoryParameterGuard" />
-  </ItemGroup>
+
 </Project>

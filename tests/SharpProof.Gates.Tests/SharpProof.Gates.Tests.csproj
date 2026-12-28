@@ -1,32 +1,35 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
-    <RootNamespace>SharpProof.Gates.Test</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
-    <IsTestProject>true</IsTestProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
+
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" VersionOverride="5.12.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="5.12.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" VersionOverride="5.12.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" PrivateAssets="all" GeneratePathProperty="true" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
     <PackageDownload Include="System.Runtime" Version="[4.3.0]" />
   </ItemGroup>
-  <ItemGroup>
-    <None Include="$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net472)/build/.NETFramework/v4.7.2/mscorlib.dll"
-          Link="ReferencePacks/net472/mscorlib.dll" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="$([MSBuild]::NormalizePath('$(NuGetPackageRoot)', 'system.runtime', '4.3.0', 'ref', 'netstandard1.3', 'System.Runtime.dll'))"
-          Link="ReferencePacks/netstandard1.3/System.Runtime.dll" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\SharpProof.Gates\SharpProof.Gates.csproj" />
   </ItemGroup>
+
   <ItemGroup>
-    <Compile Include="../Shared/TempDirectory.cs" Link="TempDirectory.cs" />
+    <Compile Include="..\Shared\ParameterGuardContractTests.cs" />
+    <Compile Include="..\Shared\TempDirectory.cs" />
   </ItemGroup>
+
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="NUnit" />
-    <PackageReference Include="NUnit3TestAdapter" />
-    <Compile Include="../Shared/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
+    <None Include="$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net472)\build\.NETFramework\v4.7.2\mscorlib.dll" Link="ReferencePacks\net472\mscorlib.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$([MSBuild]::NormalizePath('$(NuGetPackageRoot)', 'system.runtime', '4.3.0', 'ref', 'netstandard1.3', 'System.Runtime.dll'))" Link="ReferencePacks\netstandard1.3\System.Runtime.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
 </Project>

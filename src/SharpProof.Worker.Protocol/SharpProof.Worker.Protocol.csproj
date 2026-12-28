@@ -1,46 +1,42 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <DefineConstants>$(DefineConstants);SHARPPROOF_WORKER_PROTOCOL;SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_WORKER_PROTOCOL</DefineConstants>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);SHARPPROOF_WORKER_PROTOCOL</DefineConstants>
   </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="System.Collections.Immutable" />
     <PackageReference Include="System.Text.Json" />
   </ItemGroup>
+
   <ItemGroup>
+    <Compile Include="..\Shared\ArgumentNullGuard.cs" />
+    <Compile Include="..\Shared\HashEncoding.cs" />
+    <Compile Include="..\Shared\ParameterGuard.cs" />
+    <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs" Link="Polyfills\EmbeddedAttribute.cs" />
     <Compile Include="..\Shared\Polyfills\IsExternalInit.cs" Link="Polyfills\IsExternalInit.cs" />
-    <Compile Include="..\Shared\Polyfills\NotNullAttribute.cs"
-             Link="Polyfills\NotNullAttribute.cs" />
-    <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs"
-             Link="Polyfills\EmbeddedAttribute.cs" />
-    <Compile Include="..\Shared\HashEncoding.cs"
-             Link="HashEncoding.cs" />
-    <Compile Include="..\Shared\ArgumentNullGuard.cs"
-             Link="ArgumentNullGuard.cs" />
+    <Compile Include="..\Shared\Polyfills\NotNullAttribute.cs" Link="Polyfills\NotNullAttribute.cs" />
+    <Compile Include="..\Shared\SolverDefaults.cs" Link="Configuration\SolverDefaults.cs" />
   </ItemGroup>
+
   <ItemGroup>
+    <InternalsVisibleTo Include="SharpProof.Analyzer.Tests" />
     <InternalsVisibleTo Include="SharpProof.BuildTasks" />
     <InternalsVisibleTo Include="SharpProof.CompilerArtifact" />
+    <InternalsVisibleTo Include="SharpProof.CompilerCollector" />
+    <InternalsVisibleTo Include="SharpProof.DeveloperExperience.Tests" />
+    <InternalsVisibleTo Include="SharpProof.Fuzz" />
     <InternalsVisibleTo Include="SharpProof.Gates" />
+    <InternalsVisibleTo Include="SharpProof.Gates.Tests" />
+    <InternalsVisibleTo Include="SharpProof.Package.IntegrationTests" />
+    <InternalsVisibleTo Include="SharpProof.Tool" />
+    <InternalsVisibleTo Include="SharpProof.Tool.Tests" />
     <InternalsVisibleTo Include="SharpProof.Worker" />
     <InternalsVisibleTo Include="SharpProof.Worker.Tests" />
-    <InternalsVisibleTo Include="SharpProof.Package.IntegrationTests" />
   </ItemGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="SharpProof.Tool" />
-    <InternalsVisibleTo Include="SharpProof.Analyzer.Tests" />
-    <InternalsVisibleTo Include="SharpProof.CompilerCollector" />
-    <InternalsVisibleTo Include="SharpProof.Fuzz" />
-    <InternalsVisibleTo Include="SharpProof.Gates.Tests" />
-    <InternalsVisibleTo Include="SharpProof.Tool.Tests" />
-    <Compile Include="..\Shared\SolverDefaults.cs"
-             Link="Configuration\SolverDefaults.cs" />
-  </ItemGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="SharpProof.DeveloperExperience.Tests" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
-    <Using Include="SharpProof.Internal.SharpProofWorkerProtocol.ParameterGuard" Alias="RepositoryParameterGuard" />
-  </ItemGroup>
+
 </Project>

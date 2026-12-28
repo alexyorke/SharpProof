@@ -1,42 +1,14 @@
-#if SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_ANALYZER
-namespace SharpProof.Internal.SharpProofAnalyzer;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_COMPILER_SEMANTICS
-namespace SharpProof.Internal.SharpProofCompilerSemantics;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_COMPILERARTIFACT
-namespace SharpProof.Internal.SharpProofCompilerArtifact;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_COMPILERCOLLECTOR
-namespace SharpProof.Internal.SharpProofCompilerCollector;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_COMPILERPROBE_TESTASSET
-namespace SharpProof.Internal.SharpProofCompilerProbeTestAsset;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_DATAFLOW
-namespace SharpProof.Internal.SharpProofDataflow;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_FRONTEND
-namespace SharpProof.Internal.SharpProofFrontend;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_FUZZ
-namespace SharpProof.Internal.SharpProofFuzz;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_GATES
-namespace SharpProof.Internal.SharpProofGates;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_HOST
-namespace SharpProof.Internal.SharpProofHost;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_IR
-namespace SharpProof.Internal.SharpProofIr;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_SMT
-namespace SharpProof.Internal.SharpProofSmt;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_SPECS
-namespace SharpProof.Internal.SharpProofSpecs;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_TESTING
-namespace SharpProof.Internal.SharpProofTesting;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_TOOL
-namespace SharpProof.Internal.SharpProofTool;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_WORKER
-namespace SharpProof.Internal.SharpProofWorker;
-#elif SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_WORKER_PROTOCOL
-namespace SharpProof.Internal.SharpProofWorkerProtocol;
+#if SHARPPROOF_WORKER_PROTOCOL
+namespace SharpProof.Worker.Protocol;
+#elif SHARPPROOF_DATAFLOW_ARGUMENT_GUARD
+namespace SharpProof.Dataflow;
+#else
+namespace SharpProof;
 #endif
 
 // Shared argument validation keeps exception contracts consistent across
 // repository assemblies. Callers retain their parameter names and conditions.
-internal static class ParameterGuard
+internal static class RepositoryParameterGuard
 {
     internal static T NotNull<T>(T? value, string parameterName)
     {

@@ -1,38 +1,42 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
-    <RootNamespace>SharpProof.Worker.Test</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
-    <IsTestProject>true</IsTestProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
+
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.CodeAnalysis.VisualBasic" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
   </ItemGroup>
+
   <ItemGroup>
-    <Compile Include="..\..\tests\Shared\ContainerNativeLibrarySetup.cs"
-             Link="ContainerNativeLibrarySetup.cs" />
     <ProjectReference Include="..\SharpProof.Analyzer\SharpProof.Analyzer.csproj" />
     <ProjectReference Include="..\SharpProof.Attributes\SharpProof.Attributes.csproj" />
     <ProjectReference Include="..\SharpProof.CompilerCollector\SharpProof.CompilerCollector.csproj" />
     <ProjectReference Include="..\SharpProof.Worker\SharpProof.Worker.csproj" />
   </ItemGroup>
+
   <ItemGroup>
-    <Compile Include="../../tests/Shared/AllocationWitnessKinds.cs" Link="AllocationWitnessKinds.cs" />
-    <Compile Include="../../tests/Shared/ExtensionsValueTaskStub.cs" Link="ExtensionsValueTaskStub.cs" />
-    <Compile Include="../../tests/Shared/GoldenTest.cs" Link="GoldenTest.cs" />
-    <Compile Include="../../tests/Shared/ImmutableFixtureRows.cs" Link="ImmutableFixtureRows.cs" />
-    <Compile Include="../../tests/Shared/ProcessRunner.cs" Link="ProcessRunner.cs" />
-    <Compile Include="../../tests/Shared/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
-    <Compile Include="../../tests/Shared/RuntimeAssemblyTestHost.cs" Link="RuntimeAssemblyTestHost.cs" />
-    <Compile Include="../../tests/Shared/TempDirectory.cs" Link="TempDirectory.cs" />
-    <Compile Include="../../tests/Shared/TestCompilation.cs" Link="TestCompilation.cs" />
-    <Compile Include="../../tests/Shared/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
-    <Compile Include="../../tests/Shared/TestRepository.cs" Link="TestRepository.cs" />
+    <Compile Include="..\..\tests\Shared\AllocationWitnessKinds.cs" />
+    <Compile Include="..\..\tests\Shared\ContainerNativeLibrarySetup.cs" />
+    <Compile Include="..\..\tests\Shared\ExtensionsValueTaskStub.cs" />
+    <Compile Include="..\..\tests\Shared\GoldenTest.cs" />
+    <Compile Include="..\..\tests\Shared\ImmutableFixtureRows.cs" />
+    <Compile Include="..\..\tests\Shared\ParameterGuardContractTests.cs" />
+    <Compile Include="..\..\tests\Shared\ProcessRunner.cs" />
+    <Compile Include="..\..\tests\Shared\RepositoryRoot.cs" />
+    <Compile Include="..\..\tests\Shared\RuntimeAssemblyTestHost.cs" />
+    <Compile Include="..\..\tests\Shared\TempDirectory.cs" />
+    <Compile Include="..\..\tests\Shared\TestCompilation.cs" />
+    <Compile Include="..\..\tests\Shared\TestMetadataReferences.cs" />
+    <Compile Include="..\..\tests\Shared\TestRepository.cs" />
+    <Compile Include="..\SharpProof.Ir\IrIdentifierAliases.cs" />
   </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="NUnit" />
-    <PackageReference Include="NUnit3TestAdapter" />
-    <Compile Include="../../tests/Shared/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
-    <Compile Include="../SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
-  </ItemGroup>
+
 </Project>

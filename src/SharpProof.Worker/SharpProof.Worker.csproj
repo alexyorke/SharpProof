@@ -1,29 +1,32 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFrameworks>net6.0;net8.0;net10.0</TargetFrameworks>
-    <CheckEolTargetFramework>false</CheckEolTargetFramework>
-    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
     <RollForward>Major</RollForward>
     <StartupHookSupport>false</StartupHookSupport>
-    <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_WORKER</DefineConstants>
   </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\SharpProof.CompilerArtifact\SharpProof.CompilerArtifact.csproj" />
     <ProjectReference Include="..\SharpProof.Host\SharpProof.Host.csproj" />
     <ProjectReference Include="..\SharpProof.Smt\SharpProof.Smt.csproj" />
     <ProjectReference Include="..\SharpProof.Specs\SharpProof.Specs.csproj" />
   </ItemGroup>
+
   <ItemGroup>
-    <InternalsVisibleTo Include="SharpProof.Worker.Tests" />
+    <Compile Include="..\SharpProof.Ir\IrIdentifierAliases.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="SharpProof.Fuzz" />
-    <InternalsVisibleTo Include="SharpProof.Package.IntegrationTests" />
     <InternalsVisibleTo Include="SharpProof.Gates" />
     <InternalsVisibleTo Include="SharpProof.Gates.Tests" />
+    <InternalsVisibleTo Include="SharpProof.Package.IntegrationTests" />
+    <InternalsVisibleTo Include="SharpProof.Worker.Tests" />
   </ItemGroup>
-  <ItemGroup>
-    <Compile Include="../SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
-    <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />
-    <Using Include="SharpProof.Internal.SharpProofWorker.ParameterGuard" Alias="RepositoryParameterGuard" />
-  </ItemGroup>
+
 </Project>

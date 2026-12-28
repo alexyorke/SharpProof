@@ -1,32 +1,40 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <TargetFrameworks>net35;net40;net45;netstandard2.0;net8.0</TargetFrameworks>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
     <SignAssembly>true</SignAssembly>
     <AssemblyOriginatorKeyFile>SharpProof.Attributes.snk</AssemblyOriginatorKeyFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
+
   <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
     <AssemblyMetadata Include="IsTrimmable" Value="True" />
   </ItemGroup>
-  <ItemGroup>
-    <Compile Include="..\Shared\Polyfills\NotNullAttribute.cs"
-             Link="Polyfills\NotNullAttribute.cs"
-             Condition="'$(TargetFramework)' != 'net8.0'" />
-    <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs"
-             Link="Polyfills\EmbeddedAttribute.cs" />
-  </ItemGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' == 'net35'">
     <Using Remove="System.Threading.Tasks" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" PrivateAssets="all" />
   </ItemGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' == 'net40'">
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net40" PrivateAssets="all" />
   </ItemGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' == 'net45'">
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net45" PrivateAssets="all" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs" Link="Polyfills\EmbeddedAttribute.cs" />
+    <Compile Include="..\Shared\Polyfills\NotNullAttribute.cs" Link="Polyfills\NotNullAttribute.cs" Condition="'$(TargetFramework)' != 'net8.0'" />
+  </ItemGroup>
+
 </Project>
