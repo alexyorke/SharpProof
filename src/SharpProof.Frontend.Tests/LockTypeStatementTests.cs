@@ -45,6 +45,8 @@ public sealed class LockTypeStatementTests
         var method = compilation.SyntaxTrees.Single().GetRoot(TestContext.CurrentContext.CancellationToken)
             .DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static declaration => declaration.Identifier.ValueText == "Run");
         var callee = CompilationModelProvider.GetCalleeGraph(compilation, method, TestContext.CurrentContext.CancellationToken)!;
+        Assert.That(CompilationModelProvider.GetCalleeGraph(compilation, method, TestContext.CurrentContext.CancellationToken),
+            Is.SameAs(callee));
         Assert.That(callee.Blocks.SelectMany(static block => block.Operations).Select(static operation => operation.Kind),
             Has.None.EqualTo(OperationKind.ExpressionStatement));
         var session = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null,
