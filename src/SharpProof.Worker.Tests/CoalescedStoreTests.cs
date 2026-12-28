@@ -20,6 +20,11 @@ public sealed class CoalescedStoreTests
 
     // The target holds a value afterwards, the one it had or the one stored.
     [TestCase("public string M(string[] a, int i, string x) { Contract.Requires(a != null && i >= 0 && i < a.Length && x != null); Contract.Ensures(Contract.Result<string>() != null); return a[i] ??= x; }")]
+    [TestCase("public Box M(Box[] a, int i, Box x) { Contract.Requires(a != null && i >= 0 && i < a.Length && x != null); Contract.Ensures(Contract.Result<Box>() != null); return a[i] ??= x; }")]
+    [TestCase("public int M(Box[] a, Box x) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; a[i++] ??= x; return i; }")]
+    [TestCase("[DoesNotThrow] public void M(Box[] a, Box x) { Contract.Requires(a != null && a.Length > 0); int i = 0; a[i] ??= (i = -1) == -1 ? x : null; }")]
+    [TestCase("[DoesNotThrow] public void M(Box[] a, Box x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= (a = null) == null ? x : null; }")]
+    [TestCase("[AllowedExceptions(typeof(System.NullReferenceException))] public void M(Box[] a, int i) { Contract.Requires(a == null && i == 0); a[i] ??= 1 / i == 1 ? new Box() : null; }")]
     [TestCase("public int M(string[] a, string x) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; a[i++] ??= x; return i; }")]
     [TestCase("[DoesNotThrow] public void M(string[] a, string x) { Contract.Requires(a != null && a.Length > 0); int i = 0; a[i] ??= (i = -1) == -1 ? x : null; }")]
     [TestCase("[DoesNotThrow] public void M(string[] a, string x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= (a = null) == null ? x : null; }")]
@@ -67,6 +72,8 @@ public sealed class CoalescedStoreTests
     [TestCase("public bool M(object x) { Contract.Requires(x != null); Contract.Ensures(Contract.Result<bool>()); var s = new Sv(); s.O ??= x; return s.O == x; }")]
     // A receiver that may be null can throw.
     [TestCase("[DoesNotThrow] public void M(string[] a, string x) { a[0] ??= x; }")]
+    [TestCase("[DoesNotThrow] public void M(HelpersBase[] a, HelpersBase x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; } public class HelpersBase { }")]
+    [TestCase("[EnforcePure] public void M(Box[] a, Box x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; }")]
     [TestCase("[EnforcePure] public void M(string[] a, string x) { Contract.Requires(a != null && a.Length > 0); a[0] ??= x; }")]
     [TestCase("public bool M(string[] a, string x) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<bool>()); return (a[0] ??= x) == x; }")]
     [TestCase("[DoesNotThrow] public void M(Box b, object x) { b.O ??= x; }")]
