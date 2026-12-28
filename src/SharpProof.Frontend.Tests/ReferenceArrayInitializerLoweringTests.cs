@@ -143,6 +143,28 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
     }
 
+    [TestCase("true", 1)]
+    [TestCase("length", 1)]
+    [TestCase("length++, length, length + 1", 3)]
+    public void SourceConstructorReceivesBoxedArrayElements(string elements, int count)
+    {
+        const string source = """
+            public sealed class Result
+            {
+                private readonly object[] _values;
+                public Result(object[] values) { _values = values; }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "Result Target(int length) => new Result(new object[] { " + elements + " });", source);
+        var lowered = LowerAsVerified(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(count));
+        Assert.That(instructions.OfType<IrCallInstruction>().Count(call =>
+            IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.Allocates), Is.EqualTo(count));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void ExplicitStringArrayArgumentsPreserveAliasesAndNulls(bool nullInput)
