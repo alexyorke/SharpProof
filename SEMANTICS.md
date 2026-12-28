@@ -116,6 +116,8 @@ The numeric overloads of `System.Buffers.Text.Utf8Parser.TryParse` can use this 
 
 The five-argument `DateOnly.TryParseExact` overload with character spans for both the input and the format can use this retry. It evaluates the format provider and the date styles in argument order. The date and the success flag are unknown, and the call can throw.
 
+The four-argument `DateTimeOffset.TryParse` overload with a character span, format provider and date styles also takes this retry. The result and the output value remain unknown, and the call can throw.
+
 The primitive integer, `float`, `double` and `decimal` types can use this retry for `TryParse` with a by-value `ReadOnlySpan<char>` and an output of the same type. The style and format provider, when supplied, are evaluated as ordinary arguments. The success flag and the parsed value are unknown, and the call can throw.
 
 The generic `Enum.TryParse` overloads with a character span and an optional case-sensitivity flag can use this retry when the output type is an enum or a type parameter constrained by `struct, Enum`. The verifier treats the parsed member and the success flag as unknown and allows the call to throw.
