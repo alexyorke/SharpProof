@@ -141,7 +141,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
-                  CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation)) ||
+                  (CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation) ||
+                   IsSequenceReaderPeek(method))) ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
         // The sequence is a readonly input. The call may change the underlying
@@ -312,6 +313,17 @@ internal sealed partial class RoslynTotalProgramLowerer
             SpecialType.System_Int32 or SpecialType.System_UInt32 or
             SpecialType.System_Int64 or SpecialType.System_UInt64 or
             SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
+    }
+
+    private bool IsSequenceReaderPeek(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryPeek", Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
+            ContainingType.Arity: 1, Parameters.Length: 1
+        } && method.ContainingType.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.SequenceReader`1", _context.Compilation) &&
+            method.Parameters[0] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Byte };
     }
 
     // The endian readers take the writable cursor and one signed output.
