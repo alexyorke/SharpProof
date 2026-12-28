@@ -133,6 +133,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int[][][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
     [TestCase("public static void M(int n) { System.Span<byte> s = stackalloc byte[n]; s[0] = 1; }", "(lowers exactly)")]
+    [TestCase("public static void M(System.Span<byte> field, byte[] bytes) { System.MemoryExtensions.CopyTo(bytes, field); field[^1] = checked((byte)bytes.Length); }", "(lowers exactly)")]
+    [TestCase("public sealed class Writer { public System.Span<byte> Written => new byte[4]; } public static void M(Writer flags) { flags.Written[^1] |= 8; }", "(lowers exactly)")]
     [TestCase("public static void M(ref System.DateTime d) { }", "(lowers exactly)")]
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
     [TestCase("public static void M(in System.DateTime d) { }", "(lowers exactly)")]
