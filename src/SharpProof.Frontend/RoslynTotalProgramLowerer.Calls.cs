@@ -2331,7 +2331,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         result = RepositoryParameterGuard.NotNull(result, nameof(result));
         frame = RepositoryParameterGuard.NotNull(frame, nameof(frame));
-        return _frame == null && _sharedCapturedCells.Count == 0 && _callPreconditions.Count == 0 &&
+        return _frame == null && _sharedCapturedCells is not { Count: > 0 } && _callPreconditions is not { Count: > 0 } &&
             result.CallPreconditions.IsEmpty && !frame.Variables.Any(binding => frame.HasForgottenCell(binding.Symbol));
     }
 

@@ -12,10 +12,10 @@ internal sealed partial class TotalLoweringContext
     // or clauses: its translation is its own.
     internal CalleeKey? ReuseKey()
     {
-        if (CaptureOwner != null || CaptureCallFrames || CaptureShadowCallAncestry || _sharedReferences.Count != 0 ||
+        if (UncheckedTypeInitialization || CaptureOwner != null || CaptureCallFrames || CaptureShadowCallAncestry || _sharedReferences is { Count: > 0 } ||
             !SourceCallPreconditions.IsEmpty || !MetadataCallPreconditions.IsEmpty || !ExportedCallPreconditions.IsEmpty ||
-            _arrayReceivers.Count != 0 || _defaultComparers.Count != 0 || _entryNullableDefaultComparers.Count != 0 ||
-            _exactLists.Count != 0 || _defaultDictionaryOrigins.Count != 0 || _defaultHashSetOrigins.Count != 0)
+            _arrayReceivers is { Count: > 0 } || _defaultComparers is { Count: > 0 } || _entryNullableDefaultComparers is { Count: > 0 } ||
+            _exactLists is { Count: > 0 } || _defaultDictionaryOrigins is { Count: > 0 } || _defaultHashSetOrigins is { Count: > 0 })
         { return null; }
         var flags = 0;
         var bit = 0;
@@ -27,7 +27,7 @@ internal sealed partial class TotalLoweringContext
         foreach (var variable in BindingVariables())
         { types.Add(Factory.GetVariableInfo(variable).Type); }
         // A generic callee can specialize a type its signature never names.
-        var specialized = _receiverElements.Count == 0 ? [] : _receiverElements
+        var specialized = _receiverElements is not { Count: > 0 } ? [] : _receiverElements
             .Where(static pair => !SymbolEqualityComparer.IncludeNullability.Equals(pair.Key, pair.Value))
             .SelectMany(static pair => new[] { pair.Key, pair.Value }).ToImmutableArray();
         return new(Target, flags, types.ToImmutable(), specialized);
