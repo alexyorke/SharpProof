@@ -6,7 +6,9 @@ No .NET build, test campaign, network access, or nested Docker is required.
 
 import concurrent.futures
 import fcntl
+import functools
 import hashlib
+import http.server
 import importlib.util
 import json
 import os
@@ -17,8 +19,10 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
 
@@ -123,7 +127,7 @@ class ToolingTests(unittest.TestCase):
                     "SHARPPROOF_CONTAINER_CPU_LIMIT", "SHARPPROOF_CONTAINER_MEMORY_LIMIT",
                     "SHARPPROOF_TMPFS_SIZE", "SHARPPROOF_CI_PACKAGE_VERSION",
                     "SHARPPROOF_CLEAN_NUGET_VOLUME", "SHARPPROOF_CLEAN_DOTNET_VOLUME",
-                    "SHARPPROOF_REQUIRE_FRESH_IMAGE"):
+                    "SHARPPROOF_REQUIRE_FRESH_IMAGE", "SHARPPROOF_IMAGE_SCAN_BASE"):
             self.env.pop(key, None)
         # PowerShell initializes profile/cache directories before loading a script.
         # Keep those writes private to each fixture on the container's /tmp mount.
@@ -157,6 +161,7 @@ class ToolingTests(unittest.TestCase):
                 "SHARPPROOF_CI_PACKAGE_VERSION",
                 "SHARPPROOF_CLEAN_NUGET_VOLUME",
                 "SHARPPROOF_CLEAN_DOTNET_VOLUME",
+                "DOTNET_TieredPGO",
             )
             env_snapshot = {k: os.environ.get(k) for k in env_keys if k in os.environ}
             with open(os.environ["MOCK_DOCKER_LOG"], "a") as log:
@@ -341,6 +346,32 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual("archive\n", (self.repo / "artifacts/archive.txt").read_text())
         self.assertEqual(command == "build", (self.repo / "artifacts/pending.txt").exists())
 
+    def test_pull_requests_scan_the_image_only_when_its_inputs_change(self):
+        self.write("eng/container/Dockerfile", "FROM scratch\n")
+        self.write("notes.txt", "base\n")
+        self.initialize_git()
+        base = self.git("rev-parse", "HEAD").stdout.strip()
+
+        def scans(base_sha):
+            self.log.unlink(missing_ok=True)
+            env = dict(self.env)
+            if base_sha is not None:
+                env["SHARPPROOF_IMAGE_SCAN_BASE"] = base_sha
+            result = self.ci("repository", env=env)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            return any(call["args"][-1:] == ["scan-image"] for call in self.calls())
+
+        self.write("notes.txt", "changed\n")
+        self.git("commit", "-qam", "unrelated")
+        self.assertFalse(scans(base))
+        # Master pushes and local runs give no base, so they always scan.
+        self.assertTrue(scans(None))
+        # A base that cannot be read counts as a change.
+        self.assertTrue(scans("0" * 40))
+        self.write("eng/container/Dockerfile", "FROM scratch\nRUN true\n")
+        self.git("commit", "-qam", "image")
+        self.assertTrue(scans(base))
+
     def test_image_override_reaches_build_lint_and_scan(self):
         self.initialize_git()
         self.env["SHARPPROOF_TOOLING_IMAGE"] = "example.invalid/custom:tested"
@@ -356,7 +387,10 @@ class ToolingTests(unittest.TestCase):
         tooling_cmds = [a[a.index("tooling") + 1:] for a in calls if a[:1] == ["compose"] and "tooling" in a]
         self.assertIn(["lint"], tooling_cmds)
         self.assertIn(["scan-image"], tooling_cmds)
-        self.assertLess(tooling_cmds.index(["lint"]), tooling_cmds.index(["scan-image"]))
+        # The repository checks run side by side, after one container has created the volumes.
+        initialize = tooling_cmds.index(["dev", "-c", "true"])
+        self.assertLess(initialize, tooling_cmds.index(["lint"]))
+        self.assertLess(initialize, tooling_cmds.index(["scan-image"]))
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusA"], tooling_cmds)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusB"], tooling_cmds)
         for record in records:
@@ -478,7 +512,7 @@ class ToolingTests(unittest.TestCase):
         # All checks including lint, scan-image, and coverage-merge run in the unified tooling service.
         self.assertFalse(any("eng/ci/compose.prebuilt-lint.yaml" in call["args"] for call in calls))
         commands = [call["args"][call["args"].index("tooling") + 1:] for call in calls]
-        self.assertEqual({"security", "format-check", "lint", "scan-image", "docs", "layout", "test", "coverage", "coverage-merge", "self-apply"},
+        self.assertEqual({"dev", "security", "format-check", "lint", "scan-image", "docs", "layout", "test", "coverage", "coverage-merge", "self-apply"},
                          {command[0] for command in commands})
         self.assertIn(["security", "-Configuration", "Release", "-IncludeIsolatedCoverage"], commands)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "ProjectsWithoutFuzz"], commands)
@@ -854,6 +888,13 @@ class ToolingTests(unittest.TestCase):
         self.assertIn("sharpproof-shared-nuget", shared)
         self.assertIn("NUGET_SCRATCH: /home/sharpproof/.nuget/packages/.scratch", shared)
         self.assertIn("DOTNET_CLI_HOME: /tmp/dotnet-home", shared)
+
+    def test_every_compose_service_shares_the_nuget_locks_with_the_packages(self):
+        # CI runs checks side by side in containers that share the package volume.
+        common = (REPOSITORY / "compose.yaml").read_text(encoding="utf-8")
+        environment = common.split("environment: &sharpproof-environment", 1)[1].split("  volumes:", 1)[0]
+        self.assertIn("NUGET_PACKAGES: /home/sharpproof/.nuget/packages\n", environment)
+        self.assertIn("NUGET_SCRATCH: /home/sharpproof/.nuget/packages/.scratch\n", environment)
 
     def powershell_fixture(self):
         self.write("eng/scripts/SharpProof.ContainerExecution.psm1", '''
@@ -1784,6 +1825,9 @@ class ToolingTests(unittest.TestCase):
             self.assertEqual("12g", c["env"]["SHARPPROOF_CONTAINER_MEMORY_LIMIT"])
             self.assertEqual("4g", c["env"]["SHARPPROOF_TMPFS_SIZE"])
             self.assertEqual("true", c["env"]["GITHUB_ACTIONS"])
+            if not c["env"]["COMPOSE_PROJECT_NAME"].endswith("-coverage"):
+                self.assertEqual("0", c["env"]["DOTNET_TieredPGO"])
+                self.assertIn("DOTNET_TieredPGO", c["args"])
             self.assertEqual("0", c["env"]["SHARPPROOF_CONCURRENCY_LEASE"])
             self.assertEqual("tooling-regression-tooling:local", c["env"]["SHARPPROOF_TOOLING_IMAGE"])
             self.assertIn("eng/ci/compose.clean-cache.yaml", c["args"])
@@ -1811,14 +1855,22 @@ class ToolingTests(unittest.TestCase):
             self.assertEqual("12g", c["env"]["SHARPPROOF_CONTAINER_MEMORY_LIMIT"])
             self.assertEqual("4g", c["env"]["SHARPPROOF_TMPFS_SIZE"])
             self.assertEqual("true", c["env"]["GITHUB_ACTIONS"])
+            if not c["env"]["COMPOSE_PROJECT_NAME"].endswith("-coverage"):
+                self.assertEqual("0", c["env"]["DOTNET_TieredPGO"])
+                self.assertIn("DOTNET_TieredPGO", c["args"])
             self.assertEqual("0", c["env"]["SHARPPROOF_CONCURRENCY_LEASE"])
             self.assertEqual("tooling-regression-tooling:local", c["env"]["SHARPPROOF_TOOLING_IMAGE"])
         ps_cmds = [c["args"][c["args"].index("tooling") + 1:] for c in ps_compose if "tooling" in c["args"]]
         self.assertIn(["coverage-merge", "-MinimumLinePercent", "100"], ps_cmds)
         self.assertIn(["scan-image"], ps_cmds)
         self.assertIn(["lint"], ps_cmds)
+        for calls in (compose_runs, ps_compose):
+            # Lanes with side-by-side checks create their volumes before starting them.
+            for lane in ("-build", "-repository", "-gates-corpus-b"):
+                first = next(c["args"][c["args"].index("tooling") + 1:] for c in calls
+                             if "tooling" in c["args"] and c["env"]["COMPOSE_PROJECT_NAME"].endswith(lane))
+                self.assertEqual(["dev", "-c", "true"], first)
         for commands in (cmds, ps_cmds):
-            self.assertLess(commands.index(["lint"]), commands.index(["scan-image"]))
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusB"]))
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "ProjectsWithoutFuzz"]))
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesShardsWithFuzz"]))
@@ -2042,6 +2094,48 @@ class ToolingTests(unittest.TestCase):
             ["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "eng/scripts/Invoke-SharpProofImageScan.ps1")],
             env=dict(self.env, MOCK_GRYPE_EXIT="1"), capture_output=True, text=True, timeout=30)
         self.assertNotEqual(0, vuln.returncode)
+
+    def test_scan_image_fetches_pinned_scanners_and_rejects_a_changed_download(self):
+        self.assertIsNone(shutil.which("syft"), "the tooling image must not carry the scanners")
+        self.powershell_fixture()
+        self.copy("eng/scripts/Invoke-SharpProofImageScan.ps1")
+        self.copy("eng/scripts/Resolve-SharpProofContainedPath.ps1")
+        self.write(".grype.yaml", "ignore: []\n")
+        releases = self.root / "releases"
+        releases.mkdir()
+        reports = {
+            "syft": ('"syft-json="', {"artifacts": [{"name": "bash"}], "distro": {"id": "ubuntu"}}),
+            "grype": ('"json="', {"matches": [], "distro": {"name": "ubuntu"}}),
+        }
+        pins = {}
+        for name, (prefix, report) in reports.items():
+            tool = releases / name
+            tool.write_text(f"#!{sys.executable}\nimport pathlib, sys\n"
+                            f"out = next(a for a in sys.argv if a.startswith({prefix})).split('=', 1)[1]\n"
+                            f"pathlib.Path(out).write_text({json.dumps(report)!r})\n", encoding="utf-8")
+            tool.chmod(0o755)
+            archive = releases / (name + ".tar.gz")
+            with tarfile.open(archive, "w:gz") as bundle:
+                bundle.add(tool, arcname=name)
+            pins[name] = {"version": "9.9.9", "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
+
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(releases))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        for name, pin in pins.items():
+            pin["url"] = f"http://127.0.0.1:{server.server_port}/{name}.tar.gz"
+
+        self.write("eng/security/scan-tools.json", json.dumps(pins))
+        res = self.pwsh("Invoke-SharpProofImageScan.ps1")
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+
+        pins["grype"]["sha256"] = "0" * 64
+        self.write("eng/security/scan-tools.json", json.dumps(pins))
+        res = self.pwsh("Invoke-SharpProofImageScan.ps1")
+        self.assertNotEqual(0, res.returncode)
+        self.assertIn("does not match its pinned checksum", res.stdout + res.stderr)
 
     def test_coverage_merge_succeeds_in_fresh_pwsh_strict_mode(self):
         self.powershell_fixture()
@@ -2524,5 +2618,42 @@ class ConcurrencyCoordinatorTests(unittest.TestCase):
         self.assertEqual(["test", "Foo.csproj", "--", "NUnit.NumberOfTestWorkers=3"], nunit["existing"])
 
 
+def test_names(suite):
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from test_names(test)
+        else:
+            yield test.id().removeprefix("__main__.")
+
+
+def run_in_parallel(options):
+    """Runs each case in its own interpreter, so one case's waits overlap the others."""
+    names = list(test_names(unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])))
+    workers = min(len(os.sched_getaffinity(0)), 8)
+    started = time.monotonic()
+    failed = []
+
+    def run(name):
+        return subprocess.run([sys.executable, "-B", __file__, *options, name],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        futures = {pool.submit(run, name): name for name in names}
+        for done, future in enumerate(concurrent.futures.as_completed(futures), 1):
+            result = future.result()
+            if result.returncode:
+                failed.append(futures[future])
+                print(result.stdout, end="")
+            print(f"{done}/{len(names)} {'FAIL' if result.returncode else 'ok'} {futures[future]} "
+                  f"({time.monotonic() - started:.0f}s elapsed)", flush=True)
+    print(f"Ran {len(names)} tests on {workers} workers in {time.monotonic() - started:.1f}s; {len(failed)} failed.")
+    for name in failed:
+        print(f"FAILED: {name}")
+    return 1 if failed else 0
+
+
 if __name__ == "__main__":
+    # Named cases run in this process; a whole run fans out.
+    if all(argument.startswith("-") for argument in sys.argv[1:]):
+        sys.exit(run_in_parallel(sys.argv[1:]))
     unittest.main()

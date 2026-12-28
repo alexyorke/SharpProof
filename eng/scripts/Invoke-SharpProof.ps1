@@ -217,6 +217,10 @@ function Invoke-ComposeRun {
             $arguments.Add('-e')
             $arguments.Add($envVar)
         }
+        if (-not [string]::IsNullOrWhiteSpace($env:DOTNET_TieredPGO)) {
+            $arguments.Add('-e')
+            $arguments.Add('DOTNET_TieredPGO')
+        }
 
         if ($script:UseHostPreflightManifest -and $Service -eq 'tooling' -and $ServiceArguments[0] -ne 'doctor') {
             $cleanCommit = Get-HostCleanSourceCommit -RootPath $repositoryRoot
@@ -600,55 +604,91 @@ function Invoke-HostBashScript([string]$RelativeScript, [string[]]$ScriptArgumen
     }
 }
 
-function Invoke-RepositoryLane {
-    # Lint initializes the shared NuGet scratch directory before the scan
-    # and the corpus container start concurrently.
-    $failedChecks = New-Object 'System.Collections.Generic.List[string]'
-    Write-Host '::group::lint'
-    Invoke-Lint
-    Write-Host '::endgroup::'
-    if ($script:LastCommandExitCode -ne 0) { $failedChecks.Add('lint') }
-
-    $psExe = Get-CurrentPowerShellExecutable
+# One check of a lane that runs beside another, as ci.sh's side_by_side does.
+function Start-SideCheck([string]$Name) {
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = $psExe
     $startInfo.WorkingDirectory = $repositoryRoot
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
     $startInfo.CreateNoWindow = $true
-    $scanScriptArgs = @('-NoLogo', '-NoProfile', '-File', $PSCommandPath)
-    if ($script:CiParityEnabled) { $scanScriptArgs += '--ci-parity' }
-    if ($null -ne $script:CleanCacheSpec) { $scanScriptArgs += '--clean-cache' }
-    $scanScriptArgs += 'scan-image'
-    $startInfo.Arguments = ConvertTo-ProcessArgumentString -Arguments $scanScriptArgs
+    $bashScript = switch ($Name) {
+        'tooling_regressions' { @('tests/tooling/run.sh', '-v') }
+        'consumer_baseline' { @('eng/scripts/Test-SharpProofConsumerBaseline.sh') }
+    }
+    if ($null -ne $bashScript) {
+        $startInfo.FileName = Find-HostBash
+        $arguments = @($bashScript)
+    }
+    else {
+        $startInfo.FileName = Get-CurrentPowerShellExecutable
+        $arguments = @('-NoLogo', '-NoProfile', '-File', $PSCommandPath)
+        if ($script:CiParityEnabled) { $arguments += '--ci-parity' }
+        if ($null -ne $script:CleanCacheSpec) { $arguments += '--clean-cache' }
+        $arguments += $Name.Replace('_', '-')
+    }
+    $startInfo.Arguments = ConvertTo-ProcessArgumentString -Arguments $arguments
 
-    $scanProcess = [Diagnostics.Process]::Start($startInfo)
-    $scanOutTask = $scanProcess.StandardOutput.ReadToEndAsync()
-    $scanErrTask = $scanProcess.StandardError.ReadToEndAsync()
+    $process = [Diagnostics.Process]::Start($startInfo)
+    return [pscustomobject]@{
+        Name    = $Name
+        Process = $process
+        Output  = $process.StandardOutput.ReadToEndAsync()
+        Failure = $process.StandardError.ReadToEndAsync()
+    }
+}
 
+# Runs $Foreground here and the named checks beside it. Their output follows as
+# a group each, and any failure fails the lane.
+function Invoke-SideBySide([string[]]$SideChecks, [string]$ForegroundName, [scriptblock]$Foreground) {
+    # One short container creates the shared volumes first: containers that
+    # mount a new volume at the same time race to populate it.
+    Invoke-Tooling @('dev', '-c', 'true')
+    if ($script:LastCommandExitCode -ne 0) { return }
+
+    $failed = New-Object 'System.Collections.Generic.List[string]'
+    $running = New-Object 'System.Collections.Generic.List[object]'
     try {
-        Write-Host '::group::gates_corpus_a'
-        Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusA')
-        Write-Host '::endgroup::'
-        if ($script:LastCommandExitCode -ne 0) { $failedChecks.Add('gates_corpus_a') }
+        foreach ($name in $SideChecks) { $running.Add((Start-SideCheck $name)) }
 
-        $scanProcess.WaitForExit()
-        $scanStdout = $scanOutTask.GetAwaiter().GetResult()
-        $scanStderr = $scanErrTask.GetAwaiter().GetResult()
-        Write-Host '::group::scan_image'
-        if (-not [string]::IsNullOrEmpty($scanStdout)) { Write-Host $scanStdout.TrimEnd() }
-        if (-not [string]::IsNullOrEmpty($scanStderr)) { [Console]::Error.WriteLine($scanStderr.TrimEnd()) }
+        Write-Host "::group::$ForegroundName"
+        & $Foreground
         Write-Host '::endgroup::'
-        if ($scanProcess.ExitCode -ne 0) {
-            $failedChecks.Add('scan_image')
+        if ($script:LastCommandExitCode -ne 0) { $failed.Add($ForegroundName) }
+
+        foreach ($check in $running) {
+            $check.Process.WaitForExit()
+            $stdout = $check.Output.GetAwaiter().GetResult()
+            $stderr = $check.Failure.GetAwaiter().GetResult()
+            Write-Host "::group::$($check.Name)"
+            if (-not [string]::IsNullOrEmpty($stdout)) { Write-Host $stdout.TrimEnd() }
+            if (-not [string]::IsNullOrEmpty($stderr)) { [Console]::Error.WriteLine($stderr.TrimEnd()) }
+            Write-Host '::endgroup::'
+            if ($check.Process.ExitCode -ne 0) { $failed.Add($check.Name) }
         }
     }
     finally {
-        if (-not $scanProcess.HasExited) {
-            try { $scanProcess.Kill() } catch { $null = $_ }
+        foreach ($check in $running) {
+            if (-not $check.Process.HasExited) {
+                try { $check.Process.Kill() } catch { $null = $_ }
+            }
+            $check.Process.Dispose()
         }
-        $scanProcess.Dispose()
+    }
+
+    if ($failed.Count -gt 0) {
+        [Console]::Error.WriteLine("Failed: $($failed -join ' ')")
+        $script:LastCommandExitCode = 1
+        return
+    }
+    $script:LastCommandExitCode = 0
+}
+
+function Invoke-RepositoryLane {
+    # Lint mostly waits for the link check's requests, so the corpus and the
+    # image scan run beside it.
+    Invoke-SideBySide -SideChecks @('lint', 'scan_image') -ForegroundName 'gates_corpus_a' -Foreground {
+        Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusA')
     }
 
     if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
@@ -657,35 +697,17 @@ function Invoke-RepositoryLane {
             Get-Content -LiteralPath $lintSummary -Raw | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
         }
     }
-
-    if ($failedChecks.Count -gt 0) {
-        [Console]::Error.WriteLine("Failed: $($failedChecks -join ' ')")
-        $script:LastCommandExitCode = 1
-        return
-    }
-    $script:LastCommandExitCode = 0
 }
 
 function Invoke-CiLane([string]$Lane) {
+    # A lane is one pass over many short-lived .NET processes: instrumenting them
+    # for dynamic PGO costs more CPU than the reoptimized code gives back.
+    Set-ScopedEnv -Name 'DOTNET_TieredPGO' -Value '0'
     switch -Regex ($Lane) {
         '^build$' {
-            $failed = New-Object 'System.Collections.Generic.List[string]'
-            Write-Host '::group::security_isolated'
-            Invoke-Tooling @('security', '-Configuration', 'Release', '-IncludeIsolatedCoverage')
-            Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('security_isolated') }
-
-            Write-Host '::group::format_check'
-            Invoke-Tooling @('format-check')
-            Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('format_check') }
-
-            if ($failed.Count -gt 0) {
-                [Console]::Error.WriteLine("Failed: $($failed -join ' ')")
-                $script:LastCommandExitCode = 1
-            }
-            else {
-                $script:LastCommandExitCode = 0
+            # The format check needs no build, so it runs beside the analyzer build.
+            Invoke-SideBySide -SideChecks @('format_check') -ForegroundName 'security_isolated' -Foreground {
+                Invoke-Tooling @('security', '-Configuration', 'Release', '-IncludeIsolatedCoverage')
             }
         }
         '^worker-a4$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'WorkerA4') }
@@ -701,38 +723,11 @@ function Invoke-CiLane([string]$Lane) {
             Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '4', '-PackagePartition', $Matches[1])
         }
         '^gates-corpus-b$' {
-            $failed = New-Object 'System.Collections.Generic.List[string]'
-            Write-Host '::group::gates_corpus_b'
-            Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusB')
-            Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('gates_corpus_b') }
-
-            Write-Host '::group::docs'
-            Invoke-Tooling @('docs')
-            Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('docs') }
-
-            Write-Host '::group::layout'
-            Invoke-Tooling @('layout')
-            Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('layout') }
-
-            Write-Host '::group::tooling_regressions'
-            Invoke-HostBashScript -RelativeScript 'tests/tooling/run.sh' -ScriptArguments @('-v')
-            Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('tooling_regressions') }
-
-            Write-Host '::group::consumer_baseline'
-            Invoke-HostBashScript -RelativeScript 'eng/scripts/Test-SharpProofConsumerBaseline.sh'
-            Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('consumer_baseline') }
-
-            if ($failed.Count -gt 0) {
-                [Console]::Error.WriteLine("Failed: $($failed -join ' ')")
-                $script:LastCommandExitCode = 1
-            }
-            else {
-                $script:LastCommandExitCode = 0
+            # The corpus tests run one after another and leave room for the
+            # independent repository checks.
+            Invoke-SideBySide -SideChecks @('docs', 'layout', 'tooling_regressions', 'consumer_baseline') `
+                -ForegroundName 'gates_corpus_b' -Foreground {
+                Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusB')
             }
         }
         '^repository$' { Invoke-RepositoryLane }

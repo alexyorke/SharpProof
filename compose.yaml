@@ -27,6 +27,10 @@ x-sharpproof-common: &sharpproof-common
     GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-}
     SHARPPROOF_CI_PACKAGE_VERSION: ${SHARPPROOF_CI_PACKAGE_VERSION:-}
     NUGET_PACKAGES: /home/sharpproof/.nuget/packages
+    # NuGet's cross-process locks default to the container's private /tmp. Keep
+    # them beside the packages, so containers sharing the volume, such as checks
+    # running side by side, do not extract the same package at once.
+    NUGET_SCRATCH: /home/sharpproof/.nuget/packages/.scratch
     DOTNET_CLI_HOME: /home/sharpproof/.dotnet
     SHARPPROOF_REPO_ROOT: /workspace/SharpProof
     # Keep automatic CPU/2 project parallelism by default, but allow a

@@ -153,12 +153,13 @@ internal static partial class CSharpOperationSemantics
         return true;
     }
 
-    // C# lets only an instance constructor of the declaring type assign a
-    // readonly instance field, and only through its own `this`: the object
-    // under construction. Such a store is modeled like any other instance
-    // store. A store through another instance of the type, or from any other
-    // member, is not. A constructor of a mutable modeled struct stores any of
-    // its own fields through `this` the same way.
+    // C# lets only an instance constructor or `init` accessor of the declaring
+    // type assign a readonly instance field, and only through its own `this`:
+    // the object under construction. Such a store is modeled like any other
+    // instance store. A store through another instance of the type, or from any
+    // other member, is not. A constructor of a mutable modeled struct stores any
+    // of its own fields through `this` the same way. A struct's `init` accessor
+    // stays out.
     internal static bool IsConstructorReadOnlyStore(IFieldSymbol field, IOperation? instance, IMethodSymbol target, IAssemblySymbol sourceAssembly)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
@@ -166,7 +167,7 @@ internal static partial class CSharpOperationSemantics
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return field is { IsStatic: false, IsVolatile: false, IsConst: false } &&
             (field.IsReadOnly || IsMutableModeledStruct(field.ContainingType)) &&
-            target is { MethodKind: MethodKind.Constructor, IsStatic: false } &&
+            !target.IsStatic && (target.MethodKind == MethodKind.Constructor || target.IsInitOnly && field.ContainingType.IsReferenceType) &&
             SymbolEqualityComparer.Default.Equals(target.ContainingType.OriginalDefinition, field.ContainingType.OriginalDefinition) &&
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
@@ -417,8 +418,10 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
-    // A source-defined ValueTuple can run arbitrary constructor code. The
-    // eighth framework parameter is a nested Rest with its own validation.
+    // A source-defined ValueTuple can run arbitrary constructor code, so each
+    // constructed type must be the framework's. Past seven elements the
+    // compiler nests the rest in the eighth parameter, whose check a nested
+    // framework tuple always passes.
     internal static ITupleOperation? FrameworkTupleLiteral(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -431,8 +434,18 @@ internal static partial class CSharpOperationSemantics
                 Operand: ITupleOperation { Type: INamedTypeSymbol { IsTupleType: true } source } literal
             } && SymbolEqualityComparer.Default.Equals(source.TupleUnderlyingType ?? source, target.TupleUnderlyingType ?? target))
         { operation = literal; }
-        return operation is ITupleOperation { Elements.Length: >= 2 and <= 7, Type: INamedTypeSymbol { IsTupleType: true } type } tuple &&
-            IsFrameworkSymbol(type.OriginalDefinition) && IsUnmodeledStruct(type) ? tuple : null;
+        return operation is ITupleOperation { Elements.Length: >= 2, Type: INamedTypeSymbol { IsTupleType: true } type } tuple &&
+            IsFrameworkTupleConstruction(type) && IsUnmodeledStruct(type) ? tuple : null;
+    }
+
+    private static bool IsFrameworkTupleConstruction(INamedTypeSymbol type)
+    {
+        for (var level = type; IsFrameworkSymbol(level.OriginalDefinition); level = (INamedTypeSymbol)level.TypeArguments[7])
+        {
+            if (level.Arity < 8)
+            { return true; }
+        }
+        return false;
     }
 
     // The targets of `(a, b) = value` or `var (a, b) = value`, when `value` is

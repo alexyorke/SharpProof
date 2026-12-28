@@ -46,7 +46,8 @@ public sealed class FrontendSemanticEdgeCaseTests
             Exact("long", "long value", "((long?)value) ?? -1L", [1L]),
             Exact("long", "long value", "(((long?)value) + 1L) ?? -1L", [long.MaxValue]),
             Exact("bool", "long value", "((long?)value) == 0L", [0L]),
-            Exact("long", "long value", "(-(long?)value) ?? -1L", [1L]));
+            Exact("long", "long value", "(-(long?)value) ?? -1L", [1L]),
+            Exact("long", "long[] value", "value.LongLength", [new long[] { 1, 2 }]));
 
         var results = FrontendDifferentialOracle.CompareSemanticEdges(cases, cancellationToken: TestContext.CurrentContext.CancellationToken);
 

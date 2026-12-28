@@ -39,7 +39,8 @@ docker buildx build \
 # The mocks are executable scripts in /tmp; the separate workspace tmpfs lets
 # the loop regressions exercise the real /workspace path guard without writes
 # to the checked-out source or a persistent build volume.
-docker run --rm \
+# The cases run in their own processes, so an init reaps the orphans they leave.
+docker run --rm --init \
   --platform linux/amd64 \
   --network none \
   --read-only \
