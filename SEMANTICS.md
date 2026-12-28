@@ -124,6 +124,8 @@ The five-argument `DateOnly.TryParseExact` overload with character spans for bot
 
 The four-argument `DateTimeOffset.TryParse` overload with a character span, format provider and date styles also takes this retry. The result and the output value remain unknown, and the call can throw.
 
+The readonly `DateTime.TryFormat` and `DateTimeOffset.TryFormat` overloads taking a byte or character span, an output count, a format span and a provider can use the same retry. The call may write through the span, run user code through the provider and throw. The success flag and the count are unknown.
+
 The primitive integer, `float`, `double` and `decimal` types can use this retry for `TryParse` with a by-value `ReadOnlySpan<char>` and an output of the same type. The style and format provider, when supplied, are evaluated as ordinary arguments. The success flag and the parsed value are unknown, and the call can throw.
 
 The generic `Enum.TryParse` overloads with a character span and an optional case-sensitivity flag can use this retry when the output type is an enum or a type parameter constrained by `struct, Enum`. The verifier treats the parsed member and the success flag as unknown and allows the call to throw.
