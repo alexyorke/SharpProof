@@ -137,6 +137,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             } ||
             method.ReturnType.IsRefLikeType || !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
             !IsUtf8Formatter(method) && !IsBase64Codec(method) &&
+            !IsHexDecoder(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite && !IsBase64Conversion(method) &&
             method.Parameters.Any(static parameter =>
@@ -405,6 +406,23 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.Parameters[1] is { RefKind: RefKind.In or RefKind.Ref, Type: { IsUnmanagedType: true, IsRefLikeType: false } value } &&
             value is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
             SymbolEqualityComparer.Default.Equals(value, method.TypeArguments[0]);
+    }
+
+    // The decoder writes through its byte span and reports the source
+    // and destination counts separately on return.
+    private bool IsHexDecoder(IMethodSymbol method)
+    {
+        return method is { Name: "FromHexString", IsStatic: true, Arity: 0, Parameters.Length: 4 } &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Convert", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ReturnType, "System.Buffers.OperationStatus", _context.Compilation) &&
+            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } source } &&
+            source.TypeArguments[0].SpecialType is SpecialType.System_Byte or SpecialType.System_Char &&
+            CSharpOperationSemantics.IsBoundFrameworkType(source, "System.ReadOnlySpan`1", _context.Compilation) &&
+            method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } bytes } &&
+            bytes.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(bytes, "System.Span`1", _context.Compilation) &&
+            method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
+            method.Parameters[3] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 };
     }
 
     private bool IsReadOnlySequenceCall(IMethodSymbol method)
