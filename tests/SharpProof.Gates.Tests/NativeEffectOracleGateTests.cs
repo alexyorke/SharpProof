@@ -22,8 +22,9 @@ internal sealed class NativeEffectOracleGateTests
     // fresh-value type initializers re-reviewed four of each, generic string specialization one more, and unknown-call source construction one more (Corpus/README.md),
     // and the value was re-pinned for the OSS0483 reclassification from Supported/Refuted to IntentionallyUnsupported/Unknown after string-state invalidation,
     // and for the OSS0242 (GroupAdjacent) reclassification from IntentionallyUnsupported/Unknown to Supported/Refuted after generic method-group lowering,
-    // and for the OSS0201 (Acquire) reclassification the same way after array collection expressions of type parameters lowered.
-    private const string ReviewedUniverseSha256 = "88C7564E24454BCA3A6F61BF146A32CAF996DA212677D43BB38860BD0C40479D";
+    // and for OSS0201 (Acquire) after array collection expressions of type parameters lowered.
+    // OSS0145 (_resizeCapacity) is now Supported/Refuted because generic Array.Resize writes the instance field.
+    private const string ReviewedUniverseSha256 = "679FE77FF11A0C9092337F26988AD897A0F2B403087D7BC7CA8C0EDC0C30B102";
 
     [Test]
     public async Task RecursiveSourceSummariesAreObservedWithoutPublishingProofs()
