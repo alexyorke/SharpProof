@@ -112,7 +112,7 @@ internal sealed class NativeMutationBoundaryTests
         Assert.That(outcome, refuted ? Is.EqualTo(WorkerClaimOutcome.Refuted) : Is.Not.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
-    [TestCase("int?", "new int?[] { null }", WorkerClaimOutcome.Unknown)]
+    [TestCase("int?", "new int?[] { null }", WorkerClaimOutcome.Proven)]
     [TestCase("int?", "[null]", WorkerClaimOutcome.Proven)]
     [TestCase("object", "new object[] { null }", WorkerClaimOutcome.Proven)]
     [TestCase("object", "[null]", WorkerClaimOutcome.Proven)]
