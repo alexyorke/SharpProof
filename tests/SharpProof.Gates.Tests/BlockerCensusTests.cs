@@ -380,6 +380,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M(System.Threading.Lock g) { lock (g) { return 1; } }", "(lowers exactly)")]
     [TestCase("public static int M(System.Threading.Lock g) { lock (g) { static int F() => 1; return F(); } }", "(lowers exactly)")]
     [TestCase("public static string M(string[] labels, uint n) => labels[n % labels.Length];", "(lowers exactly)")]
+    [TestCase("public static int M(int[] table, ulong value) { ulong slot = unchecked((ulong)((long)value & -(long)value) * 0x022fdd63cc95386d); return table[slot >> 58]; }", "(lowers exactly)")]
+    [TestCase("public static int M(byte[] table, uint n) => table[(((ulong)n & (0 - (ulong)n)) * 3UL) >> 58];", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
