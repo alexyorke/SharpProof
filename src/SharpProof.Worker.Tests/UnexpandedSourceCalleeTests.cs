@@ -800,6 +800,18 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int keep = 4; System.Collections.Immutable.ImmutableInterlocked.Update(ref owner.items, static list => list); return keep == 4;", "Proven")]
+    [TestCase("owner.n = 0; System.Collections.Immutable.ImmutableInterlocked.Update(ref owner.items, static list => list); return owner.n == 0;", "Unknown")]
+    [TestCase("owner.n = 0; try { System.Collections.Immutable.ImmutableInterlocked.Update(ref owner.items, static list => list); } catch { return owner.n == 0; } return true;", "Unknown")]
+    public async Task ImmutableInterlockedInvalidatesHeapReadsOnBothExits(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class Box { public int n; public System.Collections.Immutable.ImmutableArray<int> items; " +
+            "public bool Target(Box owner) { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("N = 0; Change(ref N); return N == 0;", "Unknown")]
     [TestCase("int i = 0; Change(ref N, i++); return i == 1;", "Proven")]
     [TestCase("N = 0; try { Change(ref N); } catch { return N == 0; } return true;", "Unknown")]

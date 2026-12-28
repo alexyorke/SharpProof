@@ -168,8 +168,12 @@ internal sealed partial class TotalLoweringContext
             }
             Parameters = bindings.MoveToImmutable();
         }
+        // The worker's result slot can hold an object reference but only one
+        // sequence dimension. A jagged async result crosses this boundary as
+        // the same object, after evaluating its operand in its original type.
         Result = ReturnedType(target) is { } returned
-            ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ? factory.ObjectType : _types.GetTypeId(returned))
+            ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ||
+                target.IsAsync && CSharpOperationSemantics.IsJaggedVector(returned) ? factory.ObjectType : _types.GetTypeId(returned))
             : null;
     }
 
@@ -249,6 +253,8 @@ internal sealed partial class TotalLoweringContext
 
     private enum AsyncReturnKind { None, Completion, Value }
 
+    // Early .NET Standard targets get Task and Task<T> from the signed
+    // System.Threading.Tasks reference assembly, separate from System.Object.
     // Task, Task<T>, ValueTask or ValueTask<T> of the core library, or the ValueTask types of the extensions package that an
     // older target takes in their place. Its `ValueTask` is the same struct, awaited through the same awaiter and built by the
     // same default builder, so an `async` method returning one is lowered as one returning the core library's.
@@ -262,6 +268,7 @@ internal sealed partial class TotalLoweringContext
             named.ContainingType != null || named.Name is not ("Task" or "ValueTask") || !named.DeclaringSyntaxReferences.IsEmpty ||
             named.ContainingAssembly is not { } assembly ||
             !(SymbolEqualityComparer.Default.Equals(assembly, assembly.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
+                CSharpOperationSemantics.IsFrameworkTaskFacade(named) ||
                 named.Name == "ValueTask" && TotalSourceCallSession.IsExtensionsValueTask(named)))
         { return AsyncReturnKind.None; }
         return named.Arity switch { 0 => AsyncReturnKind.Completion, 1 => AsyncReturnKind.Value, _ => AsyncReturnKind.None };
@@ -483,7 +490,16 @@ internal sealed partial class TotalLoweringContext
                 binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } &&
                     (UsesCallSiteArguments || Target is { MethodKind: MethodKind.Ordinary, IsAsync: false }) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
-        (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned));
+        (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
+            IsAsyncJaggedResult(returned));
+
+    // A root can carry the outer reference of a jagged result across the
+    // task boundary. This grants no access to either array's elements.
+    internal bool IsAsyncJaggedResult(ITypeSymbol? type)
+    {
+        return AdmitsAsync && Target is { IsAsync: true, MethodKind: MethodKind.Ordinary } &&
+            CSharpOperationSemantics.IsJaggedVector(type) && SymbolEqualityComparer.Default.Equals(type, ReturnedType());
+    }
 
     // A dynamic result carries an object reference. In an async root this
     // is the body result, not the task. Awaited callers keep their own

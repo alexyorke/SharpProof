@@ -1325,6 +1325,33 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("Update(ref observers, static (list, item) => list.Add(item), other);", true)]
+    [TestCase("Update(ref other.observers, static (list, item) => list.Remove(item), this);", true)]
+    [TestCase("Update(ref owner.observers, static (list, item) => list.Remove(item), this);", true)]
+    [TestCase("Update(ref subscribers, list => list.Add(other));", true)]
+    [TestCase("InterlockedExchange(ref observers, default);", true)]
+    [TestCase("TryAdd(ref cache, 1, other);", true)]
+    [TestCase("Update(ref entries[0], static list => list);", false)]
+    [TestCase("Update(ref owner.owner.observers, static list => list);", false)]
+    public void ImmutableInterlockedCallsUseValidatedStorage(string statement, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;",
+            "public class B { public B owner; public System.Collections.Immutable.ImmutableArray<B> observers; " +
+            "public static System.Collections.Immutable.ImmutableList<B> subscribers; " +
+            "public System.Collections.Immutable.ImmutableDictionary<int, B> cache; " +
+            "public System.Collections.Immutable.ImmutableArray<B>[] entries; " +
+            "public int Run(B other) { System.Collections.Immutable.ImmutableInterlocked." + statement + " return 1; } }");
+        var lowered = LowerMember(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+                .Single(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All);
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
     [TestCase("bool Target(System.ReadOnlySpan<byte> input, out int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> input, ref int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32LittleEndian(input, out value);", true)]
     [TestCase("int Target(System.ReadOnlySpan<byte> input) { int value = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value); } catch { return value; } return value; }", true)]
