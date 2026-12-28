@@ -27,6 +27,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !SymbolEqualityComparer.Default.Equals(declaring.OriginalDefinition, owner.OriginalDefinition) ||
             !(CSharpOperationSemantics.IsReferenceDomain(parameter.Type) || CSharpOperationSemantics.IsScalar(parameter.Type) ||
                 CSharpOperationSemantics.IsFloatingPoint(parameter.Type) ||
+                parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
                 parameter.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }))
         { return null; }
         var value = _context.Temporary(_context.Type(parameter.Type));
