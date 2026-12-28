@@ -129,11 +129,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         var method = invocation.TargetMethod;
         var sequenceRead = IsReadOnlySequenceCall(method);
         var readerCall = IsSequenceReaderCall(method);
+        var jsonReader = IsJsonReaderCall(method);
         if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty || method is not
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
-            method.ReturnType.IsRefLikeType || !readerCall && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
+            method.ReturnType.IsRefLikeType || !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) &&
             method.Parameters.Any(static parameter =>
@@ -153,7 +154,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var immutable = CSharpOperationSemantics.IsBoundImmutableType(method.ContainingType,
             "System.Collections.Immutable.ImmutableInterlocked", _context.Compilation);
         var frameworkRef = method.IsStatic && !invocation.IsVirtual &&
-            (readerCall || immutable || CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
+            (readerCall || jsonReader || immutable || CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
                 method.Name is "VolatileRead" or "VolatileWrite" &&
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Thread", _context.Compilation) ||
@@ -177,6 +178,20 @@ internal sealed partial class RoslynTotalProgramLowerer
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
                 allowStaticStorage: frameworkRef, allowImmutableArrayStorage: immutable) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
+    }
+
+    // The reader is the only ref-like input. Its position and current token
+    // may change before either exit, so keep the full by-reference effects.
+    private bool IsJsonReaderCall(IMethodSymbol method)
+    {
+        return method is { IsStatic: true, Parameters.Length: >= 1 } &&
+            method.Parameters[0] is { RefKind: RefKind.Ref, Type.IsRefLikeType: true } reader &&
+            CSharpOperationSemantics.IsBoundFrameworkType(reader.Type, "System.Text.Json.Utf8JsonReader", _context.Compilation) &&
+            (method.Name == "Deserialize" &&
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonSerializer", _context.Compilation) ||
+                method.Name is "ParseValue" or "TryParseValue" &&
+                (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonDocument", _context.Compilation) ||
+                    CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonElement", _context.Compilation)));
     }
 
     // DateTime parsing takes a character span by value and, for the exact
