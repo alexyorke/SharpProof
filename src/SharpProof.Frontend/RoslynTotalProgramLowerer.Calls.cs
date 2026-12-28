@@ -110,8 +110,9 @@ internal sealed partial class RoslynTotalProgramLowerer
     // of their addresses runs as an unknown call: it may throw and change
     // memory and shared references, its result is unknown, and every variable
     // it was given is forgotten before either exit. Two kinds qualify: a
-    // static method of Interlocked, Volatile or LazyInitializer that reads and writes the
-    // variables passed by `ref`, and any method whose writable parameters are
+    // static method of Interlocked, ImmutableInterlocked, Volatile or
+    // LazyInitializer that reads and writes variables passed by `ref`,
+    // and any method whose writable parameters are
     // all `out`, when the plain out retry cannot take the call because it is
     // inside a protected region or passes the root's own `ref` or `out`
     // parameter. The argument rules are those of a source call that takes
@@ -139,8 +140,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                   CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation)) ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
+        var immutable = CSharpOperationSemantics.IsBoundImmutableType(method.ContainingType,
+            "System.Collections.Immutable.ImmutableInterlocked", _context.Compilation);
         var frameworkRef = method.IsStatic && !invocation.IsVirtual &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
+            (immutable || CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
                 method is { Name: "EnsureInitialized", Arity: 1 } &&
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.LazyInitializer", _context.Compilation));
@@ -157,7 +160,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return null; }
         return _expressions.MetadataCallee?.Invoke(method) == null &&
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
-                allowStaticStorage: frameworkRef) is { } references
+                allowStaticStorage: frameworkRef, allowImmutableArrayStorage: immutable) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
     }
 
@@ -1765,7 +1768,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     // the root's own body, on every path out of the call. It is not
     // written back.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
-        bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false)
+        bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false, bool allowImmutableArrayStorage = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         // Built only for the arguments found: most calls have none.
@@ -1786,15 +1789,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
-            if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref && parameter.Type.TypeKind is TypeKind.Class or TypeKind.Interface &&
+            if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
-                (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } access &&
+                (parameter.Type.TypeKind is TypeKind.Class or TypeKind.Interface &&
+                    value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } access &&
                     CSharpOperationSemantics.IsModeledElementAccess(access) ||
-                 value is IFieldReferenceOperation
-                 {
-                     Instance: ILocalReferenceOperation or IParameterReferenceOperation, Instance.Type.TypeKind: TypeKind.Class,
-                     Field: { IsStatic: false, IsReadOnly: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } member
-                 } && CSharpOperationSemantics.IsSupportedFieldRead(member) && (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(member)))
+                 value is IFieldReferenceOperation reference && CanAddressOpaqueField(reference, allowImmutableArrayStorage) &&
+                    (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(reference.Field)))
             {
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
@@ -1850,6 +1851,24 @@ internal sealed partial class RoslynTotalProgramLowerer
             (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, storage));
         }
         return references?.ToImmutable();
+    }
+
+    private bool CanAddressOpaqueField(IFieldReferenceOperation reference, bool allowImmutableArrayStorage)
+    {
+        if (reference is not
+            {
+                Instance.Type.TypeKind: TypeKind.Class,
+                Field: { IsStatic: false, IsReadOnly: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } field
+            } || !CSharpOperationSemantics.IsSupportedFieldRead(field))
+        { return false; }
+        if (field.Type.TypeKind is TypeKind.Class or TypeKind.Interface)
+        { return reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation; }
+        // An immutable array is a value stored in the heap field. Evaluate the
+        // receiver before the callback and invalidate heap reads on both exits.
+        return allowImmutableArrayStorage &&
+            reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation or
+                IFieldReferenceOperation { Instance: IInstanceReferenceOperation } &&
+            CSharpOperationSemantics.IsBoundImmutableType(field.Type, "System.Collections.Immutable.ImmutableArray`1", _context.Compilation);
     }
 
     // The `in` arguments of a call, with the caller variable whose value

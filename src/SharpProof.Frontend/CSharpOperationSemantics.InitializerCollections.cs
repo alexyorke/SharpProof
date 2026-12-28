@@ -146,8 +146,9 @@ internal static partial class CSharpOperationSemantics
             elements.All(element => Key(element, method.TypeArguments[0], comparison, loadedType: null) != null);
     }
 
-    private static bool IsBoundImmutableType(ITypeSymbol? type, string metadataName, Compilation? compilation)
+    internal static bool IsBoundImmutableType(ITypeSymbol? type, string metadataName, Compilation? compilation)
     {
+        metadataName = RepositoryParameterGuard.NotNull(metadataName, nameof(metadataName));
         return type is INamedTypeSymbol named &&
             compilation?.GetTypeByMetadataName(metadataName) is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
             SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
