@@ -529,6 +529,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         return _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: true, readOnly: readOnly);
     }
 
+    // The conditions `new T()` meets to run a declared constructor of a class as
+    // an unknown call. An implicit constructor stays refused.
+    private bool AdmitsSourceCollectionConstruction(IMethodSymbol constructor)
+    {
+        return _preserveSourceCall == null && _calls != null && !constructor.IsImplicitlyDeclared &&
+            SymbolEqualityComparer.Default.Equals(constructor.ContainingAssembly, _context.Target.ContainingAssembly) &&
+            constructor.DeclaringSyntaxReferences.Length == 1 &&
+            HasAdmittedConstructionTypeInitialization(constructor.ContainingType) &&
+            _calls.HasNoPreconditions(_context, constructor);
+    }
+
     private bool HasAdmittedConstructionTypeInitialization(INamedTypeSymbol type)
     {
         if (!IsWithinCallerTypeInitialization(type) && !_calls!.HasNoTypeInitialization(type))
