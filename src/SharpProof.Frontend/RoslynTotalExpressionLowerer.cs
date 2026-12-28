@@ -303,11 +303,25 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     internal TotalBodyValue LowerBodyValue(IOperation operation, IrBlockId block, int depth = 0)
     {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         Spend?.Invoke();
         if (_context.PinnedOperand(operation) is { } pinnedOperand)
         { return new(pinnedOperand, block, FrontendSubsetClassification.Exact); }
         if (CSharpOperationSemantics.IsIntercepted(operation, _context.Compilation))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+
+        // Keep the temporaries for specialized cases off the recursive path
+        // through ordinary operands. Each group must finish before the next
+        // starts, in the same order as the lowering rules.
+        return TryLowerCreationAndCollection(operation, block, depth)
+            ?? TryLowerConversionAndCall(operation, block, depth)
+            ?? TryLowerPropertyAndElement(operation, block, depth)
+            ?? TryLowerStorageAndOperator(operation, block, depth)
+            ?? LowerOrdinaryValue(operation, block, depth);
+    }
+
+    private TotalBodyValue? TryLowerCreationAndCollection(IOperation operation, IrBlockId block, int depth)
+    {
         if (depth < 256 && operation is ITranslatedQueryOperation translatedQuery)
         { return LowerBodyValue(translatedQuery.Operation, block, depth + 1); }
         if (depth < 256 && NullableBody(operation, block, depth) is { } nullableValue)
@@ -497,6 +511,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (AllowOpaqueCalls && !ShadowCallSkeleton)
             { return LowerInitializingMethodGroup(operation, methodGroup, block); }
         }
+        return null;
+    }
+
+    private TotalBodyValue? TryLowerConversionAndCall(IOperation operation, IrBlockId block, int depth)
+    {
         if (depth < 256 && _context.ReturnsDynamicReference && operation is IConversionOperation
             {
                 IsImplicit: true, IsTryCast: false, OperatorMethod: null,
@@ -677,6 +696,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IInvocationOperation opaqueInvocation &&
             OpaqueCall(operation, opaqueInvocation.TargetMethod, opaqueInvocation.Instance, opaqueInvocation.Arguments, block, depth) is { } invoked)
         { return invoked; }
+        return null;
+    }
+
+    private TotalBodyValue? TryLowerPropertyAndElement(IOperation operation, IrBlockId block, int depth)
+    {
         if (depth < 256 && operation is IPropertyReferenceOperation arrayRead &&
             ArrayCollectionBody(arrayRead, operation, null, block, depth) is { } arrayReadValue)
         { return arrayReadValue; }
@@ -806,6 +830,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsModeledElementAccess(compounded) &&
             (compounded.Type?.IsValueType == true || compounded.Type?.SpecialType == SpecialType.System_String))
         { return ElementAccess(compounded, operation, block, depth); }
+        return null;
+    }
+
+    private TotalBodyValue? TryLowerStorageAndOperator(IOperation operation, IrBlockId block, int depth)
+    {
         // A captured `this` is the modeled receiver; without one, as a value
         // it stays closed.
         if (operation is IFlowCaptureReferenceOperation thisReference && _context.IsThisCapture(thisReference.Id))
@@ -982,6 +1011,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IEventAssignmentOperation eventAssignment &&
             EventSubscription(eventAssignment, block, depth) is { } subscribed)
         { return subscribed; }
+        return null;
+    }
+
+    private TotalBodyValue LowerOrdinaryValue(IOperation operation, IrBlockId block, int depth)
+    {
         var rejected = Reject(operation, depth);
         if (rejected != FrontendAbstention.None)
         {
