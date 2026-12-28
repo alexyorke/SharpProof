@@ -116,6 +116,8 @@ The readonly `SequenceReader<byte>.TryPeek` method can use the output retry with
 
 The framework's `SequenceReaderExtensions.TryReadBigEndian` and `TryReadLittleEndian` can take a writable `SequenceReader<byte>` and an output of type `short`, `int` or `long`. The verifier forgets both variables before either exit. The call may throw, and its success flag gives no information about the value or the reader's position.
 
+The framework's `Convert.FromHexString` overloads with a readonly character or byte span and a writable byte span can use the output retry with separate consumed and written counts. The call may change the bytes behind the span and may throw. Both counts and the returned operation status are unknown.
+
 The framework's `MemoryMarshal.Write` and `TryWrite` can take a writable byte span and an unmanaged value by reference. The call may change the bytes behind the span and may throw. The verifier forgets the referenced storage before either exit and treats the success flag of `TryWrite` as unknown.
 
 The span overloads of `Encoder.Convert` and `Decoder.Convert` can use the output retry with a readonly input span, a writable destination span and a flush flag. An override may change the receiver or destination and may throw. The verifier forgets the two counts and the completion flag before either exit.
