@@ -26,11 +26,11 @@ effective defaults, limits, wire formats, and explicit caller overrides.
 These are implementation defaults, not new public configuration switches.
 Consumer overrides remain documented in [consumer configuration](../configuration.md).
 
-## Build and automation owners
+## Build and test configuration
 
-[toolchain.json](../../eng/container/toolchain.json) owns the container toolchain
-versions, image pins, native payload identities and platform. Dockerfile and
-SDK-policy copies are intentional format-specific representations.
+[global.json](../../global.json) selects the .NET SDK for solution builds.
+[toolchain.json](../../eng/container/toolchain.json) records platform and native
+payload versions and hashes for packaging and tests.
 
 [The acceptance contract](../../eng/acceptance/contract.json) records expected worker and cache settings for tests.
 

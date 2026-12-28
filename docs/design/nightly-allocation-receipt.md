@@ -6,7 +6,7 @@
 - All 13 CLR witnesses are exception-object allocations. Seed 2010809 explicitly executes new ArgumentException("m") on x=0 y=0 a=[] s=null. Seed 2544753 catches an ArgumentException and reports 240 allocated bytes. No direct ordinary allocation was present among these FalseProven hits.
 - Minimal native-worker regression: src/SharpProof.Worker.Tests/NightlyAllocationRegressionTests.cs (ported from SharpProof.Worker.Test/ on the current layout). The prepared Total body is effects-complete; its ZeroAllocations claim ID appears in both ValidEffectClaimIds and Entry.ClaimIds.
 - Source: [ZeroAllocations] Target(int[]? values) { Contract.Requires(true || values != null); throw new ArgumentException("m"); }
-- Exact baseline command from this worktree: $env:COMPOSE_PROJECT_NAME='nightly-allocation-repro'; docker compose run --rm tooling test -Target SharpProof.Worker.Test -TestFilter 'FullyQualifiedName~NightlyAllocationRegressionTests'
+- Historical baseline command (requires the original checkout): $env:COMPOSE_PROJECT_NAME='nightly-allocation-repro'; docker compose run --rm tooling test -Target SharpProof.Worker.Test -TestFilter 'FullyQualifiedName~NightlyAllocationRegressionTests'
 - Baseline native outcome: short-circuit Requires case Proven/None, expected Refuted. The paired no-Requires and Requires(true) cases Refuted. This is the same `SP-ENTRY-SHORTCIRCUIT-001` root cause owned by the throw triage agent.
-- Current-layout command after porting to origin/master: docker compose run --rm tooling test -Target src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj -TestFilter 'FullyQualifiedName~NightlyAllocationRegressionTests'
+- Run the regression in the current solution with `dotnet test src/SharpProof.Worker.Tests --filter FullyQualifiedName~NightlyAllocationRegressionTests`.
 - No production edit or PR in this worktree.
