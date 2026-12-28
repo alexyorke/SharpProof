@@ -3682,7 +3682,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             } list)
         { return StringListPattern(list, value, current, depth); }
 
-        if (block is { } arrayBlock && input is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Int32 } array &&
+        if (block is { } arrayBlock && input is IArrayTypeSymbol
+            {
+                IsSZArray: true, ElementType.SpecialType: SpecialType.System_Int32 or SpecialType.System_Char
+            } array &&
             pattern is IListPatternOperation { DeclaredSymbol: null } arrayList &&
             _factory.GetTypeInfo(value.Type).ElementType == _context.Type(array.ElementType))
         { return IntegerArrayListPattern(arrayList, array.ElementType, value, arrayBlock, depth); }
