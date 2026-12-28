@@ -1437,6 +1437,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out int value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out value);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, int[] counts, out long value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out counts[0]);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out System.Guid value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _);", false)]
+    [TestCase("void Target(ref System.Buffers.SequenceReader<byte> reader, out byte value) { reader.TryPeek(out value); }", true)]
+    [TestCase("bool Target(System.Buffers.SequenceReader<byte> reader) { try { return reader.TryPeek(out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, out byte value) => reader.TryRead(out value);", false)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<char> reader, out char value) => reader.TryPeek(out value);", false)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, byte[] values) => reader.TryPeek(out values[0]);", false)]
     [TestCase("bool Target(System.Text.Json.JsonElement e, string k, out System.Text.Json.JsonElement v) => e.TryGetProperty(k, out v);", true)]
     [TestCase("bool Target(System.Text.Json.JsonElement e, ref int v) => e.TryGetInt32(out v);", true)]
     [TestCase("int Target(System.Text.Json.JsonElement e) { int n = 1; try { e.TryGetInt32(out n); } catch { return n; } return n; }", true)]
@@ -1536,6 +1541,19 @@ public sealed class TypedSourceCallLoweringTests
             """);
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.Span<byte> buffer, int value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
+    [TestCase("bool Target(byte[] buffer, decimal value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
+    [TestCase("bool Target(System.Span<byte> buffer, System.Guid value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count, new System.Buffers.StandardFormat('D'));", true)]
+    [TestCase("int Target(byte[] buffer, long value) { try { return System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out var count) ? count : 0; } catch { return -1; } }", true)]
+    [TestCase("bool Target(System.Span<byte> buffer, int[] sizes) => System.Buffers.Text.Utf8Formatter.TryFormat(7, buffer, out sizes[0]);", false)]
+    public void Utf8FormattingRequiresSupportedOutputStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("bool Target(System.Span<char> buffer, int written, System.IFormatProvider provider, out System.DateTime value) => System.DateTime.TryParse(buffer[..written], provider, System.Globalization.DateTimeStyles.None, out value);", true)]
