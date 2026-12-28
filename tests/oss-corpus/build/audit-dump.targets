@@ -75,7 +75,10 @@
           DestinationFiles="@(EditorConfigFiles->'$(AuditOutDir)/../compile-inputs%(FullPath)')"
           SkipUnchangedFiles="true"
           ContinueOnError="WarnAndContinue" />
+    <!-- This target also runs when a later build finds the project up to date and skips CoreCompile.
+         The new generator directory is then empty, so keep the dump of the compilation that ran. -->
     <WriteLinesToFile File="$(_SharpProofAuditFile)"
+                      Condition="'@(_SharpProofGeneratedFile)' != '' Or !Exists('$(_SharpProofAuditFile)')"
                       Overwrite="true"
                       Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(_SharpProofDefines);NOWARN=$(_SharpProofNoWarn);OUTPUT=$(OutputType);STARTUP=$(StartupObject);FEATURES=$(_SharpProofFeatures);INTERCEPTORS=$(_SharpProofInterceptors);INTERCEPTORSPREVIEW=$(_SharpProofInterceptorsPreview);REFERENCEALIASES=1;@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(EditorConfigFiles->'CONFIG=%(FullPath)');@(_SharpProofAuditReference->'REF=%(FullPath)');@(_SharpProofAuditReference->'REFALIAS=%(SharpProofAliases)')" />
   </Target>
