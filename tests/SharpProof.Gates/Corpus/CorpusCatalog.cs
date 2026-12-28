@@ -11,14 +11,14 @@ internal static class CorpusCatalog
     } =
         [.. Enum.GetValues<CorpusVariant>()];
 
-    public static Task<ImmutableArray<CorpusCase>> CreateCasesAsync(CancellationToken cancellationToken = default)
+    public static Task<ImmutableArray<CorpusCase>> CreateCasesAsync(CancellationToken cancellationToken)
     {
         return CreateCasesAsync(RepositoryLayout.FindRoot(), cancellationToken);
     }
 
     public static async Task<ImmutableArray<CorpusCase>> CreateCasesAsync(
         string repositoryRoot,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
         return CreateCases(await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false));

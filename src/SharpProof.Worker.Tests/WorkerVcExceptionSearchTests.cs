@@ -320,7 +320,7 @@ public sealed class WorkerVcExceptionSearchTests
     [Test]
     public async Task HistoricalNestedFinallyPostStateDiffersFromCapturedReturn()
     {
-        var fixture = await GoldenTest.LoadAsync("worker", "vc-shadow-regions");
+        var fixture = await GoldenTest.LoadAsync("worker", "vc-shadow-regions", TestContext.CurrentContext.CancellationToken);
         using var project = await ShadowTestProject.CreateAsync(fixture.Source, cacheEnabled: true);
         var preparation = project.Snapshot.Callables.Single(callable =>
             callable.Entry.CallableId.Contains("GNestedFinallyClosed", StringComparison.Ordinal)

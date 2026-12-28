@@ -927,7 +927,7 @@ public sealed class BuildTaskTests
     public async System.Threading.Tasks.Task ActiveVerifierProcessDeadlineStopsItsReadyChildAndPreservesPublication()
     {
         using var directory = new TempDirectory("sharpproof-active-process-deadline-");
-        var fixture = await GoldenTest.LoadAsync("build-task", "active-cancel-readiness");
+        var fixture = await GoldenTest.LoadAsync("build-task", "active-cancel-readiness", TestContext.CurrentContext.CancellationToken);
         var runtime = Path.Combine(directory.FullName, "runtime");
         Directory.CreateDirectory(runtime);
         var helper = await CreateTimedProcessAssemblyAsync(runtime, fixture.Source);
@@ -1038,7 +1038,7 @@ public sealed class BuildTaskTests
     public async System.Threading.Tasks.Task ActiveVerifierCancellationStopsItsProcess(bool heldPartialPublication)
     {
         using var directory = new TempDirectory("sharpproof-active-cancel-");
-        var fixture = await GoldenTest.LoadAsync("build-task", "active-cancel-readiness");
+        var fixture = await GoldenTest.LoadAsync("build-task", "active-cancel-readiness", TestContext.CurrentContext.CancellationToken);
         if (heldPartialPublication)
         {
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "hold-partial"), string.Empty, TestContext.CurrentContext.CancellationToken);
@@ -1098,7 +1098,7 @@ public sealed class BuildTaskTests
                         + task.HasStructuredError
                         + "\nprocess-running-after-cancel: "
                         + await IsProcessRunningAsync(processId)
-                );
+, TestContext.CurrentContext.CancellationToken                );
             }
         }
         finally

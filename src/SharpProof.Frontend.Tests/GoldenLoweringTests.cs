@@ -38,7 +38,7 @@ public sealed class GoldenLoweringTests
     private static async Task CompareLoweringAsync(string caseName, bool reformat)
     {
         ArgumentNullException.ThrowIfNull(caseName);
-        var fixture = await GoldenTest.LoadAsync("lowering", caseName);
+        var fixture = await GoldenTest.LoadAsync("lowering", caseName, TestContext.CurrentContext.CancellationToken);
         var sourceText = reformat
             ? "\n// Relocated and reformatted fixture.\n"
                 + (
@@ -259,7 +259,7 @@ public sealed class GoldenLoweringTests
                 );
             }
         }
-        await GoldenTest.CompareAsync(fixture, output.ToString());
+        await GoldenTest.CompareAsync(fixture, output.ToString(), TestContext.CurrentContext.CancellationToken);
 
         TotalScalarCallModel? FrameworkModel(IMethodSymbol target)
         {

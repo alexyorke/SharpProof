@@ -117,7 +117,7 @@ internal sealed class LauncherWorkflowTests
             argumentBuilder[argumentBuilder.IndexOf("--verify-policy") + 1] = "require-proven";
         }
         var arguments = argumentBuilder.ToImmutable();
-        var versions = await Program.ExpectedVersionsAsync();
+        var versions = await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken);
         var exit = await Program.RunMain(
             arguments,
             (request, _) =>
@@ -305,10 +305,10 @@ internal sealed class LauncherWorkflowTests
                     .ValidateForRequest(
                         response,
                         WorkerProtocolJson.ComputeRequestHash(request),
-                        await Program.ComputeExpectedInputHashAsync(request, manifestBytes),
+                        await Program.ComputeExpectedInputHashAsync(request, manifestBytes, TestContext.CurrentContext.CancellationToken),
                         artifact.Manifest,
                         request,
-                        await Program.ExpectedVersionsAsync()
+                        await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
                     )
                     .IsValid,
                 Is.True
@@ -371,10 +371,10 @@ internal sealed class LauncherWorkflowTests
                     .ValidateForRequest(
                         response,
                         WorkerProtocolJson.ComputeRequestHash(request),
-                        await Program.ComputeExpectedInputHashAsync(request, bytes),
+                        await Program.ComputeExpectedInputHashAsync(request, bytes, TestContext.CurrentContext.CancellationToken),
                         artifact.Manifest,
                         request,
-                        await Program.ExpectedVersionsAsync()
+                        await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
                     )
                     .IsValid,
                 Is.True

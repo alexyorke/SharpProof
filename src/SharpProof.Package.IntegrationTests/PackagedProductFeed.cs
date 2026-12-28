@@ -128,7 +128,8 @@ internal sealed class PackagedProductFeed
     private static async Task<PackagedPackage> ReadPackageAsync(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        var document = await PackageNuspecReader.ReadAsync(path, CancellationToken.None);
+        using var readTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var document = await PackageNuspecReader.ReadAsync(path, readTimeout.Token);
         var metadata = document.Root?.Elements().Single(element => element.Name.LocalName == "metadata")
             ?? throw new InvalidDataException("Package nuspec metadata was not found: " + path);
         var id = metadata.Elements().Single(element => element.Name.LocalName == "id").Value;

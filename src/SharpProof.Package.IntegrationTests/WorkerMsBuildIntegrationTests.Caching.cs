@@ -566,7 +566,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 null,
                 null,
                 null
-            );
+, TestContext.CurrentContext.CancellationToken            );
 
             using (Assert.EnterMultipleScope())
             {
@@ -585,7 +585,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 null,
                 null,
                 null
-            );
+, TestContext.CurrentContext.CancellationToken            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.EqualTo(3));

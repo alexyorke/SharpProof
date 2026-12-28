@@ -15,11 +15,11 @@ internal static class NativePayloadCache
         string expectedSha256,
         string missingMessage,
         string digestMismatchMessage,
+        CancellationToken cancellationToken,
         Func<string, string?>? readEnvironmentVariable = null,
         Func<string>? getTempPath = null,
         bool? isWindows = null,
-        Action<string, string>? moveFile = null,
-        CancellationToken cancellationToken = default)
+        Action<string, string>? moveFile = null)
     {
         ArgumentNullException.ThrowIfNull(uncompressedPath);
         ArgumentNullException.ThrowIfNull(expectedSha256);
@@ -262,7 +262,7 @@ internal static class NativePayloadCache
         output.Flush(flushToDisk: true);
     }
 
-    internal static async Task<string> ComputeSha256HexAsync(Stream stream, CancellationToken cancellationToken = default)
+    internal static async Task<string> ComputeSha256HexAsync(Stream stream, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stream);
 #if NET7_0_OR_GREATER
@@ -329,7 +329,7 @@ internal static class NativePayloadCache
         string expectedSha256,
         string missingMessage,
         string digestMismatchMessage,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(expectedSha256);

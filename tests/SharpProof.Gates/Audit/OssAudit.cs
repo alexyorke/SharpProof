@@ -590,7 +590,7 @@ internal static class OssAudit
         string auditDirectory,
         ProjectDump dump,
         IDictionary<string, MetadataReference> references,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(dump);
@@ -832,7 +832,7 @@ internal static class OssAudit
         return path.StartsWith(prefix, StringComparison.Ordinal) ? path[prefix.Length..] : path;
     }
 
-    internal static async Task<ProjectDump> ReadDumpAsync(string path, CancellationToken cancellationToken = default)
+    internal static async Task<ProjectDump> ReadDumpAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(path);
         var dump = new ProjectDump { LanguageVersion = "default" };

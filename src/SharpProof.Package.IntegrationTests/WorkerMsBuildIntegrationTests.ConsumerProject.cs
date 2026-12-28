@@ -733,7 +733,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
 
             var repository = TestRepository.FindRoot();
-            var nativeZ3Path = EscapePath([await ContainerContract.ResolveZ3LibraryRequiredAsync()]);
+            var nativeZ3Path = EscapePath([await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken)]);
             var attributes = EscapePath([ProductBuildOutputs.AttributesAssemblyPath()]);
             var props = EscapePath([repository, "src/SharpProof.Package", "build", "SharpProof.props"]);
             var verifierProps = EscapePath([repository, "src/SharpProof.Verifier", "build", "SharpProof.Verifier.props"]);

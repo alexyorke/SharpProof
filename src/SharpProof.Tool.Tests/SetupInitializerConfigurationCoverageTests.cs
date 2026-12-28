@@ -1052,7 +1052,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
             fixture.Root,
             Path.Combine(fixture.Root, "user"),
             context
-        );
+, TestContext.CurrentContext.CancellationToken        );
         var company = new NuGet.Configuration.PackageSourceProvider(settings)
             .LoadPackageSources()
             .Single(source =>

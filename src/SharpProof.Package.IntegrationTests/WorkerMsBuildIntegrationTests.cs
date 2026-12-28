@@ -508,9 +508,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var artifact = await CompilerManifestArtifact.ReadAsync(request.CompilerManifest.Path);
         var digest = WorkerProtocolJson.ComputeSha256(artifact.Bytes);
         workerPath ??= WorkerOutputPath();
-        var identity = await WorkerCacheIdentity.GetCurrentAsync();
+        var identity = await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken);
         var z3Sha256 = await ContainerContract.GetZ3LibrarySha256RequiredAsync(TestContext.CurrentContext.CancellationToken);
-        var workerBinarySha256 = await WorkerBinaryIdentity.ComputeSha256Async(workerPath, z3Sha256);
+        var workerBinarySha256 = await WorkerBinaryIdentity.ComputeSha256Async(workerPath, TestContext.CurrentContext.CancellationToken, z3Sha256);
         var expectedInputHash = CompilerArtifactInputHash.Compute(
             request,
             ArtifactDigest.Compute(artifact.Bytes),

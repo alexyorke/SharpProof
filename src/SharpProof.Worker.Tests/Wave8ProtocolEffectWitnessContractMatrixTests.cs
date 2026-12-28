@@ -94,7 +94,7 @@ internal sealed class Wave8ProtocolEffectWitnessContractMatrixTests
                 response.InputHash,
                 response.Manifest,
                 response.Summary.Versions
-            );
+, TestContext.CurrentContext.CancellationToken            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.EqualTo(expectedValid ? 5 : 3));
@@ -162,7 +162,7 @@ internal sealed class Wave8ProtocolEffectWitnessContractMatrixTests
             response.InputHash,
             response.Manifest,
             response.Summary.Versions
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         using (Assert.EnterMultipleScope())
         {

@@ -156,7 +156,7 @@ internal sealed class CallPreconditionReportingTests
                 null,
                 null,
                 null
-            );
+, TestContext.CurrentContext.CancellationToken            );
             Assert.That(valid, Is.True, error.ToString());
             return (exitCode, output.ToString(), error.ToString());
         }

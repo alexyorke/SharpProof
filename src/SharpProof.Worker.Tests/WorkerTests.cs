@@ -28,7 +28,7 @@ internal sealed partial class WorkerTests
         var request = await project.CreateRequestAsync(cacheEnabled: true);
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
-            await WorkerCacheIdentity.GetCurrentAsync(),
+            await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
             TestContext.CurrentContext.CancellationToken
         );
         using var worker = SharpProofWorker.Create(request.Budgets);
@@ -1318,7 +1318,7 @@ internal sealed partial class WorkerTests
         var snapshotException = await CaptureIOExceptionAsync(async () =>
             await WorkerInputSnapshot.LoadAsync(
                 request,
-                await WorkerCacheIdentity.GetCurrentAsync(),
+                await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
                 TestContext.CurrentContext.CancellationToken
             )
         );
@@ -1593,7 +1593,7 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(TautologySource);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
-        var baselineIdentity = await WorkerCacheIdentity.GetCurrentAsync();
+        var baselineIdentity = await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken);
         var changedTool = new WorkerCacheIdentity(
             baselineIdentity.ToolIdentity,
             baselineIdentity.ToolVersion + ".changed",
@@ -1926,7 +1926,7 @@ internal sealed partial class WorkerTests
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
-            await WorkerCacheIdentity.GetCurrentAsync(),
+            await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
             TestContext.CurrentContext.CancellationToken
         );
         var expectedUsedIds = snapshot
@@ -4305,7 +4305,7 @@ internal sealed partial class WorkerTests
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
-            await WorkerCacheIdentity.GetCurrentAsync(),
+            await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
             TestContext.CurrentContext.CancellationToken
         );
         var assembled = AssembleFatalAndTimedOut(request, snapshot, reverseRecords);
@@ -4316,7 +4316,7 @@ internal sealed partial class WorkerTests
             snapshot.InputHash,
             snapshot.CompilerManifest.Manifest,
             request,
-            await Launcher.Program.ExpectedVersionsAsync()
+            await Launcher.Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
         );
         var path = Path.Combine(project.DirectoryPath, "mixed-result.json");
         await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
@@ -4325,7 +4325,8 @@ internal sealed partial class WorkerTests
             request,
             snapshot.InputHash,
             snapshot.CompilerManifest.Manifest,
-            await Launcher.Program.ExpectedVersionsAsync()
+            await Launcher.Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken),
+            TestContext.CurrentContext.CancellationToken
         );
 
         using (Assert.EnterMultipleScope())
@@ -4851,7 +4852,7 @@ internal sealed partial class WorkerTests
                         response.InputHash,
                         response.Manifest,
                         request,
-                        await Launcher.Program.ExpectedVersionsAsync()
+                        await Launcher.Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
                     )
                     .IsValid,
                 Is.True
@@ -5228,7 +5229,7 @@ internal sealed partial class WorkerTests
         request.Budgets.ProjectWallTimeMilliseconds = 1000;
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
-            await WorkerCacheIdentity.GetCurrentAsync(),
+            await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
             TestContext.CurrentContext.CancellationToken
         );
         var backend = new CountingBackend(BackendCheckResult.Unsatisfiable([]));

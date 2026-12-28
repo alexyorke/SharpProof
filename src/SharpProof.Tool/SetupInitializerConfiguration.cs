@@ -12,7 +12,7 @@ internal static class SetupInitializerConfiguration
     private const string FeedUrl = "https://api.nuget.org/v3/index.json";
     private const string LocalFeedName = "SharpProofLocal";
 
-    internal static async Task PlanAsync(SetupInitializerFiles files, string directory, string version, string? localFeedPath = null, CancellationToken cancellationToken = default)
+    internal static async Task PlanAsync(SetupInitializerFiles files, string directory, string version, CancellationToken cancellationToken, string? localFeedPath = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrEmpty(directory);
@@ -21,7 +21,7 @@ internal static class SetupInitializerConfiguration
         await PlanManifestAsync(files, directory, version, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task PlanFeedAsync(SetupInitializerFiles files, string directory, string? localFeedPath, CancellationToken cancellationToken = default)
+    private static async Task PlanFeedAsync(SetupInitializerFiles files, string directory, string? localFeedPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
         string? path = null;
@@ -134,7 +134,7 @@ internal static class SetupInitializerConfiguration
     }
 
     internal static async Task<NuGet.Configuration.ISettings> LoadFeedSettingsAsync(SetupInitializerFiles files, string directory, string userDirectory,
-        NuGet.Configuration.SettingsLoadingContext settingsContext, CancellationToken cancellationToken = default)
+        NuGet.Configuration.SettingsLoadingContext settingsContext, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrEmpty(directory);
@@ -188,7 +188,7 @@ internal static class SetupInitializerConfiguration
         { throw new InvalidDataException("Inherited NuGet configuration is invalid; initialize it manually."); }
     }
 
-    private static async Task PlanManifestAsync(SetupInitializerFiles files, string directory, string version, CancellationToken cancellationToken = default)
+    private static async Task PlanManifestAsync(SetupInitializerFiles files, string directory, string version, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
         ArgumentException.ThrowIfNullOrEmpty(version);

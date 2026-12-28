@@ -35,7 +35,11 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     public string NativeCacheDirectory { get; set; } = string.Empty;
 
     internal Func<Process, int, Task<bool>> WaitForExitAfterTerminationAsync { get; set; } =
-        static (process, milliseconds) => WaitForExitAsync(process, milliseconds, CancellationToken.None);
+        static async (process, milliseconds) =>
+        {
+            using var termination = new CancellationTokenSource(milliseconds);
+            return await WaitForExitAsync(process, milliseconds, termination.Token).ConfigureAwait(false);
+        };
 
     [Output]
     public int ExitCode { get; set; }

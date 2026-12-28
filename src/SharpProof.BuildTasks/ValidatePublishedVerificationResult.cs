@@ -21,7 +21,11 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
 
     public string? InvocationResultPath { get; set; }
 
-    public override bool Execute() => ExecuteAsync(CancellationToken.None).GetAwaiter().GetResult();
+    public override bool Execute()
+    {
+        using var cts = new CancellationTokenSource();
+        return ExecuteAsync(cts.Token).GetAwaiter().GetResult();
+    }
 
     internal async Task<bool> ExecuteAsync(CancellationToken cancellationToken)
     {

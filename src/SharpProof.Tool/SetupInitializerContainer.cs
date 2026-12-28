@@ -7,7 +7,7 @@ internal static class SetupInitializerContainer
     private static readonly string[] ComposeNames = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
     private const string Guard = "'$(SHARPPROOF_CONTAINER)' == '1'";
 
-    internal static async Task PlanAsync(SetupInitializerFiles files, string directory, string? consumerImage, CancellationToken cancellationToken = default)
+    internal static async Task PlanAsync(SetupInitializerFiles files, string directory, string? consumerImage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrEmpty(directory);

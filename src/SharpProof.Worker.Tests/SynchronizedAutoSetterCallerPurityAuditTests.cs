@@ -348,10 +348,10 @@ public sealed class SynchronizedAutoSetterCallerPurityAuditTests
         var validation = WorkerProtocolJson.ValidateForRequest(
             response,
             WorkerProtocolJson.ComputeRequestHash(project.Request),
-            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes),
+            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes, TestContext.CurrentContext.CancellationToken),
             artifact.Manifest,
             project.Request,
-            await Program.ExpectedVersionsAsync()
+            await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
         );
         await SaveAsync(
             evidenceDirectory,

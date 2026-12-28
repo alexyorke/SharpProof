@@ -406,7 +406,7 @@ public sealed class SetupInitializerTests
     {
         using var fixture = await InitFixture.CreateAsync();
         var files = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
-        await files.AddAsync(fixture.ProjectPath, "planned");
+        await files.AddAsync(fixture.ProjectPath, "planned", TestContext.CurrentContext.CancellationToken);
         await File.WriteAllTextAsync(fixture.ProjectPath, "external-edit", TestContext.CurrentContext.CancellationToken);
 
         await Assert.ThatAsync(
@@ -573,8 +573,8 @@ public sealed class SetupInitializerTests
         }
         var originalProject = await File.ReadAllTextAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken);
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
-        await plan.AddAsync(fixture.ProjectPath, "planned-project-content");
-        await plan.AddAsync(target, "planned-feed-content");
+        await plan.AddAsync(fixture.ProjectPath, "planned-project-content", TestContext.CurrentContext.CancellationToken);
+        await plan.AddAsync(target, "planned-feed-content", TestContext.CurrentContext.CancellationToken);
         const string external = "<configuration><packageSourceCredentials><Company /></packageSourceCredentials></configuration>";
 
         await Assert.ThatAsync(
@@ -606,8 +606,8 @@ public sealed class SetupInitializerTests
         var later = Path.Combine(fixture.Root, "NuGet.Config");
         await fixture.WriteAsync("NuGet.Config", "<configuration />");
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
-        await plan.AddAsync(first, "planned-first-content");
-        await plan.AddAsync(later, "planned-later-content");
+        await plan.AddAsync(first, "planned-first-content", TestContext.CurrentContext.CancellationToken);
+        await plan.AddAsync(later, "planned-later-content", TestContext.CurrentContext.CancellationToken);
         const string external = "externally-updated-configuration";
 
         await Assert.ThatAsync(
@@ -645,8 +645,8 @@ public sealed class SetupInitializerTests
         var original = await File.ReadAllBytesAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken);
         var later = Path.Combine(fixture.Root, "NuGet.Config");
         var plan = new SetupInitializerFiles(cancellation.Token);
-        await plan.AddAsync(fixture.ProjectPath, "planned-project-content");
-        await plan.AddAsync(later, "planned-feed-content");
+        await plan.AddAsync(fixture.ProjectPath, "planned-project-content", TestContext.CurrentContext.CancellationToken);
+        await plan.AddAsync(later, "planned-feed-content", TestContext.CurrentContext.CancellationToken);
 
         await Assert.ThatAsync(
             async () =>
@@ -674,8 +674,8 @@ public sealed class SetupInitializerTests
         var original = await File.ReadAllBytesAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken);
         var created = Path.Combine(fixture.Root, "NuGet.Config");
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
-        await plan.AddAsync(fixture.ProjectPath, "planned-project-content");
-        await plan.AddAsync(created, "planned-feed-content");
+        await plan.AddAsync(fixture.ProjectPath, "planned-project-content", TestContext.CurrentContext.CancellationToken);
+        await plan.AddAsync(created, "planned-feed-content", TestContext.CurrentContext.CancellationToken);
 
         await Assert.ThatAsync(
             async () =>
@@ -705,7 +705,7 @@ public sealed class SetupInitializerTests
         using var fixture = await InitFixture.CreateAsync();
         var original = await File.ReadAllBytesAsync(fixture.ProjectPath, TestContext.CurrentContext.CancellationToken);
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
-        await plan.AddAsync(fixture.ProjectPath, "planned-project-content");
+        await plan.AddAsync(fixture.ProjectPath, "planned-project-content", TestContext.CurrentContext.CancellationToken);
         const string external = "concurrent-project-edit";
         IOException? failure = null;
         try
@@ -755,8 +755,8 @@ public sealed class SetupInitializerTests
             _ => new byte[1024 * 1024 + 1],
         };
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
-        await plan.AddAsync(fixture.ProjectPath, "planned-project-content");
-        await plan.AddAsync(edited, "planned-config-content");
+        await plan.AddAsync(fixture.ProjectPath, "planned-project-content", TestContext.CurrentContext.CancellationToken);
+        await plan.AddAsync(edited, "planned-config-content", TestContext.CurrentContext.CancellationToken);
         const string initiatingFailure = "simulated publication failure after a malformed concurrent edit";
         IOException? failure = null;
         try
@@ -815,7 +815,7 @@ public sealed class SetupInitializerTests
         var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         File.SetUnixFileMode(target, mode);
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
-        await plan.AddAsync(target, privateConfig.Replace("</configuration>", "<!--updated--></configuration>", StringComparison.Ordinal));
+        await plan.AddAsync(target, privateConfig.Replace("</configuration>", "<!--updated--></configuration>", StringComparison.Ordinal), TestContext.CurrentContext.CancellationToken);
         await plan.ApplyAsync(
             token =>
             {
@@ -917,7 +917,7 @@ public sealed class SetupInitializerTests
         File.SetUnixFileMode(fixture.ProjectPath, privateMode);
         var target = Path.Combine(fixture.Root, "NuGet.Config");
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
-        await plan.AddAsync(target, "<configuration />");
+        await plan.AddAsync(target, "<configuration />", TestContext.CurrentContext.CancellationToken);
         await plan.ApplyAsync(
             token =>
             {

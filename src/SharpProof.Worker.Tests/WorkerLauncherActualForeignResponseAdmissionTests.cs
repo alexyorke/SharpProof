@@ -31,7 +31,7 @@ internal sealed partial class WorkerTests
         var artifactBytes = (await File.ReadAllBytesAsync(originalManifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
-            await WorkerCacheIdentity.GetCurrentAsync(),
+            await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
             TestContext.CurrentContext.CancellationToken
         );
         using var firstWorker = SharpProofWorker.Create(request.Budgets);
@@ -55,7 +55,7 @@ internal sealed partial class WorkerTests
         await File.WriteAllTextAsync(privateRequest, originalRequestJson, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         var privateResultBytes = Encoding.UTF8.GetBytes(WorkerProtocolJson.SerializeCanonicalResponse(actual)).ToImmutableArray();
         await File.WriteAllBytesAsync(privateResult, privateResultBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
-        var versions = await Launcher.Program.ExpectedVersionsAsync();
+        var versions = await Launcher.Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken);
         var positive = Arguments("accepted");
         await Launcher.Program.PublishOutputsAsync(
             positive,

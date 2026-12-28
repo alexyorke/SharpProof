@@ -72,13 +72,15 @@ internal static class ToolProcess
         }
         catch (OperationCanceledException)
         {
-            await TerminateAndJoinAsync(process).ConfigureAwait(false);
+            using var terminateCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await TerminateAndJoinAsync(process, terminateCts.Token).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             throw new IOException(FormattableString.Invariant($"{command} did not finish within {deadline.TotalSeconds} seconds."));
         }
         catch
         {
-            await TerminateAndJoinAsync(process).ConfigureAwait(false);
+            using var terminateCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await TerminateAndJoinAsync(process, terminateCts.Token).ConfigureAwait(false);
             throw;
         }
         finally
@@ -90,7 +92,7 @@ internal static class ToolProcess
         }
     }
 
-    internal static async Task TerminateAndJoinAsync(Process process, CancellationToken cancellationToken = default)
+    internal static async Task TerminateAndJoinAsync(Process process, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(process);
         if (!process.HasExited)

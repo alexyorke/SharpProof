@@ -29,7 +29,7 @@ public sealed class GoldenWorkerTests
     {
         ArgumentNullException.ThrowIfNull(caseName);
 
-        var fixture = await GoldenTest.LoadAsync("worker", caseName);
+        var fixture = await GoldenTest.LoadAsync("worker", caseName, TestContext.CurrentContext.CancellationToken);
         const string prefix = "// golden-scenario: ";
         var first = fixture.Source.Split('\n')[0];
 
@@ -64,7 +64,7 @@ public sealed class GoldenWorkerTests
             : scenario.StartsWith("model-", StringComparison.Ordinal) ? await TypedModelAsync(scenario)
             : scenario.StartsWith("replay-", StringComparison.Ordinal) ? await ReplayAsync(scenario)
             : await VerifyAsync(fixture, scenario);
-        await GoldenTest.CompareAsync(fixture, actual);
+        await GoldenTest.CompareAsync(fixture, actual, TestContext.CurrentContext.CancellationToken);
     }
 
     private static async Task<string> MixedSnapshotOwnersAsync()
@@ -1546,14 +1546,14 @@ public sealed class GoldenWorkerTests
             Assert.That(timeoutExit, Is.Zero);
             var timeoutRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(stableRequest, TestContext.CurrentContext.CancellationToken))!;
             var timeoutResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(stableResult, TestContext.CurrentContext.CancellationToken))!;
-            var inputHash = await Program.ComputeExpectedInputHashAsync(timeoutRequest, bytes);
+            var inputHash = await Program.ComputeExpectedInputHashAsync(timeoutRequest, bytes, TestContext.CurrentContext.CancellationToken);
             var timeoutBinding = WorkerProtocolJson.ValidateForRequest(
                 timeoutResponse,
                 WorkerProtocolJson.ComputeRequestHash(timeoutRequest),
                 inputHash,
                 artifact.Manifest,
                 timeoutRequest,
-                await Program.ExpectedVersionsAsync()
+                await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
             );
             Assert.That(timeoutBinding.IsValid, Is.True);
             Assert.That(timeoutResponse.RunStatus, Is.EqualTo(WorkerRunStatus.TimedOut));
@@ -1735,7 +1735,7 @@ public sealed class GoldenWorkerTests
         {
             var input = await WorkerInputSnapshot.LoadAsync(
                 request,
-                await WorkerCacheIdentity.GetCurrentAsync(),
+                await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
                 TestContext.CurrentContext.CancellationToken
             );
             var mixedOutput = new StringBuilder();
@@ -1749,7 +1749,7 @@ public sealed class GoldenWorkerTests
                     input.InputHash,
                     artifact.Manifest,
                     request,
-                    await Program.ExpectedVersionsAsync()
+                    await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
                 );
                 Assert.That(bound.IsValid, Is.True, string.Join(';', bound.Errors.Select(error => error.Code)));
                 mixedOutput.AppendLine("record-order: " + (reverseRecords ? "timeout-first" : "fatal-first"));
@@ -1889,7 +1889,7 @@ public sealed class GoldenWorkerTests
                                 },
                             ],
                             WorkerProtocolJson.ComputeRequestHash(invocation),
-                            await Program.ExpectedVersionsAsync()
+                            await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
                         );
                     }
                     using var worker = SharpProofWorker.Create(invocation.Budgets);
@@ -1898,7 +1898,7 @@ public sealed class GoldenWorkerTests
                         scenario == "empty-canceled"
                             ? await WorkerInputSnapshot.LoadAsync(
                                 invocation,
-                                await WorkerCacheIdentity.GetCurrentAsync(),
+                                await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
                                 TestContext.CurrentContext.CancellationToken
                             )
                             : null;
@@ -1923,7 +1923,7 @@ public sealed class GoldenWorkerTests
         }
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
-            await WorkerCacheIdentity.GetCurrentAsync(),
+            await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
             TestContext.CurrentContext.CancellationToken
         );
         var binding = WorkerProtocolJson.ValidateForRequest(
@@ -1932,7 +1932,7 @@ public sealed class GoldenWorkerTests
             snapshot.InputHash,
             artifact.Manifest,
             request,
-            await Program.ExpectedVersionsAsync()
+            await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
         );
         Assert.That(binding.IsValid, Is.True, string.Join(';', binding.Errors.Select(error => error.Code)));
         Assert.That(
@@ -1967,7 +1967,7 @@ public sealed class GoldenWorkerTests
                 snapshot.InputHash,
                 artifact.Manifest,
                 request,
-                await Program.ExpectedVersionsAsync()
+                await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
             );
             output.AppendLine(CultureInfo.InvariantCulture, $"prepared-request-bound: {preparedBinding.IsValid}");
             output.AppendLine(CultureInfo.InvariantCulture, $"publication-allowed: {preparedBinding.IsValid}");

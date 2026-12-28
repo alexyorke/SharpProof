@@ -20,7 +20,7 @@ internal sealed partial class WorkerTests
         File.SetLastWriteTimeUtc(original, DateTime.UtcNow.AddDays(1));
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
-            await WorkerCacheIdentity.GetCurrentAsync(),
+            await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
             TestContext.CurrentContext.CancellationToken
         );
         var protectedHash = new string(response.InputHash[0] == 'a' ? 'b' : 'a', 64);

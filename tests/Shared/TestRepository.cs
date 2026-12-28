@@ -16,7 +16,7 @@ internal static class TestRepository
             ?? throw new DirectoryNotFoundException("Could not locate the SharpProof repository root.");
     }
 
-    internal static async Task<JsonDocument> ReadSchemaAsync(string projectDirectory, string schemaFileName, CancellationToken cancellationToken = default)
+    internal static async Task<JsonDocument> ReadSchemaAsync(string projectDirectory, string schemaFileName, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(projectDirectory);
         System.ArgumentNullException.ThrowIfNull(schemaFileName);

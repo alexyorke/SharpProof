@@ -22,7 +22,7 @@ internal sealed partial class WorkerTests
 
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
-            await WorkerCacheIdentity.GetCurrentAsync(),
+            await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
             TestContext.CurrentContext.CancellationToken
         );
 

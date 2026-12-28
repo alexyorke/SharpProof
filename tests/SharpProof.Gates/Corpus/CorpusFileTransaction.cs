@@ -121,7 +121,8 @@ internal static class CorpusFileTransaction
         {
             if (markerPublished)
             {
-                await RestoreAsync(entries, CancellationToken.None).ConfigureAwait(false);
+                using var restore = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await RestoreAsync(entries, restore.Token).ConfigureAwait(false);
                 File.Delete(markerPath);
                 markerPublished = false;
             }
@@ -136,7 +137,7 @@ internal static class CorpusFileTransaction
         }
     }
 
-    internal static async Task RecoverAsync(string transactionRoot, CancellationToken cancellationToken = default)
+    internal static async Task RecoverAsync(string transactionRoot, CancellationToken cancellationToken)
     {
         transactionRoot = Path.GetFullPath(transactionRoot);
         var markerPath = Path.Combine(transactionRoot, MarkerName);

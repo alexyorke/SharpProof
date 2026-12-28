@@ -57,7 +57,7 @@ internal static class PerfBaseline
         };
     }
 
-    internal static async Task<(string Verdict, bool Failed)> CompareAsync(string repositoryRoot, PerfBaselineReport report, CancellationToken cancellationToken = default)
+    internal static async Task<(string Verdict, bool Failed)> CompareAsync(string repositoryRoot, PerfBaselineReport report, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         ArgumentNullException.ThrowIfNull(report);

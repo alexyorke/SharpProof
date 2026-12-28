@@ -332,7 +332,7 @@ internal sealed class LauncherArgumentTests
                 null,
                 null,
                 null
-            );
+, TestContext.CurrentContext.CancellationToken            );
 
             using (Assert.EnterMultipleScope())
             {
@@ -374,7 +374,7 @@ internal sealed class LauncherArgumentTests
                 null,
                 null,
                 null
-            );
+, TestContext.CurrentContext.CancellationToken            );
 
             using (Assert.EnterMultipleScope())
             {
@@ -411,7 +411,7 @@ internal sealed class LauncherArgumentTests
             Assert.That(process.ExitCode, Is.Zero);
         }
 
-        var validation = Task.Run(() => Program.ValidateAndReportAsync(path, new WorkerVerifyRequest(), null, null, null));
+        var validation = Task.Run(() => Program.ValidateAndReportAsync(path, new WorkerVerifyRequest(), null, null, null, TestContext.CurrentContext.CancellationToken));
         var completedBeforeTimeout = false;
         try
         {
@@ -516,7 +516,7 @@ internal sealed class LauncherArgumentTests
                 WorkerProtocolJson.SerializeResponse(response),
                 TestContext.CurrentContext.CancellationToken
             );
-            var (code, valid, _) = await Program.ValidateAndReportAsync(path, request, inputHash, manifest, expectedVersions);
+            var (code, valid, _) = await Program.ValidateAndReportAsync(path, request, inputHash, manifest, expectedVersions, TestContext.CurrentContext.CancellationToken);
             Assert.That(code, Is.EqualTo(3));
             Assert.That(valid, Is.False);
             Assert.That(capture.ToString(), Does.Contain(expectedError));
@@ -602,7 +602,7 @@ internal sealed class LauncherArgumentTests
                 TestContext.CurrentContext.CancellationToken
             );
 
-            var (exitCode, valid, _) = await Program.ValidateAndReportAsync(path, request, inputHash, manifest, response.Summary.Versions);
+            var (exitCode, valid, _) = await Program.ValidateAndReportAsync(path, request, inputHash, manifest, response.Summary.Versions, TestContext.CurrentContext.CancellationToken);
 
             using (Assert.EnterMultipleScope())
             {
@@ -755,7 +755,7 @@ internal sealed class LauncherArgumentTests
                 WorkerProtocolJson.SerializeResponse(response),
                 TestContext.CurrentContext.CancellationToken
             );
-            var (exitCode, valid, _) = await Program.ValidateAndReportAsync(path, request, inputHash, manifest, expectedVersions);
+            var (exitCode, valid, _) = await Program.ValidateAndReportAsync(path, request, inputHash, manifest, expectedVersions, TestContext.CurrentContext.CancellationToken);
             return (valid, exitCode, outputCapture.ToString(), errorCapture.ToString());
         }
         finally
@@ -1154,7 +1154,7 @@ internal sealed class LauncherArgumentTests
         {
             Console.SetOut(output);
             Console.SetError(error);
-            (exitCode, validResponse, _) = await Program.ValidateAndReportAsync(path, request, null, null, null);
+            (exitCode, validResponse, _) = await Program.ValidateAndReportAsync(path, request, null, null, null, TestContext.CurrentContext.CancellationToken);
         }
         finally
         {

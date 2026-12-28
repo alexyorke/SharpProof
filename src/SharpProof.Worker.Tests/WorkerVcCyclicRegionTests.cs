@@ -426,7 +426,7 @@ public sealed class WorkerVcCyclicRegionTests
     public async Task HistoricalRepeatedFilterHasConcreteOriginalRefutationAndCache()
     {
         using var project = await ShadowTestProject.CreateAsync(
-            (await GoldenTest.LoadAsync("worker", "vc-shadow-exception-search")).Source,
+            (await GoldenTest.LoadAsync("worker", "vc-shadow-exception-search", TestContext.CurrentContext.CancellationToken)).Source,
             cacheEnabled: true
         );
         var preparation = project.Snapshot.Callables.Single(callable =>

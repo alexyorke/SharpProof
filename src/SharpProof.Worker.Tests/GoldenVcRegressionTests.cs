@@ -19,7 +19,7 @@ public sealed class GoldenVcRegressionTests
     {
         ArgumentNullException.ThrowIfNull(caseName);
 
-        var fixture = await GoldenTest.LoadAsync("vc", caseName);
+        var fixture = await GoldenTest.LoadAsync("vc", caseName, TestContext.CurrentContext.CancellationToken);
         var depthLimited = fixture.Source.StartsWith("// vc-depth-limit: 3", StringComparison.Ordinal);
         var entryDepthLimited = fixture.Source.StartsWith("// vc-depth-limit: 1", StringComparison.Ordinal);
         var maximumDepth =
@@ -86,7 +86,7 @@ public sealed class GoldenVcRegressionTests
                 + "]"
             )
         );
-        await GoldenTest.CompareAsync(fixture, string.Join("\n", rows) + "\n");
+        await GoldenTest.CompareAsync(fixture, string.Join("\n", rows) + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
     private static void AssertDiamondJoinArtifact(CompilerManifestArtifact artifact)

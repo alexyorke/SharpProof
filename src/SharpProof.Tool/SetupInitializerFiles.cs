@@ -14,7 +14,7 @@ internal sealed class SetupInitializerFiles
     internal SetupInitializerFiles(CancellationToken cancellationToken)
     { _cancellationToken = cancellationToken; }
 
-    internal async Task<string?> ReadAsync(string path, CancellationToken cancellationToken = default)
+    internal async Task<string?> ReadAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         path = Path.GetFullPath(path);
@@ -26,7 +26,7 @@ internal sealed class SetupInitializerFiles
         return original;
     }
 
-    internal async Task AddAsync(string path, string content, CancellationToken cancellationToken = default)
+    internal async Task AddAsync(string path, string content, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(content);
@@ -132,14 +132,15 @@ internal sealed class SetupInitializerFiles
                 var file = committed[index];
                 try
                 {
-                    var current = await ReadCurrentAsync(file.Target, CancellationToken.None).ConfigureAwait(false);
+                    using var rollback = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    var current = await ReadCurrentAsync(file.Target, rollback.Token).ConfigureAwait(false);
                     if (!string.Equals(current, _changes[file.Target], StringComparison.Ordinal))
                     { throw new IOException("A committed initializer file changed before rollback: " + file.Target); }
                     if (file.Backup == null)
                     { File.Delete(file.Target); }
                     else
                     {
-                        var original = await ReadCurrentAsync(file.Backup, CancellationToken.None).ConfigureAwait(false);
+                        var original = await ReadCurrentAsync(file.Backup, rollback.Token).ConfigureAwait(false);
                         _ = string.Equals(original, _observed[file.Target], StringComparison.Ordinal)
                             ? true : throw new IOException("An initializer recovery copy changed before rollback: " + file.Backup);
                         File.Replace(file.Backup, file.Target, destinationBackupFileName: null);
@@ -185,13 +186,13 @@ internal sealed class SetupInitializerFiles
             : new FileStream(temporary, options);
     }
 
-    private async Task VerifyObservedAsync(CancellationToken cancellationToken = default)
+    private async Task VerifyObservedAsync(CancellationToken cancellationToken)
     {
         foreach (var path in _observed.Keys)
         { await VerifyAsync(path, cancellationToken).ConfigureAwait(false); }
     }
 
-    private async Task VerifyAsync(string path, CancellationToken cancellationToken = default)
+    private async Task VerifyAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         var ct = cancellationToken == default ? _cancellationToken : cancellationToken;

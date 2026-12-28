@@ -405,7 +405,7 @@ internal sealed class EvidenceSetCoverageTests
     {
         public override long Length => observedLength;
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
         {
             var read = await base.ReadAsync(buffer, cancellationToken);
             afterRead?.Invoke();

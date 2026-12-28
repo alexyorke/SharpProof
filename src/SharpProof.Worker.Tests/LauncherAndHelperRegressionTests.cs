@@ -191,7 +191,7 @@ public sealed class LauncherAndHelperRegressionTests
     {
         using var project = await ShadowTestProject.CreateAsync(ShadowTestProject.IdentitySource);
         var inputHash = project.Bind().InputHash;
-        var versions = await Launcher.Program.ExpectedVersionsAsync();
+        var versions = await Launcher.Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken);
         var response = WorkerResultAssembler.CreateIncomplete(
             inputHash,
             WorkerProtocolJson.ComputeRequestHash(project.Request),

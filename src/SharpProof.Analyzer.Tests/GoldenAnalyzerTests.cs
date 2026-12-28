@@ -20,14 +20,14 @@ public sealed class GoldenAnalyzerTests
     {
         ArgumentNullException.ThrowIfNull(caseName);
 
-        var fixture = await GoldenTest.LoadAsync("analyzer", caseName);
+        var fixture = await GoldenTest.LoadAsync("analyzer", caseName, TestContext.CurrentContext.CancellationToken);
         if (fixture.Source.StartsWith("// golden-scenario: core-advisory\n", StringComparison.Ordinal))
         {
-            await GoldenTest.CompareAsync(fixture, await FormatCoreAdvisoryAsync(fixture.Source));
+            await GoldenTest.CompareAsync(fixture, await FormatCoreAdvisoryAsync(fixture.Source), TestContext.CurrentContext.CancellationToken);
             return;
         }
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(fixture.Source, "contracts", ["SP0027"], filePath: caseName + ".cs");
-        await GoldenTest.CompareAsync(fixture, FormatDiagnostics(diagnostics));
+        await GoldenTest.CompareAsync(fixture, FormatDiagnostics(diagnostics), TestContext.CurrentContext.CancellationToken);
     }
 
     private static async Task<string> FormatCoreAdvisoryAsync(string source)

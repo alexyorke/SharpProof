@@ -30,7 +30,7 @@ internal sealed class LinuxHostContract
         this.loadVerifiedLibrary = loadVerifiedLibrary ?? LoadVerifiedLibrary;
     }
 
-    internal async Task<ContainerContractInfo> ValidateRequiredAsync(CancellationToken cancellationToken = default)
+    internal async Task<ContainerContractInfo> ValidateRequiredAsync(CancellationToken cancellationToken)
     {
         var rid = RequireRuntimeIdentifier();
         using var catalog = await ReadToolchainAsync(cancellationToken).ConfigureAwait(false);
@@ -48,19 +48,19 @@ internal sealed class LinuxHostContract
             pin.Bytes, pin.Sha256, root.GetProperty("support").GetProperty("verifierPackageId").GetString()!);
     }
 
-    internal async Task<string> ResolveZ3LibraryRequiredAsync(CancellationToken cancellationToken = default)
+    internal async Task<string> ResolveZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
         await using var stream = await OpenZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
         return stream.Name;
     }
 
-    internal async Task<string> GetZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken = default)
+    internal async Task<string> GetZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken)
     {
         await using var stream = await OpenZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
         return (await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false)).Z3LibrarySha256;
     }
 
-    internal async Task<IntPtr> LoadZ3LibraryRequiredAsync(CancellationToken cancellationToken = default)
+    internal async Task<IntPtr> LoadZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
         await using var stream = await OpenZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
         return loadVerifiedLibrary(stream);

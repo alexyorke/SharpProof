@@ -43,7 +43,7 @@ internal static class OssContractGate
         Converters = { new JsonStringEnumConverter() }
     };
 
-    internal static async Task<OssContractsDocument> LoadAsync(string repositoryRoot, CancellationToken cancellationToken = default)
+    internal static async Task<OssContractsDocument> LoadAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
         var path = Path.Combine(OpenSourceCorpusCatalog.GetCorpusDirectory(repositoryRoot), "oss-contracts.json");

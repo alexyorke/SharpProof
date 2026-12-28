@@ -43,7 +43,7 @@ public sealed class ProtocolExpandedManifestAuditTests
                 null,
                 null,
                 null
-            );
+, TestContext.CurrentContext.CancellationToken            );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.EqualTo(3));
@@ -85,7 +85,7 @@ public sealed class ProtocolExpandedManifestAuditTests
         using var directory = new TempDirectory("small-expanded-manifest-");
         var path = Path.Combine(directory.FullName, "response.json");
         await File.WriteAllTextAsync(path, json, TestContext.CurrentContext.CancellationToken);
-        var (exitCode, accepted, validatedResponse) = await LauncherProgram.ValidateAndReportAsync(path, CreateRequest(), null, null, null);
+        var (exitCode, accepted, validatedResponse) = await LauncherProgram.ValidateAndReportAsync(path, CreateRequest(), null, null, null, TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {

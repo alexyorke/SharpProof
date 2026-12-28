@@ -646,7 +646,7 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             await File.WriteAllBytesAsync(Path.Combine(output, "compiler-artifact.json"), artifactBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
             var snapshot = await WorkerInputSnapshot.LoadAsync(
                 request,
-                await WorkerCacheIdentity.GetCurrentAsync(),
+                await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken),
                 TestContext.CurrentContext.CancellationToken
             );
             Assert.That(snapshot.Callables, Has.Length.EqualTo(1));

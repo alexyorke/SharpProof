@@ -535,10 +535,10 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         var validation = WorkerProtocolJson.ValidateForRequest(
             response,
             requestHash,
-            await WorkerProgram.ComputeExpectedInputHashAsync(project.Request, artifactBytes),
+            await WorkerProgram.ComputeExpectedInputHashAsync(project.Request, artifactBytes, TestContext.CurrentContext.CancellationToken),
             artifact.Manifest,
             project.Request,
-            await WorkerProgram.ExpectedVersionsAsync()
+            await WorkerProgram.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
         );
         var workerClaim = response.ClaimResults.Single();
         var callableResult = response.CallableResults.Single();

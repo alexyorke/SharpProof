@@ -29,7 +29,7 @@ internal static class ContainerContract
     private const string EmbeddedToolchainName =
         "SharpProof.Host.toolchain.json";
 
-    public static Task<ContainerContractInfo> ValidateRequiredAsync(CancellationToken cancellationToken = default)
+    public static Task<ContainerContractInfo> ValidateRequiredAsync(CancellationToken cancellationToken)
     {
         return SelectHost(OperatingSystem.IsMacOS(), () => MacOsHostContract.Current.ValidateRequiredAsync(cancellationToken),
             () => ValidateHostRequiredAsync(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), OperatingSystem.IsFreeBSD(),
@@ -44,13 +44,13 @@ internal static class ContainerContract
     }
 
     internal static Task<ContainerContractInfo> ValidateHostRequiredAsync(
-        bool isWindows, bool isLinux, Architecture osArchitecture, Architecture processArchitecture, CancellationToken cancellationToken = default)
+        bool isWindows, bool isLinux, Architecture osArchitecture, Architecture processArchitecture, CancellationToken cancellationToken)
     {
         return ValidateHostRequiredAsync(isWindows, isLinux, isFreeBsd: false, osArchitecture, processArchitecture, cancellationToken);
     }
 
     internal static Task<ContainerContractInfo> ValidateHostRequiredAsync(
-        bool isWindows, bool isLinux, bool isFreeBsd, Architecture osArchitecture, Architecture processArchitecture, CancellationToken cancellationToken = default)
+        bool isWindows, bool isLinux, bool isFreeBsd, Architecture osArchitecture, Architecture processArchitecture, CancellationToken cancellationToken)
     {
         if (isWindows)
         {
@@ -76,7 +76,7 @@ internal static class ContainerContract
         return ValidateCanonicalContainerRequiredAsync(cancellationToken);
     }
 
-    internal static async Task<ContainerContractInfo> ValidateCanonicalContainerRequiredAsync(CancellationToken cancellationToken = default)
+    internal static async Task<ContainerContractInfo> ValidateCanonicalContainerRequiredAsync(CancellationToken cancellationToken)
     {
         RequireCanonicalPlatform(OperatingSystem.IsLinux(), RuntimeInformation.ProcessArchitecture);
         if (!string.Equals(
@@ -180,7 +180,7 @@ internal static class ContainerContract
             verifierPackageId);
     }
 
-    internal static async Task<ContainerContractInfo> ValidateWindowsRequiredAsync(Architecture architecture, CancellationToken cancellationToken = default)
+    internal static async Task<ContainerContractInfo> ValidateWindowsRequiredAsync(Architecture architecture, CancellationToken cancellationToken)
     {
         var (rid, propertyName) = architecture switch
         {
@@ -217,7 +217,7 @@ internal static class ContainerContract
         }
     }
 
-    public static Task<string> ResolveZ3LibraryRequiredAsync(CancellationToken cancellationToken = default)
+    public static Task<string> ResolveZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
         if (IsNativeLinuxHost())
         {
@@ -235,7 +235,7 @@ internal static class ContainerContract
         return stream.Name;
     }
 
-    internal static Task<string> GetZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken = default)
+    internal static Task<string> GetZ3LibrarySha256RequiredAsync(CancellationToken cancellationToken)
     {
         if (IsNativeLinuxHost())
         {
@@ -253,7 +253,7 @@ internal static class ContainerContract
         return contract.Z3LibrarySha256;
     }
 
-    internal static Task<IntPtr> LoadZ3LibraryRequiredAsync(CancellationToken cancellationToken = default)
+    internal static Task<IntPtr> LoadZ3LibraryRequiredAsync(CancellationToken cancellationToken)
     {
         if (IsNativeLinuxHost())
         {

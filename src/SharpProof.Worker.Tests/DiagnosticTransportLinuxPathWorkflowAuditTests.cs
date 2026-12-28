@@ -185,10 +185,10 @@ public sealed class DiagnosticTransportLinuxPathWorkflowAuditTests
                     .ValidateForRequest(
                         response,
                         WorkerProtocolJson.ComputeRequestHash(request),
-                        await Program.ComputeExpectedInputHashAsync(request, publishedBytes),
+                        await Program.ComputeExpectedInputHashAsync(request, publishedBytes, TestContext.CurrentContext.CancellationToken),
                         publishedArtifact.Manifest,
                         request,
-                        await Program.ExpectedVersionsAsync()
+                        await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
                     )
                     .IsValid,
                 Is.True

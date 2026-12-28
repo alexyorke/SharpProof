@@ -58,7 +58,7 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
         return confirmed ? "Confirmed" : "Contradiction";
     }
 
-    internal static async Task<Exception?> ObserveInvocationExceptionAsync(MethodInfo callable, object?[] values, CancellationToken cancellationToken = default)
+    internal static async Task<Exception?> ObserveInvocationExceptionAsync(MethodInfo callable, object?[] values, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(values, nameof(values));
         System.ArgumentNullException.ThrowIfNull(callable);

@@ -73,7 +73,7 @@ internal sealed class SharpProofWorker : IDisposable
         }
 #endif
         var started = operationStarted ?? Stopwatch.GetTimestamp();
-        var identity = await WorkerCacheIdentity.GetCurrentAsync().ConfigureAwait(false);
+        var identity = await WorkerCacheIdentity.GetCurrentAsync(cancellationToken).ConfigureAwait(false);
         var versions = identity.Versions();
         var validation = WorkerProtocolJson.Validate(request);
         if (!validation.IsValid)

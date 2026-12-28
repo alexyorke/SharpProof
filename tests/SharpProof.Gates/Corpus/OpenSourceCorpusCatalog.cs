@@ -27,7 +27,7 @@ internal static class OpenSourceCorpusCatalog
         OpenSourceCorpusDocument,
         ValidationResult> ParsedFiles = new();
 
-    internal static async Task<OpenSourceCorpusDocument> LoadAsync(string repositoryRoot, CancellationToken cancellationToken = default)
+    internal static async Task<OpenSourceCorpusDocument> LoadAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(repositoryRoot);
         var corpusDirectory = GetCorpusDirectory(repositoryRoot);

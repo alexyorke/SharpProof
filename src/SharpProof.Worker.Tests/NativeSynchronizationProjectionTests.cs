@@ -91,7 +91,7 @@ public sealed class NativeSynchronizationProjectionTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
         Check(result, "Refuted");
-        await GoldenTest.CompareAsync(fixture, "Refuted");
+        await GoldenTest.CompareAsync(fixture, "Refuted", TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
             preparation
@@ -202,7 +202,7 @@ public sealed class NativeSynchronizationProjectionTests
         Check(result, expected);
         if (mutation == "baseline")
         {
-            await GoldenTest.CompareAsync(fixture, "Proven");
+            await GoldenTest.CompareAsync(fixture, "Proven", TestContext.CurrentContext.CancellationToken);
         }
     }
 
@@ -250,7 +250,7 @@ public sealed class NativeSynchronizationProjectionTests
     private static async Task<GoldenCase> LoadSynchronizationFixtureAsync(string name)
     {
         ArgumentNullException.ThrowIfNull(name, nameof(name));
-        return await GoldenTest.LoadAsync("worker", name);
+        return await GoldenTest.LoadAsync("worker", name, TestContext.CurrentContext.CancellationToken);
     }
 
     private static CompilerCallablePreparation Prepare(string source)

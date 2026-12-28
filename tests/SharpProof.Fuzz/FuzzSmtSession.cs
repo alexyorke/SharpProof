@@ -6,7 +6,7 @@ namespace SharpProof.Fuzz;
 
 internal static class FuzzSmtSession
 {
-    internal static async Task<CallableSolverSession> CreateAsync(IrFactory factory, CancellationToken cancellationToken = default)
+    internal static async Task<CallableSolverSession> CreateAsync(IrFactory factory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(factory);
         await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(

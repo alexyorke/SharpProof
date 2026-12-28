@@ -97,7 +97,7 @@ public sealed class BulkWorkerApiTests
 
     private static async Task<PassiveCallableCandidate> CreatePreparedCallPreconditionCandidateAsync()
     {
-        var source = (await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact")).Source;
+        var source = (await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact", TestContext.CurrentContext.CancellationToken)).Source;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(
             artifact,

@@ -29,7 +29,7 @@ internal static class ExtensionsValueTaskStub
         return MetadataReference.CreateFromImage(Emit(assemblyName)).WithAliases(["ext"]);
     }
 
-    internal static async Task<MetadataReference> CreateFileAsync(string assemblyName, string directory, CancellationToken cancellationToken = default)
+    internal static async Task<MetadataReference> CreateFileAsync(string assemblyName, string directory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(assemblyName);
         ArgumentNullException.ThrowIfNull(directory);

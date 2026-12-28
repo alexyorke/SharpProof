@@ -410,10 +410,10 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         var validation = WorkerProtocolJson.ValidateForRequest(
             response,
             WorkerProtocolJson.ComputeRequestHash(project.Request),
-            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes),
+            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes, TestContext.CurrentContext.CancellationToken),
             artifact.Manifest,
             project.Request,
-            await Program.ExpectedVersionsAsync()
+            await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
         );
         var callable = artifact.Callables.Single();
         var manifestClaim = artifact.Manifest.Claims.Single();

@@ -271,10 +271,10 @@ public sealed class EmptyIteratorAllocationAuditTests
         var validation = WorkerProtocolJson.ValidateForRequest(
             response,
             WorkerProtocolJson.ComputeRequestHash(project.Request),
-            await Program.ComputeExpectedInputHashAsync(project.Request, artifactBytes),
+            await Program.ComputeExpectedInputHashAsync(project.Request, artifactBytes, TestContext.CurrentContext.CancellationToken),
             artifact.Manifest,
             project.Request,
-            await Program.ExpectedVersionsAsync()
+            await Program.ExpectedVersionsAsync(TestContext.CurrentContext.CancellationToken)
         );
         var allocations = preparation
             .Total?.Program.Blocks.SelectMany(block => block.Instructions)

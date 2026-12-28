@@ -231,7 +231,7 @@ internal static class Program
     internal static async Task<string> ComputeExpectedInputHashAsync(
         WorkerVerifyRequest request,
         ImmutableArray<byte> artifactBytes,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
         RepositoryParameterGuard.ThrowIfMissing(artifactBytes.IsDefault, nameof(artifactBytes));
         System.ArgumentNullException.ThrowIfNull(request);
@@ -242,7 +242,7 @@ internal static class Program
             identity.ApiSpecVersion, identity.ApiSpecContentSha256);
     }
 
-    internal static async Task<WorkerVersionSummary> ExpectedVersionsAsync(CancellationToken cancellationToken = default)
+    internal static async Task<WorkerVersionSummary> ExpectedVersionsAsync(CancellationToken cancellationToken)
     {
         var identity = await WorkerCacheIdentity.GetCurrentAsync(cancellationToken).ConfigureAwait(false);
         return identity.Versions();
@@ -252,7 +252,7 @@ internal static class Program
         string resultPath, WorkerVerifyRequest request,
         string? expectedInputHash, WorkerClaimManifest? expectedManifest,
         WorkerVersionSummary? expectedVersions,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(resultPath);
         WorkerVerifyResponse? response;
@@ -720,7 +720,7 @@ internal sealed partial class LauncherArguments
         var validated = ArtifactValidator.Decode(bytes, expectedDigest: null, cancellationToken);
         var artifact = validated.Manifest;
         var request = ProjectRequest(new WorkerFileReference { Path = path, Sha256 = validated.Digest });
-        var identity = await WorkerCacheIdentity.GetCurrentAsync().ConfigureAwait(false);
+        var identity = await WorkerCacheIdentity.GetCurrentAsync(cancellationToken).ConfigureAwait(false);
         var preparedInput = ArtifactValidator.Bind(request, validated, identity);
         ValidateDistinctPaths(
             Boolean("cache-enabled", true)
@@ -769,7 +769,7 @@ internal sealed partial class LauncherArguments
         }
     }
 
-    internal async Task ValidatePreflightAsync(CancellationToken cancellationToken = default)
+    internal async Task ValidatePreflightAsync(CancellationToken cancellationToken)
     {
         await ContainerContract.ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
         var graceMilliseconds = TerminationGraceMilliseconds;

@@ -37,7 +37,7 @@ public sealed class RefutedContractDiagnosticTests
                 null,
                 null,
                 null
-            );
+, TestContext.CurrentContext.CancellationToken            );
 
             using (Assert.EnterMultipleScope())
             {

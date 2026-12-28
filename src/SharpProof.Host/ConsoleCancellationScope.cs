@@ -11,13 +11,20 @@ internal sealed class ConsoleCancellationScope : IDisposable
     private bool _disposed;
     private int _activeCancellations;
 
-    public ConsoleCancellationScope() : this(handleTermination: false, CancellationToken.None)
+    public ConsoleCancellationScope() : this(handleTermination: false, parentToken: null)
     {
     }
 
     internal ConsoleCancellationScope(bool handleTermination, CancellationToken cancellationToken)
+        : this(handleTermination, (CancellationToken?)cancellationToken)
     {
-        _source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    }
+
+    private ConsoleCancellationScope(bool handleTermination, CancellationToken? parentToken)
+    {
+        _source = parentToken.HasValue
+            ? CancellationTokenSource.CreateLinkedTokenSource(parentToken.Value)
+            : new CancellationTokenSource();
         _handler = (_, eventArgs) =>
         {
             ArgumentNullException.ThrowIfNull(eventArgs);

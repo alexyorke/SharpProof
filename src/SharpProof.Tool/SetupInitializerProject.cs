@@ -6,7 +6,7 @@ internal static class SetupInitializerProject
 {
     private static readonly string[] PackageOperations = ["Include", "Update", "Remove"];
 
-    internal static async Task PlanAsync(SetupInitializerFiles files, string projectPath, string verification, string version, CancellationToken cancellationToken = default)
+    internal static async Task PlanAsync(SetupInitializerFiles files, string projectPath, string verification, string version, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrEmpty(projectPath);

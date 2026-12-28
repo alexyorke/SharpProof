@@ -8,8 +8,11 @@ namespace SharpProof.BuildTasks;
 
 public static class OutOfProcessTaskBridge
 {
-    public static int Run(string taskName, string requestPath, string responsePath) =>
-        RunAsync(taskName, requestPath, responsePath, CancellationToken.None).GetAwaiter().GetResult();
+    public static int Run(string taskName, string requestPath, string responsePath)
+    {
+        using var cancellation = new SharpProof.Host.ConsoleCancellationScope();
+        return RunAsync(taskName, requestPath, responsePath, cancellation.Token).GetAwaiter().GetResult();
+    }
 
     public static async Task<int> RunAsync(string taskName, string requestPath, string responsePath, CancellationToken cancellationToken)
     {

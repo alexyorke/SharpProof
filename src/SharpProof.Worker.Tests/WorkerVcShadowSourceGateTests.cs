@@ -14,12 +14,12 @@ public sealed class WorkerVcShadowSourceGateTests
             new("identity", ShadowTestProject.IdentitySource, [WorkerClaimOutcome.Proven]),
             new(
                 "array-surrogate",
-                (await GoldenTest.LoadAsync("worker", "vc-shadow-array-surrogate")).Source,
+                (await GoldenTest.LoadAsync("worker", "vc-shadow-array-surrogate", TestContext.CurrentContext.CancellationToken)).Source,
                 [WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted]
             ),
             new(
                 "array-filter-return",
-                (await GoldenTest.LoadAsync("worker", "vc-shadow-array-fault")).Source,
+                (await GoldenTest.LoadAsync("worker", "vc-shadow-array-fault", TestContext.CurrentContext.CancellationToken)).Source,
                 [WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted]
             ),
             new(
@@ -519,7 +519,7 @@ public sealed class WorkerVcShadowSourceGateTests
         foreach (var name in GoldenTest.Cases("worker"))
         {
             ArgumentNullException.ThrowIfNull(name);
-            var source = (await GoldenTest.LoadAsync("worker", name)).Source;
+            var source = (await GoldenTest.LoadAsync("worker", name, TestContext.CurrentContext.CancellationToken)).Source;
             if (
                 source.StartsWith("// golden-scenario: reachable-source\n", StringComparison.Ordinal)
                 || source.StartsWith("// golden-scenario: call-precondition-claims\n", StringComparison.Ordinal)

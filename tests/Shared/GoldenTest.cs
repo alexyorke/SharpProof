@@ -21,19 +21,18 @@ internal static class GoldenTest
         return sources.Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal).Select(name => name!);
     }
 
-    internal static async Task<GoldenCase> LoadAsync(string stage, string name, string? repositoryRoot = null, CancellationToken cancellationToken = default)
+    internal static async Task<GoldenCase> LoadAsync(string stage, string name, CancellationToken cancellationToken, string? repositoryRoot = null)
     {
         System.ArgumentNullException.ThrowIfNull(stage);
         if (string.IsNullOrWhiteSpace(name) || name != Path.GetFileName(name) || name is "." or "..")
         {
             throw new ArgumentException("A golden case must be a file name.", nameof(name));
         }
-        var ct = cancellationToken == default ? TestContext.CurrentContext.CancellationToken : cancellationToken;
         var root = Path.GetFullPath(repositoryRoot ?? TestRepository.FindRoot());
         var directory = StageDirectory(root, stage);
         var relative = Path.GetRelativePath(root, Path.Combine(directory, name + ".cs"));
-        var source = await ReadPlainFileAsync(root, relative, ct);
-        var expected = await ReadExpectationAsync(root, Path.ChangeExtension(relative, ".expected"), ct);
+        var source = await ReadPlainFileAsync(root, relative, cancellationToken);
+        var expected = await ReadExpectationAsync(root, Path.ChangeExtension(relative, ".expected"), cancellationToken);
         if (expected is null && Environment.GetEnvironmentVariable("SHARPPROOF_UPDATE_GOLDEN") != "1")
         {
             throw new InvalidDataException("Missing paired golden expectation: " + relative.Replace('\\', '/'));
@@ -41,7 +40,7 @@ internal static class GoldenTest
         return new GoldenCase(root, relative, source, expected, Decode(source), expected is null ? "" : Decode(expected.Value));
     }
 
-    internal static async Task CompareAsync(GoldenCase fixture, string actual, CancellationToken cancellationToken = default)
+    internal static async Task CompareAsync(GoldenCase fixture, string actual, CancellationToken cancellationToken)
     {
         actual = actual.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n') + "\n";
         if (actual.Contains('\r', StringComparison.Ordinal))
@@ -57,11 +56,10 @@ internal static class GoldenTest
             Assert.That(actual, Is.EqualTo(fixture.Expected), fixture.RelativePath.Replace('\\', '/'));
             return;
         }
-        var ct = cancellationToken == default ? TestContext.CurrentContext.CancellationToken : cancellationToken;
-        await UpdateAsync(fixture, Utf8.GetBytes(actual).ToImmutableArray(), ct);
+        await UpdateAsync(fixture, Utf8.GetBytes(actual).ToImmutableArray(), cancellationToken);
     }
 
-    private static async Task UpdateAsync(GoldenCase fixture, ImmutableArray<byte> actual, CancellationToken cancellationToken = default)
+    private static async Task UpdateAsync(GoldenCase fixture, ImmutableArray<byte> actual, CancellationToken cancellationToken)
     {
         if (actual.IsDefault)
         {
@@ -159,14 +157,14 @@ internal static class GoldenTest
         }
     }
 
-    private static async Task<ImmutableArray<byte>> ReadPlainFileAsync(string root, string relative, CancellationToken cancellationToken = default)
+    private static async Task<ImmutableArray<byte>> ReadPlainFileAsync(string root, string relative, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(relative);
         System.ArgumentNullException.ThrowIfNull(root);
         return (await File.ReadAllBytesAsync(PlainPath(root, relative), cancellationToken)).ToImmutableArray();
     }
 
-    private static async Task<ImmutableArray<byte>?> ReadExpectationAsync(string root, string relative, CancellationToken cancellationToken = default)
+    private static async Task<ImmutableArray<byte>?> ReadExpectationAsync(string root, string relative, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(relative);
         System.ArgumentNullException.ThrowIfNull(root);

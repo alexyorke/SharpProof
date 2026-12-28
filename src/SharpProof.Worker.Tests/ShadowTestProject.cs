@@ -59,7 +59,7 @@ internal sealed class ShadowTestProject : IDisposable
                 Cache = new WorkerCacheOptions { Enabled = cacheEnabled, Directory = Path.Combine(directory.FullName, "cache") },
                 Budgets = new WorkerBudgets(),
             };
-            var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), token);
+            var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(TestContext.CurrentContext.CancellationToken), token);
             File.Delete(path);
             return new ShadowTestProject(directory, artifact, request, snapshot);
         }

@@ -9,7 +9,7 @@ internal static class ContainerNativeLibrary
     private static Assembly? s_z3Assembly;
     private static IntPtr s_z3Handle;
 
-    public static async Task InstallZ3ResolverRequiredAsync(Assembly z3Assembly, CancellationToken cancellationToken = default)
+    public static async Task InstallZ3ResolverRequiredAsync(Assembly z3Assembly, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(z3Assembly);
         if (s_z3Handle != IntPtr.Zero)

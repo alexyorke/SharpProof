@@ -16,13 +16,13 @@ public sealed class WorkerBinaryIdentityTests
         var interpreter = Path.Combine(workspace.FullName, "SharpProof.Ir.dll");
         await File.WriteAllBytesAsync(worker, [1, 2, 3], TestContext.CurrentContext.CancellationToken);
         await File.WriteAllBytesAsync(interpreter, [4, 5, 6], TestContext.CurrentContext.CancellationToken);
-        var original = await WorkerBinaryIdentity.ComputeSha256Async(worker);
+        var original = await WorkerBinaryIdentity.ComputeSha256Async(worker, TestContext.CurrentContext.CancellationToken);
         await File.WriteAllBytesAsync(Path.Combine(workspace.FullName, "Unrelated.dll"), [7], TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(await WorkerBinaryIdentity.ComputeSha256Async(worker), Is.EqualTo(original));
+        Assert.That(await WorkerBinaryIdentity.ComputeSha256Async(worker, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
         await File.WriteAllBytesAsync(interpreter, [4, 5, 7], TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(await WorkerBinaryIdentity.ComputeSha256Async(worker), Is.Not.EqualTo(original));
+        Assert.That(await WorkerBinaryIdentity.ComputeSha256Async(worker, TestContext.CurrentContext.CancellationToken), Is.Not.EqualTo(original));
     }
 
     [Test]
@@ -63,8 +63,8 @@ public sealed class WorkerBinaryIdentityTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        var flatDigest = await WorkerBinaryIdentity.ComputeSha256Async(Path.Combine(flatNet10, "SharpProof.Worker.dll"), "z3-sha");
-        var dedupDigest = await WorkerBinaryIdentity.ComputeSha256Async(Path.Combine(dedupNet10, "SharpProof.Worker.dll"), "z3-sha");
+        var flatDigest = await WorkerBinaryIdentity.ComputeSha256Async(Path.Combine(flatNet10, "SharpProof.Worker.dll"), TestContext.CurrentContext.CancellationToken, "z3-sha");
+        var dedupDigest = await WorkerBinaryIdentity.ComputeSha256Async(Path.Combine(dedupNet10, "SharpProof.Worker.dll"), TestContext.CurrentContext.CancellationToken, "z3-sha");
 
         Assert.That(dedupDigest, Is.EqualTo(flatDigest));
     }
@@ -74,13 +74,13 @@ public sealed class WorkerBinaryIdentityTests
     {
         var worker = typeof(SharpProofWorker).Assembly.Location;
         var pinnedZ3 = await ContainerContract.GetZ3LibrarySha256RequiredAsync(TestContext.CurrentContext.CancellationToken);
-        var withoutZ3 = await WorkerBinaryIdentity.ComputeSha256Async(worker);
-        var withZ3 = await WorkerBinaryIdentity.ComputeSha256Async(worker, pinnedZ3);
+        var withoutZ3 = await WorkerBinaryIdentity.ComputeSha256Async(worker, TestContext.CurrentContext.CancellationToken);
+        var withZ3 = await WorkerBinaryIdentity.ComputeSha256Async(worker, TestContext.CurrentContext.CancellationToken, pinnedZ3);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(withZ3, Is.Not.EqualTo(withoutZ3));
-            Assert.That(await WorkerBinaryIdentity.ComputeSha256Async(worker, new string('0', 64)), Is.Not.EqualTo(withZ3));
+            Assert.That(await WorkerBinaryIdentity.ComputeSha256Async(worker, TestContext.CurrentContext.CancellationToken, new string('0', 64)), Is.Not.EqualTo(withZ3));
         }
     }
 
@@ -95,7 +95,7 @@ public sealed class WorkerBinaryIdentityTests
         foreach (var path in ImmutableArray.Create(missing, wrongExtension))
         {
             await Assert.ThatAsync(
-                async () => await WorkerBinaryIdentity.ComputeSha256Async(path),
+                async () => await WorkerBinaryIdentity.ComputeSha256Async(path, TestContext.CurrentContext.CancellationToken),
                 Throws.TypeOf<FileNotFoundException>().With.Property("FileName").EqualTo(Path.GetFullPath(path))
             );
         }

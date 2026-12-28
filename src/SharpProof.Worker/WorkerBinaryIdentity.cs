@@ -22,8 +22,8 @@ internal static class WorkerBinaryIdentity
 
     internal static async Task<string> ComputeSha256Async(
         string workerPath,
-        string? z3LibrarySha256 = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken,
+        string? z3LibrarySha256 = null)
     {
         workerPath = RepositoryParameterGuard.NotNull(workerPath, nameof(workerPath));
         var path = Path.GetFullPath(workerPath);

@@ -118,7 +118,7 @@ public sealed class ProtocolExpandedManifestAuthorityTests
             response.InputHash,
             manifest,
             versions
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         using (Assert.EnterMultipleScope())
         {

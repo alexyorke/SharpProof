@@ -211,7 +211,7 @@ internal static class OpenSourceCorpusImporter
         return new OpenSourceCorpusImportPlan(document, updates.ToImmutable());
     }
 
-    internal static async Task<OpenSourceCorpusSourcesDocument> LoadSourcesAsync(string repositoryRoot, CancellationToken cancellationToken = default)
+    internal static async Task<OpenSourceCorpusSourcesDocument> LoadSourcesAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(repositoryRoot);
         var path = OpenSourceCorpusCatalog.GetSourcesConfigPath(repositoryRoot);

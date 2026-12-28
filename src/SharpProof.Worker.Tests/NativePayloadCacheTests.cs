@@ -128,8 +128,8 @@ public sealed class NativePayloadCacheTests
                 digest,
                 "missing",
                 "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-                () => tempRoot,
+                readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                getTempPath: () => tempRoot,
                 isWindows: false,
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             )
@@ -150,8 +150,8 @@ public sealed class NativePayloadCacheTests
                 digest,
                 "missing",
                 "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-                () => tempRoot,
+                readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                getTempPath: () => tempRoot,
                 isWindows: false,
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             )
@@ -168,8 +168,8 @@ public sealed class NativePayloadCacheTests
                 digest,
                 "missing",
                 "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? winCacheRoot : null,
-                () => tempRoot,
+                readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? winCacheRoot : null,
+                getTempPath: () => tempRoot,
                 isWindows: true,
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             )
@@ -187,8 +187,8 @@ public sealed class NativePayloadCacheTests
                 digest,
                 "missing",
                 "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-                () => tempRoot,
+                readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                getTempPath: () => tempRoot,
                 isWindows: false,
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             )
@@ -208,8 +208,8 @@ public sealed class NativePayloadCacheTests
                 digest,
                 "missing",
                 "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-                () => tempRoot,
+                readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                getTempPath: () => tempRoot,
                 isWindows: false,
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             )
@@ -227,8 +227,8 @@ public sealed class NativePayloadCacheTests
                 digest,
                 "missing",
                 "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-                () => tempRoot,
+                readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                getTempPath: () => tempRoot,
                 isWindows: false,
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             );
@@ -286,8 +286,8 @@ public sealed class NativePayloadCacheTests
                     digest,
                     "missing",
                     "mismatch",
-                    name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-                    () => tempRoot,
+                    readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                    getTempPath: () => tempRoot,
                     isWindows: false,
                     cancellationToken: TestContext.CurrentContext.CancellationToken
                 ),
@@ -307,8 +307,8 @@ public sealed class NativePayloadCacheTests
                     digest,
                     "missing",
                     "mismatch",
-                    name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-                    () => tempRoot,
+                    readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                    getTempPath: () => tempRoot,
                     isWindows: false,
                     cancellationToken: TestContext.CurrentContext.CancellationToken
                 ),
@@ -329,8 +329,8 @@ public sealed class NativePayloadCacheTests
                     digest,
                     "missing",
                     "mismatch",
-                    name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-                    () => tempRoot,
+                    readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                    getTempPath: () => tempRoot,
                     isWindows: false,
                     cancellationToken: TestContext.CurrentContext.CancellationToken
                 ),
@@ -349,8 +349,8 @@ public sealed class NativePayloadCacheTests
                     digest,
                     "missing",
                     "mismatch",
-                    name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
-                    () => tempRoot,
+                    readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null,
+                    getTempPath: () => tempRoot,
                     isWindows: false,
                     cancellationToken: TestContext.CurrentContext.CancellationToken
                 ),
@@ -382,8 +382,8 @@ public sealed class NativePayloadCacheTests
                         digest,
                         "missing",
                         "mismatch",
-                        name => name == HostEnvironmentVariables.NativeCacheDir ? parallelCache : null,
-                        () => parallelTemp,
+                        readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? parallelCache : null,
+                        getTempPath: () => parallelTemp,
                         isWindows: false,
                         cancellationToken: token
                     );
@@ -405,8 +405,8 @@ public sealed class NativePayloadCacheTests
                 digest,
                 "missing",
                 "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? raceCache : null,
-                () => parallelTemp,
+                readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? raceCache : null,
+                getTempPath: () => parallelTemp,
                 isWindows: false,
                 moveFile: (source, destination) =>
                 {
@@ -430,8 +430,8 @@ public sealed class NativePayloadCacheTests
                 digest,
                 "missing",
                 "mismatch",
-                name => name == HostEnvironmentVariables.NativeCacheDir ? failedMovePrimary : null,
-                () => failedMoveFallback,
+                readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? failedMovePrimary : null,
+                getTempPath: () => failedMoveFallback,
                 isWindows: false,
                 moveFile: (source, destination) =>
                 {
@@ -463,8 +463,8 @@ public sealed class NativePayloadCacheTests
                     digest,
                     "missing",
                     "mismatch",
-                    name => name == HostEnvironmentVariables.NativeCacheDir ? readOnlyPrimary : null,
-                    () => parallelTemp,
+                    readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? readOnlyPrimary : null,
+                    getTempPath: () => parallelTemp,
                     isWindows: false,
                     cancellationToken: token
                 )
@@ -482,8 +482,8 @@ public sealed class NativePayloadCacheTests
                         digest,
                         "missing",
                         "mismatch",
-                        name => name == HostEnvironmentVariables.NativeCacheDir ? readOnlyPrimary : null,
-                        () => readOnlyTemp,
+                        readEnvironmentVariable: name => name == HostEnvironmentVariables.NativeCacheDir ? readOnlyPrimary : null,
+                        getTempPath: () => readOnlyTemp,
                         isWindows: false,
                         cancellationToken: token
                     ),

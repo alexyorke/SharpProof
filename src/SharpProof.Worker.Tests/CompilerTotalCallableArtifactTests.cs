@@ -706,7 +706,7 @@ public sealed class CompilerTotalCallableArtifactTests
 
     private static async Task<(string OwnerId, CompilerTotalCallableArtifact Artifact)> CreateShadowBodyArtifactAsync()
     {
-        var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact")).Source);
+        var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact", TestContext.CurrentContext.CancellationToken)).Source);
         var callable = artifact.Callables.Single(static owner => owner.Total is { Clauses.Length: 0, CallPreconditions.Length: 2 });
         var total = callable.Total! with
         {
@@ -1017,7 +1017,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("site")]
     public async Task CoherentCallPreconditionMutationsAreRejected(string mutation)
     {
-        var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact")).Source);
+        var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact", TestContext.CurrentContext.CancellationToken)).Source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
                 artifact,
@@ -1111,7 +1111,7 @@ public sealed class CompilerTotalCallableArtifactTests
     {
         ArgumentNullException.ThrowIfNull(mutation);
 
-        var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact")).Source);
+        var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact", TestContext.CurrentContext.CancellationToken)).Source);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(
                 artifact,
