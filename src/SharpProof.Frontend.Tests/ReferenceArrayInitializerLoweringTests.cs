@@ -6,8 +6,8 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 // An array initializer or collection expression of class, interface, string or object elements allocates the array,
-// then evaluates each element and stores it, in order. A string array passed directly to a call
-// retains its elements for replay. Other reference stores name the array and forget memory.
+// then evaluates each element and stores it, in order. Direct string and params object array
+// arguments retain their elements for replay. Other reference stores name the array and forget memory.
 [TestFixture]
 public sealed class ReferenceArrayInitializerLoweringTests
 {
@@ -109,6 +109,34 @@ public sealed class ReferenceArrayInitializerLoweringTests
         var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
             .Add(parameters[0].Entry, a == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(a))
             .Add(parameters[1].Entry, subject.Factory.CreateStringValue(b));
+        AssertReplayedElements(subject, lowering, inputs, expected);
+    }
+
+    [Test]
+    public void ExplicitParamsObjectArrayPreservesAliasesAndEvaluationOrder()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "object[] Target(object a, object b) => Use(new object[] { a, a, a = b, a, null }); " +
+            "static object[] Use(params object[] x) => x;", admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var a = new object();
+        var b = new object();
+        var expected = (object?[])subject.Invoke([a, b])!;
+        var parameters = subject.Context.Parameters;
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(parameters[0].Entry, subject.Factory.CreateReferenceValue(subject.Factory.ObjectType, a))
+            .Add(parameters[1].Entry, subject.Factory.CreateReferenceValue(subject.Factory.ObjectType, b));
+        AssertReplayedElements(subject, lowering, inputs, expected);
+    }
+
+    private static void AssertReplayedElements(TypedProgramSubject subject, FrontendProgramLoweringResult lowering,
+        ImmutableDictionary<IrVarId, IrValue> inputs, object?[] expected)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(lowering);
+        ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentNullException.ThrowIfNull(expected);
         var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program, inputs);
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
         Assert.That(replay.ConsumedApproximation, Is.False);
@@ -116,7 +144,7 @@ public sealed class ReferenceArrayInitializerLoweringTests
         for (var index = 0; index < expected.Length; index++)
         {
             Assert.That(replay.Heap!.TryReadElement(replay.ReturnValue, index, out var stored), Is.True);
-            Assert.That(stored.Kind == IrValueKind.Null ? null : stored.String, Is.SameAs(expected[index]));
+            Assert.That(stored.Payload, Is.SameAs(expected[index]));
         }
     }
 
