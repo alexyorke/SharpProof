@@ -1451,8 +1451,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(System.ReadOnlySpan<byte> input, ref int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32LittleEndian(input, out value);", true)]
     [TestCase("int Target(System.ReadOnlySpan<byte> input) { int value = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value); } catch { return value; } return value; }", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> input) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out _); } catch { return false; } }", true)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> input, out long value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt64BigEndian(input, out value);", false)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> input, int[] values) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out values[0]); } catch { return false; } }", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, out long value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt64BigEndian(input, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, int[] values) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out values[0]); } catch { return false; } }", true)]
     [TestCase("bool Target(System.Collections.Generic.Dictionary<string, int> d, string k, out int v) { return d.TryGetValue(k, out v); }", true)]
     [TestCase("bool Target(System.Collections.Generic.Dictionary<string, int> d, string k, ref int v) { return d.TryGetValue(k, out v); }", true)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { int v; lock (d) { d.TryGetValue(k, out v); } return v; }", true)]
@@ -1475,29 +1475,29 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(System.ReadOnlySpan<char> s, out uint value) => uint.TryParse(s, out value);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> s) { try { return byte.TryParse(s, out _); } catch { return false; } }", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> s, int[] values) { try { return int.TryParse(s, out values[0]); } catch { return false; } }", true)]
-    [TestCase("bool Target(System.ReadOnlySpan<char> s, out System.Guid value) => System.Guid.TryParse(s, out value);", false)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> s, out int value) => int.TryParse(s, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out System.Guid value) => System.Guid.TryParse(s, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> s, out int value) => int.TryParse(s, out value);", true)]
     [TestCase("int Target(int a) { try { return System.Math.DivRem(a, 3, out var r) + r; } catch { return -1; } }", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out float value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out double value, out int count) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out count);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out int value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out value);", false)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> source, int[] counts, out long value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out counts[0]);", false)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out System.Guid value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, int[] counts, out long value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out counts[0]);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out System.Guid value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _);", true)]
     [TestCase("void Target(ref System.Buffers.SequenceReader<byte> reader, out byte value) { reader.TryPeek(out value); }", true)]
     [TestCase("bool Target(System.Buffers.SequenceReader<byte> reader) { try { return reader.TryPeek(out _); } catch { return false; } }", true)]
     [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, out byte value) => reader.TryRead(out value);", false)]
-    [TestCase("bool Target(ref System.Buffers.SequenceReader<char> reader, out char value) => reader.TryPeek(out value);", false)]
-    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, byte[] values) => reader.TryPeek(out values[0]);", false)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<char> reader, out char value) => reader.TryPeek(out value);", true)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, byte[] values) => reader.TryPeek(out values[0]);", true)]
     [TestCase("bool Target(System.Text.Json.JsonElement e, string k, out System.Text.Json.JsonElement v) => e.TryGetProperty(k, out v);", true)]
     [TestCase("bool Target(System.Text.Json.JsonElement e, ref int v) => e.TryGetInt32(out v);", true)]
     [TestCase("int Target(System.Text.Json.JsonElement e) { int n = 1; try { e.TryGetInt32(out n); } catch { return n; } return n; }", true)]
     [TestCase("bool Target(System.Text.Json.JsonElement e, string k) { try { return e.TryGetProperty(k, out e); } catch { return false; } }", true)]
     [TestCase("bool Target(System.Text.Json.JsonElement e) { try { return e.TryGetGuid(out _); } catch { return false; } }", true)]
-    [TestCase("bool Target(System.Text.Json.JsonElement e, int[] a) { try { return e.TryGetInt32(out a[0]); } catch { return false; } }", false)]
-    [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k, int[] a) { try { return d.TryGetValue(k, out a[0]) ? 1 : 0; } catch { return 2; } }", false)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e, int[] a) { try { return e.TryGetInt32(out a[0]); } catch { return false; } }", true)]
+    [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k, int[] a) { try { return d.TryGetValue(k, out a[0]) ? 1 : 0; } catch { return 2; } }", true)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { try { return d.TryGetValue(k, out s_field) ? 1 : 0; } catch { return 2; } } static int s_field;", false)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { int v = 0; ref int r = ref v; try { return d.TryGetValue(k, out r) ? 1 : 0; } catch { return 2; } }", false)]
-    [TestCase("int Target(System.Collections.Generic.KeyValuePair<string, int> p) { try { p.Deconstruct(out var a, out var b); return b; } catch { return 2; } }", false)]
+    [TestCase("int Target(System.Collections.Generic.KeyValuePair<string, int> p) { try { p.Deconstruct(out var a, out var b); return b; } catch { return 2; } }", true)]
     [TestCase("int Target(ref int n) { return System.Threading.Interlocked.Increment(ref n); }", true)]
     [TestCase("int Target(ref int n) { try { return System.Threading.Interlocked.Increment(ref n); } catch { return 2; } }", true)]
     public void FrameworkOutCallsRunAsUnknownCallsInProtectedRegionsAndOnRootReferences(string member, bool admitted)
@@ -1657,7 +1657,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(byte[] buffer, decimal value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
     [TestCase("bool Target(System.Span<byte> buffer, System.Guid value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count, new System.Buffers.StandardFormat('D'));", true)]
     [TestCase("int Target(byte[] buffer, long value) { try { return System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out var count) ? count : 0; } catch { return -1; } }", true)]
-    [TestCase("bool Target(System.Span<byte> buffer, int[] sizes) => System.Buffers.Text.Utf8Formatter.TryFormat(7, buffer, out sizes[0]);", false)]
+    [TestCase("bool Target(System.Span<byte> buffer, int[] sizes) => System.Buffers.Text.Utf8Formatter.TryFormat(7, buffer, out sizes[0]);", true)]
     public void Utf8FormattingRequiresSupportedOutputStorage(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1670,11 +1670,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(System.ReadOnlySpan<char> chars, string format, System.IFormatProvider provider, out System.DateTime value) => System.DateTime.TryParseExact(chars, format, provider, System.Globalization.DateTimeStyles.RoundtripKind, out value);", true)]
     [TestCase("bool Target(System.Span<char> value, int length, string[] formats, out System.DateTime timestamp) => System.DateTime.TryParseExact(value[..length], formats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out timestamp);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> chars, System.DateTime[] dates) { try { return System.DateTime.TryParse(chars, null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }", false)]
-    [TestCase("bool Target(System.ReadOnlySpan<char> chars, out System.DateTime date) => System.DateTime.TryParse(chars, out date);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> chars, out System.DateTime date) => System.DateTime.TryParse(chars, out date);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> text, System.ReadOnlySpan<char> format, out System.DateOnly date) => System.DateOnly.TryParseExact(text, format, null, System.Globalization.DateTimeStyles.None, out date);", true)]
-    [TestCase("bool Target(System.ReadOnlySpan<char> text, out System.DateOnly date) => System.DateOnly.TryParse(text, out date);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, out System.DateOnly date) => System.DateOnly.TryParse(text, out date);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> text, System.DateOnly[] dates) { try { return System.DateOnly.TryParseExact(text, \"yyyy-MM-dd\", null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }", false)]
-    public void DateParsingRequiresTheBoundSpanOverloadAndSupportedStorage(string member, bool admitted)
+    public void DateParsingUsesTheSameStorageRulesAcrossOverloads(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
@@ -1683,7 +1683,7 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("void Target(System.Text.Encoder encoder, System.ReadOnlySpan<char> chars, System.Span<byte> bytes, bool flush, out bool done) => encoder.Convert(chars, bytes, flush, out _, out _, out done);", true)]
-    [TestCase("void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Span<char> chars, int[] counts) => decoder.Convert(bytes, chars, true, out counts[0], out _, out _);", false)]
+    [TestCase("void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Span<char> chars, int[] counts) => decoder.Convert(bytes, chars, true, out counts[0], out _, out _);", true)]
     [TestCase("void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Span<char> chars, out int count) => decoder.Convert(bytes, chars, true, out count, out count, out _);", false)]
     [TestCase("""
             void Target(System.Text.Encoder encoder, System.ReadOnlySpan<char> chars, System.Buffers.IBufferWriter<byte> writer,
@@ -1753,8 +1753,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(System.DateTimeOffset value, System.Span<byte> bytes, out int count) => value.TryFormat(bytes, out count, \"yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz\", System.Globalization.CultureInfo.InvariantCulture);", true)]
     [TestCase("bool Target(System.DateTime value, System.Span<char> chars, System.ReadOnlySpan<char> format, System.IFormatProvider provider, out int written) => value.TryFormat(chars, out written, format, provider);", true)]
     [TestCase("bool Target(System.DateTimeOffset value, System.Span<char> chars) => value.TryFormat(chars, out _);", true)]
-    [TestCase("bool Target(System.DateTime value, System.Span<byte> bytes, int[] counts) => value.TryFormat(bytes, out counts[0]);", false)]
-    [TestCase("bool Target(System.TimeSpan value, System.Span<char> chars, out int count) => value.TryFormat(chars, out count);", false)]
+    [TestCase("bool Target(System.DateTime value, System.Span<byte> bytes, int[] counts) => value.TryFormat(bytes, out counts[0]);", true)]
+    [TestCase("bool Target(System.TimeSpan value, System.Span<char> chars, out int count) => value.TryFormat(chars, out count);", true)]
     [TestCase("""
             bool Target(System.DateTime value, int kind, System.Span<byte> bytes, out int bytesWritten)
             {
@@ -1770,7 +1770,7 @@ public sealed class TypedSourceCallLoweringTests
                 return value.TryFormat(bytes, out bytesWritten, format, System.Globalization.CultureInfo.InvariantCulture);
             }
             """, true)]
-    public void TimestampFormattingRequiresReadonlyFrameworkReceivers(string member, bool admitted)
+    public void ReadonlyFormattingUsesTheSameStorageRulesAcrossTypes(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
@@ -1811,10 +1811,10 @@ public sealed class TypedSourceCallLoweringTests
         """, true)]
     [TestCase("bool Target<T>(System.ReadOnlySpan<char> span, out T value) where T : struct, System.Enum => System.Enum.TryParse(span, true, out value);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> span, out System.DayOfWeek value) => System.Enum.TryParse(span, true, out value);", true)]
-    [TestCase("bool Target<T>(System.ReadOnlySpan<char> span, out T value) where T : struct => System.Enum.TryParse(span, out value);", false)]
-    [TestCase("bool Target(System.ReadOnlySpan<char> span, out int value) => System.Enum.TryParse(span, out value);", false)]
-    [TestCase("bool Target(System.ReadOnlySpan<char> span, System.DayOfWeek[] values) { try { return System.Enum.TryParse(span, out values[0]); } catch { return false; } }", false)]
-    public void ParsingAnEnumFromACharacterSpanRequiresAnEnumOutput(string member, bool admitted)
+    [TestCase("bool Target<T>(System.ReadOnlySpan<char> span, out T value) where T : struct => System.Enum.TryParse(span, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> span, out int value) => System.Enum.TryParse(span, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> span, System.DayOfWeek[] values) { try { return System.Enum.TryParse(span, out values[0]); } catch { return false; } }", true)]
+    public void EnumParsingLeavesRuntimeTypeChecksOpaque(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
@@ -1841,7 +1841,7 @@ public sealed class TypedSourceCallLoweringTests
         """, true)]
     [TestCase("bool Target(string payload, System.Span<byte> buffer, out int length) => System.Convert.TryFromBase64String(payload, buffer, out length);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> payload, System.Span<byte> buffer) { try { return System.Convert.TryFromBase64Chars(payload, buffer, out _); } catch { return false; } }", true)]
-    [TestCase("bool Target(string payload, System.Span<byte> buffer, int[] lengths) => System.Convert.TryFromBase64String(payload, buffer, out lengths[0]);", false)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, int[] lengths) => System.Convert.TryFromBase64String(payload, buffer, out lengths[0]);", true)]
     public void Base64ConversionsUseValidatedByteCountStorage(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);

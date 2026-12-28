@@ -82,6 +82,57 @@ public sealed class MetadataCallLoweringTests
         Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
     }
 
+    [TestCase("public static bool Map(System.ReadOnlySpan<char> input, out int n) { n = 42; return true; }",
+        "bool Target(System.ReadOnlySpan<char> input, out int n) => External.Map(input, out n);", true)]
+    [TestCase("public static void Write<T>(System.Span<T> input, out int n) => n = 42;",
+        "void Target(System.Span<int> input, int[] counts) => External.Write(input, out counts[0]);", true)]
+    [TestCase("public static void Update(scoped ref int n) => n++;",
+        "void Target(ref int n) => External.Update(ref n);", true)]
+    [TestCase("public static void Update(ref int n) => n++;",
+        "void Target(ref int n) => External.Update(ref n);", false)]
+    [TestCase("public static void Assign(out System.Span<int> data) => data = default;",
+        "void Target(out System.Span<int> data) => External.Assign(out data);", false)]
+    [TestCase("public static void Assign(out string text) => text = null;",
+        "void Target(string[] items) => External.Assign(out items[0]);", false)]
+    [TestCase("public static ref int Expose(scoped ref int n) { n++; return ref field; } private static int field;",
+        "int Target(ref int n) => External.Expose(ref n);", false)]
+    public void MetadataFallbackDependsOnSignatureAndStorage(string member, string target, bool admitted)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        System.ArgumentNullException.ThrowIfNull(target);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var (syntax, model) = Subject("public static class External { " + member + " }", target);
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax, token)!)
+        { AdmitsReferenceParameters = true, AdmitsUnknownInitializerCalls = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model, token)!, context,
+            static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        }
+    }
+
+    private static (MethodDeclarationSyntax Syntax, SemanticModel Model) Subject(string librarySource, string target)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var library = CSharpCompilation.Create("Library", [CSharpSyntaxTree.ParseText(librarySource, cancellationToken: token)],
+            TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var image = new System.IO.MemoryStream();
+        Assert.That(library.Emit(image, cancellationToken: token).Success, Is.True);
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class Subject { public static " + target + " }", path: "subject.cs",
+            cancellationToken: token);
+        var compilation = CSharpCompilation.Create("Subject", [tree],
+            TestMetadataReferences.Platform.Append(MetadataReference.CreateFromImage(image.ToArray())),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var syntax = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        return (syntax, model);
+    }
+
     private static FrontendProgramLoweringResult Lower(string call, string kind, bool nameable)
     {
         return Lower(call + "; return 0;", kind, nameable, opaqueCalls: false).Lowering;
@@ -91,18 +142,7 @@ public sealed class MetadataCallLoweringTests
         bool opaqueCalls)
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var library = CSharpCompilation.Create("Library", [CSharpSyntaxTree.ParseText(Library, cancellationToken: token)],
-            TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        using var image = new System.IO.MemoryStream();
-        Assert.That(library.Emit(image, cancellationToken: token).Success, Is.True);
-        var tree = CSharpSyntaxTree.ParseText(
-            "public static class Subject { public static int Target(string s) { " + body + " } }", path: "subject.cs",
-            cancellationToken: token);
-        var compilation = CSharpCompilation.Create("Subject", [tree],
-            TestMetadataReferences.Platform.Append(MetadataReference.CreateFromImage(image.ToArray())),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var syntax = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
-        var model = compilation.GetSemanticModel(tree);
+        var (syntax, model) = Subject(Library, "int Target(string s) { " + body + " }");
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax, token)!);
         var digest = nameable ? new string('a', 64) : "not-a-digest";
         return (RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model, token)!, context, static _ => true,

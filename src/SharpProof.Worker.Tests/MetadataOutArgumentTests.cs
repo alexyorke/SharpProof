@@ -3,9 +3,7 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A call into another assembly may take out arguments that name a local or
-// parameter of the caller, passed once, outside every try region. On normal
-// return each such variable holds an unknown value.
+// Check both what survives an opaque call and what the call must invalidate.
 [TestFixture]
 public sealed class MetadataOutArgumentTests
 {
@@ -34,6 +32,8 @@ public sealed class MetadataOutArgumentTests
     [TestCase("public static int M(System.Text.Json.JsonElement e, int seed) { Contract.Ensures(Contract.Result<int>() == seed); int value = 0; try { e.TryGetInt32(out value); } catch { return seed; } return seed; }")]
     [TestCase("public static int M(System.Text.Json.JsonElement e, string key) { Contract.Ensures(Contract.Result<int>() >= 0); try { return e.TryGetProperty(key, out var child) ? 1 : 0; } catch { return 0; } }")]
     [TestCase("public static int M(System.Span<byte> destination, int seed) { Contract.Ensures(Contract.Result<int>() == seed); int value = 1; try { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); } catch { return seed; } return seed; }")]
+    [TestCase("public static int M(System.ReadOnlySpan<char> s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { System.Guid.TryParse(s, out _); } catch { } return seed; }")]
+    [TestCase("public static int M(System.Collections.Generic.Dictionary<string, int> d, int[] a, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { d.TryGetValue(string.Empty, out a[0]); } catch { } return seed; }")]
     public async Task OutArgumentsAreModeled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -79,6 +79,9 @@ public sealed class MetadataOutArgumentTests
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); int.TryParse(s, out S.F); return 1; }")]
     [TestCase("[DoesNotThrow] public static bool M(System.Span<byte> destination, int value) => System.Runtime.InteropServices.MemoryMarshal.TryWrite(destination, in value);")]
     [TestCase("public static int M(System.Span<byte> destination) { Contract.Ensures(Contract.Result<int>() == 0); int value = 0; System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); return value; }")]
+    [TestCase("[DoesNotThrow] public static bool M(System.ReadOnlySpan<char> s, out int value) => System.Enum.TryParse(s, out value);")]
+    [TestCase("public static long M(System.ReadOnlySpan<byte> s) { Contract.Ensures(Contract.Result<long>() == 0); long n = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt64BigEndian(s, out n); } catch { return n; } return 0; }")]
+    [TestCase("public static int M(System.Collections.Generic.Dictionary<string, int> d, int[] a) { Contract.Ensures(Contract.Result<int>() == 0); a[0] = 0; try { d.TryGetValue(string.Empty, out a[0]); } catch { } return a[0]; }")]
     public async Task UnknownOrUnadmittedOutArgumentsAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
