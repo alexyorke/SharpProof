@@ -26,6 +26,9 @@ public sealed class CapturedStoreReceiverLoweringTests
 
     // An indexer's receiver and index are evaluated before the value.
     [TestCase("var a = new K(); var c = new K(); var p = a; int i = 1; p[i++] = ((p = c) != null && i++ > 0) ? 7 : 8; return a[0] * 1000 + c[0] * 10 + i;")]
+    [TestCase("var a = new byte[2]; int i = 0; a[i++] = i++ == 1 ? (byte)7 : (byte)8; return a[0] * 10 + i;")]
+    [TestCase("var a = new int[2]; var saved = a; int i = 0; a[i] = (a = new int[2]) != null && (i = 1) == 1 ? 9 : 7; return saved[0] * 10 + a[1];")]
+    [TestCase("var a = new int[2]; a[0] = 6; int n = a[1] = a[0] == 6 ? a[0] + 1 : 0; return n * 10 + a[1];")]
     public void AnIndexerStoreWithABranchingValueRunsLikeTheCompiledCode(string body)
     { RunsLikeTheCompiledCode(body, opaqueCalls: true); }
 
@@ -49,6 +52,11 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(K k, bool x) { k.Next.Z = x ? 1 : 2; }", true)]
     [TestCase("void Target(K[] ks, bool x) { ks[0].Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(string[] a, int i, bool x) { a[i] = x ? \"a\" : \"b\"; }", true)]
+    [TestCase("void Target(byte[] a, int i, bool x) { a[i] = x ? (byte)1 : (byte)2; }", true)]
+    [TestCase("void Target(int[] a, int i, bool x) { a[i] = x ? 1 : 2; }", true)]
+    [TestCase("void Target(int[] a, bool x) { a[(int)((dynamic)a).GetIndex()] = x ? 1 : 2; }", false)]
+    [TestCase("void Target(byte[,] a, bool x) { a[0, 0] = x ? (byte)1 : (byte)2; }", false)]
+    [TestCase("void Target(int[] a, bool x) { a[0] += x ? 1 : 2; }", false)]
     [TestCase("string Target(string[] a, int i, string x) => a[i++] = x ?? \"b\";", true)]
     [TestCase("void Target(string[] a, string[] b, int i) { a[i] = (a = b) == b && (i = 1) == 1 ? \"a\" : \"b\"; }", true)]
     [TestCase("void Target(string[] a, int i, bool x) { a[i] = x ? a[i] : null; }", true)]
