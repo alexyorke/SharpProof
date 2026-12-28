@@ -84,6 +84,9 @@ internal readonly record struct RejectionAtom(RejectionKind Kind, long Constant)
 // first statement it does not understand.
 internal static class RuntimeGuardReader
 {
+    private static readonly ImmutableDictionary<ISymbol, DeclaredValidation> NoFacts =
+        ImmutableDictionary.Create<ISymbol, DeclaredValidation>(SymbolEqualityComparer.Default);
+
     private static readonly ImmutableHashSet<string> ValidationResultMethods =
         ImmutableHashSet.Create(StringComparer.Ordinal, "BadRequest", "ValidationProblem", "UnprocessableEntity");
 
@@ -115,17 +118,13 @@ internal static class RuntimeGuardReader
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        var context = new Context(
-            method.Parameters
-                .Where(static parameter => parameter.RefKind == RefKind.None)
-                .ToImmutableHashSet<IParameterSymbol>(SymbolEqualityComparer.Default),
-            request);
         var block = BodyOperation(compilation, method, cancellationToken);
-        if (block is null)
+        if (block is null || block.Operations.IsEmpty)
         {
-            return context.Facts.ToImmutable();
+            return NoFacts;
         }
 
+        var context = new Context(method.Parameters, request);
         var statements = block.Operations;
         var index = 0;
         while (index < statements.Length && TryReadRejection(statements[index], context))
@@ -138,25 +137,45 @@ internal static class RuntimeGuardReader
             MarkLateRejections(statements[late], context);
         }
 
-        return context.Facts.ToImmutable();
+        return context.Facts;
     }
 
     // What one read of a body knows: the parameters it tracks, the request parameter whose
     // properties it tracks, and the facts established so far.
     private sealed class Context
     {
-        public Context(ImmutableHashSet<IParameterSymbol> parameters, IParameterSymbol? request)
+        private ImmutableDictionary<ISymbol, DeclaredValidation>.Builder? _facts;
+
+        public Context(ImmutableArray<IParameterSymbol> parameters, IParameterSymbol? request)
         {
-            Parameters = RepositoryParameterGuard.NotNull(parameters, nameof(parameters));
+            RepositoryParameterGuard.RequireInitialized(parameters.IsDefault, nameof(parameters), "Array must be initialized.");
+            Parameters = parameters;
             Request = request;
-            Facts = ImmutableDictionary.CreateBuilder<ISymbol, DeclaredValidation>(SymbolEqualityComparer.Default);
         }
 
-        public ImmutableHashSet<IParameterSymbol> Parameters { get; }
+        public ImmutableArray<IParameterSymbol> Parameters { get; }
 
         public IParameterSymbol? Request { get; }
 
-        public ImmutableDictionary<ISymbol, DeclaredValidation>.Builder Facts { get; }
+        public ImmutableDictionary<ISymbol, DeclaredValidation> Facts => _facts?.ToImmutable() ?? NoFacts;
+
+        public void Accept(ISymbol subject, DeclaredValidation fact)
+        {
+            subject = RepositoryParameterGuard.NotNull(subject, nameof(subject));
+            fact = RepositoryParameterGuard.NotNull(fact, nameof(fact));
+            _facts ??= NoFacts.ToBuilder();
+            _facts[subject] = _facts.TryGetValue(subject, out var existing) ? existing.And(fact) : fact;
+        }
+
+        // A captured parameter can have the same ordinal as a lambda parameter.
+        // Use the ordinal to find the candidate, then check its symbol.
+        public bool Tracks(IParameterSymbol parameter)
+        {
+            parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+            return parameter.RefKind == RefKind.None &&
+                parameter.Ordinal >= 0 && parameter.Ordinal < Parameters.Length &&
+                SymbolEqualityComparer.Default.Equals(Parameters[parameter.Ordinal], parameter);
+        }
     }
 
     private static IBlockOperation? BodyOperation(
@@ -211,7 +230,7 @@ internal static class RuntimeGuardReader
 
                 if (TryReadThrowIf(invocation, context, out var subject, out var atom) && subject is not null && TypeFits(subject, atom))
                 {
-                    Accept(context, subject, atom.Accepted());
+                    context.Accept(subject, atom.Accepted());
                 }
                 else
                 {
@@ -226,7 +245,10 @@ internal static class RuntimeGuardReader
                 // parameter is established by a guard here.
                 foreach (var parameter in context.Parameters)
                 {
-                    Accept(context, parameter, DeclaredValidation.Opaque);
+                    if (parameter.RefKind == RefKind.None)
+                    {
+                        context.Accept(parameter, DeclaredValidation.Opaque);
+                    }
                 }
 
                 return true;
@@ -252,13 +274,13 @@ internal static class RuntimeGuardReader
             SymbolEqualityComparer.Default.Equals(subject, mentioned[0]) &&
             TypeFits(subject, atom))
         {
-            Accept(context, subject, atom.Accepted());
+            context.Accept(subject, atom.Accepted());
             return;
         }
 
         foreach (var mentionedSubject in mentioned)
         {
-            Accept(context, mentionedSubject, DeclaredValidation.Opaque);
+            context.Accept(mentionedSubject, DeclaredValidation.Opaque);
         }
     }
 
@@ -274,14 +296,8 @@ internal static class RuntimeGuardReader
     {
         foreach (var subject in SubjectsMentioned(operation, context))
         {
-            Accept(context, subject, DeclaredValidation.Opaque);
+            context.Accept(subject, DeclaredValidation.Opaque);
         }
-    }
-
-    private static void Accept(Context context, ISymbol subject, DeclaredValidation fact)
-    {
-        var current = context.Facts.TryGetValue(subject, out var existing) ? existing : DeclaredValidation.None;
-        context.Facts[subject] = current.And(fact);
     }
 
     private static bool TypeFits(ISymbol subject, RejectionAtom atom)
@@ -302,7 +318,7 @@ internal static class RuntimeGuardReader
     {
         switch (Strip(operation))
         {
-            case IParameterReferenceOperation reference when context.Parameters.Contains(reference.Parameter):
+            case IParameterReferenceOperation reference when context.Tracks(reference.Parameter):
                 return reference.Parameter;
 
             case IPropertyReferenceOperation { Instance: { } instance, Property: var property }
