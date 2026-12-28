@@ -15,7 +15,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class CompilerSpecificationOwnerRecoveryTests
 {
     [Test]
-    public void BoundPostconditionCannotBeRestoredAsCompilerOnlyContinuation()
+    public async Task BoundPostconditionCannotBeRestoredAsCompilerOnlyContinuation()
     {
         var compilation = TestCompilation.Create("BoundPostconditionOwnerRecovery", """
             using SharpProof.Attributes;
@@ -33,7 +33,7 @@ public sealed class CompilerSpecificationOwnerRecoveryTests
             """);
         var original = compilation.SyntaxTrees.Single();
         compilation = compilation.ReplaceSyntaxTree(original, CSharpSyntaxTree.ParseText(
-            original.GetText(), ((CSharpParseOptions)original.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty),
+            await original.GetTextAsync(TestContext.CurrentContext.CancellationToken), ((CSharpParseOptions)original.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty),
             original.FilePath));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
             Is.Empty);
@@ -42,7 +42,7 @@ public sealed class CompilerSpecificationOwnerRecoveryTests
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
         var ensuresSyntax = method.DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Single(invocation => invocation.Expression.ToString() == "Contract.Ensures");

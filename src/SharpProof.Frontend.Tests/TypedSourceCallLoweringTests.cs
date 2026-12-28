@@ -568,7 +568,7 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [Test]
-    public void RefStructRootThisAndFieldChainCallsUseUnknownCalls()
+    public async Task RefStructRootThisAndFieldChainCallsUseUnknownCalls()
     {
         var source = "public ref struct Inner { public System.Span<byte> GetSpan(int n) => default; public void Advance(int n) { } } " +
             "public ref struct Outer { private Inner inner; public void Write(int n) { var s = this.inner.GetSpan(n); this.inner.Advance(n); this.Flush(); } " +
@@ -577,7 +577,7 @@ public sealed class TypedSourceCallLoweringTests
         var compilation = CSharpCompilation.Create("RefStructRoot", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Write");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Write");
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
         { AdmitsReferenceParameters = true, AdmitsUnknownInitializerCalls = true };
@@ -627,14 +627,14 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [Test]
-    public void ModeledStructRootThisOpaqueFallbackLowers()
+    public async Task ModeledStructRootThisOpaqueFallbackLowers()
     {
         const string source = "public struct Counter { public int Count; public void Step() { Reset(); } private void Reset() { this = default; } }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "modeled.cs");
         var compilation = CSharpCompilation.Create("ModeledRootThis", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Step");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Step");
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
         { AdmitsReferenceParameters = true, AdmitsUnknownInitializerCalls = true };
@@ -850,12 +850,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Read() { int Nested() => ++x; return Nested(); } int Other() => a.Length; return Read();", false)]
     [TestCase("int Read() { a = null; return 1; } return Read();", false)]
     [TestCase("int Read() { System.Func<int> get = () => a.Length; return get(); } return Read();", false)]
-    public void AnOpaqueLocalCallRequiresAnInventoryOfOnlyScalarCells(string body, bool admitted)
+    public async Task AnOpaqueLocalCallRequiresAnInventoryOfOnlyScalarCells(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target() => 0;",
             "public class B { public int N; public int Run(int x, int[] a) { " + body + " } }");
-        var lowered = LowerMember(subject);
+        var lowered = await LowerMemberAsync(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
@@ -938,13 +938,13 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("var task = Core(); return task;", false)]
     [TestCase("a[0]++; N++; return Core();", true)]
     [TestCase("try { return Core(); } finally { N++; }", false)]
-    public void AnAsyncLocalReturnedByAnInstanceMethodRunsAsAnUnknownCall(string body, bool admitted)
+    public async Task AnAsyncLocalReturnedByAnInstanceMethodRunsAsAnUnknownCall(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target() => 0;",
             "public class B { public int N; public System.Threading.Tasks.Task<int> Run(int x, int[] a) { " + body +
             " async System.Threading.Tasks.Task<int> Core() { await System.Threading.Tasks.Task.Yield(); N += x; a = null; return N; } } }");
-        AssertDetachedLocalCall(subject, LowerMember(subject, admission: static _ => true), admitted);
+        AssertDetachedLocalCall(subject, await LowerMemberAsync(subject, admission: static _ => true), admitted);
     }
 
     // On an older target the ValueTask types come from the extensions package.
@@ -967,7 +967,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.Tasks.Extensions", "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { var t = Core(); return t; async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }", false)]
     [TestCase("System.Threading.Tasks.Extensions", "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { return Core(); [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }", false)]
     [TestCase("Another.Package", "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { return Core(); async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }", false)]
-    public void AnExtensionsPackageValueTaskReturnedDirectlyRunsAsAnUnknownCall(string assemblyName, string member, bool admitted)
+    public async Task AnExtensionsPackageValueTaskReturnedDirectlyRunsAsAnUnknownCall(string assemblyName, string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(assemblyName);
         ArgumentNullException.ThrowIfNull(member);
@@ -985,7 +985,7 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(compilation.GetDiagnostics(TestContext.CurrentContext.CancellationToken)
             .Where(static diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error), Is.Empty);
         var method = compilation.GetTypeByMetadataName("B")!.GetMembers("Run").OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
-        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var graph = SourceBodyGraphs.CreateGraph(declaration, method, compilation.GetSemanticModel(tree), default)!;
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method) { AdmitsUnknownInitializerCalls = true };
@@ -1001,11 +1001,11 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [Test]
-    public void AnAsyncLocalReturnedByAStructMethodStaysRefused()
+    public async Task AnAsyncLocalReturnedByAStructMethodStaysRefused()
     {
         using var subject = TypedProgramSubject.Create("int Target() => 0;",
             "public struct B { public System.Threading.Tasks.Task<int> Run(int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } } }");
-        Assert.That(LowerMember(subject, admission: static _ => true).IsExact, Is.False);
+        Assert.That((await LowerMemberAsync(subject, admission: static _ => true)).IsExact, Is.False);
     }
 
     private static void AssertDetachedLocalCall(TypedProgramSubject subject, FrontendProgramLoweringResult lowered, bool admitted)
@@ -1022,12 +1022,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Read() => this.N + x; return Read();", true)]
     [TestCase("int Read() => ++N; return Read();", true)]
     [TestCase("int Read(ref int y) => N + y; return Read(ref x);", false)]
-    public void LocalFunctionReceiverNeedsItsOwnClassMethod(string body, bool admitted)
+    public async Task LocalFunctionReceiverNeedsItsOwnClassMethod(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target() => 0;",
             "public class B { public int N; public int Run(int x) { " + body + " } }");
-        var lowered = LowerMember(subject);
+        var lowered = await LowerMemberAsync(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         { Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty); }
@@ -1274,7 +1274,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("class", "Both(ref n, ref n);", false)]
     [TestCase("class", "other.ChangeVirtual(ref n);", false)]
     [TestCase("struct", "Change(ref n);", false)]
-    public void ReferenceArgumentsAcceptOnlyFieldsOfTheRootReceiver(string kind, string statement, bool admitted)
+    public async Task ReferenceArgumentsAcceptOnlyFieldsOfTheRootReceiver(string kind, string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(statement);
@@ -1283,7 +1283,7 @@ public sealed class TypedSourceCallLoweringTests
             (kind == "class" ? "public virtual void ChangeVirtual(ref int x) { x++; } " : "") +
             "static void Fill(out int x) { x = 1; } " +
             "static void Change(ref int x) { x++; } static void Both(ref int x, ref int y) { x++; y++; } }");
-        var lowered = LowerMember(subject);
+        var lowered = await LowerMemberAsync(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
@@ -1337,7 +1337,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, System.TimeSpan.Zero, ref taken);", true)]
     [TestCase("bool taken = false; try { System.Threading.Monitor.TryEnter(other, ref taken); if (taken) return 2; } finally { if (taken) System.Threading.Monitor.Exit(other); }", true)]
     [TestCase("bool[] flags = new bool[1]; System.Threading.Monitor.Enter(other, ref flags[0]);", false)]
-    public void FrameworkRefCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
+    public async Task FrameworkRefCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(statement);
         using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; public bool held; " +
@@ -1345,7 +1345,7 @@ public sealed class TypedSourceCallLoweringTests
             "public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } } " +
             "public class Plain { public static int count; } public class Initialized { public static int count; static Initialized() { System.Console.WriteLine(); } } " +
             "public class Holder { public static int count = System.Environment.TickCount; }");
-        var lowered = LowerMember(subject);
+        var lowered = await LowerMemberAsync(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
@@ -1363,7 +1363,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("TryAdd(ref cache, 1, other);", true)]
     [TestCase("Update(ref entries[0], static list => list);", false)]
     [TestCase("Update(ref owner.owner.observers, static list => list);", false)]
-    public void ImmutableInterlockedCallsUseValidatedStorage(string statement, bool admitted)
+    public async Task ImmutableInterlockedCallsUseValidatedStorage(string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(statement);
         using var subject = TypedProgramSubject.Create("int Target() => 0;",
@@ -1372,7 +1372,7 @@ public sealed class TypedSourceCallLoweringTests
             "public System.Collections.Immutable.ImmutableDictionary<int, B> cache; " +
             "public System.Collections.Immutable.ImmutableArray<B>[] entries; " +
             "public int Run(B other) { System.Collections.Immutable.ImmutableInterlocked." + statement + " return 1; } }");
-        var lowered = LowerMember(subject);
+        var lowered = await LowerMemberAsync(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
@@ -1926,26 +1926,26 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("class", "init { n = value; }", true)]
     [TestCase("class", "init => s = value > 0 ? \"a\" : null;", true)]
     [TestCase("struct", "init { n = value; }", false)]
-    public void AnInitAccessorMayStoreItsReadOnlyFields(string kind, string accessor, bool admitted)
+    public async Task AnInitAccessorMayStoreItsReadOnlyFields(string kind, string accessor, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(accessor);
         using var subject = TypedProgramSubject.Create("int Target() => 0;", "public " + kind +
             " B { public readonly int n; public readonly string? s; public readonly double d; public int Value { " + accessor + " } }");
-        var lowered = LowerMember(subject, "set_Value");
+        var lowered = await LowerMemberAsync(subject, "set_Value");
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("get { Change(ref n); return n; }", "get_Value", true)]
     [TestCase("set { Change(ref n); }", "set_Value", true)]
     [TestCase("init { Change(ref n); }", "set_Value", false)]
-    public void OrdinaryAccessorsMayPassTheirOwnFieldsByReference(string accessor, string name, bool admitted)
+    public async Task OrdinaryAccessorsMayPassTheirOwnFieldsByReference(string accessor, string name, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(accessor);
         ArgumentNullException.ThrowIfNull(name);
         using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public int Value { " +
             accessor + " } static void Change(ref int x) { x++; } }");
-        var lowered = LowerMember(subject, name);
+        var lowered = await LowerMemberAsync(subject, name);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
@@ -2454,13 +2454,13 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
-    private static FrontendProgramLoweringResult LowerMember(TypedProgramSubject subject, string name = "Run",
+    private static async Task<FrontendProgramLoweringResult> LowerMemberAsync(TypedProgramSubject subject, string name = "Run",
         Func<TotalLoweringContext, bool>? admission = null)
     {
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(name);
         var method = subject.Compilation.GetTypeByMetadataName("B")!.GetMembers(name).OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
-        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
         var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsUnknownInitializerCalls = true };
@@ -2510,7 +2510,7 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [Test]
-    public void NestedFramesShareOneConstructionLimitAndCancellation()
+    public async Task NestedFramesShareOneConstructionLimitAndCancellation()
     {
         var steps = string.Concat(Enumerable.Repeat("value++; ", 240));
         for (var frame = 0; frame < 2; frame++)
@@ -2529,7 +2529,7 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(subject.Invoke([0]), Is.EqualTo(480));
         Assert.That(subject.LowerSourceCallsOnce().IsExact, Is.False, "Expansion work is shared, not reset for each frame.");
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() => subject.LowerSourceCalls(canceled.Token)));
     }
 

@@ -16,10 +16,10 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; System.Func<int> f = () => x; System.Func<int> g = () => x + 1; return x;")]
     [TestCase("int y = n; for (int i = 0; i < 2; i++) { int x = y; System.Func<int> f = () => x; y = x; } return y;")]
     [TestCase("int x = n; { int z = x; System.Func<int> f = () => x + z; x = z; } return x;")]
-    public void OwnerUseWithoutACallForgetsNothing(string body)
+    public async Task OwnerUseWithoutACallForgetsNothing(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        var (lowered, forgotten) = Lower(body);
+        var (lowered, forgotten) = await LowerAsync(body);
         Assert.That(lowered, Is.True);
         Assert.That(forgotten, Is.Empty);
     }
@@ -29,11 +29,11 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; System.Func<int> f = () => x; System.Func<int> g = () => x + 1; sink(g); return x;", "x")]
     [TestCase("int y = n; for (int i = 0; i < 2; i++) { int x = y; System.Func<int> f = () => x; sink(f); y = x; } return y;", "x")]
     [TestCase("int x = n; { int z = x; System.Func<int> f = () => x + z; sink(f); x = z; } return x;", "x,z")]
-    public void AnEscapedDelegateForgetsEveryCapturedValue(string body, string expected)
+    public async Task AnEscapedDelegateForgetsEveryCapturedValue(string body, string expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(expected);
-        var (lowered, forgotten) = Lower(body);
+        var (lowered, forgotten) = await LowerAsync(body);
         Assert.That(lowered, Is.True);
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',')));
     }
@@ -48,11 +48,11 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; System.Func<int> f = () => { int.TryParse(\"1\", out x); return 0; }; sink(f); return x;", "x")]
     [TestCase("System.Func<int> f = () => --n; sink(f); return n;", "n")]
     [TestCase("int x = n; int[] a = { 1 }; System.Func<int> f = () => x++ + a[0]; return x;", "")]
-    public void ALambdaMayWriteACapturedScalar(string body, string expected)
+    public async Task ALambdaMayWriteACapturedScalar(string body, string expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(expected);
-        var (lowered, forgotten) = Lower(body);
+        var (lowered, forgotten) = await LowerAsync(body);
         Assert.That(lowered, Is.True);
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',', StringSplitOptions.RemoveEmptyEntries)));
     }
@@ -69,10 +69,10 @@ public sealed class CapturedStorageLoweringTests
     // A write beside a captured string that is read after exposure.
     [TestCase("int x = n; string s = n.ToString(); System.Func<int> f = () => x++ + s.Length; sink(f); return x + s.Length;")]
     [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1++; return p.Item2;")]
-    public void OtherWritesAreRefused(string body)
+    public async Task OtherWritesAreRefused(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        Assert.That(Lower(body).Lowered, Is.False);
+        Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }
 
     // The owner reads a captured reference after its delegate escapes, so the
@@ -86,11 +86,11 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("System.DateTime? d = default; System.Func<int> f = () => d.HasValue ? 1 : 0; sink(f); return d.HasValue ? 1 : 0;", "d")]
     [TestCase("var o = new object(); System.Func<int> f = () => { int local = 0; void Inner() { local++; } Inner(); return o.GetHashCode() + local; }; sink(f); return o.GetHashCode();", "o")]
     [TestCase("var o = new object(); var s = n.ToString(); System.Func<int> f = () => o.GetHashCode() + s.Length; sink(f); return o.GetHashCode();", "o")]
-    public void AnEscapedDelegateForgetsCapturedReferences(string body, string expected)
+    public async Task AnEscapedDelegateForgetsCapturedReferences(string body, string expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(expected);
-        var (lowered, forgotten) = Lower(body);
+        var (lowered, forgotten) = await LowerAsync(body);
         Assert.That(lowered, Is.True);
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',')));
     }
@@ -104,10 +104,10 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("object o = n; int One() => 1; System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + One();")]
     [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1; sink(f); return p.Item2;")]
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); if (s.Length > 0) { return 1; } else { return 0; }")]
-    public void OtherReferenceCapturesReadAfterExposureAreRefused(string body)
+    public async Task OtherReferenceCapturesReadAfterExposureAreRefused(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        Assert.That(Lower(body).Lowered, Is.False);
+        Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }
 
     // A by-reference parameter refers to storage that exists before the call,
@@ -117,25 +117,25 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); r = 1; return a.Length;", ", ref int r", "a")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); r = a.Length; return 0;", ", out int r", "a")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); return a.Length + r;", ", in int r", "a")]
-    public void AnOwnerWithAByReferenceParameterForgetsCapturedReferences(string body, string parameters, string expected)
+    public async Task AnOwnerWithAByReferenceParameterForgetsCapturedReferences(string body, string parameters, string expected)
     {
         System.ArgumentNullException.ThrowIfNull(expected);
-        var (lowered, forgotten) = Lower(body, parameters);
+        var (lowered, forgotten) = await LowerAsync(body, parameters);
         Assert.That(lowered, Is.True);
         Assert.That(forgotten, Does.Contain(expected));
     }
 
     [TestCase("var s = n.ToString(); var before = s.Length; System.Func<int> f = () => s.Length; sink(f); r = before; return 0;", true)]
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); r = s.Length; return 0;", false)]
-    public void AnOwnerWithAByReferenceParameterKeepsTheStringRule(string body, bool expected)
+    public async Task AnOwnerWithAByReferenceParameterKeepsTheStringRule(string body, bool expected)
     {
-        Assert.That(Lower(body, ", out int r").Lowered, Is.EqualTo(expected));
+        Assert.That((await LowerAsync(body, ", out int r")).Lowered, Is.EqualTo(expected));
     }
 
     // A property's accessor owns its captures like a method does.
     [TestCase("public static int P { get { var a = new int[1]; System.Func<int> f = () => a[0]; Keep(f); return a.Length; } }")]
     [TestCase("public static int this[int[] a] => Keep(() => a[0]) + a.Length;")]
-    public void AnAccessorForgetsCapturedReferences(string member)
+    public async Task AnAccessorForgetsCapturedReferences(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         var token = TestContext.CurrentContext.CancellationToken;
@@ -145,9 +145,9 @@ public sealed class CapturedStorageLoweringTests
         var compilation = CSharpCompilation.Create("CapturedStorage", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        SyntaxNode body = tree.GetRoot(token).DescendantNodes().OfType<AccessorDeclarationSyntax>().SingleOrDefault() is { } accessor
+        SyntaxNode body = (await tree.GetRootAsync(token)).DescendantNodes().OfType<AccessorDeclarationSyntax>().SingleOrDefault() is { } accessor
             ? accessor
-            : tree.GetRoot(token).DescendantNodes().OfType<ArrowExpressionClauseSyntax>().Last();
+            : (await tree.GetRootAsync(token)).DescendantNodes().OfType<ArrowExpressionClauseSyntax>().Last();
         var owner = (IMethodSymbol)(body is AccessorDeclarationSyntax declared
             ? model.GetDeclaredSymbol(declared, token)!
             : ((IPropertySymbol)model.GetDeclaredSymbol(body.Parent!, token)!).GetMethod!);
@@ -160,9 +160,9 @@ public sealed class CapturedStorageLoweringTests
 
     // An expression tree takes the same rules, so a captured string stays refused.
     [Test]
-    public void AnExpressionTreeOverAStringReadLaterIsRefused()
+    public async Task AnExpressionTreeOverAStringReadLaterIsRefused()
     {
-        Assert.That(Lower("var s = n.ToString(); System.Linq.Expressions.Expression<System.Func<int>> e = () => s.Length; return s.Length;").Lowered, Is.False);
+        Assert.That((await LowerAsync("var s = n.ToString(); System.Linq.Expressions.Expression<System.Func<int>> e = () => s.Length; return s.Length;")).Lowered, Is.False);
     }
 
     // Non-captured using disposables, earlier non-capturing lambdas, loop-local
@@ -178,25 +178,25 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("System.DateTimeOffset t = default; System.Func<int> f = () => { t = System.DateTimeOffset.UtcNow; return 0; }; sink(f); return 0;")]
     [TestCase("int x = 0; object o = new object(); System.Func<System.Threading.Tasks.Task> f = async () => { using var m = new System.IO.MemoryStream(); await System.Threading.Tasks.Task.Yield(); x++; System.GC.KeepAlive(o); }; System.GC.KeepAlive(f); return o.GetHashCode();")]
     [TestCase("System.Func<System.Threading.Tasks.Task<int>> f = static async () => { int local = 0; async System.Threading.Tasks.Task Bump() { await System.Threading.Tasks.Task.Yield(); local++; } await Bump(); return local; }; System.GC.KeepAlive(f); return 0;")]
-    public void UnreadLambdaWritesAndNonExposingConstructsLower(string body)
+    public async Task UnreadLambdaWritesAndNonExposingConstructsLower(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        Assert.That(Lower(body).Lowered, Is.True);
+        Assert.That((await LowerAsync(body)).Lowered, Is.True);
     }
 
     // A captured using resource is read by its implicit Dispose at scope exit,
     // and a captured string read in a loop before exposure can repeat after it.
     [TestCase("var s = n.ToString(); for (var i = 0; i < 2; i++) { if (s.Length > 0) { sink(() => s.Length); } } return 0;")]
     [TestCase("int x = 0; for (var i = 0; i < 2; i++) { if (x > 0) { System.GC.KeepAlive((System.Func<System.Threading.Tasks.Task>)(async () => { await System.Threading.Tasks.Task.Yield(); x++; })); } } return 0;")]
-    public void LoopExposureWithReadOrWatchedUsingStaysRefused(string body)
+    public async Task LoopExposureWithReadOrWatchedUsingStaysRefused(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        Assert.That(Lower(body).Lowered, Is.False);
+        Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }
 
     // A null-coalescing expression over a captured type parameter is read-only.
     [Test]
-    public void CoalescingCapturedTypeParameterInExpressionTreeLowers()
+    public async Task CoalescingCapturedTypeParameterInExpressionTreeLowers()
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(
@@ -204,7 +204,7 @@ public sealed class CapturedStorageLoweringTests
             new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
         var compilation = CSharpCompilation.Create("CoalesceCapture", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var method = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method, token)!) { Compilation = compilation };
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model, token)!, context, static _ => true, null,
@@ -213,14 +213,14 @@ public sealed class CapturedStorageLoweringTests
     }
 
     // The names of the variables that receive an unknown value after a call.
-    private static (bool Lowered, string[] Forgotten) Lower(string body, string parameters = "")
+    private static async Task<(bool Lowered, string[] Forgotten)> LowerAsync(string body, string parameters = "")
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText("public static class C { public static int Target(int n, System.Action<System.Func<int>> sink" + parameters + ") { " +
             body + " } }", new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
         var compilation = CSharpCompilation.Create("CapturedStorage", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var method = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method, token)!)

@@ -69,7 +69,7 @@ public sealed class LauncherAndHelperRegressionTests
     public async Task AlreadyCanceledProcessDoesNotAttemptToStartAnExecutable()
     {
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         var start = new ProcessStartInfo(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")))
         {
             UseShellExecute = false,

@@ -20,7 +20,7 @@ public sealed class ResourceBoundsFrontendBoundaryGapTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ReferencedSourceCallsRequireRootTreeOwnershipBeforePublishingPrefixCosts(bool referenced)
+    public async Task ReferencedSourceCallsRequireRootTreeOwnershipBeforePublishingPrefixCosts(bool referenced)
     {
         const string helperSource = "public static class Remote { public static void Leaf() { var inside=new int[4]; } }";
         const string callerSource = "public static class C { public static void Root() { var before=new int[2]; Remote.Leaf(); } }";
@@ -35,12 +35,12 @@ public sealed class ResourceBoundsFrontendBoundaryGapTests
             .WithAssemblyName(referenced ? "ResourceBoundaryReferencedCaller" : "ResourceBoundaryOwnedCaller");
         var result = Analyze(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot(cancellation).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocation = (await tree.GetRootAsync(cancellation)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var operation = compilation.GetSemanticModel(tree).GetOperation(invocation, cancellation);
         Assert.That(operation, Is.InstanceOf<IInvocationOperation>());
         var target = ((IInvocationOperation)operation!).TargetMethod;
         Assert.That(target.DeclaringSyntaxReferences, Has.Length.EqualTo(1));
-        var declaration = target.DeclaringSyntaxReferences.Single().GetSyntax(cancellation);
+        var declaration = await target.DeclaringSyntaxReferences.Single().GetSyntaxAsync(cancellation);
         Assert.That(declaration, Is.InstanceOf<MethodDeclarationSyntax>());
         Assert.That(compilation.SyntaxTrees.Contains(declaration.SyntaxTree), Is.EqualTo(!referenced));
         Assert.That(dependency.SyntaxTrees.Contains(declaration.SyntaxTree), Is.EqualTo(referenced));
@@ -61,7 +61,7 @@ public sealed class ResourceBoundsFrontendBoundaryGapTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void VariadicTailArgumentsCannotBorrowTheFixedArgumentRecurrenceRule(bool variadic)
+    public async Task VariadicTailArgumentsCannotBorrowTheFixedArgumentRecurrenceRule(bool variadic)
     {
         var source = "public static class C { public static void Root(int n" + (variadic ? ",__arglist" : "") +
             ") { if(n<=0)return; var before=new int[2]; Root(n-1" + (variadic ? ",__arglist(1)" : "") + "); } }";
@@ -69,7 +69,7 @@ public sealed class ResourceBoundsFrontendBoundaryGapTests
         var cancellation = TestContext.CurrentContext.CancellationToken;
         Assert.That(compilation.GetDiagnostics(cancellation).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot(cancellation);
+        var syntax = await tree.GetRootAsync(cancellation);
         var model = compilation.GetSemanticModel(tree);
         var declaration = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration, cancellation)!;
@@ -102,7 +102,7 @@ public sealed class ResourceBoundsFrontendBoundaryGapTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void UnrepresentedInitializerSyntaxDiscardsTheWholeConstructionBound(bool parenthesized)
+    public async Task UnrepresentedInitializerSyntaxDiscardsTheWholeConstructionBound(bool parenthesized)
     {
         var initializer = parenthesized ? "(new int[3])" : "new int[3]";
         var source = "public class Cell { public int[] Data = " + initializer + "; } " +
@@ -112,7 +112,7 @@ public sealed class ResourceBoundsFrontendBoundaryGapTests
         Assert.That(compilation.GetDiagnostics(cancellation).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var field = tree.GetRoot(cancellation).DescendantNodes().OfType<FieldDeclarationSyntax>().Single();
+        var field = (await tree.GetRootAsync(cancellation)).DescendantNodes().OfType<FieldDeclarationSyntax>().Single();
         var fieldInitializer = field.Declaration.Variables.Single().Initializer!;
         var operation = model.GetOperation(fieldInitializer, cancellation);
         Assert.That(operation, Is.InstanceOf<IFieldInitializerOperation>());
@@ -134,7 +134,7 @@ public sealed class ResourceBoundsFrontendBoundaryGapTests
 
     [TestCase(256)]
     [TestCase(257)]
-    public void ExpressionBodiedClosuresKeepAllocationProofsWhenParameterStorageExceedsTheFrameLimit(int parameterCount)
+    public async Task ExpressionBodiedClosuresKeepAllocationProofsWhenParameterStorageExceedsTheFrameLimit(int parameterCount)
     {
         var parameters = string.Join(",", Enumerable.Range(0, parameterCount).Select(static index =>
             "int p" + index.ToString(System.Globalization.CultureInfo.InvariantCulture)));
@@ -144,7 +144,7 @@ public sealed class ResourceBoundsFrontendBoundaryGapTests
         Assert.That(compilation.GetDiagnostics(cancellation).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot(cancellation).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(cancellation)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration, cancellation)!;
         Assert.That(method.Parameters.Length, Is.EqualTo(parameterCount));
         var operation = model.GetOperation(declaration.ExpressionBody!.Expression, cancellation);

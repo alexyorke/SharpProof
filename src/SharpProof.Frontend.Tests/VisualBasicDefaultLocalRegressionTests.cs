@@ -11,7 +11,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class VisualBasicDefaultLocalRegressionTests
 {
     [Test]
-    public void ExactWholeCfgPreservesTheCompiledDefaultIntegerLocal()
+    public async Task ExactWholeCfgPreservesTheCompiledDefaultIntegerLocal()
     {
         const string source = "Public Class Subject\nPublic Shared Function Target() As Integer\nDim value As Integer\nReturn value\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "uninitialized-local.vb");
@@ -28,7 +28,7 @@ public sealed class VisualBasicDefaultLocalRegressionTests
             var actual = method.Invoke(null, null);
             Assert.That(actual, Is.EqualTo(0));
             var model = compilation.GetSemanticModel(tree);
-            var syntax = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single();
             var graph = ControlFlowGraph.Create(syntax, model)!;
             var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
             var factory = new IrFactory();

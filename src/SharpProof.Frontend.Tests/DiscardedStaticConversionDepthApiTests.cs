@@ -16,7 +16,7 @@ public sealed class DiscardedStaticConversionDepthApiTests
 {
     [TestCase(8, true)]
     [TestCase(256, false)]
-    public void ActualNumericConversionChainRespectsDefaultDepthBoundary(int conversionCount, bool exact)
+    public async Task ActualNumericConversionChainRespectsDefaultDepthBoundary(int conversionCount, bool exact)
     {
         var expression = "State++";
         for (var i = 0; i < conversionCount; i++)
@@ -33,7 +33,7 @@ public sealed class DiscardedStaticConversionDepthApiTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         Assert.That(target.ContainingType.StaticConstructors, Is.Empty);
         var graph = ControlFlowGraph.Create(syntax, model)!;

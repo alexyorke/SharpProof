@@ -255,7 +255,7 @@ public sealed class SetupInitializerTests
     {
         using var fixture = await InitFixture.CreateAsync();
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         var before = await fixture.SnapshotAsync();
         await Assert.ThatAsync(async () => _ = await SetupInitializer.InitializeAsync(
             fixture.ProjectPath, "portable", true, null, cancellation.Token),

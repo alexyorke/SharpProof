@@ -100,7 +100,7 @@ public sealed class TypedMetadataReferenceTests
         Assert.That(binding.Clauses, Has.Length.EqualTo(count));
         Assert.That(binding.Failure, Is.EqualTo(success ? ContractBindingFailure.None : ContractBindingFailure.InvalidClosedAttribute));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() =>
             new TotalContractBinder(subject.Compilation, factory).BindTotalMetadataRequires(context, cancellation.Token)));
         var foreignContext = new TotalLoweringContext(new IrFactory(), method);

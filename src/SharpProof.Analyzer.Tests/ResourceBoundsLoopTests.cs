@@ -143,14 +143,14 @@ public sealed partial class ResourceBoundsTests
     [TestCase("for(int i=0;i<5;i+=1.5) {}")]
     [TestCase("int i=0; while(i<5) { i+=0.5f; }")]
     [TestCase("for(int i=0;i<5;i+=0.5m) {}")]
-    public void BrokenEditorLoopsCannotPublishExecutableBounds(string body)
+    public async Task BrokenEditorLoopsCannotPublishExecutableBounds(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var compilation = AnalyzerTestHost.CreateCompilation(
             "public static class C { public static void M() { " + body + " } }", []);
         Assert.That(compilation.GetDiagnostics().Any(static diagnostic => diagnostic.Id == "CS0266"), Is.True);
         var tree = compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var result = ResourceBoundsAnalysis.Analyze((IMethodSymbol)model.GetDeclaredSymbol(method)!,
             model.GetOperation(method.Body!), TestContext.CurrentContext.CancellationToken);

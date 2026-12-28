@@ -19,9 +19,9 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
     [TestCase("s.Split('-', ':', '.')", 3)]
     [TestCase("s.Split(a, b)", 2)]
     [TestCase("s.Split(a, a = b)", 2)]
-    public void StringSplitWithExpandedSeparatorsLowersAgainstNet10(string expression, int count)
+    public async Task StringSplitWithExpandedSeparatorsLowersAgainstNet10(string expression, int count)
     {
-        var (invocation, compilation, lowered, factory) = LowerSplit(expression);
+        var (invocation, compilation, lowered, factory) = await LowerSplitAsync(expression);
         Assert.That(invocation.Arguments.Single().ArgumentKind, Is.EqualTo(ArgumentKind.ParamCollection));
         Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation)?.Elements.Length, Is.EqualTo(count));
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
@@ -36,9 +36,9 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
 
     [TestCase("((string)((dynamic)s).GetText()).Split(a, b)")]
     [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator())")]
-    public void StringSplitRequiresLowerableReceiverAndSeparators(string expression)
+    public async Task StringSplitRequiresLowerableReceiverAndSeparators(string expression)
     {
-        var (invocation, compilation, lowered, _) = LowerSplit(expression);
+        var (invocation, compilation, lowered, _) = await LowerSplitAsync(expression);
         Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation), Is.Not.Null);
         Assert.That(lowered.IsExact, Is.False);
     }
@@ -46,14 +46,14 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
     [TestCase("s.Split(new System.ReadOnlySpan<char>(new[] { a, b }))")]
     [TestCase("s.Split(new[] { a, b })")]
     [TestCase("s.Split(a)")]
-    public void StringSplitKeepsOtherOverloadsOutsideTheExpandedSpanRule(string expression)
+    public async Task StringSplitKeepsOtherOverloadsOutsideTheExpandedSpanRule(string expression)
     {
-        var (invocation, compilation, _, _) = LowerSplit(expression);
+        var (invocation, compilation, _, _) = await LowerSplitAsync(expression);
         Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation), Is.Null);
     }
 
-    private static (IInvocationOperation Invocation, Compilation Compilation, FrontendProgramLoweringResult Lowered, IrFactory Factory)
-        LowerSplit(string expression)
+    private static async Task<(IInvocationOperation Invocation, Compilation Compilation, FrontendProgramLoweringResult Lowered, IrFactory Factory)>
+        LowerSplitAsync(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
         var source = "public static class Subject { public static string[] Target(string s, char a, char b) => " + expression + "; }";
@@ -64,7 +64,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
         var compilation = CSharpCompilation.Create("StringSplitSubject", [tree], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var invocation = (IInvocationOperation)model.GetOperation(method.ExpressionBody!.Expression)!;
         var factory = new IrFactory();
@@ -77,7 +77,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void GenuineCSharp13ParamsCollectionKeepsExpandedShadowCallOutsideAdmission(bool expanded)
+    public async Task GenuineCSharp13ParamsCollectionKeepsExpandedShadowCallOutsideAdmission(bool expanded)
     {
         var source = "public static class Subject { public static int Target() => Helper(" +
             (expanded ? "1, 2" : "null") +
@@ -97,7 +97,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, []), Is.EqualTo(17));
             Assert.That(runtime.GetMethod("Helper")!.Invoke(null, [null]), Is.EqualTo(17));
             var model = compilation.GetSemanticModel(tree);
-            var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
             var targetSyntax = methods.Single(m => m.Identifier.ValueText == "Target");
             var helperSyntax = methods.Single(m => m.Identifier.ValueText == "Helper");
             var invocation = (IInvocationOperation)model.GetOperation(targetSyntax.ExpressionBody!.Expression)!;

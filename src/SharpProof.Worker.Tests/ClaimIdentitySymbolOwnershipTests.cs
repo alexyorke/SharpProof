@@ -120,13 +120,13 @@ public sealed class ClaimIdentitySymbolOwnershipTests
     [TestCase("partial-implementation", true, 2)]
     [TestCase("self", false, 3)]
     [TestCase("sibling", false, 3)]
-    public void LocalMethodOwnerDepthPreservesPartialAndGenericNormalization(string relation, bool expected, int expectedDepth)
+    public async Task LocalMethodOwnerDepthPreservesPartialAndGenericNormalization(string relation, bool expected, int expectedDepth)
     {
         System.ArgumentNullException.ThrowIfNull(relation);
         var compilation = CreateCompilation("CSharp", CSharpMethods);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var locals = ImmutableDictionaryCapture.Create(tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>(), syntax => syntax.Identifier.ValueText, syntax => MethodOwner((IMethodSymbol)model.GetDeclaredSymbol(syntax)!));
+        var locals = ImmutableDictionaryCapture.Create((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LocalFunctionStatementSyntax>(), syntax => syntax.Identifier.ValueText, syntax => MethodOwner((IMethodSymbol)model.GetDeclaredSymbol(syntax)!));
         var source = locals["Leaf"];
         var parent = locals["Parent"];
         var definition = MethodOwner(compilation.GetTypeByMetadataName("HostContainer")!.GetMembers("Host")

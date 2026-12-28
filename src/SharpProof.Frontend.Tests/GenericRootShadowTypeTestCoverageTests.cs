@@ -13,7 +13,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class GenericRootShadowTypeTestCoverageTests
 {
     [Test]
-    public void ActualGenericRootTypeTestRecordsOnlyThePossibleBoxingBoundaryInShadowBody()
+    public async Task ActualGenericRootTypeTestRecordsOnlyThePossibleBoxingBoundaryInShadowBody()
     {
         const string source = "public static class Subject { public static bool Target<T, U>(T value) where U : System.Exception => value is U; }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "generic-root.cs");
@@ -29,7 +29,7 @@ public sealed class GenericRootShadowTypeTestCoverageTests
             var target = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             Assert.That(target.MakeGenericMethod(typeof(object), typeof(System.Exception)).Invoke(null, [new System.InvalidOperationException()]), Is.True);
             Assert.That(target.MakeGenericMethod(typeof(int), typeof(System.Exception)).Invoke(null, [17]), Is.False);
-            var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
             var model = compilation.GetSemanticModel(tree);
             var method = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
             var operation = (IIsTypeOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;

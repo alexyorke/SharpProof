@@ -10,13 +10,13 @@ public sealed class TotalExpressionAdmissionCoverageTests
     [TestCase("bool Target(int x) => x is >= 0 and int;")]
     [TestCase("bool Target(int x) => x is int or < 0;")]
     [TestCase("bool Target(int x) => x is < 0 or int;")]
-    public void UnsupportedPatternHalvesKeepTheCombinedPatternClosed(string source)
+    public async Task UnsupportedPatternHalvesKeepTheCombinedPatternClosed(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         using var subject = TypedProgramSubject.Create(source);
         Assert.That(subject.Invoke([0]), Is.EqualTo(true));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var expression = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
         Assert.That(expression.Classification.IsExact, Is.False);
@@ -24,13 +24,13 @@ public sealed class TotalExpressionAdmissionCoverageTests
     }
 
     [Test]
-    public void DeepValidExpressionPreservesTheProductionDepthBoundary()
+    public async Task DeepValidExpressionPreservesTheProductionDepthBoundary()
     {
         var expressionText = string.Concat(Enumerable.Repeat("x + (", 270)) + "x" + new string(')', 270);
         using var subject = TypedProgramSubject.Create("int Target(int x) => " + expressionText + ";");
         Assert.That(subject.Invoke([1]), Is.EqualTo(271));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var result = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
         Assert.That(result.Classification.Abstention, Is.EqualTo(FrontendAbstention.ExpressionDepthLimit));

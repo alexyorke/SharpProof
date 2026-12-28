@@ -18,7 +18,7 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
 
     [TestCase(1)]
     [TestCase(2)]
-    public void ActualRegularPrintRecoveryPreservesOwnedParenthesesWithoutFieldWrites(int depth)
+    public async Task ActualRegularPrintRecoveryPreservesOwnedParenthesesWithoutFieldWrites(int depth)
     {
         var expression = new string('(', depth) + "x" + new string(')', depth);
         var source = "Public Class Subject\nPublic Shared Function Target(x As Integer) As Integer\n? " +
@@ -28,15 +28,15 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         var compilation = VisualBasicCompilation.Create("PrintRecovery", [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On,
                 optimizationLevel: OptimizationLevel.Release));
-        Assert.That(tree.GetRoot().DescendantNodes().OfType<PrintStatementSyntax>().Count(), Is.EqualTo(1));
-        Assert.That(tree.GetRoot().DescendantNodes().OfType<ParenthesizedExpressionSyntax>().Count(), Is.EqualTo(depth));
+        Assert.That((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<PrintStatementSyntax>().Count(), Is.EqualTo(1));
+        Assert.That((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ParenthesizedExpressionSyntax>().Count(), Is.EqualTo(depth));
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => d.Id), Is.EqualTo(ExpectedDiagnosticIds));
         using var rejectedImage = new MemoryStream();
         Assert.That(compilation.Emit(rejectedImage).Success, Is.False);
 
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single();
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         Assert.That(target.ContainingAssembly, Is.SameAs(compilation.Assembly));
@@ -69,12 +69,12 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>(), Is.Empty);
         // Exact describes this lowering API's supported operation subset. The
         // diagnostic-bearing recovery source failed Emit and is never executed.
-        AssertEmittedReturnControl();
+        await AssertEmittedReturnControlAsync();
     }
 
     [TestCase(255)]
     [TestCase(256)]
-    public void ActualRegularPrintRecoveryRespectsTheDefaultExpressionDepthBoundary(int depth)
+    public async Task ActualRegularPrintRecoveryRespectsTheDefaultExpressionDepthBoundary(int depth)
     {
         var expression = new string('(', depth) + "x" + new string(')', depth);
         var source = "Public Class Subject\nPublic Shared Function Target(x As Integer) As Integer\n? " +
@@ -84,15 +84,15 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         var compilation = VisualBasicCompilation.Create("PrintRecovery", [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On,
                 optimizationLevel: OptimizationLevel.Release));
-        Assert.That(tree.GetRoot().DescendantNodes().OfType<PrintStatementSyntax>().Count(), Is.EqualTo(1));
-        Assert.That(tree.GetRoot().DescendantNodes().OfType<ParenthesizedExpressionSyntax>().Count(), Is.EqualTo(depth));
+        Assert.That((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<PrintStatementSyntax>().Count(), Is.EqualTo(1));
+        Assert.That((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ParenthesizedExpressionSyntax>().Count(), Is.EqualTo(depth));
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => d.Id), Is.EqualTo(ExpectedDiagnosticIds));
         using var rejectedImage = new MemoryStream();
         Assert.That(compilation.Emit(rejectedImage).Success, Is.False);
 
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single();
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         Assert.That(target.ContainingAssembly, Is.SameAs(compilation.Assembly));
@@ -147,10 +147,10 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         }
         // Neither diagnostic-bearing recovery candidate is executed, including
         // the Exact-at-255 case. Only the valid neighbor supplies CLR/IR replay.
-        AssertEmittedReturnControl();
+        await AssertEmittedReturnControlAsync();
     }
 
-    private static void AssertEmittedReturnControl()
+    private static async Task AssertEmittedReturnControlAsync()
     {
         const string source = "Public Class Subject\nPublic Shared Function Target(x As Integer) As Integer\nReturn x\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source,
@@ -163,7 +163,7 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single();
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));

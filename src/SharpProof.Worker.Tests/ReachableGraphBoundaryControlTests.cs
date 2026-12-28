@@ -71,12 +71,12 @@ public sealed class ReachableGraphBoundaryControlTests
     }
 
     [Test]
-    public void CancellationPrecedesMalformedGraphRejection()
+    public async Task CancellationPrecedesMalformedGraphRejection()
     {
         var artifact = CreateArtifact();
         { artifact = artifact with { ReachableSource = artifact.ReachableSource! with { Bodies = artifact.ReachableSource!.Bodies.ReplaceReference(artifact.ReachableSource!.Bodies.First(body => body.Graph != null), artifact.ReachableSource!.Bodies.First(body => body.Graph != null) with { Graph = artifact.ReachableSource!.Bodies.First(body => body.Graph != null).Graph! with { Types = default } }) } }; }
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() => CompilerManifestArtifactJson.Validate(artifact, cancellation.Token)));
         Assert.Throws<OperationCanceledException>(new Action(() => CompilerManifestArtifactJson.Serialize(artifact, cancellation.Token)));
     }

@@ -8,9 +8,9 @@ namespace SharpProof.Analyzer.Test;
 public sealed class AnalyzerCoreRequiresSourceTextCoverageTests
 {
     [Test]
-    public void AParsedNamedArgumentUsesItsConditionWithNormalizedWhitespace()
+    public async Task AParsedNamedArgumentUsesItsConditionWithNormalizedWhitespace()
     {
-        var root = Parsed("""
+        var root = await ParsedAsync("""
             public static class Fixture
             {
                 private static void Need(bool condition) { }
@@ -30,9 +30,9 @@ public sealed class AnalyzerCoreRequiresSourceTextCoverageTests
     }
 
     [Test]
-    public void ParsedAttributeAndListLocationsNameTheSameConstrainedParameter()
+    public async Task ParsedAttributeAndListLocationsNameTheSameConstrainedParameter()
     {
-        var root = Parsed("""
+        var root = await ParsedAsync("""
             using SharpProof.Attributes;
             public static class Fixture
             {
@@ -55,18 +55,18 @@ public sealed class AnalyzerCoreRequiresSourceTextCoverageTests
     }
 
     [Test]
-    public void AParsedIdentifierRetainsItsSourceText()
+    public async Task AParsedIdentifierRetainsItsSourceText()
     {
-        var root = Parsed("public static class Fixture { public static int Target(int value) => value; }");
+        var root = await ParsedAsync("public static class Fixture { public static int Target(int value) => value; }");
         var identifier = root.DescendantNodes().OfType<IdentifierNameSyntax>().Single();
         Assert.That(AdvisoryRequiresDiagnostics.ClauseText(identifier.GetLocation()), Is.EqualTo("value"));
     }
 
-    private static SyntaxNode Parsed(string source)
+    private static async Task<SyntaxNode> ParsedAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        return compilation.SyntaxTrees.Single().GetRoot();
+        return await compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken);
     }
 }

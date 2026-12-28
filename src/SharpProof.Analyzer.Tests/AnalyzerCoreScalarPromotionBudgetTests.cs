@@ -27,7 +27,7 @@ public sealed class AnalyzerCoreScalarPromotionBudgetTests
     public async Task DefaultContractsModeRecordsBoundedCalleeOutcomes(int valueCopies)
     {
         var testCase = s_cases.Single(candidate => candidate.ValueCopies == valueCopies);
-        var observation = InspectCompiler(testCase);
+        var observation = await InspectCompilerAsync(testCase);
         AssertCompilerGate(observation);
         var factory = new RecordingSessionFactory();
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
@@ -44,7 +44,7 @@ public sealed class AnalyzerCoreScalarPromotionBudgetTests
         AnalyzerTestHost.AssertIds(diagnostics, testCase.ExpectedDiagnosticIds);
     }
 
-    private static CompilerObservation InspectCompiler(FrozenCase testCase)
+    private static async Task<CompilerObservation> InspectCompilerAsync(FrozenCase testCase)
     {
         System.ArgumentNullException.ThrowIfNull(testCase);
         var path = testCase.FileName;
@@ -61,7 +61,7 @@ public sealed class AnalyzerCoreScalarPromotionBudgetTests
             .ToImmutableArray();
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(candidate => candidate.Identifier.ValueText == "Need");
         var symbol = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
         var operation = model.GetOperation(method);

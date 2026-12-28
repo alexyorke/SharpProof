@@ -135,11 +135,11 @@ public sealed class BaseConstructorChainAdmissionTests
     [TestCase("UnderMetadata", false)]
     [TestCase("UnderFinalizer", false)]
     [TestCase("OnPrimary", false)]
-    public void DirectGraphsRetainTheSourceConstructorCall(string name, bool expected)
+    public async Task DirectGraphsRetainTheSourceConstructorCall(string name, bool expected)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var constructor = Type(name).InstanceConstructors.Single(static method => method.Parameters.IsEmpty);
-        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
         var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, Compilation.GetSemanticModel(syntax.SyntaxTree), token);
         Assert.That(graph != null, Is.EqualTo(expected));
         if (graph != null)
@@ -217,7 +217,7 @@ public sealed class BaseConstructorChainAdmissionTests
     }
 
     [Test]
-    public void DelegatingRootEvaluatesArgumentsThenInitializersThenBodiesOnOneReceiver()
+    public async Task DelegatingRootEvaluatesArgumentsThenInitializersThenBodiesOnOneReceiver()
     {
         using var subject = TypedProgramSubject.Create("int Target() => 0;", """
             public sealed class C {
@@ -231,7 +231,7 @@ public sealed class BaseConstructorChainAdmissionTests
         var token = TestContext.CurrentContext.CancellationToken;
         var type = subject.Compilation.GetTypeByMetadataName("C")!;
         var constructor = type.InstanceConstructors.Single(static member => member.Parameters.IsEmpty);
-        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var syntax = await constructor.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
         var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
         var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, model, token)!;
         var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };

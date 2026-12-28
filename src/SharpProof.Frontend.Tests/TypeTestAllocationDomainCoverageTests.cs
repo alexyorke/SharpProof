@@ -12,14 +12,14 @@ public sealed class TypeTestAllocationDomainCoverageTests
     [TestCase("bool Target(int value) => value is int;", 17)]
     [TestCase("bool Target(object value) => value is string;", "word")]
     [TestCase("bool Target(int value) => value is int number;", 17)]
-    public void ActualNonGenericTypeTestsHaveNoGenericBoxingOperand(string members, object input)
+    public async Task ActualNonGenericTypeTestsHaveNoGenericBoxingOperand(string members, object input)
     {
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
         Assert.That(subject.Invoke([input]), Is.True);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         Assert.That(operation, Is.InstanceOf<IIsTypeOperation>().Or.InstanceOf<IIsPatternOperation>());
         Assert.That(operation.Type!.SpecialType, Is.EqualTo(SpecialType.System_Boolean));
@@ -28,13 +28,13 @@ public sealed class TypeTestAllocationDomainCoverageTests
     }
 
     [Test]
-    public void ActualReferenceConstrainedGenericTypeTestRetainsItsOperandWithoutBoxing()
+    public async Task ActualReferenceConstrainedGenericTypeTestRetainsItsOperandWithoutBoxing()
     {
         using var subject = TypedProgramSubject.Create("bool Target(string value) => Helper<string>(value); static bool Helper<T>(T value) where T : class => value is string;");
         Assert.That(subject.Invoke(["word"]), Is.True);
         Assert.That(subject.Invoke([null!]), Is.False);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Helper");
         var operation = (IIsTypeOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         Assert.That(operation.ValueOperand.Type, Is.InstanceOf<ITypeParameterSymbol>());

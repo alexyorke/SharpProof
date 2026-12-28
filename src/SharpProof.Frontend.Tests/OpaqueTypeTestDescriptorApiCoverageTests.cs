@@ -12,7 +12,7 @@ public sealed class OpaqueTypeTestDescriptorApiCoverageTests
     [TestCase("type")]
     [TestCase("parenthesized-pattern")]
     [TestCase("discard-declaration")]
-    public void ActualGenericTypeTestShapesShareOperandAndTestedTypeAdmission(string route)
+    public async Task ActualGenericTypeTestShapesShareOperandAndTestedTypeAdmission(string route)
     {
         System.ArgumentNullException.ThrowIfNull(route);
         var expression = route switch
@@ -25,7 +25,7 @@ public sealed class OpaqueTypeTestDescriptorApiCoverageTests
             "bool Target() => Helper<object>(null!); private static bool Helper<T>(T value) => " + expression + ";");
         Assert.That(subject.Invoke([]), Is.False);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(static method => method.Identifier.ValueText == "Helper");
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         IOperation operand;

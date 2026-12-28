@@ -19,7 +19,7 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
     [TestCase("invalid-value", "return 1;", true)]
     [TestCase("bare-return", "return;", false)]
     [TestCase("empty-body", "", false)]
-    public void PublicBindingRetainsActualVoidReturnShape(string shape, string body, bool compilerError)
+    public async Task PublicBindingRetainsActualVoidReturnShape(string shape, string body, bool compilerError)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(shape);
@@ -53,7 +53,7 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
         }
 
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         Assert.That(target.ReturnsVoid, Is.True);
         Assert.That(target.ReturnType.SpecialType, Is.EqualTo(SpecialType.System_Void));

@@ -14,7 +14,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class IncompleteLoweringSiteTests
 {
     [Test]
-    public void ALoweringThatGivesUpNamesWhereItGaveUp()
+    public async Task ALoweringThatGivesUpNamesWhereItGaveUp()
     {
         var source = FrontendTestHelpers.WrapSubjectMembers(
             "public static int Target(int x) { try { throw; } finally { x++; } }");
@@ -22,7 +22,7 @@ public sealed class IncompleteLoweringSiteTests
         var compilation = CSharpCompilation.Create("IncompleteSite", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(declaration => declaration.Identifier.ValueText == "Target");
         var graph = ControlFlowGraph.Create(method, model)!;
         var factory = new IrFactory();

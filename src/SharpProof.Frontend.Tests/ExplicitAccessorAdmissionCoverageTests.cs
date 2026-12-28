@@ -14,10 +14,10 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
     [TestCase(0, false)]
     [TestCase(5, false)]
     [TestCase(6, true)]
-    public void InlineArrayGetterChecksBoundsBeforeReadingAnOpaqueValue(int index, bool outside)
+    public async Task InlineArrayGetterChecksBoundsBeforeReadingAnOpaqueValue(int index, bool outside)
     {
         var factory = new IrFactory();
-        var lowered = LowerInlineGetter(factory, "int i = " + index + "; return this[i];");
+        var lowered = await LowerInlineGetterAsync(factory, "int i = " + index + "; return this[i];");
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions);
         Assert.That(instructions.OfType<IrHavocInstruction>(), Has.Exactly(1).Items);
@@ -32,15 +32,15 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
     [TestCase("return this[^1];", "")]
     [TestCase("return this[(int)(dynamic)1];", "")]
     [TestCase("return this[0];", "namespace System.Runtime.CompilerServices { public sealed class InlineArrayAttribute : System.Attribute { public InlineArrayAttribute(int length) { } } }")]
-    public void InlineArrayGetterRejectsUnsupportedIndicesAndUntrustedLengths(string body, string declarations)
+    public async Task InlineArrayGetterRejectsUnsupportedIndicesAndUntrustedLengths(string body, string declarations)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(declarations);
-        var lowered = LowerInlineGetter(new IrFactory(), body, declarations);
+        var lowered = await LowerInlineGetterAsync(new IrFactory(), body, declarations);
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    private static FrontendProgramLoweringResult LowerInlineGetter(IrFactory factory, string body, string declarations = "")
+    private static async Task<FrontendProgramLoweringResult> LowerInlineGetterAsync(IrFactory factory, string body, string declarations = "")
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(body);
@@ -52,7 +52,7 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var token = TestContext.CurrentContext.CancellationToken;
         Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var getter = tree.GetRoot(token).DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
+        var getter = (await tree.GetRootAsync(token)).DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(getter, token)!)
         { Compilation = compilation };
@@ -62,7 +62,7 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
 
     [TestCase("get { return 17; }")]
     [TestCase("get => 17;")]
-    public void ExplicitGetterUsesItsOwnedBodyInsteadOfAutoAccessorAdmission(string getter)
+    public async Task ExplicitGetterUsesItsOwnedBodyInsteadOfAutoAccessorAdmission(string getter)
     {
         System.ArgumentNullException.ThrowIfNull(getter);
         var source = "public sealed class Subject { public static int Value { " + getter + " } }";
@@ -78,7 +78,7 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
             image.Position = 0;
             var native = runtime.LoadFromStream(image).GetType("Subject")!.GetProperty("Value")!.GetValue(null);
             Assert.That(native, Is.EqualTo(17));
-            var declaration = tree.GetRoot().DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
+            var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
             var model = compilation.GetSemanticModel(tree);
             var target = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
             var factory = new IrFactory();

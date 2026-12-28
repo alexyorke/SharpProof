@@ -571,7 +571,7 @@ public sealed partial class PackageLayoutSmokeTests
         var feed = await PackagedProductFeed.GetAsync();
         using var archive = await ZipFile.OpenReadAsync(
             feed.GetPackagePath(PackagedProductFeed.VerifierPackageId), TestContext.CurrentContext.CancellationToken);
-        var targets = XDocument.Parse(ReadArchiveText(archive, "build/SharpProof.Verifier.targets"));
+        var targets = XDocument.Parse(await ReadArchiveTextAsync(archive, "build/SharpProof.Verifier.targets"));
         var root = targets.Root ?? throw new InvalidDataException("The verifier targets have no project root.");
         var registrations = root.Elements("UsingTask").ToImmutableArray();
         Assert.That(registrations, Has.Length.EqualTo(15));

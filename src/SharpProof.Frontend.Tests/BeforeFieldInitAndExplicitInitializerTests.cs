@@ -378,7 +378,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     }
 
     [Test]
-    public void SameTypeVirtualRefCallOnInitializedTypeLowersDirectly()
+    public async Task SameTypeVirtualRefCallOnInitializedTypeLowersDirectly()
     {
         const string source = """
             public class SameVirt
@@ -392,7 +392,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
         var compilation = CSharpCompilation.Create("SameVirtRefTest", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var syntax = tree.GetRoot(token).DescendantNodes()
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes()
             .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
             .Single(static m => m.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
@@ -407,7 +407,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void ExplicitStaticFieldLikeEventReadFromNestedTypeFollowsUnknownInitializerAdmission(bool admitUnknownInitializers)
+    public async Task ExplicitStaticFieldLikeEventReadFromNestedTypeFollowsUnknownInitializerAdmission(bool admitUnknownInitializers)
     {
         const string source = """
             public class ExplicitEventHost
@@ -425,7 +425,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
         var compilation = CSharpCompilation.Create("ExplicitEventRead", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var syntax = tree.GetRoot(token).DescendantNodes()
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes()
             .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
             .Single(static m => m.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);

@@ -15,7 +15,7 @@ namespace SharpProof.Analyzer.Test;
 public sealed class CompilerSourceInitializationCacheSampleTests
 {
     [Test]
-    public void ActualSourceGetterPreconditionsAdmitMultipleDistinctTypesAcrossOwners()
+    public async Task ActualSourceGetterPreconditionsAdmitMultipleDistinctTypesAcrossOwners()
     {
         const int ownerCount = 4;
         const int gettersPerOwner = 4;
@@ -32,7 +32,7 @@ public sealed class CompilerSourceInitializationCacheSampleTests
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
             diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
-        var root = tree.GetRoot();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(root.DescendantNodes().OfType<ClassDeclarationSyntax>().Count(),

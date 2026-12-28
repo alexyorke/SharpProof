@@ -150,11 +150,11 @@ internal sealed partial class NativeResourceContractTests
     }
 
     [Test]
-    public void TaskRuntimeBindingHonorsCancellationAndNullGuards()
+    public async Task TaskRuntimeBindingHonorsCancellationAndNullGuards()
     {
         var target = TaskBindingTarget();
         using var source = new CancellationTokenSource();
-        source.Cancel();
+        await source.CancelAsync();
         Action canceled = () => { _ = NativeResourceTaskBinding.Bind(target, source.Token); };
         Assert.Throws<OperationCanceledException>(canceled);
         Action missing = () => { _ = NativeResourceTaskBinding.Bind(null!, default); };

@@ -203,7 +203,7 @@ public sealed class NativeTotalCandidateCoreTests
         using var cancellation = new CancellationTokenSource();
         var checkBuilder = ImmutableArray.CreateBuilder<TotalCandidateCheck>();
         if (stage == "before")
-        { cancellation.Cancel(); }
+        { await cancellation.CancelAsync(); }
         await Assert.ThatAsync(() => TotalCallableVerifier.VerifyCandidateAsync(candidate, budgets, check =>
         {
             System.ArgumentNullException.ThrowIfNull(check);

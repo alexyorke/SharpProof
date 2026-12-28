@@ -23,13 +23,13 @@ public sealed class ResourceBoundsDiagnosticBoundaryTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void PublicSdkContextAdmissionRequiresADeclaredMethod(bool speculative)
+    public async Task PublicSdkContextAdmissionRequiresADeclaredMethod(bool speculative)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var compilation = AnalyzerTestHost.CreateCompilation(
             "public static class C { public static void Target(int n) { var value=new int[n]; } }", ["SP0060"]);
         var tree = compilation.SyntaxTrees.Single();
-        var original = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var original = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var originalModel = compilation.GetSemanticModel(tree);
         var symbol = originalModel.GetDeclaredSymbol(original, token);
         Assert.That(symbol, Is.Not.Null);

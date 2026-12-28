@@ -26,7 +26,7 @@ internal sealed class Wave8ExceptionInitializationStoreTests
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Debug));
         Assert.That(compilation.Options.NullableContextOptions, Is.EqualTo(NullableContextOptions.Enable));
         Assert.That(((CSharpParseOptions)compilation.SyntaxTrees.Single().Options).LanguageVersion, Is.EqualTo(LanguageVersion.CSharp12));
-        CheckBoundStore(compilation, scenario);
+        await CheckBoundStoreAsync(compilation, scenario);
         RunCompiledInvocation(compilation, scenario);
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
@@ -65,13 +65,13 @@ internal sealed class Wave8ExceptionInitializationStoreTests
         return "using SharpProof.Attributes; " + declaration;
     }
 
-    private static void CheckBoundStore(CSharpCompilation compilation, string scenario)
+    private static async Task CheckBoundStoreAsync(CSharpCompilation compilation, string scenario)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         if (scenario == "module-empty-return")
         { return; }
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();
         var store = compilation.GetSemanticModel(tree).GetOperation(syntax) as ISimpleAssignmentOperation;
         var conversion = store?.Value as IConversionOperation;
         Assert.That(conversion, Is.Not.Null, "The fixture must exercise a bound conversion in a body store.");

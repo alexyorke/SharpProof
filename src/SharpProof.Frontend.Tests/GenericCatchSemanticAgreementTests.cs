@@ -14,7 +14,7 @@ public sealed class GenericCatchSemanticAgreementTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void AdmittedSourceCatchRetainsTheActualConstructedClrBehavior(bool generic)
+    public async Task AdmittedSourceCatchRetainsTheActualConstructedClrBehavior(bool generic)
     {
         var source = generic
             ? "int Target(int x) => Helper<System.DivideByZeroException>(x); static int Helper<T>(int x) where T : System.Exception { try { return 10 / x; } catch (T) { return 17; } }"
@@ -24,9 +24,9 @@ public sealed class GenericCatchSemanticAgreementTests
         Assert.That(subject.Invoke([2]), Is.EqualTo(5));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var invocationSyntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocationSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(invocationSyntax)!;
-        var helperSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var helperSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Helper");
         var helperSymbol = (IMethodSymbol)model.GetDeclaredSymbol(helperSyntax)!;
         var helperGraph = ControlFlowGraph.Create(helperSyntax, model)!;

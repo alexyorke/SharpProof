@@ -12,7 +12,7 @@ public sealed class DictionaryOpaqueCountOracleTests
     [TestCase("integer")]
     [TestCase("throwing-reference")]
     [TestCase("null-reference")]
-    public void ConstrainedOpaqueValueStorageChangesCountWithoutObservingTheValue(string domain)
+    public async Task ConstrainedOpaqueValueStorageChangesCountWithoutObservingTheValue(string domain)
     {
         ArgumentNullException.ThrowIfNull(domain);
         var (type, value) = domain switch
@@ -90,7 +90,7 @@ public sealed class DictionaryOpaqueCountOracleTests
         var compilation = TestCompilation.CreateExact("DictionaryOpaqueCountOracle", [("Probe.cs", source)]);
         var syntax = compilation.SyntaxTrees.Single();
         compilation = compilation.ReplaceSyntaxTree(syntax,
-            syntax.WithRootAndOptions(syntax.GetRoot(), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
+            syntax.WithRootAndOptions(await syntax.GetRootAsync(TestContext.CurrentContext.CancellationToken), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(";", emitted.Diagnostics));

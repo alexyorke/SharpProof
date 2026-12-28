@@ -11,7 +11,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class BulkVisualBasicScalarDomainCoverageTests
 {
     [Test]
-    public void ActualIntegerDivideClosesWholeScalarRuleAndOrdinaryAdditionRemainsExact()
+    public async Task ActualIntegerDivideClosesWholeScalarRuleAndOrdinaryAdditionRemainsExact()
     {
         const string source = "Public Class Subject\nPublic Shared Function Target(ByVal value As Integer, ByVal divisor As Integer) As Integer\nReturn value \\ divisor\nEnd Function\nPublic Shared Function Add(ByVal value As Integer, ByVal divisor As Integer) As Integer\nReturn value + divisor\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "integer-division.vb");
@@ -28,7 +28,7 @@ public sealed class BulkVisualBasicScalarDomainCoverageTests
             var divide = type.GetMethod("Target")!;
             Assert.That(divide.Invoke(null, [7, 2]), Is.EqualTo(3));
             Assert.That(divide.Invoke(null, [-7, 2]), Is.EqualTo(-3));
-            var syntax = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.BinaryExpressionSyntax>()
+            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.BinaryExpressionSyntax>()
                 .Single(node => node.OperatorToken.ValueText == "\\");
             var operation = (IBinaryOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
             Assert.That(operation.OperatorKind, Is.EqualTo(BinaryOperatorKind.IntegerDivide));
@@ -52,7 +52,7 @@ public sealed class BulkVisualBasicScalarDomainCoverageTests
             Assert.That(new IrInterpreter(factory).Evaluate(clause.SafeCondition).Value!.Boolean, Is.False);
             var addMethod = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Add").OfType<IMethodSymbol>().Single();
             var addContext = new TotalLoweringContext(factory, addMethod);
-            var addSyntax = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.BinaryExpressionSyntax>().Single(node => node.OperatorToken.ValueText == "+");
+            var addSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.BinaryExpressionSyntax>().Single(node => node.OperatorToken.ValueText == "+");
             var addOperation = compilation.GetSemanticModel(tree).GetOperation(addSyntax)!;
             var builder = new IrProgramBuilder(factory);
             var entry = builder.CreateBlock("entry");

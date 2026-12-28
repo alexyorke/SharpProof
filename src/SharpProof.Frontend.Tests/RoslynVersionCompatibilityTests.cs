@@ -17,7 +17,7 @@ public sealed class RoslynVersionCompatibilityTests
     }
 
     [Test]
-    public void CompatibilityHelpersHandleStandardSymbolsAndSyntaxNodes()
+    public async Task CompatibilityHelpersHandleStandardSymbolsAndSyntaxNodes()
     {
         var tree = CSharpSyntaxTree.ParseText("public sealed class C { public event System.Action? Changed; }");
         var compilation = CSharpCompilation.Create("CompatSubject", [tree], TestMetadataReferences.Platform);
@@ -28,6 +28,6 @@ public sealed class RoslynVersionCompatibilityTests
         Assert.That(RoslynVersionCompatibility.ExtensionParameter(type), Is.Null);
         Assert.That(RoslynVersionCompatibility.PartialImplementationPart(ev), Is.Null);
         Assert.That(RoslynVersionCompatibility.IsFieldExpression(null), Is.False);
-        Assert.That(RoslynVersionCompatibility.IsFieldExpression(tree.GetRoot()), Is.False);
+        Assert.That(RoslynVersionCompatibility.IsFieldExpression(await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)), Is.False);
     }
 }

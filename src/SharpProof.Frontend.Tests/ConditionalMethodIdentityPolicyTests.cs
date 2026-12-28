@@ -43,9 +43,9 @@ public sealed class ConditionalMethodIdentityPolicyTests
 
     [TestCase(false, TestName = "SourceNativeDeclarationResolvesItsActualMember")]
     [TestCase(true, TestName = "MetadataNativeDeclarationResolvesItsActualMember")]
-    public void SourceAndMetadataNativeDeclarationsResolveTheirActualMember(bool metadata)
+    public async Task SourceAndMetadataNativeDeclarationsResolveTheirActualMember(bool metadata)
     {
-        var (compilation, declaration, candidates) = CreateNative(metadata, duplicate: false);
+        var (compilation, declaration, candidates) = await CreateNativeAsync(metadata, duplicate: false);
         Assert.That(candidates, Has.Length.EqualTo(2));
         var expected = candidates.Single(method => method.Parameters.IsEmpty);
         Assert.That(ConditionalMethodIdentityPolicy.ResolveNativeDeclaration(
@@ -56,9 +56,9 @@ public sealed class ConditionalMethodIdentityPolicyTests
     }
 
     [Test]
-    public void RealVisualBasicCompilationRejectsNativeIdentityResolution()
+    public async Task RealVisualBasicCompilationRejectsNativeIdentityResolution()
     {
-        var (_, declaration, _) = CreateNative(metadata: false, duplicate: false);
+        var (_, declaration, _) = await CreateNativeAsync(metadata: false, duplicate: false);
         var visualBasic = VisualBasicCompilation.Create("RealVisualBasicIdentityBoundary");
         Assert.That((Action)(() =>
         {
@@ -70,9 +70,9 @@ public sealed class ConditionalMethodIdentityPolicyTests
     }
 
     [Test]
-    public void IncompatibleRealOverloadCannotResolveNativeDeclaration()
+    public async Task IncompatibleRealOverloadCannotResolveNativeDeclaration()
     {
-        var (compilation, declaration, candidates) = CreateNative(metadata: false, duplicate: false);
+        var (compilation, declaration, candidates) = await CreateNativeAsync(metadata: false, duplicate: false);
         var incompatible = candidates.Single(method => !method.Parameters.IsEmpty);
         Assert.That((Action)(() =>
         {
@@ -84,9 +84,9 @@ public sealed class ConditionalMethodIdentityPolicyTests
     }
 
     [Test]
-    public void DistinctCompilerRecoveryDeclarationsRemainAmbiguous()
+    public async Task DistinctCompilerRecoveryDeclarationsRemainAmbiguous()
     {
-        var (compilation, declaration, candidates) = CreateNative(metadata: false, duplicate: true);
+        var (compilation, declaration, candidates) = await CreateNativeAsync(metadata: false, duplicate: true);
         Assert.That(candidates, Has.Length.EqualTo(2));
         Assert.That(candidates[0], Is.Not.SameAs(candidates[1]));
         Assert.That(candidates.All(method => method.Parameters.IsEmpty), Is.True);
@@ -157,8 +157,8 @@ public sealed class ConditionalMethodIdentityPolicyTests
         return Emit(compilation);
     }
 
-    private static (CSharpCompilation Compilation, IMethodSymbol Declaration,
-        ImmutableArray<IMethodSymbol> Candidates) CreateNative(bool metadata, bool duplicate)
+    private static async Task<(CSharpCompilation Compilation, IMethodSymbol Declaration,
+        ImmutableArray<IMethodSymbol> Candidates)> CreateNativeAsync(bool metadata, bool duplicate)
     {
         const string member = "[Diagnostics.Conditional(\"ABSENT\")] public void Trace() { }";
         var members = duplicate ? member + member : member + " public void Trace(Int32 value) { }";
@@ -196,7 +196,7 @@ public sealed class ConditionalMethodIdentityPolicyTests
             Assert.That(Emit(compilation), Is.Not.Empty);
         }
         var model = compilation.GetSemanticModel(callerTree);
-        var cast = callerTree.GetRoot().DescendantNodes().OfType<CastExpressionSyntax>().Single();
+        var cast = (await callerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<CastExpressionSyntax>().Single();
         var native = (INamedTypeSymbol)model.GetTypeInfo(cast).Type!;
         Assert.That(native.IsNativeIntegerType, Is.True);
         var declaration = native.GetMembers("Trace").OfType<IMethodSymbol>()

@@ -16,18 +16,18 @@ namespace SharpProof.Worker.Test;
 public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
 {
     [Test]
-    public void ACallableWithoutABodyCannotBecomeAZeroCostProof()
+    public async Task ACallableWithoutABodyCannotBecomeAZeroCostProof()
     {
-        var source = Source("public static void Target() {} ");
+        var source = await SourceAsync("public static void Target() {} ");
         AssertUnknown(ResourceBoundsAnalysis.Analyze(source.Method, null, TestContext.CurrentContext.CancellationToken), "MissingBody");
     }
 
     [TestCase(false)]
     [TestCase(true)]
-    public void MissingInitializerOperationsCannotInventCostsOrReplaceAnEarlierGap(bool alreadyUnknown)
+    public async Task MissingInitializerOperationsCannotInventCostsOrReplaceAnEarlierGap(bool alreadyUnknown)
     {
-        var source = Source("public static int Target() { var value = 1; return value; }");
-        var declaration = (MethodDeclarationSyntax)source.Method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var source = await SourceAsync("public static int Target() { var value = 1; return value; }");
+        var declaration = (MethodDeclarationSyntax)await source.Method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var model = source.Compilation.GetSemanticModel(declaration.SyntaxTree);
         Assert.That(model.GetOperation(declaration.ReturnType), Is.Null);
         var analysis = Analysis(source.Compilation);
@@ -45,9 +45,9 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
     }
 
     [Test]
-    public void UnknownConditionalArmsDoNotBecomePartialCostsFromTheOtherArm()
+    public async Task UnknownConditionalArmsDoNotBecomePartialCostsFromTheOtherArm()
     {
-        var source = Source("public static int Target(bool value) { return value ? System.Environment.TickCount : 1; }");
+        var source = await SourceAsync("public static int Target(bool value) { return value ? System.Environment.TickCount : 1; }");
         var analysis = ResourceBoundsAnalysis.Analyze(source.Method, source.Body, TestContext.CurrentContext.CancellationToken);
         Assert.That(analysis.Proven, Is.False);
         Assert.That(analysis.Bounds, Is.Null);
@@ -57,30 +57,30 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
     [TestCase("uint value", "value")]
     [TestCase("int[,] value", "value.Length")]
     [TestCase("object value", "value.Length")]
-    public void ResourceContractInputsMustHaveTheDeclaredScalarOrSequenceDomain(string parameter, string size)
+    public async Task ResourceContractInputsMustHaveTheDeclaredScalarOrSequenceDomain(string parameter, string size)
     {
         ArgumentNullException.ThrowIfNull(parameter);
         ArgumentNullException.ThrowIfNull(size);
-        var source = Source("[SharpProof.Attributes.ResourceUpperBound(SharpProof.Attributes.ResourceMetric.ArrayAllocations, 0, \"" +
+        var source = await SourceAsync("[SharpProof.Attributes.ResourceUpperBound(SharpProof.Attributes.ResourceMetric.ArrayAllocations, 0, \"" +
             size + "\", 1)] public static void Target(" + parameter + ") {}");
         Assert.That(ResourceUpperBoundContract.Decode(source.Method, source.Method.GetAttributes().Single()), Is.Null);
     }
 
     [TestCase("ref int value")]
     [TestCase("System.DateTime value")]
-    public void UnsupportedParameterStorageCannotAcquireAnActivationWidth(string parameter)
+    public async Task UnsupportedParameterStorageCannotAcquireAnActivationWidth(string parameter)
     {
         ArgumentNullException.ThrowIfNull(parameter);
-        var source = Source("public static void Target(" + parameter + ") {}");
+        var source = await SourceAsync("public static void Target(" + parameter + ") {}");
         Assert.That(Invoke<ResourceActivationShape?>(Analysis(source.Compilation), "ActivationShape", source.Method, null), Is.Null);
     }
 
     [TestCase(ResourceActivationShape.MaximumVariables, true)]
     [TestCase(ResourceActivationShape.MaximumVariables + 1, false)]
-    public void SignatureOnlyActivationInventoriesKeepTheCompleteVariableBudget(int count, bool admitted)
+    public async Task SignatureOnlyActivationInventoriesKeepTheCompleteVariableBudget(int count, bool admitted)
     {
         var parameters = string.Join(",", Enumerable.Range(0, count).Select(static index => "int p" + index));
-        var source = Source("public static void Target(" + parameters + ") {}");
+        var source = await SourceAsync("public static void Target(" + parameters + ") {}");
         var shape = Invoke<ResourceActivationShape?>(Analysis(source.Compilation), "ActivationShape", source.Method, null);
         Assert.That(shape is not null, Is.EqualTo(admitted));
         if (shape is not null)
@@ -88,9 +88,9 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
     }
 
     [Test]
-    public void NonPrimitiveArrayStorageCannotInventAPrimitiveWidth()
+    public async Task NonPrimitiveArrayStorageCannotInventAPrimitiveWidth()
     {
-        var source = Source("public static void Target() {}");
+        var source = await SourceAsync("public static void Target() {}");
         var storage = typeof(ResourceBoundsAnalysis).GetMethod("Storage", BindingFlags.NonPublic | BindingFlags.Static)!;
         var exception = Assert.Throws<TargetInvocationException>((Action)(() => storage.Invoke(null,
             [source.Compilation.GetSpecialType(SpecialType.System_String)])));
@@ -100,10 +100,10 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
 
     [TestCase(false, "MissingCalleeBody")]
     [TestCase(true, "UnboundCallArgument")]
-    public void DetachedInvocationFactsRequireOneOwnedBodyAndBoundArguments(bool unbound, string expected)
+    public async Task DetachedInvocationFactsRequireOneOwnedBodyAndBoundArguments(bool unbound, string expected)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        var source = Source("public static void Target() { Helper(1); } static void Helper(int value) {}");
+        var source = await SourceAsync("public static void Target() { Helper(1); } static void Helper(int value) {}");
         var invocation = (IInvocationOperation)((IExpressionStatementOperation)source.Body.Operations.Single()).Operation;
         if (unbound)
         {
@@ -127,11 +127,11 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
     [TestCase("argument", "UnsupportedRecursiveArguments")]
     [TestCase("width", "UnprovedRecursiveProgress")]
     [TestCase("depth", "AnalysisBudgetExceeded")]
-    public void TailRecurrenceRequiresBoundArgumentsMatchingWidthsAndRemainingDepth(string corruption, string expected)
+    public async Task TailRecurrenceRequiresBoundArgumentsMatchingWidthsAndRemainingDepth(string corruption, string expected)
     {
         ArgumentNullException.ThrowIfNull(corruption);
         ArgumentNullException.ThrowIfNull(expected);
-        var source = Source("public static void Target(int n) { if (n <= 0) return; Target(n - 1); }");
+        var source = await SourceAsync("public static void Target(int n) { if (n <= 0) return; Target(n - 1); }");
         var tail = (IExpressionStatementOperation)source.Body.Operations.Last();
         var invocation = (IInvocationOperation)tail.Operation;
         var argument = invocation.Arguments.Single();
@@ -153,9 +153,9 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
     }
 
     [Test]
-    public void OversizedCompilerParameterTextFailsTheWholeCaseWithoutPartialBounds()
+    public async Task OversizedCompilerParameterTextFailsTheWholeCaseWithoutPartialBounds()
     {
-        var source = Source("public static void Target(int n) { var a = new int[n]; }");
+        var source = await SourceAsync("public static void Target(int n) { var a = new int[n]; }");
         var array = Array(source.Body);
         var size = NamedInput((IParameterReferenceOperation)array.DimensionSizes.Single(), new string('n', ResourceExpression.MaximumTextLength + 1));
         var projected = ResourceAnalysisSemanticProjection.Wrap(array, ("get_DimensionSizes", ImmutableArray.Create<IOperation>(size)));
@@ -166,9 +166,9 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
     }
 
     [Test]
-    public void IndependentResourceMetricsShareOneSummaryTextBudget()
+    public async Task IndependentResourceMetricsShareOneSummaryTextBudget()
     {
-        var source = Source("public static void Target(int n, int m) { for (int i = 0; i < n; i++) {} var a = new int[m]; }");
+        var source = await SourceAsync("public static void Target(int n, int m) { for (int i = 0; i < n; i++) {} var a = new int[m]; }");
         var loop = (IForLoopOperation)source.Body.Operations[0];
         var condition = (IBinaryOperation)loop.Condition!;
         var conditionInput = NamedInput((IParameterReferenceOperation)condition.RightOperand, new string('n', 9000));
@@ -254,13 +254,13 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
         Assert.That(result.UnknownReason, Is.EqualTo(expected));
     }
 
-    private static SourceCase Source(string methods)
+    private static async Task<SourceCase> SourceAsync(string methods)
     {
         ArgumentNullException.ThrowIfNull(methods);
         var compilation = TestCompilation.Create("ResourceSemanticCoverage", "public static class C { " + methods + " }");
         TestCompilation.AssertNoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var declaration = (MethodDeclarationSyntax)method.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var declaration = (MethodDeclarationSyntax)await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var body = (IBlockOperation)compilation.GetSemanticModel(declaration.SyntaxTree).GetOperation(declaration.Body!)!;
         return new(compilation, method, body);
     }

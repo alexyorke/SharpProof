@@ -20,7 +20,7 @@ public sealed class BulkVisualBasicWholeStatementBoundaryTests
     [TestCase("redim-preserve-shrink", "Dim values = New Integer() {3, 5}\nReDim Preserve values(0)\nReturn values(0) + values.Length", 4, false)]
     [TestCase("erase-two-arrays", "Dim first = New Integer() {1}\nDim second = New Integer() {2}\nErase first, second\nReturn If(first Is Nothing AndAlso second Is Nothing, 17, 0)", 17, false)]
     [TestCase("erase-uninitialized-array", "Dim values() As Integer\nErase values\nReturn If(values Is Nothing, 17, 0)", 17, false)]
-    public void WholePublicCfgMatchesSupportedClrBehaviorOrClosesUnsupportedStatements(string name, string body, int expected, bool exact)
+    public async Task WholePublicCfgMatchesSupportedClrBehaviorOrClosesUnsupportedStatements(string name, string body, int expected, bool exact)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(name);
@@ -37,7 +37,7 @@ public sealed class BulkVisualBasicWholeStatementBoundaryTests
             image.Position = 0;
             Assert.That(runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!.Invoke(null, null), Is.EqualTo(expected));
             var model = compilation.GetSemanticModel(tree);
-            var graph = ControlFlowGraph.Create(tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single(), model)!;
+            var graph = ControlFlowGraph.Create((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single(), model)!;
             var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
             var factory = new IrFactory();
             var context = new TotalLoweringContext(factory, target);

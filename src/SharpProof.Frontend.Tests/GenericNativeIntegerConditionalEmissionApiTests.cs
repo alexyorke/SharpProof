@@ -58,7 +58,7 @@ public sealed class GenericNativeIntegerConditionalEmissionApiTests
 
     [TestCase(false, TestName = "SP_NATIVE_CONDITIONAL_001_GenericCandidateAbsent")]
     [TestCase(true, TestName = "SP_NATIVE_CONDITIONAL_001_GenericCandidateEnabled")]
-    public void GenericUnderlyingCandidatesDoNotMakeTheNativeDeclarationAmbiguous(bool enabled)
+    public async Task GenericUnderlyingCandidatesDoNotMakeTheNativeDeclarationAmbiguous(bool enabled)
     {
         var options = new CSharpParseOptions(LanguageVersion.CSharp9, preprocessorSymbols: enabled ? EnabledSymbols : []);
         const string core = CoreSource;
@@ -73,7 +73,7 @@ public sealed class GenericNativeIntegerConditionalEmissionApiTests
         var emitted = compilation.Emit(image, options: new EmitOptions(runtimeMetadataVersion: "v4.0.30319"));
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(callerTree);
-        var targetSyntax = callerTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var targetSyntax = (await callerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var invocationSyntax = targetSyntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(invocationSyntax)!;
         var method = invocation.TargetMethod;

@@ -11,14 +11,14 @@ public sealed class FloatingClauseAdmissionCoverageTests
     [TestCase("float", false)]
     [TestCase("double", false)]
     [TestCase("int", true)]
-    public void ActualParameterClauseKeepsFloatingClosureAndIntegerControl(string valueType, bool expectedExact)
+    public async Task ActualParameterClauseKeepsFloatingClosureAndIntegerControl(string valueType, bool expectedExact)
     {
         System.ArgumentNullException.ThrowIfNull(valueType);
         using var subject = TypedProgramSubject.Create("bool Target(" + valueType + " left, " + valueType + " right) => left == right;");
         ImmutableArray<object> arguments = valueType == "float" ? [1f, 1f] : valueType == "double" ? [1d, 1d] : [1, 1];
         Assert.That(subject.Invoke(arguments), Is.True);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
         var operation = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var lowerer = new RoslynTotalExpressionLowerer(subject.Context);
         Assert.That(lowerer.LowerClause(operation.LeftOperand).Classification.IsExact, Is.True);

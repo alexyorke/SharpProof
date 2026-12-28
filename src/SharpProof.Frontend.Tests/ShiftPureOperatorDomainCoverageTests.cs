@@ -9,12 +9,12 @@ namespace SharpProof.Frontend.Test;
 public sealed class ShiftPureOperatorDomainCoverageTests
 {
     [Test]
-    public void PureShiftRejectsActualAdditionOperator()
+    public async Task PureShiftRejectsActualAdditionOperator()
     {
         using var subject = TypedProgramSubject.Create("int Target(int value, int count) => value + count;");
         Assert.That(subject.Invoke([7, 3]), Is.EqualTo(10));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
         var operation = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var lowerer = new RoslynTotalExpressionLowerer(subject.Context);
         var left = lowerer.LowerClause(operation.LeftOperand);

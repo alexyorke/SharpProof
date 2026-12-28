@@ -15,7 +15,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class StaticMutationInstanceApiRejectionCoverageTests
 {
     [Test]
-    public void ActualStaticIncrementStaysOutsideTheInstanceOnlyApi()
+    public async Task ActualStaticIncrementStaysOutsideTheInstanceOnlyApi()
     {
         const string source = "public static class Subject { public static int State; public static int Target() { State++; return 0; } }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
@@ -34,7 +34,7 @@ public sealed class StaticMutationInstanceApiRejectionCoverageTests
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, []), Is.EqualTo(0));
             Assert.That(runtime.GetField("State")!.GetValue(null), Is.EqualTo(1));
             var model = compilation.GetSemanticModel(tree);
-            var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
             var incrementSyntax = syntax.DescendantNodes().OfType<PostfixUnaryExpressionSyntax>().Single();
             var operation = model.GetOperation(incrementSyntax);
             Assert.That(operation, Is.InstanceOf<IIncrementOrDecrementOperation>());

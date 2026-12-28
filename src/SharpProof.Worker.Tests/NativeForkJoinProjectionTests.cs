@@ -17,12 +17,12 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase(2, true)]
     [TestCase(16, false)]
     [TestCase(16, true)]
-    public void SchedulerWrapperInstanceBoundIncludesEveryAdmittedQueueAttempt(int children, bool configured)
+    public async Task SchedulerWrapperInstanceBoundIncludesEveryAdmittedQueueAttempt(int children, bool configured)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(children, 2);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(children, 16);
         var calls = string.Join(",", Enumerable.Repeat("Task.Run(()=>Child(n))", children));
-        var projection = LowerSource("using System.Threading.Tasks; public static class C {public static " +
+        var projection = await LowerSourceAsync("using System.Threading.Tasks; public static class C {public static " +
             (configured ? "async " : "") + "Task Root(int n) => " + (configured ? "await " : "") +
             "Task.WhenAll(" + calls + ")" + (configured ? ".ConfigureAwait(false)" : "") +
             "; static void Child(int count) {}} ");
@@ -35,10 +35,10 @@ internal sealed class NativeForkJoinProjectionTests
 
     [TestCase(false, "ForkJoinChildOwnershipInvalid")]
     [TestCase(true, "IncompatibleResourceRuntimeLayout")]
-    public void SchedulerWrapperInstanceFailuresNeverPublishPartialStorage(bool layoutFailure, string reason)
+    public async Task SchedulerWrapperInstanceFailuresNeverPublishPartialStorage(bool layoutFailure, string reason)
     {
         ArgumentNullException.ThrowIfNull(reason);
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         if (!layoutFailure)
         {
             var child = projection.Children[1];
@@ -56,7 +56,7 @@ internal sealed class NativeForkJoinProjectionTests
         Assert.That(check.InstanceUpper, Is.Null);
         Assert.That(check.RequiredRuntimeModel, Is.Null);
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action operation = () => { _ = NativeTaskFaultCarrierStorageVerifier.CheckSchedulerExceptionInstances(projection, root, layout, canceled.Token); };
         Assert.Throws<OperationCanceledException>(operation);
     }
@@ -105,9 +105,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
     [TestCase(0)]
     [TestCase(1)]
-    public void UnclassifiedStorageExpressionsDiscardEveryChildStorageBound(int unsupportedAt)
+    public async Task UnclassifiedStorageExpressionsDiscardEveryChildStorageBound(int unsupportedAt)
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var root = Root(projection);
         var token = TestContext.CurrentContext.CancellationToken;
         var layout = Layout();
@@ -316,11 +316,11 @@ internal sealed class NativeForkJoinProjectionTests
 
     [TestCase(false, 1)]
     [TestCase(true, 3)]
-    public void SourceActivationBoundsComeFromOwnedCallPrograms(bool nested, int expected)
+    public async Task SourceActivationBoundsComeFromOwnedCallPrograms(bool nested, int expected)
     {
-        var projection = nested ? LowerSource("using System.Threading.Tasks; public static class C {public static Task Root(int n) => " +
+        var projection = nested ? await LowerSourceAsync("using System.Threading.Tasks; public static class C {public static Task Root(int n) => " +
             "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) { Middle(count); } " +
-            "static void Middle(int value) { Leaf(value); } static void Leaf(int value) { }}") : Lower("");
+            "static void Middle(int value) { Leaf(value); } static void Leaf(int value) { }}") : await LowerAsync("");
         var check = NativeForkJoinSourceCostVerifier.CheckSourceActivations(projection, Root(projection),
             TestContext.CurrentContext.CancellationToken);
         Assert.That(check.Upper, Is.Not.Null, check.UnknownReason);
@@ -329,9 +329,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void MissingActivationStructureDoesNotInventFramesOrInvalidateIndependentSourceCosts()
+    public async Task MissingActivationStructureDoesNotInventFramesOrInvalidateIndependentSourceCosts()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         projection = projection with { Children = projection.Children.SetItem(1, projection.Children[1] with { Cost = ResourceProgram.Zero }) };
         var cancellation = TestContext.CurrentContext.CancellationToken;
         Assert.That(NativeForkJoinSourceCostVerifier.Check(projection, Root(projection), cancellation).HasSourceCosts, Is.True);
@@ -346,9 +346,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void ActivationBoundsRejectUnownedLaterCallbacksAndHonorCancellation()
+    public async Task ActivationBoundsRejectUnownedLaterCallbacksAndHonorCancellation()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         projection = projection with
         {
             Children = projection.Children.SetItem(1, projection.Children[1] with
@@ -360,7 +360,7 @@ internal sealed class NativeForkJoinProjectionTests
         Assert.That(check.RequiredSourceModel, Is.Null);
         Assert.That(check.UnknownReason, Is.EqualTo("ForkJoinChildOwnershipInvalid"));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action canceled = () => { _ = NativeForkJoinSourceCostVerifier.CheckSourceActivations(projection, root, cancellation.Token); };
         Assert.Throws<OperationCanceledException>(canceled);
     }
@@ -372,10 +372,10 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase("for(int i=0;i<count;i++){var a=new byte[0];}", 7, 240L)]
     [TestCase("for(long i=1;i<count;i*=2){var a=new byte[9];}", 7, 200L)]
     [TestCase("var a=new int[count];", 7, 96L)]
-    public void ChildStorageCompositionIncludesEveryChildAndPrimitiveWidth(string body, int size, long expected)
+    public async Task ChildStorageCompositionIncludesEveryChildAndPrimitiveWidth(string body, int size, long expected)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var projection = Lower(body);
+        var projection = await LowerAsync(body);
         var memory = NativeForkJoinSourceCostVerifier.CheckChildStorage(projection, Root(projection), Layout(), TestContext.CurrentContext.CancellationToken);
         Assert.That(memory.UnknownReason, Is.Null);
         var cumulative = memory.CumulativeUpper!.Evaluate(input => size,
@@ -389,9 +389,9 @@ internal sealed class NativeForkJoinProjectionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ChildStorageSurvivesTransportWithoutInventingCarrierCosts(bool configuredAwait)
+    public async Task ChildStorageSurvivesTransportWithoutInventingCarrierCosts(bool configuredAwait)
     {
-        var projection = Lower("for(int i=0;i<count;i++){var a=new int[2];}") with { ConfiguredAwait = configuredAwait };
+        var projection = (await LowerAsync("for(int i=0;i<count;i++){var a=new int[2];}")) with { ConfiguredAwait = configuredAwait };
         var root = Root(projection);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var decoded = CompilerForkJoinProjectionCodec.Decode(CompilerForkJoinProjectionCodec.Encode(projection, root, cancellation), root, cancellation);
@@ -403,9 +403,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void ChildStorageUsesFormalOrdinalsForNamedArguments()
+    public async Task ChildStorageUsesFormalOrdinalsForNamedArguments()
     {
-        var projection = LowerSource("using System.Threading.Tasks; public static class C {public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Child(right:3,left:n)),Task.Run(()=>Child(right:n,left:1))); static void Child(int left,int right) {var a=new int[left];var b=new byte[right];}}");
+        var projection = await LowerSourceAsync("using System.Threading.Tasks; public static class C {public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Child(right:3,left:n)),Task.Run(()=>Child(right:n,left:1))); static void Child(int left,int right) {var a=new int[left];var b=new byte[right];}}");
         var memory = NativeForkJoinSourceCostVerifier.CheckChildStorage(projection, Root(projection), Layout(), TestContext.CurrentContext.CancellationToken);
         Assert.That(memory.UnknownReason, Is.Null);
         Assert.That(memory.CumulativeUpper!.Evaluate(static input => 7,
@@ -414,9 +414,9 @@ internal sealed class NativeForkJoinProjectionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ChildStorageRejectsIncompatibleLayoutsEvenWithoutAllocations(bool arrays)
+    public async Task ChildStorageRejectsIncompatibleLayoutsEvenWithoutAllocations(bool arrays)
     {
-        var projection = Lower(arrays ? "var a=new int[2];" : "");
+        var projection = await LowerAsync(arrays ? "var a=new int[2];" : "");
         var memory = NativeForkJoinSourceCostVerifier.CheckChildStorage(projection, Root(projection),
             new ResourceRuntimeLayoutContext("CoreCLR", "8.0.32", "x86", 4), TestContext.CurrentContext.CancellationToken);
         Assert.That(memory.UnknownReason, Is.Not.Null.And.Not.Empty);
@@ -426,9 +426,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void ChildStorageRejectsAnInvalidLaterChildWithoutPartialNumbers()
+    public async Task ChildStorageRejectsAnInvalidLaterChildWithoutPartialNumbers()
     {
-        var projection = Lower("var a=new int[2];");
+        var projection = await LowerAsync("var a=new int[2];");
         projection = projection with
         {
             Children = [projection.Children[0], projection.Children[1] with
@@ -442,11 +442,11 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void ChildStorageHonorsCancellation()
+    public async Task ChildStorageHonorsCancellation()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () => { _ = NativeForkJoinSourceCostVerifier.CheckChildStorage(projection, Root(projection), Layout(), cancellation.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }
@@ -458,9 +458,9 @@ internal sealed class NativeForkJoinProjectionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void IndependentlyChecksEveryProjectedChildAfterCodecRoundTrip(bool arrays)
+    public async Task IndependentlyChecksEveryProjectedChildAfterCodecRoundTrip(bool arrays)
     {
-        var projection = Lower(arrays ? "for(int i=0;i<count;i++){var value=new int[2];}" : "for(int i=0;i<count;i++){}");
+        var projection = await LowerAsync(arrays ? "for(int i=0;i<count;i++){var value=new int[2];}" : "for(int i=0;i<count;i++){}");
         foreach (var child in projection.Children)
         {
             var cancellation = TestContext.CurrentContext.CancellationToken;
@@ -477,10 +477,10 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void ChildCostsWithoutTheirInputBindingsHaveNoNativeCost()
+    public async Task ChildCostsWithoutTheirInputBindingsHaveNoNativeCost()
     {
-        var cost = Lower("for(int i=0;i<count;i++){}").Children[0].Cost;
-        var unrelated = Lower("").Children[0].Owner with { Parameters = [] };
+        var cost = (await LowerAsync("for(int i=0;i<count;i++){}")).Children[0].Cost;
+        var unrelated = (await LowerAsync("")).Children[0].Owner with { Parameters = [] };
         var check = NativeResourceProgramVerifier.Verify(cost, unrelated.CallableId, unrelated, TestContext.CurrentContext.CancellationToken);
         Assert.That(check.Verified, Is.False);
         Assert.That(check.Cost, Is.Null);
@@ -489,9 +489,9 @@ internal sealed class NativeForkJoinProjectionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ComposesCheckedSourceCostsWithRootAndConstantArguments(bool arrays)
+    public async Task ComposesCheckedSourceCostsWithRootAndConstantArguments(bool arrays)
     {
-        var projection = Lower(arrays ? "for(int i=0;i<count;i++){var value=new int[2];}" : "for(int i=0;i<count;i++){}");
+        var projection = await LowerAsync(arrays ? "for(int i=0;i<count;i++){var value=new int[2];}" : "for(int i=0;i<count;i++){}");
         var result = NativeForkJoinSourceCostVerifier.Check(projection, Root(projection), TestContext.CurrentContext.CancellationToken);
         Assert.That(result.HasSourceCosts, Is.True, result.UnknownReason);
         Assert.That(result.Upper!.LoopEntries.ToDisplayString(), Is.EqualTo("(max(0, n) + 3)"));
@@ -502,9 +502,9 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase(-3, 0)]
     [TestCase(0, 0)]
     [TestCase(7, 7)]
-    public void ConstantArgumentsUseTheChildsNonnegativeSizeDomain(int value, int expected)
+    public async Task ConstantArgumentsUseTheChildsNonnegativeSizeDomain(int value, int expected)
     {
-        var projection = Lower("for(int i=0;i<count;i++){}");
+        var projection = await LowerAsync("for(int i=0;i<count;i++){}");
         projection = projection with
         {
             Children = [
@@ -529,10 +529,10 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase("ambiguous")]
     [TestCase("unbound")]
     [TestCase("unproved-cost")]
-    public void InvalidOwnershipOrLaterChildrenNeverReturnPartialSourceCosts(string mutation)
+    public async Task InvalidOwnershipOrLaterChildrenNeverReturnPartialSourceCosts(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
-        var projection = Lower("for(int i=0;i<count;i++){}");
+        var projection = await LowerAsync("for(int i=0;i<count;i++){}");
         var root = Root(projection);
         var second = projection.Children[1];
         switch (mutation)
@@ -585,19 +585,19 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void SourceCostCompositionHonorsCancellation()
+    public async Task SourceCostCompositionHonorsCancellation()
     {
-        var projection = Lower("for(int i=0;i<count;i++){}");
+        var projection = await LowerAsync("for(int i=0;i<count;i++){}");
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () => { _ = NativeForkJoinSourceCostVerifier.Check(projection, Root(projection), cancellation.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }
 
     [Test]
-    public void NamedArgumentsComposeByFormalOrdinalRatherThanEvaluationOrder()
+    public async Task NamedArgumentsComposeByFormalOrdinalRatherThanEvaluationOrder()
     {
-        var projection = LowerSource("using System.Threading.Tasks; public static class C { public static Task Root(int n,int m) => Task.WhenAll(Task.Run(()=>Child(right:m,left:n)),Task.Run(()=>Child(right:n,left:3))); static void Child(int left,int right) {for(int i=0;i<left;i++){} for(int j=0;j<right;j++){}} }");
+        var projection = await LowerSourceAsync("using System.Threading.Tasks; public static class C { public static Task Root(int n,int m) => Task.WhenAll(Task.Run(()=>Child(right:m,left:n)),Task.Run(()=>Child(right:n,left:3))); static void Child(int left,int right) {for(int i=0;i<left;i++){} for(int j=0;j<right;j++){}} }");
         var result = NativeForkJoinSourceCostVerifier.Check(projection, Root(projection), TestContext.CurrentContext.CancellationToken);
         Assert.That(result.HasSourceCosts, Is.True, result.UnknownReason);
         var value = result.Upper!.LoopEntries.Evaluate(static input => input.Ordinal == 0 ? 4 : 7,
@@ -610,10 +610,10 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase("for(long i=1;i<count;i*=2){}", 8, 5)]
     [TestCase("int remaining=count; while(remaining>0){remaining/=2;}", 8, 6)]
     [TestCase("if(count>0){for(int i=0;i<count;i++){}}else{for(int i=0;i<2;i++){}}", 4, 7)]
-    public void SubstitutionPreservesDifferenceGeometricAndMaximumExpressions(string body, int inputValue, int expected)
+    public async Task SubstitutionPreservesDifferenceGeometricAndMaximumExpressions(string body, int inputValue, int expected)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var projection = Lower(body);
+        var projection = await LowerAsync(body);
         var result = NativeForkJoinSourceCostVerifier.Check(projection, Root(projection), TestContext.CurrentContext.CancellationToken);
         Assert.That(result.HasSourceCosts, Is.True, result.UnknownReason);
         var value = result.Upper!.LoopEntries.Evaluate(input => inputValue,
@@ -623,9 +623,9 @@ internal sealed class NativeForkJoinProjectionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ProjectionTransportPreservesComposedSourceCosts(bool configuredAwait)
+    public async Task ProjectionTransportPreservesComposedSourceCosts(bool configuredAwait)
     {
-        var projection = Lower("for(int i=0;i<count;i++){var value=new int[2];}") with { ConfiguredAwait = configuredAwait };
+        var projection = (await LowerAsync("for(int i=0;i<count;i++){var value=new int[2];}")) with { ConfiguredAwait = configuredAwait };
         var root = Root(projection);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var payload = CompilerForkJoinProjectionCodec.Encode(projection, root, cancellation);
@@ -656,10 +656,10 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase("duplicate-body")]
     [TestCase("configured-kind")]
     [TestCase("missing-configured-kind")]
-    public void ProjectionTransportRejectsMalformedOrUnownedChildren(string mutation)
+    public async Task ProjectionTransportRejectsMalformedOrUnownedChildren(string mutation)
     {
         ArgumentNullException.ThrowIfNull(mutation);
-        var projection = Lower("for(int i=0;i<count;i++){}");
+        var projection = await LowerAsync("for(int i=0;i<count;i++){}");
         var root = Root(projection);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var payload = CompilerForkJoinProjectionCodec.Encode(projection, root, cancellation);
@@ -731,14 +731,14 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void ProjectionTransportRejectsOversizedPayloadsAndHonorsCancellation()
+    public async Task ProjectionTransportRejectsOversizedPayloadsAndHonorsCancellation()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var root = Root(projection);
         Action oversized = () => { _ = CompilerForkJoinProjectionCodec.Decode(new byte[CompilerForkJoinProjectionCodec.MaximumPayloadBytes + 1], root, TestContext.CurrentContext.CancellationToken); };
         Assert.Throws<InvalidDataException>(oversized);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action encode = () => { _ = CompilerForkJoinProjectionCodec.Encode(projection, root, cancellation.Token); };
         Action decode = () => { _ = CompilerForkJoinProjectionCodec.Decode([], root, cancellation.Token); };
         Assert.Throws<OperationCanceledException>(encode);
@@ -748,11 +748,11 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase("empty", "ForkJoinInputOwnershipInvalid")]
     [TestCase("control", "ForkJoinInputOwnershipInvalid")]
     [TestCase("oversized", "ForkJoinSourceCostBudgetExceeded")]
-    public void InvalidRootDisplayNamesCannotPublishPartialChildBounds(string shape, string reason)
+    public async Task InvalidRootDisplayNamesCannotPublishPartialChildBounds(string shape, string reason)
     {
         ArgumentNullException.ThrowIfNull(shape);
         ArgumentNullException.ThrowIfNull(reason);
-        var projection = Lower("var a=new int[count];");
+        var projection = await LowerAsync("var a=new int[count];");
         var root = Root(projection);
         var name = shape switch
         {
@@ -766,9 +766,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void CombinedInstructionBudgetIncludesTheLaterChildBeforeStorageComposition()
+    public async Task CombinedInstructionBudgetIncludesTheLaterChildBeforeStorageComposition()
     {
-        var projection = Lower("var a=new int[count];");
+        var projection = await LowerAsync("var a=new int[count];");
         var root = Root(projection);
         var child = projection.Children[1];
         var factory = child.Owner.Program.Factory;
@@ -787,9 +787,9 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase(IrWriteRegion.Static)]
     [TestCase(IrWriteRegion.Parameter)]
     [TestCase(IrWriteRegion.Unknown)]
-    public void LaterChildExternalWritesDiscardAllSourceAndStorageBounds(IrWriteRegion region)
+    public async Task LaterChildExternalWritesDiscardAllSourceAndStorageBounds(IrWriteRegion region)
     {
-        var projection = Lower("var a=new int[count];");
+        var projection = await LowerAsync("var a=new int[count];");
         var root = Root(projection);
         var child = projection.Children[1];
         var factory = child.Owner.Program.Factory;
@@ -830,9 +830,9 @@ internal sealed class NativeForkJoinProjectionTests
         Assert.That(storage.UnknownReason, Is.EqualTo(reason));
     }
     [Test]
-    public void EmptyIrFaultProfileDoesNotClaimCompleteRuntimeFaultCoverage()
+    public async Task EmptyIrFaultProfileDoesNotClaimCompleteRuntimeFaultCoverage()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var check = NativeTaskIrFaultOriginVerifier.Check(projection, Root(projection), TestContext.CurrentContext.CancellationToken);
         Assert.That(check.HasOrigins, Is.True, check.UnknownReason);
         Assert.That(check.ExceptionKinds, Is.Empty);
@@ -846,10 +846,10 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase("int[] array=null;int value=array.Length;", 0, IrExceptionKind.NullReference)]
     [TestCase("int[] array=null;int value=array[count];", 0, IrExceptionKind.NullReference)]
     [TestCase("int[] array=new int[1];int value=array[count];", 2, IrExceptionKind.IndexOutOfRange)]
-    public void PrimitiveIrFaultProfilesContainIndependentlyExecutedFaults(string body, int input, IrExceptionKind expected)
+    public async Task PrimitiveIrFaultProfilesContainIndependentlyExecutedFaults(string body, int input, IrExceptionKind expected)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var projection = Lower(body);
+        var projection = await LowerAsync(body);
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var check = NativeTaskIrFaultOriginVerifier.Check(projection, Root(projection), cancellation);
         Assert.That(check.HasOrigins, Is.True, check.UnknownReason);
@@ -864,9 +864,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void ConstantArraySitesKeepAllocationFailureSeparateFromIrExceptionKinds()
+    public async Task ConstantArraySitesKeepAllocationFailureSeparateFromIrExceptionKinds()
     {
-        var projection = Lower("var array=new int[1];");
+        var projection = await LowerAsync("var array=new int[1];");
         var check = NativeTaskIrFaultOriginVerifier.Check(projection, Root(projection), TestContext.CurrentContext.CancellationToken);
         Assert.That(check.HasOrigins, Is.True, check.UnknownReason);
         Assert.That(check.HasIrAllocations, Is.True);
@@ -882,11 +882,11 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase(IrExceptionKind.ArgumentOutOfRange, true)]
     [TestCase(IrExceptionKind.Unknown, false)]
     [TestCase(IrExceptionKind.Explicit, false)]
-    public void TypedIrThrowsRequireAClassifiedFamily(IrExceptionKind kind, bool classified)
+    public async Task TypedIrThrowsRequireAClassifiedFamily(IrExceptionKind kind, bool classified)
     {
         if (!Enum.IsDefined(kind))
         { throw new ArgumentOutOfRangeException(nameof(kind)); }
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var child = projection.Children[1];
         var factory = child.Owner.Program.Factory;
         var builder = new IrProgramBuilder(factory);
@@ -930,9 +930,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void LaterUnclassifiedFaultsDiscardEarlierAllocationAndFamilyFacts()
+    public async Task LaterUnclassifiedFaultsDiscardEarlierAllocationAndFamilyFacts()
     {
-        var projection = Lower("var array=new int[1];");
+        var projection = await LowerAsync("var array=new int[1];");
         var child = projection.Children[1];
         var factory = child.Owner.Program.Factory;
         var builder = new IrProgramBuilder(factory);
@@ -953,9 +953,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void RuntimeArrayLimitApproximationsAreNotReclassifiedAsKnownFaults()
+    public async Task RuntimeArrayLimitApproximationsAreNotReclassifiedAsKnownFaults()
     {
-        var projection = Lower("var array=new int[count];");
+        var projection = await LowerAsync("var array=new int[count];");
         var check = NativeTaskIrFaultOriginVerifier.Check(projection, Root(projection), TestContext.CurrentContext.CancellationToken);
         Assert.That(check.HasOrigins, Is.False);
         Assert.That(check.ExceptionKinds, Is.Null);
@@ -964,9 +964,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void IrFaultClassificationHasASharedTermBudgetAcrossChildren()
+    public async Task IrFaultClassificationHasASharedTermBudgetAcrossChildren()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var child = projection.Children[0];
         var factory = child.Owner.Program.Factory;
         var builder = new IrProgramBuilder(factory);
@@ -992,10 +992,10 @@ internal sealed class NativeForkJoinProjectionTests
     [TestCase("bypass-exit")]
     [TestCase("assume")]
     [TestCase("assert")]
-    public void IrFaultOriginsRejectUnclassifiedControlTransfers(string shape)
+    public async Task IrFaultOriginsRejectUnclassifiedControlTransfers(string shape)
     {
         ArgumentNullException.ThrowIfNull(shape);
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var factory = projection.Children[1].Owner.Program.Factory;
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
@@ -1032,9 +1032,9 @@ internal sealed class NativeForkJoinProjectionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void OwnedIrUnboxingKeepsFaultCandidatesDespiteTypedDefaults(bool boolean)
+    public async Task OwnedIrUnboxingKeepsFaultCandidatesDespiteTypedDefaults(bool boolean)
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var factory = projection.Children[1].Owner.Program.Factory;
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
@@ -1061,21 +1061,21 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void UnsupportedSourceDowncastsRemainOutsideTheOwnedProjection()
+    public async Task UnsupportedSourceDowncastsRemainOutsideTheOwnedProjection()
     {
         const string source = "using System.Threading.Tasks; public static class C {public static Task Root(int n) => " +
             "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) " +
             "{object value=(object)new int[1];byte[] other=(byte[])value;}}";
-        var result = LowerSourceResult(source);
+        var result = await LowerSourceResultAsync(source);
         Assert.That(result.Projection, Is.Null);
         Assert.That(result.UnknownReason, Is.EqualTo("ForkJoinChildLoweringIncomplete"));
     }
 
     [TestCase(false)]
     [TestCase(true)]
-    public void OwnedReferenceCastsRetainTypeFaultCandidates(bool upcast)
+    public async Task OwnedReferenceCastsRetainTypeFaultCandidates(bool upcast)
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var factory = projection.Children[1].Owner.Program.Factory;
         var array = factory.GetOrCreateSequenceType(factory.IntegerType);
         var targetType = upcast ? factory.ObjectType : array;
@@ -1102,9 +1102,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void SharedFaultBudgetAlsoRejectsAnInstructionAfterTermTraversal()
+    public async Task SharedFaultBudgetAlsoRejectsAnInstructionAfterTermTraversal()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         projection = projection with
         {
             Children = projection.Children.Select(child =>
@@ -1134,9 +1134,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void EmptySourceExceptionInstanceBoundDoesNotIncludeRuntimeFaults()
+    public async Task EmptySourceExceptionInstanceBoundDoesNotIncludeRuntimeFaults()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var check = NativeTaskSourceExceptionInstanceVerifier.Check(projection, Root(projection), Layout(),
             TestContext.CurrentContext.CancellationToken);
         Assert.That(check.SourceInstanceUpper!.Constant, Is.EqualTo(System.Numerics.BigInteger.Zero));
@@ -1146,9 +1146,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void CaughtSourceExceptionsCannotPublishASingleInstancePerCallbackBound()
+    public async Task CaughtSourceExceptionsCannotPublishASingleInstancePerCallbackBound()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var factory = projection.Children[1].Owner.Program.Factory;
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
@@ -1166,9 +1166,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void SourceExceptionInstancesRequireCompatibleLayoutAndHonorCancellation()
+    public async Task SourceExceptionInstancesRequireCompatibleLayoutAndHonorCancellation()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var root = Root(projection);
         var check = NativeTaskSourceExceptionInstanceVerifier.Check(projection, root,
             new("CoreCLR", "8.0.32", "x86", 4), TestContext.CurrentContext.CancellationToken);
@@ -1178,7 +1178,7 @@ internal sealed class NativeForkJoinProjectionTests
         Assert.That(check.InitialResolverCapacityUpper, Is.Null);
         Assert.That(check.RequiredTrackerModel, Is.Null);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action canceled = () =>
         { _ = NativeTaskSourceExceptionInstanceVerifier.Check(projection, root, Layout(), cancellation.Token); };
         Assert.Throws<OperationCanceledException>(canceled);
@@ -1194,9 +1194,9 @@ internal sealed class NativeForkJoinProjectionTests
     }
 
     [Test]
-    public void IrFaultClassificationRejectsUnownedChildrenAndHonorsCancellation()
+    public async Task IrFaultClassificationRejectsUnownedChildrenAndHonorsCancellation()
     {
-        var projection = Lower("");
+        var projection = await LowerAsync("");
         var root = Root(projection);
         var child = projection.Children[1];
         projection = projection with
@@ -1209,7 +1209,7 @@ internal sealed class NativeForkJoinProjectionTests
         Assert.That(check.HasIrAllocations, Is.False);
         Assert.That(check.UnknownReason, Is.EqualTo("ForkJoinChildOwnershipInvalid"));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action cancel = () => { _ = NativeTaskIrFaultOriginVerifier.Check(projection, root, cancellation.Token); };
         Assert.Throws<OperationCanceledException>(cancel);
     }
@@ -1223,28 +1223,28 @@ internal sealed class NativeForkJoinProjectionTests
         return new(projection.RootCallableId, factory, parameters, []);
     }
 
-    private static CompilerForkJoinProjection Lower(string body)
+    private static async Task<CompilerForkJoinProjection> LowerAsync(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var source = "using System.Threading.Tasks; public static class C {public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) {" + body + "}}";
-        return LowerSource(source);
+        return await LowerSourceAsync(source);
     }
 
-    private static CompilerForkJoinProjection LowerSource(string source)
+    private static async Task<CompilerForkJoinProjection> LowerSourceAsync(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var result = LowerSourceResult(source);
+        var result = await LowerSourceResultAsync(source);
         Assert.That(result.UnknownReason, Is.Null);
         return result.Projection!;
     }
 
-    private static CompilerForkJoinProjectionResult LowerSourceResult(string source)
+    private static async Task<CompilerForkJoinProjectionResult> LowerSourceResultAsync(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("ForkJoinProjection", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(static method => method.Identifier.ValueText == "Root");
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         return CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken);

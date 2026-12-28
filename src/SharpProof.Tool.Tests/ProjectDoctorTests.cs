@@ -152,7 +152,7 @@ public sealed class ProjectDoctorTests
     public async Task AlreadyCanceledProcessDoesNotStartAnExecutable()
     {
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         await Assert.ThatAsync(async () =>
             _ = await ToolProcess.RunAsync("must-not-start", Path.GetTempPath(), cancellation.Token),
             Throws.TypeOf<OperationCanceledException>());
@@ -593,7 +593,7 @@ public sealed class ProjectDoctorTests
     {
         using var fixture = await DoctorFixture.CreateAsync();
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         await Assert.ThatAsync(async () => _ = await SetupDoctor.RunAsync(
             Path.Combine(fixture.DirectoryPath, "Consumer.csproj"), null, fixture.Output,
             static (_, _, _, _) => throw new AssertionException("Runner must not start."), false, cancellation.Token),

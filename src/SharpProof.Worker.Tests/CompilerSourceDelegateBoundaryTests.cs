@@ -13,7 +13,7 @@ public sealed class CompilerSourceDelegateBoundaryTests
 {
     [TestCase(true)]
     [TestCase(false)]
-    public void SourceAndFrameworkDelegateCallsPreserveIncompleteCapture(bool sourceDelegate)
+    public async Task SourceAndFrameworkDelegateCallsPreserveIncompleteCapture(bool sourceDelegate)
     {
         var declaration = sourceDelegate ? "public delegate int Step(int value);" : "";
         var delegateType = sourceDelegate ? "Step" : "System.Func<int, int>";
@@ -34,7 +34,7 @@ public sealed class CompilerSourceDelegateBoundaryTests
         finally { runtime.Unload(); }
 
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot();
+        var syntax = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var rootDeclaration = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Root");
         var model = compilation.GetSemanticModel(tree);
         var operation = (IMethodBodyOperation)model.GetOperation(rootDeclaration)!;
@@ -49,7 +49,7 @@ public sealed class CompilerSourceDelegateBoundaryTests
         {
             var delegateDeclaration = syntax.DescendantNodes().OfType<DelegateDeclarationSyntax>().Single();
             Assert.That(invoke.IsImplicitlyDeclared, Is.True);
-            Assert.That(invoke.DeclaringSyntaxReferences.Single().GetSyntax(), Is.SameAs(delegateDeclaration));
+            Assert.That(await invoke.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken), Is.SameAs(delegateDeclaration));
             Assert.That(model.GetOperation(delegateDeclaration), Is.Null);
         }
         else

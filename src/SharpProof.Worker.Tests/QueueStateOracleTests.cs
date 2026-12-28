@@ -23,10 +23,10 @@ public sealed class QueueStateOracleTests
     [TestCase("uint")]
     [TestCase("long")]
     [TestCase("ulong")]
-    public void QueueFifoBoundariesAgreeWithCompiledRuntime(string element)
+    public async Task QueueFifoBoundariesAgreeWithCompiledRuntime(string element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        Compare("var data = new System.Collections.Generic.Queue<" + element + ">(1); data.Enqueue(" + element + ".MinValue); data.Enqueue(" + element + ".MaxValue); var alias = data; return alias.Dequeue() == " + element + ".MinValue && data.Dequeue() == " + element + ".MaxValue && alias.Count == 0 ? 1 : 0;");
+        await CompareAsync("var data = new System.Collections.Generic.Queue<" + element + ">(1); data.Enqueue(" + element + ".MinValue); data.Enqueue(" + element + ".MaxValue); var alias = data; return alias.Dequeue() == " + element + ".MinValue && data.Dequeue() == " + element + ".MaxValue && alias.Count == 0 ? 1 : 0;");
     }
 
     [TestCase("var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); data.Enqueue(23); var first = data.Dequeue(); data.Enqueue(29); return first * 10000 + data.Dequeue() * 100 + data.Dequeue();")]
@@ -35,24 +35,24 @@ public sealed class QueueStateOracleTests
     [TestCase("var data = new System.Collections.Generic.Queue<int>(0); return data.Count;")]
     [TestCase("var data = new System.Collections.Generic.Queue<decimal>(); return data.Count;")]
     [TestCase("var data = new System.Collections.Generic.Queue<int>(); data.Enqueue(17); data.Enqueue(23); return data.Count * 100 + data.Dequeue();")]
-    public void QueueNormalStateAndEvaluationOrderAgreeWithCompiledRuntime(string body)
+    public async Task QueueNormalStateAndEvaluationOrderAgreeWithCompiledRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        Compare(body);
+        await CompareAsync(body);
     }
 
     [TestCase(0, false)]
     [TestCase(int.MaxValue, false)]
     [TestCase(0, true)]
     [TestCase(int.MaxValue, true)]
-    public void QueueLogicalHeadWrapPreservesFifoForIncomingState(int head, bool populated = false)
+    public async Task QueueLogicalHeadWrapPreservesFifoForIncomingState(int head, bool populated = false)
     {
         var body = populated ? "var first = data.Dequeue(); data.Enqueue(29); return first * 10000 + data.Dequeue() * 100 + data.Dequeue() + data.Count;"
             : "data.Enqueue(17); data.Enqueue(23); return data.Dequeue() * 10000 + data.Dequeue() + data.Count;";
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target(System.Collections.Generic.Queue<int> data) { " + body + " } }");
         var compilation = CSharpCompilation.Create("QueueWrapOracle", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
@@ -118,7 +118,7 @@ public sealed class QueueStateOracleTests
         public int CompareTo(NoCallbacks? other)
         { Callbacks++; return ReferenceEquals(this, other) ? 0 : 1; }
     }
-    private static void Compare(string body, string members = "")
+    private static async Task CompareAsync(string body, string members = "")
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(members);
@@ -129,7 +129,7 @@ public sealed class QueueStateOracleTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(";", emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,

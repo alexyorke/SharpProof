@@ -62,7 +62,7 @@ public sealed class CompoundShiftPromotionAlgebraCoverageTests
     [TestCase("sbyte Target(sbyte value, int count) { value <<= count; return value; }", (sbyte)64, 1, -128L)]
     [TestCase("int Target(int value, int count) { value <<= count; return value; }", 1, -1, int.MinValue)]
     [TestCase("long Target(long value, int count) { value <<= count; return value; }", 1L, 65, 2L)]
-    public void ActualCompoundOperationKeepsMatchingOperandsAndNativeReplay(
+    public async Task ActualCompoundOperationKeepsMatchingOperandsAndNativeReplay(
         string source, object input, int count, long expected)
     {
         System.ArgumentNullException.ThrowIfNull(input);
@@ -72,7 +72,7 @@ public sealed class CompoundShiftPromotionAlgebraCoverageTests
         Assert.That(subject.Invoke(inputs), Is.EqualTo(input is sbyte ? (object)(sbyte)expected
             : input is long ? expected : (object)(int)expected));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();
         var operation = (ICompoundAssignmentOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(operation.OperatorKind, Is.EqualTo(BinaryOperatorKind.LeftShift));
         Assert.That(operation.IsLifted, Is.False);

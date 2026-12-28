@@ -278,7 +278,7 @@ public sealed class PassiveExceptionLoopTests
     }
 
     [Test]
-    public void RepeatedExternalRoutersStopBeforeUnboundedGraphGrowth()
+    public async Task RepeatedExternalRoutersStopBeforeUnboundedGraphGrowth()
     {
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
@@ -297,7 +297,7 @@ public sealed class PassiveExceptionLoopTests
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out _, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.False);
         Assert.That(reason, Is.EqualTo(WorkerClaimReason.ResourceLimit));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() => PassiveCallableVcBuilder.TryBuild(candidate, out _, out _, cancellation.Token)));
     }
 

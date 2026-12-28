@@ -123,7 +123,7 @@ public sealed class ResourceMemoryReplayTests
     }
 
     [Test]
-    public void CancellationCannotPublishPartiallyCollectedLifetimeEvidence()
+    public async Task CancellationCannotPublishPartiallyCollectedLifetimeEvidence()
     {
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
@@ -133,7 +133,7 @@ public sealed class ResourceMemoryReplayTests
         var replay = new ResourceMemoryReplay(program);
         replay.Observe(returned, null, false);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() => replay.Complete(execution, Layout, cancellation.Token)));
         Assert.Throws<OperationCanceledException>((Action)(() => ResourceMemoryProgram.Evaluate(program, Layout, cancellation.Token)));
     }

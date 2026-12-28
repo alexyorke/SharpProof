@@ -79,7 +79,7 @@ public sealed class NativeIntegerConditionalEmissionApiTests
     [TestCase(true, true, TestName = "SP_NATIVE_CONDITIONAL_001_NativeEnabled")]
     [TestCase(false, false, TestName = "SP_NATIVE_CONDITIONAL_001_DirectAbsent")]
     [TestCase(false, true, TestName = "SP_NATIVE_CONDITIONAL_001_DirectEnabled")]
-    public void CompilerEmittedNativeConditionalMethodsRetainEmissionSemantics(bool native, bool enabled)
+    public async Task CompilerEmittedNativeConditionalMethodsRetainEmissionSemantics(bool native, bool enabled)
     {
         var core = Compile("NativeConditionalCore", CoreLibrarySource, false, []);
         var coreBytes = Emit(core);
@@ -89,7 +89,7 @@ public sealed class NativeIntegerConditionalEmissionApiTests
         var bytes = Emit(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var targetSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var targetSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(targetSyntax)!;
         var invocationSyntax = targetSyntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(invocationSyntax)!;

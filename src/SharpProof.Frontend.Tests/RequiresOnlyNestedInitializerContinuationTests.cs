@@ -19,7 +19,7 @@ public sealed class RequiresOnlyNestedInitializerContinuationTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void SeparateInitializerArmsRetainDistinctRegisteredStops(bool initializers)
+    public async Task SeparateInitializerArmsRetainDistinctRegisteredStops(bool initializers)
     {
         var predicate = initializers ? "flag ? new System.Collections.Generic.List<int> { 1 }.Count > 0 : new System.Collections.Generic.List<int> { 2 }.Count > 0" : "flag ? true : false";
         var compilation = TestCompilation.Create("RequiresOnlyNestedInitializerContinuation", $$"""
@@ -35,14 +35,14 @@ public sealed class RequiresOnlyNestedInitializerContinuationTests
         var originalTree = compilation.SyntaxTrees.Single();
         var options = ((CSharpParseOptions)originalTree.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty);
         compilation = compilation.ReplaceSyntaxTree(originalTree,
-            CSharpSyntaxTree.ParseText(originalTree.GetText(), options, originalTree.FilePath));
+            CSharpSyntaxTree.ParseText(await originalTree.GetTextAsync(TestContext.CurrentContext.CancellationToken), options, originalTree.FilePath));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var ensuresSyntax = syntax.DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Single(invocation => invocation.Expression.ToString() == "Contract.Ensures");

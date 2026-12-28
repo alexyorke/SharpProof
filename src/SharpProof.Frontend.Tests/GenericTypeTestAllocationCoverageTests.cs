@@ -11,7 +11,7 @@ public sealed class GenericTypeTestAllocationCoverageTests
     [TestCase("U[]", true)]
     [TestCase("System.Collections.Generic.Dictionary<int, int>", false)]
     [TestCase("System.Collections.Generic.List<dynamic>", false)]
-    public void CompiledGenericTypeTestsDistinguishOpenAndClosedTestedTypes(string testedType, bool expected)
+    public async Task CompiledGenericTypeTestsDistinguishOpenAndClosedTestedTypes(string testedType, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(testedType);
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static bool Target<T, U>(T value) => value is " + testedType + "; }");
@@ -19,7 +19,7 @@ public sealed class GenericTypeTestAllocationCoverageTests
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var operation = compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression)!;
         Assert.That(CSharpOperationSemantics.OpaqueTypeTestOperand(operation), Is.Not.Null);
         Assert.That(CSharpOperationSemantics.OpaqueTypeTestMayAllocate(operation, compilation), Is.EqualTo(expected));

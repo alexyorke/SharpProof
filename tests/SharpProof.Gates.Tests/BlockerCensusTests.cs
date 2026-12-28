@@ -738,7 +738,7 @@ public sealed class BlockerCensusTests
     [TestCase("class C : System.IO.MemoryStream { ~C() { } }", "UnsupportedCallable: base finalizer")]
     [TestCase("class B { protected new virtual void Finalize() { } } class C : B { ~C() { } }",
         "UnsupportedCallable: base finalizer")]
-    public void DestructorCensusAccountsForImplicitBaseFinalization(string source, string label)
+    public async Task DestructorCensusAccountsForImplicitBaseFinalization(string source, string label)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
@@ -746,7 +746,7 @@ public sealed class BlockerCensusTests
             TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path))
                 .Append(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var finalizer = tree.GetRoot(token).DescendantNodes().OfType<DestructorDeclarationSyntax>()
+        var finalizer = (await tree.GetRootAsync(token)).DescendantNodes().OfType<DestructorDeclarationSyntax>()
             .Single(static syntax => syntax.Identifier.ValueText == "C");
 
         Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
@@ -808,7 +808,7 @@ public sealed class BlockerCensusTests
     [TestCase("public class C { public static int Value { get; } = 1; static C() { } }", "UnsupportedCallable: static constructor")]
     [TestCase("public class C { public static event System.Action Handler = delegate { }; static C() { } }", "UnsupportedCallable: static constructor")]
     [TestCase("public partial class C { static C() { } } public partial class C { private static int x = 3; }", "UnsupportedCallable: static constructor")]
-    public void StaticConstructorsRequireTheEntireInitializerBody(string source, string expected)
+    public async Task StaticConstructorsRequireTheEntireInitializerBody(string source, string expected)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(expected);
@@ -817,7 +817,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create("census", [tree],
             TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var declaration = tree.GetRoot(token).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(token)).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
         Assert.That(BlockerCensus.Blockers(compilation, declaration, token), Is.EqualTo(new[] { expected }));
     }
 
@@ -850,7 +850,7 @@ public sealed class BlockerCensusTests
         }
         public readonly struct Identity { public int Offset { get; } }
         """)]
-    public void StructConstructorsChainingToTheirImplicitDefaultLowerExactly(string source)
+    public async Task StructConstructorsChainingToTheirImplicitDefaultLowerExactly(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
         var token = TestContext.CurrentContext.CancellationToken;
@@ -859,7 +859,7 @@ public sealed class BlockerCensusTests
             TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var declaration = tree.GetRoot(token).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(token)).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
         Assert.That(BlockerCensus.Blockers(compilation, declaration, token), Is.EqualTo(ExactRow));
     }
 
@@ -1172,7 +1172,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static Span Narrow(int ticks) => new Span(ticks, true);")]
     [TestCase("public static Span Zero { get; } = new Span(0L); public long Low => Zero.ticks;")]
     [TestCase("public static readonly Span One = new Span(1L); public static bool IsOne(Span s) => s == One;")]
-    public void StructMembersLowerExactly(string member)
+    public async Task StructMembersLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         var source = """
@@ -1191,7 +1191,7 @@ public sealed class BlockerCensusTests
         var compilation = CSharpCompilation.Create("census", [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.CurrentContext.CancellationToken)],
             TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-        var declaration = compilation.SyntaxTrees[0].GetRoot(TestContext.CurrentContext.CancellationToken).DescendantNodes()
+        var declaration = (await compilation.SyntaxTrees[0].GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Last();
 
         Assert.That(BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken), Is.EqualTo(ExactRow));

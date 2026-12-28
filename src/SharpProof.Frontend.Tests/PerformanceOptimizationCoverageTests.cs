@@ -25,7 +25,7 @@ public sealed class PerformanceOptimizationCoverageTests
     }
 
     [Test]
-    public void RepeatedUnlowerableCalleeUsesNegativeMemoization()
+    public async Task RepeatedUnlowerableCalleeUsesNegativeMemoization()
     {
         const string source = """
             public static class Subject
@@ -51,7 +51,7 @@ public sealed class PerformanceOptimizationCoverageTests
         Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
 
         var model = compilation.GetSemanticModel(tree);
-        var callerSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Caller");
+        var callerSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Caller");
         var callerSymbol = (IMethodSymbol)model.GetDeclaredSymbol(callerSyntax)!;
         var graph = ControlFlowGraph.Create(callerSyntax, model)!;
         var context = new TotalLoweringContext(new IrFactory(), callerSymbol) { AdmitsUnknownInitializerCalls = true };
@@ -68,7 +68,7 @@ public sealed class PerformanceOptimizationCoverageTests
     }
 
     [Test]
-    public void SharedFramePropagatesCapturedCellsAndCallPreconditions()
+    public async Task SharedFramePropagatesCapturedCellsAndCallPreconditions()
     {
         const string source = """
             using System;
@@ -101,7 +101,7 @@ public sealed class PerformanceOptimizationCoverageTests
         var compilation = CreateCompilation(source);
         var tree = compilation.SyntaxTrees[0];
         var model = compilation.GetSemanticModel(tree);
-        var outerSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Outer");
+        var outerSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Outer");
         var outerSymbol = (IMethodSymbol)model.GetDeclaredSymbol(outerSyntax)!;
         var graph = ControlFlowGraph.Create(outerSyntax, model)!;
         var factory = new IrFactory();
@@ -132,7 +132,7 @@ public sealed class PerformanceOptimizationCoverageTests
     }
 
     [Test]
-    public void LazyContextCollectionsCoverComparablesComparersThisCaptureAndSpecificationRestore()
+    public async Task LazyContextCollectionsCoverComparablesComparersThisCaptureAndSpecificationRestore()
     {
         const string source = """
             using System;
@@ -175,7 +175,7 @@ public sealed class PerformanceOptimizationCoverageTests
 
         foreach (var name in new[] { "CompareDirect", "CompareCaptured", "BranchThisField" })
         {
-            var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == name);
+            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == name);
             var symbol = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
             var graph = ControlFlowGraph.Create(syntax, model)!;
             var context = new TotalLoweringContext(new IrFactory(), symbol);
@@ -185,7 +185,7 @@ public sealed class PerformanceOptimizationCoverageTests
         }
 
         // Nullable default comparer tracking with specialized parameter + null local.
-        var compSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "CompareWithNullable");
+        var compSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "CompareWithNullable");
         var compSymbol = (IMethodSymbol)model.GetDeclaredSymbol(compSyntax)!;
         var compGraph = ControlFlowGraph.Create(compSyntax, model)!;
         var compContext = new TotalLoweringContext(new IrFactory(), compSymbol);
@@ -194,7 +194,7 @@ public sealed class PerformanceOptimizationCoverageTests
 
         // ExcludeSpecificationCall + RestoreSpecificationCall on lazy _specificationCalls
         // and continuation cache invalidation on both paths.
-        var specSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "WithSpec");
+        var specSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "WithSpec");
         var specSymbol = (IMethodSymbol)model.GetDeclaredSymbol(specSyntax)!;
         var specGraph = ControlFlowGraph.Create(specSyntax, model)!;
         var specOp = model.GetOperation(specSyntax, token)!.Descendants().OfType<IInvocationOperation>().First();
@@ -219,7 +219,7 @@ public sealed class PerformanceOptimizationCoverageTests
     }
 
     [Test]
-    public void CapturedThisRequiresAModeledReceiver()
+    public async Task CapturedThisRequiresAModeledReceiver()
     {
         var compilation = CreateCompilation("""
             public sealed class Box {
@@ -229,7 +229,7 @@ public sealed class PerformanceOptimizationCoverageTests
             """);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(item => item.Identifier.ValueText == "Target");
         var graph = ControlFlowGraph.Create(method, model)!;
         var capture = graph.Blocks.SelectMany(block => block.Operations).OfType<IFlowCaptureOperation>()
@@ -250,7 +250,7 @@ public sealed class PerformanceOptimizationCoverageTests
     }
 
     [Test]
-    public void ExtensionReceiverModelsImplicitExtensionParameter()
+    public async Task ExtensionReceiverModelsImplicitExtensionParameter()
     {
         const string source = """
             public sealed class Box { public int N; }
@@ -265,7 +265,7 @@ public sealed class PerformanceOptimizationCoverageTests
         var compilation = CreateCompilation(source, LanguageVersion.Preview);
         var tree = compilation.SyntaxTrees[0];
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Get");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Get");
         var symbol = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var context = new TotalLoweringContext(new IrFactory(), symbol);
 
@@ -274,7 +274,7 @@ public sealed class PerformanceOptimizationCoverageTests
     }
 
     [Test]
-    public void OpaqueCallOutOfOrderArgumentsAndStructStoreChecksAreCovered()
+    public async Task OpaqueCallOutOfOrderArgumentsAndStructStoreChecksAreCovered()
     {
         const string externalSource = """
             public static class ExternalOpaque
@@ -374,7 +374,7 @@ public sealed class PerformanceOptimizationCoverageTests
         var model = compilation.GetSemanticModel(tree);
         foreach (var name in new[] { "OutOfOrderOptionalAndParams", "ProtectedExternRef", "ProtectedExternOut", "MutatingStructArg", "NonMutatingStructArg", "MixedInArguments" })
         {
-            var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == name);
+            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == name);
             var symbol = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
             var graph = ControlFlowGraph.Create(syntax, model)!;
             var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), symbol)
@@ -399,12 +399,12 @@ public sealed class PerformanceOptimizationCoverageTests
     }
 
     [Test]
-    public void TemporaryNamesCoverLazySlotsAndOverflow()
+    public async Task TemporaryNamesCoverLazySlotsAndOverflow()
     {
         var compilation = CreateCompilation("public static class TempSubject { public static int M(int x) => x; }");
         var tree = compilation.SyntaxTrees[0];
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var symbol = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var factory = new IrFactory(singleThreaded: true);
         var context = new TotalLoweringContext(factory, symbol);

@@ -11,7 +11,7 @@ public sealed class FieldIncrementApiDomainCoverageTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualFieldIncrementRetainsScalarAdmission(bool floating)
+    public async Task ActualFieldIncrementRetainsScalarAdmission(bool floating)
     {
         const string source = "int Target() { var cell = new Cell(); cell.Value = 4; cell.Value++; return (int)cell.Value; }";
         var cellSource = floating ? "public sealed class Cell { public decimal Value; }"
@@ -19,7 +19,7 @@ public sealed class FieldIncrementApiDomainCoverageTests
         using var subject = TypedProgramSubject.Create(source, cellSource);
         Assert.That(subject.Invoke([]), Is.EqualTo(5));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<PostfixUnaryExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<PostfixUnaryExpressionSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax);
         Assert.That(operation, Is.AssignableTo<IIncrementOrDecrementOperation>());
         var increment = (IIncrementOrDecrementOperation)operation!;

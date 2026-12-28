@@ -11,7 +11,7 @@ public sealed class ContractInvocationShapeTests
     [TestCase("Zero", 0)]
     [TestCase("One", 1)]
     [TestCase("Two", 2)]
-    public void UnaryApplicationUsesTheActualOwnedInvocationShape(string name, int argumentCount)
+    public async Task UnaryApplicationUsesTheActualOwnedInvocationShape(string name, int argumentCount)
     {
         System.ArgumentNullException.ThrowIfNull(name);
         var compilation = TestCompilation.Create("InvocationShape", """
@@ -27,7 +27,7 @@ public sealed class ContractInvocationShapeTests
         Assert.That(compilation.Emit(image).Success, Is.True);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Single(call => call.Expression.ToString() == name);
         var invocation = (IInvocationOperation)model.GetOperation(syntax)!;
         Assert.That(invocation.SemanticModel!.Compilation, Is.SameAs(compilation));

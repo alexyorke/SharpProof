@@ -13,7 +13,7 @@ public sealed class StoredSourceValueAdmissionCoverageTests
     [TestCase("array", false)]
     [TestCase("field", false)]
     [TestCase("field", true)]
-    public void ActualRefCalleeValueKeepsStoreAdmissionConservative(string storageKind, bool compound)
+    public async Task ActualRefCalleeValueKeepsStoreAdmissionConservative(string storageKind, bool compound)
     {
         System.ArgumentNullException.ThrowIfNull(storageKind);
         var array = storageKind == "array";
@@ -29,7 +29,7 @@ public sealed class StoredSourceValueAdmissionCoverageTests
         Assert.That(subject.Context.HasScalarSignature, Is.True);
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var callSyntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var callSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(callSyntax)!;
         Assert.That(invocation.Type!.SpecialType, Is.EqualTo(SpecialType.System_Int32));
         Assert.That(invocation.TargetMethod.IsStatic, Is.True);

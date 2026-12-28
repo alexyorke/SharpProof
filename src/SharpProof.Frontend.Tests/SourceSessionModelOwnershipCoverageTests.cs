@@ -15,7 +15,7 @@ public sealed class SourceSessionModelOwnershipCoverageTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualSharedSourceTreeKeepsCalleeModelOwnershipClosed(bool sharedWithSourceReference)
+    public async Task ActualSharedSourceTreeKeepsCalleeModelOwnershipClosed(bool sharedWithSourceReference)
     {
         const string source = "public static class Subject { public static int Target(int value) => Helper(value); public static int Helper(int value) => value + 17; }";
         var tree = CSharpSyntaxTree.ParseText(source,
@@ -29,7 +29,7 @@ public sealed class SourceSessionModelOwnershipCoverageTests
         }
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = CompilationModelProvider.GetRootSemanticModel(compilation, tree);
-        var targetSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var targetSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var target = (IMethodSymbol)model.GetDeclaredSymbol(targetSyntax)!;
         var invocation = (IInvocationOperation)model.GetOperation(targetSyntax.ExpressionBody!.Expression)!;

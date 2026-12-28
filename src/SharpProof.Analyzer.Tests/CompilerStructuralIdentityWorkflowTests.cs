@@ -11,21 +11,21 @@ namespace SharpProof.Analyzer.Test;
 public sealed class CompilerStructuralIdentityWorkflowTests
 {
     [Test]
-    public void NamedContainerUsesItsDocumentationIdentityAcrossSourcePaths()
+    public async Task NamedContainerUsesItsDocumentationIdentityAcrossSourcePaths()
     {
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(ContainerId("internal", "first.cs"), Is.EqualTo("T:Subject"));
-            Assert.That(ContainerId("internal", "second.cs"), Is.EqualTo("T:Subject"));
+            Assert.That(await ContainerIdAsync("internal", "first.cs"), Is.EqualTo("T:Subject"));
+            Assert.That(await ContainerIdAsync("internal", "second.cs"), Is.EqualTo("T:Subject"));
         }
     }
 
     [Test]
-    public void FileLocalContainerRetainsItsSourceScopeInStructuralIdentity()
+    public async Task FileLocalContainerRetainsItsSourceScopeInStructuralIdentity()
     {
-        var first = ContainerId("file", "first.cs");
-        var repeated = ContainerId("file", "first.cs");
-        var second = ContainerId("file", "second.cs");
+        var first = await ContainerIdAsync("file", "first.cs");
+        var repeated = await ContainerIdAsync("file", "first.cs");
+        var second = await ContainerIdAsync("file", "second.cs");
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Does.StartWith("sps1:"));
@@ -36,11 +36,11 @@ public sealed class CompilerStructuralIdentityWorkflowTests
     }
 
     [Test]
-    public void FunctionPointerConventionIdentityPreservesParameterRolesAcrossRenames()
+    public async Task FunctionPointerConventionIdentityPreservesParameterRolesAcrossRenames()
     {
-        var first = PointerFingerprint("Cdecl, SuppressGCTransition", "pointer");
-        var renamed = PointerFingerprint("Cdecl, SuppressGCTransition", "renamed");
-        var different = PointerFingerprint("Stdcall, SuppressGCTransition", "pointer");
+        var first = await PointerFingerprintAsync("Cdecl, SuppressGCTransition", "pointer");
+        var renamed = await PointerFingerprintAsync("Cdecl, SuppressGCTransition", "renamed");
+        var different = await PointerFingerprintAsync("Stdcall, SuppressGCTransition", "pointer");
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
@@ -49,19 +49,19 @@ public sealed class CompilerStructuralIdentityWorkflowTests
         }
     }
 
-    private static string ContainerId(string modifier, string path)
+    private static async Task<string> ContainerIdAsync(string modifier, string path)
     {
         System.ArgumentNullException.ThrowIfNull(modifier);
         System.ArgumentNullException.ThrowIfNull(path);
         var compilation = AnalyzerTestHost.CreateCompilation($"{modifier} class Subject {{ }}", [], filePath: path);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
         var type = compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         return SemanticClaimIdentity.CreateContainerId(type);
     }
 
-    private static string PointerFingerprint(string conventions, string parameter)
+    private static async Task<string> PointerFingerprintAsync(string conventions, string parameter)
     {
         System.ArgumentNullException.ThrowIfNull(conventions);
         System.ArgumentNullException.ThrowIfNull(parameter);
@@ -78,7 +78,7 @@ public sealed class CompilerStructuralIdentityWorkflowTests
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var syntax = declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(syntax)!;

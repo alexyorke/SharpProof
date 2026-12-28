@@ -18,13 +18,13 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
     [TestCase("Byte", (byte)6)]
     [TestCase("Short", (short)6)]
     [TestCase("UShort", (ushort)6)]
-    public void NarrowObjectCountRemainsUnsupported(string storageType, object input)
+    public async Task NarrowObjectCountRemainsUnsupported(string storageType, object input)
     {
         System.ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(input);
         var compilation = CreateCompilation(storageType, "Object", true, OptionStrict.Off);
         AssertRuntime(compilation, input, 1, 12);
-        var (graph, assignment, context, factory) = CreateCandidate(compilation);
+        var (graph, assignment, context, factory) = await CreateCandidateAsync(compilation);
         Assert.That(assignment.Value.Type!.SpecialType, Is.EqualTo(SpecialType.System_Object));
         var expressions = new RoslynTotalExpressionLowerer(context);
         var left = expressions.LowerClause(assignment.Target);
@@ -47,13 +47,13 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
     [TestCase("UInteger", 2147483648U, -1, false, 1)]
     [TestCase("Long", long.MinValue, -1, false, -1)]
     [TestCase("ULong", 9223372036854775808UL, -1, false, 1)]
-    public void WideTypedCountKeepsNativeMaskAndSign(string storageType, object input, int count, bool leftShift, int expected)
+    public async Task WideTypedCountKeepsNativeMaskAndSign(string storageType, object input, int count, bool leftShift, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(input);
         var compilation = CreateCompilation(storageType, "Integer", leftShift, OptionStrict.On);
         AssertRuntime(compilation, input, count, expected);
-        var (graph, assignment, context, factory) = CreateCandidate(compilation);
+        var (graph, assignment, context, factory) = await CreateCandidateAsync(compilation);
         Assert.That(assignment.Value.Type!.SpecialType, Is.EqualTo(SpecialType.System_Int32));
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
@@ -83,13 +83,13 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
         return compilation;
     }
 
-    private static (ControlFlowGraph Graph, ICompoundAssignmentOperation Assignment, TotalLoweringContext Context, IrFactory Factory)
-        CreateCandidate(VisualBasicCompilation compilation)
+    private static async Task<(ControlFlowGraph Graph, ICompoundAssignmentOperation Assignment, TotalLoweringContext Context, IrFactory Factory)>
+        CreateCandidateAsync(VisualBasicCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single();
         var statement = model.GetOperation(method.Statements.OfType<AssignmentStatementSyntax>().Single());
         Assert.That(statement, Is.InstanceOf<IExpressionStatementOperation>());
         var expression = ((IExpressionStatementOperation)statement!).Operation;

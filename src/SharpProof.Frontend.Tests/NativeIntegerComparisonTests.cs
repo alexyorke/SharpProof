@@ -12,11 +12,11 @@ public sealed class NativeIntegerComparisonTests
     [TestCase("nint", "<=")]
     [TestCase("nuint", ">")]
     [TestCase("nuint", ">=")]
-    public void OrderedComparisonProducesOnlyAnUnknownBoolean(string type, string comparison)
+    public async Task OrderedComparisonProducesOnlyAnUnknownBoolean(string type, string comparison)
     {
         using var subject = TypedProgramSubject.Create($"bool Target({type} x, {type} y) => x {comparison} y;");
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
         var operation = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.IsNativeIntegerComparison(operation), Is.True);
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
@@ -32,11 +32,11 @@ public sealed class NativeIntegerComparisonTests
     [TestCase("bool Target(int x, int y) => x > y;")]
     [TestCase("nint Target(nint x, nint y) => x + y;")]
     [TestCase("bool Target(nint x, nint y) => x == y;")]
-    public void OtherOperationsKeepTheirOwnRules(string member)
+    public async Task OtherOperationsKeepTheirOwnRules(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
         var operation = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.IsNativeIntegerComparison(operation), Is.False);
     }

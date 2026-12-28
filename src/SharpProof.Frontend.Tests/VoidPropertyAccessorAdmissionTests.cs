@@ -11,7 +11,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class VoidPropertyAccessorAdmissionTests
 {
     [Test]
-    public void CompilerRejectedVoidPropertyIsNotAdmittedAsAnAutoGetter()
+    public async Task CompilerRejectedVoidPropertyIsNotAdmittedAsAnAutoGetter()
     {
         const string source = "public sealed class Subject { public static void Value { get; set; } }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "void-property.cs");
@@ -21,7 +21,7 @@ public sealed class VoidPropertyAccessorAdmissionTests
         Assert.That(errors, Does.Contain("CS0547"));
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.False);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<AccessorDeclarationSyntax>()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<AccessorDeclarationSyntax>()
             .Single(accessor => accessor.IsKind(SyntaxKind.GetAccessorDeclaration));
         var model = compilation.GetSemanticModel(tree);
         var target = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;

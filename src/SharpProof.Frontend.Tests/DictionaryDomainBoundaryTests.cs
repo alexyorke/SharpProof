@@ -13,10 +13,10 @@ public sealed class DictionaryDomainBoundaryTests
 {
     [TestCase("((System.Collections.Generic.Dictionary<int, int>)data).Count", true)]
     [TestCase("((System.Collections.Generic.Dictionary<int, int>)(object)data).Count", false)]
-    public void DictionaryConstructorOriginCrossesIdentityCastsButRequiresEvidenceForReferenceCasts(string expression, bool expected)
+    public async Task DictionaryConstructorOriginCrossesIdentityCastsButRequiresEvidenceForReferenceCasts(string expression, bool expected)
     {
         ArgumentNullException.ThrowIfNull(expression);
-        var (model, syntax, graph, context) = Prepare("",
+        var (model, syntax, graph, context) = await PrepareAsync("",
             "var data = new System.Collections.Generic.Dictionary<int, int>(); return " + expression + ";");
         context.TrackDefaultDictionaries(graph);
         var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)model.GetOperation(
@@ -29,7 +29,7 @@ public sealed class DictionaryDomainBoundaryTests
     [TestCase("value", 254)]
     [TestCase("unsupported-member", 0)]
     [TestCase("capacity", 254)]
-    public void UnsupportedOrOverDeepAccessNeverEmitsDictionaryStores(string shape, int depth)
+    public async Task UnsupportedOrOverDeepAccessNeverEmitsDictionaryStores(string shape, int depth)
     {
         ArgumentNullException.ThrowIfNull(shape);
         var body = shape switch
@@ -41,7 +41,7 @@ public sealed class DictionaryDomainBoundaryTests
             "unsupported-member" => "data.Clear(); return 0;",
             _ => throw new ArgumentOutOfRangeException(nameof(shape))
         };
-        var (model, syntax, graph, context) = Prepare("int key, int value", "var data = new System.Collections.Generic.Dictionary<int, int>(); " + body);
+        var (model, syntax, graph, context) = await PrepareAsync("int key, int value", "var data = new System.Collections.Generic.Dictionary<int, int>(); " + body);
         context.TrackDefaultDictionaries(graph);
         SyntaxNode expression = shape switch
         {
@@ -73,10 +73,10 @@ public sealed class DictionaryDomainBoundaryTests
     [TestCase("var holder = new object[1]; holder[0] ??= data;", false)]
     [TestCase("var first = data; var second = first; publish(second);", false)]
     [TestCase("var alias = choose ? data : new System.Collections.Generic.Dictionary<int, int>(); publish(alias);", false)]
-    public void EscapeProvenanceIncludesAllAliasesAndCapturedJoins(string body, bool expected)
+    public async Task EscapeProvenanceIncludesAllAliasesAndCapturedJoins(string body, bool expected)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var (model, syntax, graph, context) = Prepare("bool choose, System.Action<System.Collections.Generic.Dictionary<int, int>> publish",
+        var (model, syntax, graph, context) = await PrepareAsync("bool choose, System.Action<System.Collections.Generic.Dictionary<int, int>> publish",
             "var data = new System.Collections.Generic.Dictionary<int, int>(); " + body + " return data.Count;");
         context.TrackDefaultDictionaries(graph);
         var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
@@ -95,10 +95,10 @@ public sealed class DictionaryDomainBoundaryTests
     [TestCase("System.Action callback = () => publish(data[17]);", false)]
     [TestCase("var alias = data; System.Action callback = () => publish(alias[17]);", false)]
     [TestCase("var holder = new object[] { data }; publish(holder);", false)]
-    public void ReferenceValuePublicationDoesNotPublishOwnerButCapturesStillDo(string body, bool expected)
+    public async Task ReferenceValuePublicationDoesNotPublishOwnerButCapturesStillDo(string body, bool expected)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var (model, syntax, graph, context) = Prepare("System.Action<object> publish",
+        var (model, syntax, graph, context) = await PrepareAsync("System.Action<object> publish",
             "var data = new System.Collections.Generic.Dictionary<int, object>(); data[17] = null; " + body + " return data.Count;");
         context.TrackDefaultDictionaries(graph);
         var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
@@ -119,7 +119,7 @@ public sealed class DictionaryDomainBoundaryTests
     [TestCase("int", "object[][]", "", true, false)]
     [TestCase("int", "object[]", "", true, true)]
     [TestCase("int", "int[,]", "", true, true)]
-    public void DictionaryValueDomainsLimitContentsRatherThanEmptyState(string key, string value, string constraints, bool emptyState, bool contents)
+    public async Task DictionaryValueDomainsLimitContentsRatherThanEmptyState(string key, string value, string constraints, bool emptyState, bool contents)
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(value);
@@ -129,7 +129,7 @@ public sealed class DictionaryDomainBoundaryTests
         var compilation = CSharpCompilation.Create("DictionaryValueDomains", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var creation = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var creation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
         var constructor = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(creation).Symbol!;
         var type = constructor.ContainingType;
         var count = type.GetMembers("Count").OfType<IPropertySymbol>().Single();
@@ -148,10 +148,10 @@ public sealed class DictionaryDomainBoundaryTests
     [TestCase("new System.Collections.Generic.Dictionary<int, decimal>(3)", true, true)]
     [TestCase("new System.Collections.Generic.Dictionary<int, decimal>((System.Collections.Generic.IEqualityComparer<int>)null)", false, false)]
     [TestCase("new System.Collections.Generic.Dictionary<int, decimal> { }", false, true)]
-    public void OpaqueValueEmptyCreationAndDefaultReceiverAreDistinctFacts(string expression, bool syntaxEmpty, bool trackedDefaultComparer)
+    public async Task OpaqueValueEmptyCreationAndDefaultReceiverAreDistinctFacts(string expression, bool syntaxEmpty, bool trackedDefaultComparer)
     {
         ArgumentNullException.ThrowIfNull(expression);
-        var (model, syntax, graph, context) = Prepare("", "var data = " + expression + "; return data.Count;");
+        var (model, syntax, graph, context) = await PrepareAsync("", "var data = " + expression + "; return data.Count;");
         var creation = syntax.DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
         Assert.That(CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(model.GetOperation(creation)!), Is.EqualTo(syntaxEmpty));
         context.TrackDefaultDictionaries(graph);
@@ -161,10 +161,10 @@ public sealed class DictionaryDomainBoundaryTests
 
     [TestCase("((System.Collections.Generic.HashSet<int>)data).Count")]
     [TestCase("(data = new System.Collections.Generic.HashSet<int>()).Count")]
-    public void HashSetOriginIncludesIdentityConversionsAndAssignmentValues(string expression)
+    public async Task HashSetOriginIncludesIdentityConversionsAndAssignmentValues(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
-        var (model, syntax, graph, context) = Prepare("", "var data = new System.Collections.Generic.HashSet<int>(); return " + expression + ";");
+        var (model, syntax, graph, context) = await PrepareAsync("", "var data = new System.Collections.Generic.HashSet<int>(); return " + expression + ";");
         context.TrackDefaultHashSets(graph);
         var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)model.GetOperation(
             syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
@@ -175,10 +175,10 @@ public sealed class DictionaryDomainBoundaryTests
     [TestCase("new int[1]", false)]
     [TestCase("incoming", false)]
     [TestCase("new System.Collections.Generic.HashSet<int>()", true)]
-    public void CoalescingAssignmentMustAccountForEveryPossibleCollectionImplementation(string fallback, bool expected)
+    public async Task CoalescingAssignmentMustAccountForEveryPossibleCollectionImplementation(string fallback, bool expected)
     {
         ArgumentNullException.ThrowIfNull(fallback);
-        var (model, syntax, graph, context) = Prepare("bool choose, System.Collections.Generic.ICollection<int> incoming",
+        var (model, syntax, graph, context) = await PrepareAsync("bool choose, System.Collections.Generic.ICollection<int> incoming",
             "System.Collections.Generic.ICollection<int> data = choose ? new System.Collections.Generic.HashSet<int>() : null; " +
             "data ??= " + fallback + "; var alias = data; return alias.Count;");
         context.TrackDefaultHashSets(graph);
@@ -188,9 +188,9 @@ public sealed class DictionaryDomainBoundaryTests
     }
 
     [Test]
-    public void HashSetClauseDoesNotHideReceiverAllocation()
+    public async Task HashSetClauseDoesNotHideReceiverAllocation()
     {
-        var (model, syntax, _, context) = Prepare("", "return new System.Collections.Generic.HashSet<int>().Count;");
+        var (model, syntax, _, context) = await PrepareAsync("", "return new System.Collections.Generic.HashSet<int>().Count;");
         var expression = syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!;
         var lowered = new RoslynTotalExpressionLowerer(context).LowerClause(model.GetOperation(expression)!);
         Assert.That(lowered.Classification.IsExact, Is.False);
@@ -199,10 +199,10 @@ public sealed class DictionaryDomainBoundaryTests
 
     [TestCase("return data.Count;", 255)]
     [TestCase("return data.Contains(key + 0) ? 1 : 0;", 254)]
-    public void HashSetBodyRejectsOverDeepReceiverAndArgumentWithoutStores(string body, int depth)
+    public async Task HashSetBodyRejectsOverDeepReceiverAndArgumentWithoutStores(string body, int depth)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var (model, syntax, graph, context) = Prepare("int key", "var data = new System.Collections.Generic.HashSet<int>(); " + body);
+        var (model, syntax, graph, context) = await PrepareAsync("int key", "var data = new System.Collections.Generic.HashSet<int>(); " + body);
         context.TrackDefaultHashSets(graph);
         SyntaxNode expression = syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!;
         if (expression is ConditionalExpressionSyntax conditional)
@@ -223,10 +223,10 @@ public sealed class DictionaryDomainBoundaryTests
     [TestCase("Queue", true)]
     [TestCase("Stack", true)]
     [TestCase("HashSet", false)]
-    public void OpaqueCountFallbackPreservesOnlyCertifiedNonnegativeDomains(string collection, bool nonnegative)
+    public async Task OpaqueCountFallbackPreservesOnlyCertifiedNonnegativeDomains(string collection, bool nonnegative)
     {
         ArgumentNullException.ThrowIfNull(collection);
-        var (model, syntax, _, context) = Prepare("System.Collections.Generic." + collection + "<int> data", "return data.Count;");
+        var (model, syntax, _, context) = await PrepareAsync("System.Collections.Generic." + collection + "<int> data", "return data.Count;");
         var expression = syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!;
         var operation = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)model.GetOperation(expression)!;
         var builder = new IrProgramBuilder(context.Factory);
@@ -244,7 +244,7 @@ public sealed class DictionaryDomainBoundaryTests
         if (nonnegative)
         { Assert.That(new IrInterpreter(context.Factory).Evaluate(masks.Single().Right).Value!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(int.MaxValue))); }
     }
-    private static (SemanticModel Model, MethodDeclarationSyntax Syntax, ControlFlowGraph Graph, TotalLoweringContext Context) Prepare(string parameters, string body)
+    private static async Task<(SemanticModel Model, MethodDeclarationSyntax Syntax, ControlFlowGraph Graph, TotalLoweringContext Context)> PrepareAsync(string parameters, string body)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
@@ -253,7 +253,7 @@ public sealed class DictionaryDomainBoundaryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         return (model, syntax, ControlFlowGraph.Create(syntax, model)!, context);
     }

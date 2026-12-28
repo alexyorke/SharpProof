@@ -65,7 +65,7 @@ public sealed class IrSnapshotReadTests
     }
 
     [Test]
-    public void DeepSnapshotSelectionIsBoundedAndCanResumeCompletedMemoEntries()
+    public async Task DeepSnapshotSelectionIsBoundedAndCanResumeCompletedMemoEntries()
     {
         var factory = new IrFactory();
         var old = factory.CreateVariable("old", factory.ObjectType);
@@ -89,7 +89,7 @@ public sealed class IrSnapshotReadTests
         Assert.That(selection.Success, Is.True);
         Assert.That(selection.Selector, Is.TypeOf<IrBooleanTerm>().With.Property(nameof(IrBooleanTerm.Value)).True);
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         var spent = false;
         Assert.Throws<OperationCanceledException>((Action)(() => IrSnapshotReads.TrySelector(factory, owner, variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable == old),
             static guard => guard, () => { spent = true; return true; }, memo, canceled.Token)));

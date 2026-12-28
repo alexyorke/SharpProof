@@ -10,12 +10,12 @@ namespace SharpProof.Analyzer.Test;
 public sealed class AnalyzerCoreEffectCoverageTests
 {
     [Test]
-    public void AMethodWithoutEffectClaimsIsNotApplicable()
+    public async Task AMethodWithoutEffectClaimsIsNotApplicable()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
             "public static class Fixture { public static int Target() => 1; }", []);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         var session = new AnalyzerSession(compilation, CompilerConfiguration.AdvisoryAll, TestContext.CurrentContext.CancellationToken);
         var diagnosticsBuilder = ImmutableArray.CreateBuilder<Diagnostic>();

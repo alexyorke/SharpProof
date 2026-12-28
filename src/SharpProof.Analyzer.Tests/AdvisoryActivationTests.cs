@@ -316,7 +316,7 @@ public sealed class AdvisoryActivationTests
         var tree = CSharpSyntaxTree.ParseText(
             text,
             path: "large-generated.cs");
-        Assert.That(tree.GetText(), Is.SameAs(text));
+        Assert.That(await tree.GetTextAsync(TestContext.CurrentContext.CancellationToken), Is.SameAs(text));
         var compilation = AnalyzerTestHost.CreateCompilation(
                 string.Empty,
                 [])

@@ -19,7 +19,7 @@ namespace SharpProof.Worker.Test;
 internal sealed class CompilerCallableLowererTests
 {
     [Test]
-    public void OrdinaryConsumerWithoutOptionalContractApiMapsItsActualBindingFailure()
+    public async Task OrdinaryConsumerWithoutOptionalContractApiMapsItsActualBindingFailure()
     {
         const string source = "internal static class Subject { internal static int Identity(int value) => value; }";
         var parse = new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol]);
@@ -37,7 +37,7 @@ internal sealed class CompilerCallableLowererTests
         Assert.That(missing.GetTypeByMetadataName(typeof(Contract).FullName!), Is.Null);
         Assert.That(available.GetTypeByMetadataName(typeof(Contract).FullName!), Is.Not.Null);
 
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var missingModel = missing.GetSemanticModel(tree);
         var availableModel = available.GetSemanticModel(tree);
         var missingMethod = (IMethodSymbol)missingModel.GetDeclaredSymbol(declaration)!;
@@ -66,12 +66,12 @@ internal sealed class CompilerCallableLowererTests
     }
 
     [Test]
-    public void CompilerProducedDestructorFailureMapsToUnsupportedCallable()
+    public async Task CompilerProducedDestructorFailureMapsToUnsupportedCallable()
     {
         var compilation = TestCompilation.Create("DestructorFailureMapping",
             "internal sealed class Subject { internal static int Identity(int value) => value; ~Subject() { } }");
         var tree = compilation.SyntaxTrees.Single();
-        var root = tree.GetRoot();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
         var declaration = root.DescendantNodes().OfType<DestructorDeclarationSyntax>().Single();
         var destructor = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
@@ -557,7 +557,7 @@ internal sealed class CompilerCallableLowererTests
     }
 
     [Test]
-    public void CancellationStopsPreparationBeforeBinding()
+    public async Task CancellationStopsPreparationBeforeBinding()
     {
         var (compilation, target, factory) = CreateTarget(
             """
@@ -571,7 +571,7 @@ internal sealed class CompilerCallableLowererTests
             """,
             "Identity");
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
 
         Assert.That(
             (Action)(() => new CompilerCallableLowerer(compilation)

@@ -11,7 +11,7 @@ public sealed class SourceTypeSubstitutionTests
 {
     [TestCase("[]")]
     [TestCase("[,]")]
-    public void ConstructedNestedOwnersAndTupleArraysUseTheSameRuntimeType(string suffix)
+    public async Task ConstructedNestedOwnersAndTupleArraysUseTheSameRuntimeType(string suffix)
     {
         System.ArgumentNullException.ThrowIfNull(suffix);
         var tree = CSharpSyntaxTree.ParseText("public class Box<T> { public class Inner<U> { public void Target() { } " +
@@ -21,7 +21,7 @@ public sealed class SourceTypeSubstitutionTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var target = (IMethodSymbol)model.GetDeclaredSymbol(tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
+        var target = (IMethodSymbol)model.GetDeclaredSymbol((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
         var context = new TotalLoweringContext(new IrFactory(), target) { Compilation = compilation };
         var owner = target.ContainingType;
         context.SpecializeTypeParameter(owner.ContainingType.TypeParameters[0], compilation.GetSpecialType(SpecialType.System_Int32));
@@ -33,14 +33,14 @@ public sealed class SourceTypeSubstitutionTests
     }
 
     [Test]
-    public void ConstructedArgumentsKeepNullableAnnotationsAfterSubstitution()
+    public async Task ConstructedArgumentsKeepNullableAnnotationsAfterSubstitution()
     {
         var tree = CSharpSyntaxTree.ParseText("#nullable enable\npublic class Box<T> { public void Target() { } public System.Collections.Generic.Dictionary<T, string?> Value = null!; }");
         var compilation = CSharpCompilation.Create("NullableConstructedSubstitution", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(
-            tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
+            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
         var context = new TotalLoweringContext(new IrFactory(), target) { Compilation = compilation };
         var replacement = compilation.GetSpecialType(SpecialType.System_Int32);
         context.SpecializeTypeParameter(target.ContainingType.TypeParameters[0], replacement);
@@ -52,24 +52,24 @@ public sealed class SourceTypeSubstitutionTests
     }
 
     [Test]
-    public void CompoundArraySubstitutionRequiresItsAuthenticatedCompilation()
+    public async Task CompoundArraySubstitutionRequiresItsAuthenticatedCompilation()
     {
         var tree = CSharpSyntaxTree.ParseText("public class Box { public static void Target<T>(T[] values) { } }");
         var compilation = CSharpCompilation.Create("MissingSubstitutionCompilation", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
+        var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
         var context = new TotalLoweringContext(new IrFactory(), target);
         context.SpecializeTypeParameter(target.TypeParameters[0], compilation.GetSpecialType(SpecialType.System_Int32));
         Assert.Throws<FrontendLoweringRejectionException>((System.Action)(() => context.SpecializeSourceType(target.Parameters[0].Type)));
     }
 
     [Test]
-    public void NestedSourceFramesKeepArraySymbolsWithoutAdmittingTheirCompilation()
+    public async Task NestedSourceFramesKeepArraySymbolsWithoutAdmittingTheirCompilation()
     {
         var tree = CSharpSyntaxTree.ParseText("public class Box { public static void Target<T>(T[] values) { } }");
         var compilation = CSharpCompilation.Create("LazySubstitutionCompilation", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
+        var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
         var caller = new TotalLoweringContext(new IrFactory(), target) { Compilation = compilation };
         var first = caller.CreateFrame(target);
         var nested = first.CreateFrame(target);
@@ -84,12 +84,12 @@ public sealed class SourceTypeSubstitutionTests
     // Frames share their mappings, but an array a frame mapped before its type
     // parameter got a meaning keeps its element, and no other frame's changes.
     [Test]
-    public void FramesShareTypeMappingsUntilTheySpecialize()
+    public async Task FramesShareTypeMappingsUntilTheySpecialize()
     {
         var tree = CSharpSyntaxTree.ParseText("public class Box { public static void Target<T>(T[] values) { } }");
         var compilation = CSharpCompilation.Create("SharedTypeMappings", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
+        var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
         var array = target.Parameters[0].Type;
         var concrete = compilation.GetSpecialType(SpecialType.System_Int32);
         var factory = new IrFactory();
@@ -111,12 +111,12 @@ public sealed class SourceTypeSubstitutionTests
     }
 
     [Test]
-    public void NullableReceiverElementSpecializationPreservesTheSourceFrame()
+    public async Task NullableReceiverElementSpecializationPreservesTheSourceFrame()
     {
         var tree = CSharpSyntaxTree.ParseText("public class Box { public static void Target<T>(T value) { } }");
         var compilation = CSharpCompilation.Create("NullableReceiverElement", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
+        var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
         var context = new TotalLoweringContext(new IrFactory(), target);
         var concrete = compilation.GetSpecialType(SpecialType.System_Int32);
         context.SpecializeTypeParameter(target.TypeParameters[0], concrete);
@@ -127,13 +127,13 @@ public sealed class SourceTypeSubstitutionTests
         Assert.That(context.Target, Is.SameAs(target));
     }
     [Test]
-    public void CyclicSubstitutionAbstainsWithinItsConstructionBound()
+    public async Task CyclicSubstitutionAbstainsWithinItsConstructionBound()
     {
         var tree = CSharpSyntaxTree.ParseText("public class Box<T> { public void Target() { } }");
         var compilation = CSharpCompilation.Create("CyclicSubstitution", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var target = (IMethodSymbol)model.GetDeclaredSymbol(tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
+        var target = (IMethodSymbol)model.GetDeclaredSymbol((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single())!;
         var context = new TotalLoweringContext(new IrFactory(), target);
         context.SpecializeTypeParameter(target.ContainingType.TypeParameters[0], target.ContainingType);
         Assert.Throws<FrontendLoweringRejectionException>((System.Action)(() => context.SpecializeSourceType(target.ContainingType)));

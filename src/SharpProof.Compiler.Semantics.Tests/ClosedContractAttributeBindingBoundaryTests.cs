@@ -10,13 +10,13 @@ namespace SharpProof.Compiler.Semantics.Test;
 public sealed class ClosedContractAttributeBindingBoundaryTests
 {
     [Test]
-    public void MetadataProjectionRejectsAnInvalidCompilerAttributeConstructorBeforeCreatingAValue()
+    public async Task MetadataProjectionRejectsAnInvalidCompilerAttributeConstructorBeforeCreatingAValue()
     {
         var admitted = TestCompilation.Create("InvalidAttributeConstructorProjection",
             "using SharpProof.Attributes; public static class Target { public static int Read([Positive] int value) => value; }");
         var original = admitted.SyntaxTrees.Single();
         var invalid = original.WithChangedText(Microsoft.CodeAnalysis.Text.SourceText.From(
-            original.GetText().ToString().Replace("[Positive]", "[Positive(0)]", StringComparison.Ordinal)));
+            (await original.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString().Replace("[Positive]", "[Positive(0)]", StringComparison.Ordinal)));
         var compilation = admitted.ReplaceSyntaxTree(original, invalid);
         Assert.That(compilation.GetDiagnostics().Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.True);
         var target = compilation.GetTypeByMetadataName("Target")!.GetMembers("Read").OfType<IMethodSymbol>().Single();

@@ -15,11 +15,11 @@ public sealed class ResourceForkJoinProjectionTests
     [TestCase("for(int i=0;i<count;i++){}")]
     [TestCase("for(int i=0;i<count;i++){var value=new int[2];}")]
     [TestCase("Leaf(count);", "static void Leaf(int n) {for(int i=0;i<n;i++) {}}")]
-    public void EveryChildHasSeparateExactTypedAndCostOwnership(string body, string extra = "")
+    public async Task EveryChildHasSeparateExactTypedAndCostOwnership(string body, string extra = "")
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(extra);
-        var (compilation, method) = Create(body, extra);
+        var (compilation, method) = await CreateAsync(body, extra);
         var result = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken);
         Assert.That(result.UnknownReason, Is.Null);
         Assert.That(result.Projection, Is.Not.Null);
@@ -45,12 +45,12 @@ public sealed class ResourceForkJoinProjectionTests
     }
 
     [Test]
-    public void NamedArgumentsPreserveFormalOrdinalsAndRootIdentity()
+    public async Task NamedArgumentsPreserveFormalOrdinalsAndRootIdentity()
     {
         var source = "using System.Threading.Tasks; public static class C { " +
             "public static Task Root(int n,int m) => Task.WhenAll(Task.Run(()=>Child(right:m,left:n)),Task.Run(()=>Child(-3,n))); " +
             "static void Child(int left,int right) {for(int i=0;i<left;i++) {}} }";
-        var (compilation, method) = Compile(source);
+        var (compilation, method) = await CompileAsync(source);
         var projection = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken).Projection!;
         Assert.That(projection, Is.Not.Null);
         Assert.That(projection.Children[0].Arguments, Is.EqualTo(new[] {
@@ -66,21 +66,21 @@ public sealed class ResourceForkJoinProjectionTests
     [TestCase("Contract.Requires(count>=0); for(int i=0;i<count;i++) {}", "", "using SharpProof.Attributes;")]
     [TestCase("for(int i=0;i<count;i++) {}", "[System.Runtime.CompilerServices.ModuleInitializer] public static void Initialize() {}")]
     [TestCase("Leaf(count);", "static void Leaf(int n) {Contract.Requires(n>=0); for(int i=0;i<n;i++) {}}", "using SharpProof.Attributes;")]
-    public void UnsupportedChildLeavesNoPartialProjection(string body, string extra = "", string imports = "")
+    public async Task UnsupportedChildLeavesNoPartialProjection(string body, string extra = "", string imports = "")
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(extra);
         ArgumentNullException.ThrowIfNull(imports);
-        var (compilation, method) = Create(body, extra, imports);
+        var (compilation, method) = await CreateAsync(body, extra, imports);
         var result = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Projection, Is.Null);
         Assert.That(result.UnknownReason, Is.Not.Null.And.Not.Empty);
     }
 
     [Test]
-    public void OneUnsupportedLaterChildCannotPublishTheFirstChild()
+    public async Task OneUnsupportedLaterChildCannotPublishTheFirstChild()
     {
-        var (compilation, method) = Compile("using System.Threading.Tasks; public static class C { public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Good(n)),Task.Run(()=>Bad(n))); static void Good(int n) {for(int i=0;i<n;i++){}} static void Bad(int n) {while(true){}} }");
+        var (compilation, method) = await CompileAsync("using System.Threading.Tasks; public static class C { public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Good(n)),Task.Run(()=>Bad(n))); static void Good(int n) {for(int i=0;i<n;i++){}} static void Bad(int n) {while(true){}} }");
         var result = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Projection, Is.Null);
         Assert.That(result.UnknownReason, Does.StartWith("ForkJoinChildCostUnknown:"));
@@ -88,10 +88,10 @@ public sealed class ResourceForkJoinProjectionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void EnclosingChildInitializerRejectsTheWholeProjection(bool initializeOuter)
+    public async Task EnclosingChildInitializerRejectsTheWholeProjection(bool initializeOuter)
     {
         var initializer = initializeOuter ? "static Outer() { var allocated = new int[3]; }" : "";
-        var (compilation, method) = Compile("""
+        var (compilation, method) = await CompileAsync("""
             using System.Threading.Tasks;
             public static class C {
                 public static Task Root(int n) => Task.WhenAll(
@@ -119,22 +119,22 @@ public sealed class ResourceForkJoinProjectionTests
     }
 
     [Test]
-    public void AggregateChildWorkHasAFiniteProjectionBudget()
+    public async Task AggregateChildWorkHasAFiniteProjectionBudget()
     {
         var body = "int value=count;" + string.Concat(Enumerable.Repeat("value++;", 300));
         var calls = string.Join(",", Enumerable.Repeat("Task.Run(()=>Child(n))", 16));
-        var (compilation, method) = Compile("using System.Threading.Tasks; public static class C {public static Task Root(int n)=>Task.WhenAll(" + calls + "); static void Child(int count) {" + body + "}} ");
+        var (compilation, method) = await CompileAsync("using System.Threading.Tasks; public static class C {public static Task Root(int n)=>Task.WhenAll(" + calls + "); static void Child(int count) {" + body + "}} ");
         var result = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Projection, Is.Null);
         Assert.That(result.UnknownReason, Is.EqualTo("ForkJoinProjectionBudgetExceeded"));
     }
 
     [Test]
-    public void CancellationAndForeignOwnershipAreNotConvertedIntoChildren()
+    public async Task CancellationAndForeignOwnershipAreNotConvertedIntoChildren()
     {
-        var (compilation, method) = Create("for(int i=0;i<count;i++){}");
+        var (compilation, method) = await CreateAsync("for(int i=0;i<count;i++){}");
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action lower = () => { _ = CompilerForkJoinResourceLowering.Lower(method, compilation, "root", cancellation.Token); };
         Assert.Throws<OperationCanceledException>(lower);
         var result = CompilerForkJoinResourceLowering.Lower(method, compilation.RemoveAllSyntaxTrees(), "root", TestContext.CurrentContext.CancellationToken);
@@ -146,9 +146,9 @@ public sealed class ResourceForkJoinProjectionTests
     [TestCase(OptimizationLevel.Release, false)]
     [TestCase(OptimizationLevel.Debug, true)]
     [TestCase(OptimizationLevel.Release, true)]
-    public void CarrierCaptureUsesEmittedFields(OptimizationLevel optimization, bool configured)
+    public async Task CarrierCaptureUsesEmittedFields(OptimizationLevel optimization, bool configured)
     {
-        var (initial, _) = Compile("using System.Threading.Tasks; public static class C { public static " +
+        var (initial, _) = await CompileAsync("using System.Threading.Tasks; public static class C { public static " +
             (configured ? "async Task" : "Task") + " Root(int n) => " + (configured ? "await " : "") +
             "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))" +
             (configured ? ".ConfigureAwait(false)" : "") + "; static void Child(int n) {} }");
@@ -172,12 +172,12 @@ public sealed class ResourceForkJoinProjectionTests
     }
 
     [Test]
-    public void CarrierCapturePreservesCancellationAndRejectsEmissionErrors()
+    public async Task CarrierCapturePreservesCancellationAndRejectsEmissionErrors()
     {
-        var (compilation, method) = Create("");
+        var (compilation, method) = await CreateAsync("");
         var collector = new CompilerTaskCarrierCollector(compilation);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action capture = () => { _ = collector.Capture(method, "root", cancellation.Token); };
         Assert.Throws<OperationCanceledException>(capture);
         Assert.That(collector.Capture(method, "root", TestContext.CurrentContext.CancellationToken).Shapes, Is.Not.Null);
@@ -189,9 +189,9 @@ public sealed class ResourceForkJoinProjectionTests
     }
 
     [Test]
-    public void CarrierCaptureReturnsUnknownBeforeOversizedEmission()
+    public async Task CarrierCaptureReturnsUnknownBeforeOversizedEmission()
     {
-        var (initial, _) = Create("");
+        var (initial, _) = await CreateAsync("");
         var compilation = initial.AddSyntaxTrees(CSharpSyntaxTree.ParseText("/*" + new string('x', 1024 * 1024) + "*/", (CSharpParseOptions)initial.SyntaxTrees.First().Options));
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
@@ -201,9 +201,9 @@ public sealed class ResourceForkJoinProjectionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void CarrierEmissionCachePreservesNestedNamespaceOwnership(bool configured)
+    public async Task CarrierEmissionCachePreservesNestedNamespaceOwnership(bool configured)
     {
-        var (compilation, method) = Compile("using System.Threading.Tasks; namespace A.B { public class Outer { public static class Inner { " +
+        var (compilation, method) = await CompileAsync("using System.Threading.Tasks; namespace A.B { public class Outer { public static class Inner { " +
             "public static " + (configured ? "async " : "") + "Task Root(int n) => " + (configured ? "await " : "") +
             "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))" + (configured ? ".ConfigureAwait(false)" : "") +
             "; static void Child(int n) {} } } }");
@@ -220,18 +220,18 @@ public sealed class ResourceForkJoinProjectionTests
     }
 
     [Test]
-    public void CarrierCaptureRejectsUnsupportedRootIdentityBeforeEmission()
+    public async Task CarrierCaptureRejectsUnsupportedRootIdentityBeforeEmission()
     {
-        var (compilation, method) = Create("");
+        var (compilation, method) = await CreateAsync("");
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, " ", TestContext.CurrentContext.CancellationToken);
         Assert.That(capture.Shapes, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo("TaskCarrierRootUnsupported"));
     }
 
     [Test]
-    public void CarrierCaptureRejectsAmbiguousEmittedParameterModes()
+    public async Task CarrierCaptureRejectsAmbiguousEmittedParameterModes()
     {
-        var (compilation, method) = Create("", "public static Task Root(ref int n) => Task.CompletedTask;");
+        var (compilation, method) = await CreateAsync("", "public static Task Root(ref int n) => Task.CompletedTask;");
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
         Assert.That(capture.Shapes, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo("TaskCarrierRootMetadataAmbiguous"));
@@ -240,7 +240,7 @@ public sealed class ResourceForkJoinProjectionTests
     [TestCase("types", "TaskCarrierMetadataBudgetExceeded")]
     [TestCase("callbacks", "TaskCarrierCallbackMetadataUnsupported")]
     [TestCase("fields", "TaskCarrierMetadataBudgetExceeded")]
-    public void CarrierMetadataBudgetsRejectTheWholeCapture(string budget, string reason)
+    public async Task CarrierMetadataBudgetsRejectTheWholeCapture(string budget, string reason)
     {
         ArgumentNullException.ThrowIfNull(budget);
         ArgumentNullException.ThrowIfNull(reason);
@@ -263,7 +263,7 @@ public sealed class ResourceForkJoinProjectionTests
                     .Append(parameters).Append(") {} ");
             }
         }
-        var (compilation, method) = Create("", extra.ToString());
+        var (compilation, method) = await CreateAsync("", extra.ToString());
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
         Assert.That(capture.Shapes, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo(reason));
@@ -272,10 +272,10 @@ public sealed class ResourceForkJoinProjectionTests
     [TestCase("char", (int)ResourceStorageKind.Word16)]
     [TestCase("long", (int)ResourceStorageKind.Word64)]
     [TestCase("double", (int)ResourceStorageKind.Word64)]
-    public void CarrierCaptureIncludesPrimitiveFieldsFromUncalledOverloads(string type, int storage)
+    public async Task CarrierCaptureIncludesPrimitiveFieldsFromUncalledOverloads(string type, int storage)
     {
         ArgumentNullException.ThrowIfNull(type);
-        var (compilation, method) = Create("", "public static Task Root(" + type +
+        var (compilation, method) = await CreateAsync("", "public static Task Root(" + type +
             " value) => Task.Run(()=>System.GC.KeepAlive(value));");
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
         Assert.That(capture.UnknownReason, Is.Null);
@@ -286,29 +286,29 @@ public sealed class ResourceForkJoinProjectionTests
     }
 
     [Test]
-    public void UnmodeledCapturedValuesInAnOverloadPreventPartialCarrierEvidence()
+    public async Task UnmodeledCapturedValuesInAnOverloadPreventPartialCarrierEvidence()
     {
-        var (compilation, method) = Create("", "public static Task Root(decimal value) => Task.Run(()=>System.GC.KeepAlive(value));");
+        var (compilation, method) = await CreateAsync("", "public static Task Root(decimal value) => Task.Run(()=>System.GC.KeepAlive(value));");
         var capture = new CompilerTaskCarrierCollector(compilation).Capture(method, "root", TestContext.CurrentContext.CancellationToken);
         Assert.That(capture.Shapes, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo("TaskCarrierCallbackStorageUnsupported"));
     }
 
-    private static (CSharpCompilation Compilation, IMethodSymbol Method) Create(string body, string extra = "", string imports = "")
+    private static async Task<(CSharpCompilation Compilation, IMethodSymbol Method)> CreateAsync(string body, string extra = "", string imports = "")
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(extra);
         ArgumentNullException.ThrowIfNull(imports);
-        return Compile(imports + " using System.Threading.Tasks; public static class C {public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) {" + body + "} " + extra + "}");
+        return await CompileAsync(imports + " using System.Threading.Tasks; public static class C {public static Task Root(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) {" + body + "} " + extra + "}");
     }
 
-    private static (CSharpCompilation Compilation, IMethodSymbol Method) Compile(string source)
+    private static async Task<(CSharpCompilation Compilation, IMethodSymbol Method)> CompileAsync(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Where(static method => method.Identifier.ValueText == "Root" &&
                 method.ParameterList.Parameters.All(static parameter => parameter.Modifiers.Count == 0))
             .OrderBy(static method => method.ParameterList.Parameters.Count).First();

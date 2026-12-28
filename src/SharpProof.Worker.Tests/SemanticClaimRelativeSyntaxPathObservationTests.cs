@@ -20,11 +20,11 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
     private const string Marker = "SP_RELATIVE_SYNTAX_BASELINE_V1 ";
 
     [Test]
-    public void CSharpLocalBaselineUsesActualOwnerAndIndependentChildPaths()
+    public async Task CSharpLocalBaselineUsesActualOwnerAndIndependentChildPaths()
     {
-        var first = ObserveLocals("CSharp", "base", "first", "second", selectSecond: false);
-        var renamed = ObserveLocals("CSharp", "renamed", "renamedFirst", "renamedSecond", selectSecond: false);
-        var other = ObserveLocals("CSharp", "second-role", "first", "second", selectSecond: true);
+        var first = await ObserveLocalsAsync("CSharp", "base", "first", "second", selectSecond: false);
+        var renamed = await ObserveLocalsAsync("CSharp", "renamed", "renamedFirst", "renamedSecond", selectSecond: false);
+        var other = await ObserveLocalsAsync("CSharp", "second-role", "first", "second", selectSecond: true);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first.Fingerprint, Has.Length.EqualTo(64));
@@ -36,32 +36,32 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
     }
 
     [Test]
-    public void VisualBasicLocalBaselineRecordsActualPublicOwnerAdmission()
+    public async Task VisualBasicLocalBaselineRecordsActualPublicOwnerAdmission()
     {
         // Baseline observation deliberately does not assume a VB method reference
         // contains its body, nor assert that distinct VB roles have distinct hashes.
-        ObserveLocals("VisualBasic", "base", "first", "second", selectSecond: false);
-        ObserveLocals("VisualBasic", "renamed", "renamedFirst", "renamedSecond", selectSecond: false);
-        ObserveLocals("VisualBasic", "second-role", "first", "second", selectSecond: true);
+        await ObserveLocalsAsync("VisualBasic", "base", "first", "second", selectSecond: false);
+        await ObserveLocalsAsync("VisualBasic", "renamed", "renamedFirst", "renamedSecond", selectSecond: false);
+        await ObserveLocalsAsync("VisualBasic", "second-role", "first", "second", selectSecond: true);
     }
 
     [Test]
-    public void CSharpQueryBaselineRetainsActualPublicFingerprintAcrossRenames()
+    public async Task CSharpQueryBaselineRetainsActualPublicFingerprintAcrossRenames()
     {
-        var first = ObserveQuery("CSharp", "base", "outerValue", "innerValue");
-        var renamed = ObserveQuery("CSharp", "renamed", "renamedOuter", "renamedInner");
+        var first = await ObserveQueryAsync("CSharp", "base", "outerValue", "innerValue");
+        var renamed = await ObserveQueryAsync("CSharp", "renamed", "renamedOuter", "renamedInner");
         Assert.That(first.Fingerprint, Has.Length.EqualTo(64));
         Assert.That(renamed.Fingerprint, Is.EqualTo(first.Fingerprint));
     }
 
     [Test]
-    public void VisualBasicQueryBaselineRecordsAstPathsWithoutClaimingPublicSupport()
+    public async Task VisualBasicQueryBaselineRecordsAstPathsWithoutClaimingPublicSupport()
     {
-        ObserveQuery("VisualBasic", "base", "item", "unused");
-        ObserveQuery("VisualBasic", "renamed", "renamedItem", "unused");
+        await ObserveQueryAsync("VisualBasic", "base", "item", "unused");
+        await ObserveQueryAsync("VisualBasic", "renamed", "renamedItem", "unused");
     }
 
-    private static FingerprintObservation ObserveLocals(
+    private static async Task<FingerprintObservation> ObserveLocalsAsync(
         string language, string variant, string firstName, string secondName, bool selectSecond)
     {
         System.ArgumentNullException.ThrowIfNull(variant);
@@ -93,7 +93,7 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         var owner = sample.Compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var tree = sample.Compilation.SyntaxTrees.Single();
         var model = sample.Compilation.GetSemanticModel(tree);
-        var invocation = ActualEnsures(tree, model);
+        var invocation = await ActualEnsuresAsync(tree, model);
         var reference = invocation.Arguments.Single().Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Single();
         var local = reference.Local;
         var declaration = local.DeclaringSyntaxReferences.Select(static item => item.GetSyntax()).First();
@@ -102,8 +102,8 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         var admittedOwner = ownerReferences.FirstOrDefault(node =>
             node.SyntaxTree == declaration.SyntaxTree && node.Span.Contains(declaration.Span));
         var astContainer = language == "CSharp"
-            ? owner.DeclaringSyntaxReferences.Single().GetSyntax()
-            : tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.MethodBlockSyntax>().Single();
+            ? await owner.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken)
+            : (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.MethodBlockSyntax>().Single();
         Assert.That(SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, owner), Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(model.GetEnclosingSymbol(invocation.Syntax.SpanStart), owner), Is.True);
         var astPath = IndependentPath(astContainer, declaration);
@@ -136,7 +136,7 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         return observation;
     }
 
-    private static FingerprintObservation ObserveQuery(
+    private static async Task<FingerprintObservation> ObserveQueryAsync(
         string language, string variant, string outerName, string innerName)
     {
         System.ArgumentNullException.ThrowIfNull(innerName);
@@ -168,7 +168,7 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         var model = sample.Compilation.GetSemanticModel(tree);
         var actualOwnerReferences = owner.DeclaringSyntaxReferences.Select(static item => item.GetSyntax()).ToImmutableArray();
         var astContainer = language == "CSharp" ? actualOwnerReferences.Single()
-            : tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.MethodBlockSyntax>().Single();
+            : (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.MethodBlockSyntax>().Single();
         var queries = astContainer.DescendantNodes().Where(static node =>
             node is QueryExpressionSyntax or Microsoft.CodeAnalysis.VisualBasic.Syntax.QueryExpressionSyntax).ToImmutableArray();
         Assert.That(queries, Is.Not.Empty);
@@ -179,7 +179,7 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
                 reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.SyntaxTree == query.SyntaxTree && reference.Span.Contains(query.Span))))
             : null;
         var fingerprint = language == "CSharp"
-            ? PublicFingerprint(sample.Compilation, ActualEnsures(tree, model), owner, language)
+            ? PublicFingerprint(sample.Compilation, await ActualEnsuresAsync(tree, model), owner, language)
             : new FingerprintObservation(null, null, null, null, null, "AST-only; no public VB query support claim");
         fingerprint = fingerprint with { OwnerAdmitted = queryOwnerAdmitted };
         WriteObservation(new
@@ -202,11 +202,11 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         return fingerprint;
     }
 
-    private static IInvocationOperation ActualEnsures(SyntaxTree tree, SemanticModel model)
+    private static async Task<IInvocationOperation> ActualEnsuresAsync(SyntaxTree tree, SemanticModel model)
     {
         System.ArgumentNullException.ThrowIfNull(model);
         System.ArgumentNullException.ThrowIfNull(tree);
-        return tree.GetRoot().DescendantNodes().Where(static node =>
+        return (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().Where(static node =>
                 node is InvocationExpressionSyntax or Microsoft.CodeAnalysis.VisualBasic.Syntax.InvocationExpressionSyntax)
             .Select(node => model.GetOperation(node)).OfType<IInvocationOperation>()
             .Single(static operation => operation.TargetMethod.Name == "Ensures");

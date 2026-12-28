@@ -10,7 +10,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class ActualParenthesizedOperationCoverageTests
 {
     [Test]
-    public void ActualVisualBasicParenthesisPreservesOwnedIntegerClauseAndBodyValues()
+    public async Task ActualVisualBasicParenthesisPreservesOwnedIntegerClauseAndBodyValues()
     {
         const string source = "Public Class Subject\nPublic Shared Function Target(ByVal value As Integer) As Integer\nReturn (value)\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "parentheses.vb");
@@ -26,7 +26,7 @@ public sealed class ActualParenthesizedOperationCoverageTests
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             var native = method.Invoke(null, [17]);
             Assert.That(native, Is.EqualTo(17));
-            var syntax = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.ParenthesizedExpressionSyntax>().Single();
+            var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.ParenthesizedExpressionSyntax>().Single();
             var operation = compilation.GetSemanticModel(tree).GetOperation(syntax)!;
             Assert.That(operation, Is.InstanceOf<IParenthesizedOperation>());
             var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();

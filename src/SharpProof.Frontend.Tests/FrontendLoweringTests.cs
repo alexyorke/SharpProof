@@ -185,7 +185,7 @@ internal sealed class FrontendLoweringTests
     }
 
     [Test]
-    public void DocumentationReferenceIdsCoverCompilerIdentityCallShapes()
+    public async Task DocumentationReferenceIdsCoverCompilerIdentityCallShapes()
     {
         var tree = CSharpSyntaxTree.ParseText(
             """
@@ -231,11 +231,11 @@ internal sealed class FrontendLoweringTests
             .OfType<IMethodSymbol>()
             .OrderBy(static method => method.Parameters[0].RefKind)
             .ToImmutableArray();
-        var local = tree.GetRoot().DescendantNodes()
+        var local = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<LocalFunctionStatementSyntax>()
             .Select(node => compilation.GetSemanticModel(tree).GetDeclaredSymbol(node))
             .Single()!;
-        var anonymousType = tree.GetRoot().DescendantNodes()
+        var anonymousType = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<AnonymousObjectCreationExpressionSyntax>()
             .Select(node => compilation.GetSemanticModel(tree).GetTypeInfo(node).Type)
             .Single()!;
@@ -300,7 +300,7 @@ internal sealed class FrontendLoweringTests
             new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable));
-        var equivalentAnonymousType = tree.GetRoot().DescendantNodes()
+        var equivalentAnonymousType = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<AnonymousObjectCreationExpressionSyntax>()
             .Select(node => equivalentCompilation.GetSemanticModel(tree).GetTypeInfo(node).Type)
             .Single()!;

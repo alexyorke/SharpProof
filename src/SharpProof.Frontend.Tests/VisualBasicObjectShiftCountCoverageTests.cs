@@ -33,7 +33,7 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
     [TestCase("UInteger", 6U, false)]
     [TestCase("Long", 6L, false)]
     [TestCase("ULong", 6UL, false)]
-    public void ActualObjectCountRefusesMutationAndIntegerCountReplaysExactly(string storageType, object input, bool leftShift)
+    public async Task ActualObjectCountRefusesMutationAndIntegerCountReplaysExactly(string storageType, object input, bool leftShift)
     {
         System.ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(input);
@@ -68,7 +68,7 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
         }
 
         var model = compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().ToImmutableArray();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().ToImmutableArray();
         Assert.That(methods, Has.Length.EqualTo(2));
         var statement = model.GetOperation(methods[0].Statements.OfType<AssignmentStatementSyntax>().Single());
         Assert.That(statement, Is.InstanceOf<IExpressionStatementOperation>());

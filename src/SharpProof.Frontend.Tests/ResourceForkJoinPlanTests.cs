@@ -9,7 +9,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class ResourceForkJoinPlanTests
 {
     [Test]
-    public void ConfiguredAsyncRootRejectsACustomMethodBuilder()
+    public async Task ConfiguredAsyncRootRejectsACustomMethodBuilder()
     {
         const string builder = """
             public struct B {
@@ -28,7 +28,7 @@ public sealed class ResourceForkJoinPlanTests
                 where T : System.Runtime.CompilerServices.IAsyncStateMachine => inner.AwaitUnsafeOnCompleted(ref awaiter, ref state);
             }
             """;
-        var (compilation, method) = Create("=> await Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(3))).ConfigureAwait(false);",
+        var (compilation, method) = await CreateAsync("=> await Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(3))).ConfigureAwait(false);",
             "[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(B))] public static async Task Target(int n)", builder);
         Assert.That(ResourceForkJoinPlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
@@ -41,10 +41,10 @@ public sealed class ResourceForkJoinPlanTests
     [TestCase("{ Child(n); await Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(3))).ConfigureAwait(false); }", false)]
     [TestCase("{ await Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(3))).ConfigureAwait(false); Child(n); }", false)]
     [TestCase("{ await Task.CompletedTask.ConfigureAwait(false); await Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(3))).ConfigureAwait(false); }", false)]
-    public void ConfiguredAsyncRootHasOneClosedFrameworkAwait(string body, bool expected)
+    public async Task ConfiguredAsyncRootHasOneClosedFrameworkAwait(string body, bool expected)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var (compilation, method) = Create(body, "public static async Task Target(int n)");
+        var (compilation, method) = await CreateAsync(body, "public static async Task Target(int n)");
         var plan = ResourceForkJoinPlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
         Assert.That(plan != null, Is.EqualTo(expected));
         if (plan != null)
@@ -57,10 +57,10 @@ public sealed class ResourceForkJoinPlanTests
     [TestCase("=> Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(3)));")]
     [TestCase("{ return Task.WhenAll(Task.Run(() => { Child(n); }), Task.Run(() => Child(-1))); }")]
     [TestCase("=> Task.WhenAll(new Task[] { Task.Run(() => Child(n)), Task.Run(() => Child(0)) });")]
-    public void RecognizesClosedJoinsAndPreservesActualChildOperations(string body)
+    public async Task RecognizesClosedJoinsAndPreservesActualChildOperations(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var (compilation, method) = Create(body);
+        var (compilation, method) = await CreateAsync(body);
         var plan = ResourceForkJoinPlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
         Assert.That(plan, Is.Not.Null);
         Assert.That(plan!.Join.TargetMethod.Name, Is.EqualTo("WhenAll"));
@@ -86,10 +86,10 @@ public sealed class ResourceForkJoinPlanTests
     [TestCase("{ try { return Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(n))); } finally { Child(n); } }")]
     [TestCase("{ _ = Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(n))); return Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(n))); }")]
     [TestCase("{ for(int i=0;i<n;i++) { _ = Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(n))); } return Task.CompletedTask; }")]
-    public void UnsupportedShapesHaveNoPlan(string body)
+    public async Task UnsupportedShapesHaveNoPlan(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var (compilation, method) = Create(body);
+        var (compilation, method) = await CreateAsync(body);
         Assert.That(ResourceForkJoinPlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
@@ -99,7 +99,7 @@ public sealed class ResourceForkJoinPlanTests
     [TestCase("static void Child(ref int n) { }", "Child(ref n)")]
     [TestCase("static void Child(int n, int other = 0) { }", "Child(n)")]
     [TestCase("static void Child(long n) { }", "Child(n)")]
-    public void SourceCallbacksStillRequireTheClosedSignature(string child, string call)
+    public async Task SourceCallbacksStillRequireTheClosedSignature(string child, string call)
     {
         ArgumentNullException.ThrowIfNull(child);
         ArgumentNullException.ThrowIfNull(call);
@@ -107,15 +107,15 @@ public sealed class ResourceForkJoinPlanTests
         var compilation = CSharpCompilation.Create("UnsupportedCallback", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        Assert.That(ResourceForkJoinPlan.TryCreate(Method(compilation, tree), compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+        Assert.That(ResourceForkJoinPlan.TryCreate(await MethodAsync(compilation, tree), compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
     [TestCase(2, true)]
     [TestCase(16, true)]
     [TestCase(17, false)]
-    public void ClosedJoinHasAnExplicitChildBudget(int count, bool expected)
+    public async Task ClosedJoinHasAnExplicitChildBudget(int count, bool expected)
     {
         var calls = string.Join(",", Enumerable.Repeat("Task.Run(() => Child(n))", count));
-        var (compilation, method) = Create("=> Task.WhenAll(" + calls + ");");
+        var (compilation, method) = await CreateAsync("=> Task.WhenAll(" + calls + ");");
         Assert.That(ResourceForkJoinPlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken) != null, Is.EqualTo(expected));
     }
 
@@ -123,48 +123,48 @@ public sealed class ResourceForkJoinPlanTests
     [TestCase("public", "", "", false)]
     [TestCase("public", "static", "<T>", false)]
     [TestCase("public", "static", "", false, "static C() { }")]
-    public void RootAdmissionRequiresAStaticNonGenericInitializerFreeOwner(string visibility, string modifier, string generic, bool expected, string initializer = "")
+    public async Task RootAdmissionRequiresAStaticNonGenericInitializerFreeOwner(string visibility, string modifier, string generic, bool expected, string initializer = "")
     {
         ArgumentNullException.ThrowIfNull(visibility);
         ArgumentNullException.ThrowIfNull(modifier);
         ArgumentNullException.ThrowIfNull(generic);
         ArgumentNullException.ThrowIfNull(initializer);
-        var (compilation, method) = Create("=> Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(n)));",
+        var (compilation, method) = await CreateAsync("=> Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(n)));",
             visibility + " " + modifier + " Task Target" + generic + "(int n)", initializer);
         Assert.That(ResourceForkJoinPlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken) != null, Is.EqualTo(expected));
     }
 
     [Test]
-    public void MissingAndForeignCompilationsHaveNoPlan()
+    public async Task MissingAndForeignCompilationsHaveNoPlan()
     {
-        var (compilation, method) = Create("=> Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(n)));");
+        var (compilation, method) = await CreateAsync("=> Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(n)));");
         Assert.That(ResourceForkJoinPlan.TryCreate(method, null, TestContext.CurrentContext.CancellationToken), Is.Null);
         var foreign = compilation.RemoveAllSyntaxTrees();
         Assert.That(ResourceForkJoinPlan.TryCreate(method, foreign, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
     [Test]
-    public void CancellationIsNotConvertedIntoAnUnsupportedShape()
+    public async Task CancellationIsNotConvertedIntoAnUnsupportedShape()
     {
-        var (compilation, method) = Create("=> Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(n)));");
+        var (compilation, method) = await CreateAsync("=> Task.WhenAll(Task.Run(() => Child(n)), Task.Run(() => Child(n)));");
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action recognize = () => { _ = ResourceForkJoinPlan.TryCreate(method, compilation, cancellation.Token); };
         Assert.Throws<OperationCanceledException>(recognize);
     }
 
     [Test]
-    public void SourceDefinedFrameworkNamesAreNotAuthenticated()
+    public async Task SourceDefinedFrameworkNamesAreNotAuthenticated()
     {
         const string source = "namespace System.Threading.Tasks { public class Task { public static Task Run(System.Action a) => new Task(); public static Task WhenAll(params Task[] tasks) => new Task(); } } " +
             "public static class C { public static System.Threading.Tasks.Task Target(int n) => System.Threading.Tasks.Task.WhenAll(System.Threading.Tasks.Task.Run(() => Child(n)),System.Threading.Tasks.Task.Run(() => Child(n))); static void Child(int n) { } }";
         var tree = CSharpSyntaxTree.ParseText(source);
         var compilation = CSharpCompilation.Create("SpoofedTask", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var method = Method(compilation, tree);
+        var method = await MethodAsync(compilation, tree);
         Assert.That(ResourceForkJoinPlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
-    private static (CSharpCompilation Compilation, IMethodSymbol Method) Create(string body,
+    private static async Task<(CSharpCompilation Compilation, IMethodSymbol Method)> CreateAsync(string body,
         string signature = "public static Task Target(int n)", string initializer = "")
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -175,14 +175,14 @@ public sealed class ResourceForkJoinPlanTests
         var compilation = CSharpCompilation.Create("ClosedJoin", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        return (compilation, Method(compilation, tree));
+        return (compilation, await MethodAsync(compilation, tree));
     }
 
-    private static IMethodSymbol Method(CSharpCompilation compilation, SyntaxTree tree)
+    private static async Task<IMethodSymbol> MethodAsync(CSharpCompilation compilation, SyntaxTree tree)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(static method => method.Identifier.ValueText == "Target");
         return (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
     }

@@ -17,7 +17,7 @@ public sealed class SpecificationContinuationReuseTests
     [TestCase(false, 9)]
     [TestCase(true, 2)]
     [TestCase(true, 9)]
-    public void BoundPrologueRetainsBodySemanticsAcrossRepeatedOwnedGraphs(bool local, int input)
+    public async Task BoundPrologueRetainsBodySemanticsAcrossRepeatedOwnedGraphs(bool local, int input)
     {
         var declaration = local ? "int saved = value;" : "";
         var returned = local ? "saved" : "value";
@@ -34,7 +34,7 @@ public sealed class SpecificationContinuationReuseTests
             }
             """);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var method = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var factory = new IrFactory();

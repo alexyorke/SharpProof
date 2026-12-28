@@ -16,7 +16,7 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
     [TestCase(0, true)]
     [TestCase(4089, false)]
     [TestCase(4090, false)]
-    public void ActualTupleDeconstructionUsesTheRemainingOperationBudget(int emptyStatements, bool expectedComplete)
+    public async Task ActualTupleDeconstructionUsesTheRemainingOperationBudget(int emptyStatements, bool expectedComplete)
     {
         var source = "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes; public static class Subject { " +
             "public static int Root((int,int) pair) { Contract.Ensures(Contract.Result<int>()==1); int a,b; (a,b)=pair;" +
@@ -25,7 +25,7 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
         TestCompilation.AssertNoErrors(compilation);
         EmitAndInvoke(compilation, [(3, 4)]);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot();
+        var syntax = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
         var declaration = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var assignment = syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();
@@ -65,7 +65,7 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
 
     [TestCase(4, true)]
     [TestCase(4096, false)]
-    public void RealBoundedCallTreeRetainsAllAdmittedBodies(int helperCount, bool expectedComplete)
+    public async Task RealBoundedCallTreeRetainsAllAdmittedBodies(int helperCount, bool expectedComplete)
     {
         var methods = string.Concat(Enumerable.Range(0, helperCount).Select(index =>
         {
@@ -81,7 +81,7 @@ public sealed class CompilerSourceCollectionBoundaryCoverageTests
         TestCompilation.AssertNoErrors(compilation);
         EmitAndInvoke(compilation, []);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot();
+        var syntax = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(syntax.DescendantNodesAndSelf().Count(), Is.LessThan(65536));
         var declarations = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
         Assert.That(declarations, Has.Length.EqualTo(helperCount + 1));

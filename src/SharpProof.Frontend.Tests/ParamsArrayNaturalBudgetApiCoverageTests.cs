@@ -12,7 +12,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class ParamsArrayNaturalBudgetApiCoverageTests
 {
     [Test]
-    public void ActualParamsInvocationsConsumeTheDefaultArrayModelScanBudget()
+    public async Task ActualParamsInvocationsConsumeTheDefaultArrayModelScanBudget()
     {
         const int callCount = RoslynTotalProgramLowerer.MaximumRegionSteps / 2;
         var callsSource = string.Join("\n", Enumerable.Repeat("sum += Helper();", callCount));
@@ -22,7 +22,7 @@ public sealed class ParamsArrayNaturalBudgetApiCoverageTests
         Assert.That(subject.Invoke([]), Is.EqualTo(callCount));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var target = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var target = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var calls = target.DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Select(syntax => (IInvocationOperation)model.GetOperation(syntax)!).ToImmutableArray();
@@ -58,7 +58,7 @@ public sealed class ParamsArrayNaturalBudgetApiCoverageTests
         Assert.That(control.Invoke([]), Is.EqualTo(1));
         var controlTree = control.Compilation.SyntaxTrees.Single();
         var controlModel = control.Compilation.GetSemanticModel(controlTree);
-        var helperSyntax = controlTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var helperSyntax = (await controlTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Helper");
         var helperSymbol = controlModel.GetDeclaredSymbol(helperSyntax)!;
         var helperGraph = ControlFlowGraph.Create(helperSyntax, controlModel)!;

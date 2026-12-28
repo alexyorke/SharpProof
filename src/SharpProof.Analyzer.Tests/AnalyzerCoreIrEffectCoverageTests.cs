@@ -41,9 +41,9 @@ internal sealed class AnalyzerCoreIrEffectCoverageTests
 
     [TestCase(IrWriteRegion.Local, false)]
     [TestCase(IrWriteRegion.Parameter, true)]
-    public void ValidLegacyWriteMarkersRetainTheirDeclaredStateRegions(IrWriteRegion region, bool violates)
+    public async Task ValidLegacyWriteMarkersRetainTheirDeclaredStateRegions(IrWriteRegion region, bool violates)
     {
-        var (compilation, _, caller, declaration, _) = Caller();
+        var (compilation, _, caller, declaration, _) = await CallerAsync();
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
@@ -75,10 +75,10 @@ internal sealed class AnalyzerCoreIrEffectCoverageTests
     [TestCase(SpecEffect.WritesAmbientState, "None")]
     [TestCase(SpecEffect.Unknown, "IO")]
     [TestCase(SpecEffect.None, "None")]
-    public void ValidatedLegacyApiFacetsRetainTheirReachableCapabilityBounds(SpecEffect effect, string capability)
+    public async Task ValidatedLegacyApiFacetsRetainTheirReachableCapabilityBounds(SpecEffect effect, string capability)
     {
         System.ArgumentNullException.ThrowIfNull(capability);
-        var (compilation, callee, caller, declaration, invocation) = Caller();
+        var (compilation, callee, caller, declaration, invocation) = await CallerAsync();
         var facets = ResolveFacets(compilation, callee, effect);
         var flags = TotalBodyLowering.ApiSpecEffects(facets);
         // API facets carry legacy effect flags. Trusted metadata contracts use
@@ -115,9 +115,9 @@ internal sealed class AnalyzerCoreIrEffectCoverageTests
     }
 
     [Test]
-    public void ASpanlessIrCallUsesTheCallersDeclaredSourceLocation()
+    public async Task ASpanlessIrCallUsesTheCallersDeclaredSourceLocation()
     {
-        var (_, callee, _, declaration, invocation) = Caller();
+        var (_, callee, _, declaration, invocation) = await CallerAsync();
         var factory = new IrFactory();
         var (program, _) = CallProgram(factory, callee, invocation, IrOpaqueCallEffects.None, sourceSpan: false);
         var fallback = declaration.Identifier.GetLocation();
@@ -173,8 +173,8 @@ internal sealed class AnalyzerCoreIrEffectCoverageTests
 
     }
 
-    private static (CSharpCompilation Compilation, IMethodSymbol Callee, IMethodSymbol Caller,
-        MethodDeclarationSyntax Declaration, InvocationExpressionSyntax Invocation) Caller()
+    private static async Task<(CSharpCompilation Compilation, IMethodSymbol Callee, IMethodSymbol Caller,
+        MethodDeclarationSyntax Declaration, InvocationExpressionSyntax Invocation)> CallerAsync()
     {
         var external = AnalyzerTestHost.EmitReference(
             "public static class Api { public static extern int Value(); }", "AnalyzerCoreLegacyFacetBoundary");
@@ -182,7 +182,7 @@ internal sealed class AnalyzerCoreIrEffectCoverageTests
             "using SharpProof.Attributes; public static class Fixture { " +
             "[AllowedCapabilities(SharpProofCapability.None), EffectContract(SharpProofEffect.None, Complete = true)] " +
             "public static int Target() { Api.Value(); return 1; } }", [], [external]);
-        var declaration = compilation.SyntaxTrees.Single().GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var caller = (IMethodSymbol)compilation.GetSemanticModel(declaration.SyntaxTree).GetDeclaredSymbol(declaration)!;
         var callee = compilation.GetTypeByMetadataName("Api")!.GetMembers("Value").OfType<IMethodSymbol>().Single();
         return (compilation, callee, caller, declaration, declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Single());

@@ -17,7 +17,7 @@ namespace SharpProof.Worker.Test;
 public sealed class CompilerScalarIlDecoderTests
 {
     [Test]
-    public void ActualSourceCompilationReferenceRemainsOutsideMetadataBodyAdmission()
+    public async Task ActualSourceCompilationReferenceRemainsOutsideMetadataBodyAdmission()
     {
         var dependency = TestCompilation.Create("SourceBodyDependency",
             "public static class SourceBody { public static int Read(int value) => value + 1; }");
@@ -42,7 +42,7 @@ public sealed class CompilerScalarIlDecoderTests
         Assert.That(consumerImage.Length, Is.GreaterThan(0));
         Assert.That(reference, Is.InstanceOf<CompilationReference>());
         var tree = compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var operation = compilation.GetSemanticModel(tree).GetOperation(invocation);
         Assert.That(operation, Is.InstanceOf<IInvocationOperation>());
         var method = ((IInvocationOperation)operation!).TargetMethod;
@@ -118,7 +118,7 @@ public sealed class CompilerScalarIlDecoderTests
                 Assert.That(decoded.Any(instruction => instruction.Code == "Stloc" && instruction.Operand >= 256), Is.EqualTo(!expectedProviderAdmission));
             }
             using var cancellation = new CancellationTokenSource();
-            cancellation.Cancel();
+            await cancellation.CancelAsync();
             Assert.Throws<OperationCanceledException>((Action)(() => CompilerScalarIlDecoder.Decode(
                 body, reader, assembly, method.ContainingModule.Name, cancellation.Token)));
 

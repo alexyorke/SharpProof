@@ -15,7 +15,7 @@ public sealed class CompilerErrorNameOfFieldAssignmentApiTests
     private static readonly ImmutableArray<string> ExpectedDiagnosticIds = ["CS8081"];
 
     [Test]
-    public void ActualNameOfRecoveryAssignmentRejectsItsMissingInstanceReceiver()
+    public async Task ActualNameOfRecoveryAssignmentRejectsItsMissingInstanceReceiver()
     {
         const string source = """
             public static class Subject {
@@ -38,7 +38,7 @@ public sealed class CompilerErrorNameOfFieldAssignmentApiTests
         Assert.That(emitted.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .Select(static diagnostic => diagnostic.Id), Is.EqualTo(ExpectedDiagnosticIds));
         var model = compilation.GetSemanticModel(tree);
-        var methodSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var methodSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(methodSyntax)!;
         Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly), Is.True);
         var syntax = methodSyntax.DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();

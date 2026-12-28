@@ -14,7 +14,7 @@ public sealed class ConstructedGenericContractTests
 {
     [TestCase("dynamic", true)]
     [TestCase("object", false)]
-    public void DynamicSignatureIdentityDoesNotCollapseIntoObject(string companionType, bool matches)
+    public async Task DynamicSignatureIdentityDoesNotCollapseIntoObject(string companionType, bool matches)
     {
         System.ArgumentNullException.ThrowIfNull(companionType);
         var source = $$"""
@@ -33,11 +33,11 @@ public sealed class ConstructedGenericContractTests
             """;
         if (matches)
         {
-            AssertBinds(source, expectedClauses: 1);
+            await AssertBindsAsync(source, expectedClauses: 1);
         }
         else
         {
-            AssertFailure(source, ContractBindingFailure.CompanionSignatureMismatch);
+            await AssertFailureAsync(source, ContractBindingFailure.CompanionSignatureMismatch);
         }
     }
 
@@ -46,10 +46,10 @@ public sealed class ConstructedGenericContractTests
     [TestCase("System.Collections.Generic.List<(T Left, T Right)>")]
     [TestCase("Outer<(T Left, T Right)>.Item")]
     [TestCase("(T Left, T Right)[]")]
-    public void UnmappedTupleTypesInsideGenericClausesRemainUnsupported(string clauseType)
+    public async Task UnmappedTupleTypesInsideGenericClausesRemainUnsupported(string clauseType)
     {
         System.ArgumentNullException.ThrowIfNull(clauseType);
-        AssertFailure(
+        await AssertFailureAsync(
             $$"""
             using SharpProof.Attributes;
             public sealed class Outer<T> { public sealed class Item {} }
@@ -69,7 +69,7 @@ public sealed class ConstructedGenericContractTests
     [TestCase("owner")]
     [TestCase("nullable")]
     [TestCase("typekind")]
-    public void DistinctGenericCallerSignaturesRemainRejected(string mismatch)
+    public async Task DistinctGenericCallerSignaturesRemainRejected(string mismatch)
     {
         var targetType = mismatch == "nullable" ? "TLeft?" : "TLeft";
         var companionType = mismatch switch
@@ -79,7 +79,7 @@ public sealed class ConstructedGenericContractTests
             "typekind" => "int",
             _ => throw new ArgumentOutOfRangeException(nameof(mismatch))
         };
-        AssertFailure(
+        await AssertFailureAsync(
             $$"""
             using SharpProof.Attributes;
             public interface IReader {
@@ -106,13 +106,13 @@ public sealed class ConstructedGenericContractTests
     [TestCase(true, false)]
     [TestCase(false, true)]
     [TestCase(true, true)]
-    public void GenericCompanionConstraintOrderTriage(bool reorder, bool concrete)
+    public async Task GenericCompanionConstraintOrderTriage(bool reorder, bool concrete)
     {
         var companionConstraints = reorder ? "ICloneable, IDisposable" : "IDisposable, ICloneable";
         var caller = concrete
             ? "public static int Call(IReader reader, Value value, bool condition) => reader.Read(value, condition);"
             : "public static int Call<T>(IReader reader, T value, bool condition) where T : class, IDisposable, ICloneable => reader.Read(value, condition);";
-        AssertBinds(
+        await AssertBindsAsync(
             $$"""
             using System;
             using SharpProof.Attributes;
@@ -137,10 +137,10 @@ public sealed class ConstructedGenericContractTests
 
     [TestCase("T*")]
     [TestCase("delegate*<T, T>")]
-    public void CompoundPointerTypesInsideGenericClausesCannotBecomeProofEvidence(string type)
+    public async Task CompoundPointerTypesInsideGenericClausesCannotBecomeProofEvidence(string type)
     {
         System.ArgumentNullException.ThrowIfNull(type);
-        AssertFailure(
+        await AssertFailureAsync(
             $$"""
             using SharpProof.Attributes;
             public static unsafe class Reader<T> where T : unmanaged {
@@ -162,12 +162,12 @@ public sealed class ConstructedGenericContractTests
     [TestCase("Cdecl, SuppressGCTransition, MemberFunction", "Cdecl, SuppressGCTransition")]
     [TestCase("Cdecl, SuppressGCTransition", "Cdecl, MemberFunction")]
     [TestCase("Cdecl, MemberFunction", "Cdecl, SuppressGCTransition")]
-    public void FunctionPointerCompanionMustPreserveEveryCallingConvention(
+    public async Task FunctionPointerCompanionMustPreserveEveryCallingConvention(
         string targetConventions, string companionConventions)
     {
         System.ArgumentNullException.ThrowIfNull(companionConventions);
         System.ArgumentNullException.ThrowIfNull(targetConventions);
-        AssertFailure(
+        await AssertFailureAsync(
             $$"""
             using SharpProof.Attributes;
             public unsafe interface IReader {
@@ -185,9 +185,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void GenericCompanionConstraintTypeMustMatch()
+    public async Task GenericCompanionConstraintTypeMustMatch()
     {
-        AssertFailure(
+        await AssertFailureAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -209,9 +209,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void GenericCompanionConstraintOrderDoesNotChangeContractIdentity()
+    public async Task GenericCompanionConstraintOrderDoesNotChangeContractIdentity()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using System;
             using SharpProof.Attributes;
@@ -233,9 +233,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void InParameterCompanionPreservesReadOnlySignature()
+    public async Task InParameterCompanionPreservesReadOnlySignature()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using SharpProof.Attributes;
 
@@ -260,9 +260,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void RefParameterCompanionCannotReplaceReadOnlyInput()
+    public async Task RefParameterCompanionCannotReplaceReadOnlyInput()
     {
-        AssertFailure(
+        await AssertFailureAsync(
             """
             using SharpProof.Attributes;
 
@@ -287,9 +287,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void OuterTypeParametersAreSpecializedForNestedMembers()
+    public async Task OuterTypeParametersAreSpecializedForNestedMembers()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using SharpProof.Attributes;
 
@@ -313,9 +313,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void NestedNamedTypesPreserveConstructedContainingTypes()
+    public async Task NestedNamedTypesPreserveConstructedContainingTypes()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using SharpProof.Attributes;
 
@@ -343,9 +343,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void NamedTypeArgumentsAreRecursivelySpecialized()
+    public async Task NamedTypeArgumentsAreRecursivelySpecialized()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using System.Collections.Generic;
             using SharpProof.Attributes;
@@ -376,9 +376,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void ArrayElementTypesAreRecursivelySpecialized()
+    public async Task ArrayElementTypesAreRecursivelySpecialized()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using SharpProof.Attributes;
 
@@ -407,9 +407,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void PointerContractExpressionsAbstain()
+    public async Task PointerContractExpressionsAbstain()
     {
-        AssertFailure(
+        await AssertFailureAsync(
             """
             using SharpProof.Attributes;
 
@@ -437,9 +437,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void FunctionPointerContractExpressionsAbstain()
+    public async Task FunctionPointerContractExpressionsAbstain()
     {
-        AssertFailure(
+        await AssertFailureAsync(
             """
             using SharpProof.Attributes;
 
@@ -468,9 +468,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void FunctionPointerRefReadonlyContractExpressionsAbstain()
+    public async Task FunctionPointerRefReadonlyContractExpressionsAbstain()
     {
-        AssertFailure(
+        await AssertFailureAsync(
             """
             using SharpProof.Attributes;
 
@@ -499,9 +499,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void ConstructedPartialGenericMethodUsesItsImplementationBody()
+    public async Task ConstructedPartialGenericMethodUsesItsImplementationBody()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using SharpProof.Attributes;
 
@@ -522,9 +522,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void ConstructedPartialGenericCompanionUsesItsImplementationBody()
+    public async Task ConstructedPartialGenericCompanionUsesItsImplementationBody()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using SharpProof.Attributes;
 
@@ -555,9 +555,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void ConstructedPartialMethodTypeParametersAreSpecialized()
+    public async Task ConstructedPartialMethodTypeParametersAreSpecialized()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using SharpProof.Attributes;
 
@@ -579,9 +579,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void NotNullTypeParametersAreAdmittedAfterSpecialization()
+    public async Task NotNullTypeParametersAreAdmittedAfterSpecialization()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using SharpProof.Attributes;
 
@@ -601,7 +601,7 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void NotNullGenericValueSpecializationFailsClosed()
+    public async Task NotNullGenericValueSpecializationFailsClosed()
     {
         var compilation = CreateCompilation(
             """
@@ -615,7 +615,7 @@ public sealed class ConstructedGenericContractTests
                 public static void Call() => Target.Read<int>(1);
             }
             """);
-        var target = GetConstructedTargets(compilation, "Target.Read")
+        var target = (await GetConstructedTargetsAsync(compilation, "Target.Read"))
             .Single();
 
         var result = new ContractBinder(compilation)
@@ -628,9 +628,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void BindingCachePreservesConstructedMethodNullability()
+    public async Task BindingCachePreservesConstructedMethodNullability()
     {
-        var fixture = CreateConstructedMethodFixture();
+        var fixture = await CreateConstructedMethodFixtureAsync();
 
         var first = fixture.Binder.Bind(fixture.Targets[0]);
         var second = fixture.Binder.Bind(fixture.Targets[1]);
@@ -649,9 +649,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void ClauseInventoryCachePreservesConstructedMethodNullability()
+    public async Task ClauseInventoryCachePreservesConstructedMethodNullability()
     {
-        var fixture = CreateConstructedMethodFixture();
+        var fixture = await CreateConstructedMethodFixtureAsync();
 
         var first = fixture.Binder.GetClauseInventory(fixture.Targets[0]);
         var second = fixture.Binder.GetClauseInventory(fixture.Targets[1]);
@@ -667,7 +667,7 @@ public sealed class ConstructedGenericContractTests
         }
     }
 
-    private static ConstructedMethodFixture CreateConstructedMethodFixture()
+    private static async Task<ConstructedMethodFixture> CreateConstructedMethodFixtureAsync()
     {
         var compilation = CreateCompilation(
             """
@@ -689,12 +689,12 @@ public sealed class ConstructedGenericContractTests
             """);
         return new(
             compilation,
-            GetConstructedTargets(compilation, "Target.Echo"),
+            await GetConstructedTargetsAsync(compilation, "Target.Echo"),
             new ContractBinder(compilation));
     }
 
     [Test]
-    public void SharedCompanionResolutionCachePreservesMethodNullability()
+    public async Task SharedCompanionResolutionCachePreservesMethodNullability()
     {
         var compilation = CreateCompilation(
             """
@@ -719,7 +719,7 @@ public sealed class ConstructedGenericContractTests
                 }
             }
             """);
-        var targets = GetConstructedTargets(compilation, "target.Echo");
+        var targets = await GetConstructedTargetsAsync(compilation, "target.Echo");
 
         var first = new ContractBinder(compilation)
             .Bind(targets[0]);
@@ -740,9 +740,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void ConstructedPartialCompanionMethodTypeParametersAreSpecialized()
+    public async Task ConstructedPartialCompanionMethodTypeParametersAreSpecialized()
     {
-        AssertBinds(
+        await AssertBindsAsync(
             """
             using SharpProof.Attributes;
 
@@ -773,9 +773,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void ConstructedPartialRejectsResultInsideRequires()
+    public async Task ConstructedPartialRejectsResultInsideRequires()
     {
-        AssertFailure(
+        await AssertFailureAsync(
             """
             using SharpProof.Attributes;
 
@@ -796,9 +796,9 @@ public sealed class ConstructedGenericContractTests
     }
 
     [Test]
-    public void ConstructedPartialCompanionRejectsResultInsideRequires()
+    public async Task ConstructedPartialCompanionRejectsResultInsideRequires()
     {
-        AssertFailure(
+        await AssertFailureAsync(
             """
             using SharpProof.Attributes;
 
@@ -823,12 +823,12 @@ public sealed class ConstructedGenericContractTests
             ContractBindingFailure.ResultOutsideEnsures);
     }
 
-    private static void AssertBinds(string source, int expectedClauses)
+    private static async Task AssertBindsAsync(string source, int expectedClauses)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source);
         var tree = compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot()
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Last();
@@ -846,14 +846,14 @@ public sealed class ConstructedGenericContractTests
             Has.Length.EqualTo(expectedClauses));
     }
 
-    private static void AssertFailure(
+    private static async Task AssertFailureAsync(
         string source,
         ContractBindingFailure expectedFailure)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source);
         var tree = compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot()
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Last();
@@ -881,7 +881,7 @@ public sealed class ConstructedGenericContractTests
         Assert.That(result.Failure, Is.EqualTo(expectedFailure));
     }
 
-    private static ImmutableArray<IMethodSymbol> GetConstructedTargets(
+    private static async Task<ImmutableArray<IMethodSymbol>> GetConstructedTargetsAsync(
         CSharpCompilation compilation,
         string expressionPrefix)
     {
@@ -889,7 +889,7 @@ public sealed class ConstructedGenericContractTests
         System.ArgumentNullException.ThrowIfNull(expressionPrefix);
         var tree = compilation.SyntaxTrees.Single();
         var semanticModel = compilation.GetSemanticModel(tree);
-        return [.. tree.GetRoot()
+        return [.. (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Where(invocation => invocation.Expression.ToString()

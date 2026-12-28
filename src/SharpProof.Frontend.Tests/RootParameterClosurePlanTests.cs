@@ -241,14 +241,14 @@ internal sealed class RootParameterClosurePlanTests
     }
 
     [Test]
-    public void PlanMatchingUsesTheActualLambdaAndRejectsMethodGroups()
+    public async Task PlanMatchingUsesTheActualLambdaAndRejectsMethodGroups()
     {
         var (compilation, method) = Compile("Action", "int value", "=>()=>GC.KeepAlive(value);",
             "public static Action Other()=>Noop; static void Noop() {} ");
         var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken)!;
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>();
         foreach (var declaration in methods.Where(static declaration =>
             declaration.Identifier.ValueText is "Target" or "Other"))
         {
@@ -259,11 +259,11 @@ internal sealed class RootParameterClosurePlanTests
     }
 
     [Test]
-    public void CancellationDoesNotReturnAPartialClosurePlan()
+    public async Task CancellationDoesNotReturnAPartialClosurePlan()
     {
         var (compilation, method) = Compile("Action", "int value", "=>()=>GC.KeepAlive(value);");
         using var cancellation = new System.Threading.CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         System.Action check = () => { _ = RootParameterClosurePlan.TryCreate(method, compilation, cancellation.Token); };
         Assert.Throws<System.OperationCanceledException>(check);
     }

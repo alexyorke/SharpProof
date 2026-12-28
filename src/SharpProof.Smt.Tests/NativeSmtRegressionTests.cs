@@ -473,7 +473,7 @@ public sealed class NativeSmtRegressionTests
                 new SourceLocationId(0)));
         using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Func<Task> action = () => backend.CheckAsync(query, cancellation.Token);
 
         await Assert.ThatAsync(action, Throws.TypeOf<OperationCanceledException>());

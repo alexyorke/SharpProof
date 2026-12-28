@@ -135,13 +135,13 @@ public sealed class TypedExceptionSearchTests
     }
 
     [Test]
-    public void MultipleRegionConstructionStopsAtExistingBoundAndCancellation()
+    public async Task MultipleRegionConstructionStopsAtExistingBoundAndCancellation()
     {
         var members = "int Target(int x) { " + string.Concat(Enumerable.Repeat("try { x++; } finally { x++; }", 300)) + "return x; }";
         using var subject = TypedProgramSubject.Create(members);
         Assert.That(subject.Lower().IsExact, Is.False);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() => RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, cancellation.Token)));
     }
 

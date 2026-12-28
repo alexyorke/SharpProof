@@ -847,7 +847,7 @@ public sealed class CompilerTotalCallableArtifactTests
     {
         var preparation = RoundTrip(EntryOnlySource);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         await Assert.ThatAsync(async () =>
             await TotalCallableVerifier.VerifyEntryAsync(preparation, new WorkerBudgets(), cancellation.Token),
             Throws.TypeOf<OperationCanceledException>());

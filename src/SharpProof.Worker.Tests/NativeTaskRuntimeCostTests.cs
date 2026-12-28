@@ -178,14 +178,14 @@ internal sealed class NativeTaskRuntimeCostTests
     }
 
     [Test]
-    public void IncompatibleLayoutAndCancellationCannotPublishConditionalRuntimeEvidence()
+    public async Task IncompatibleLayoutAndCancellationCannotPublishConditionalRuntimeEvidence()
     {
         var target = Prepare(2, true, OptimizationLevel.Release);
         var check = NativeTaskRuntimeCostVerifier.Check(target.ForkJoinProjection!, target.TotalEntry!,
             new("CoreCLR", "8.0.32", "arm64", 8), Inputs(), TestContext.CurrentContext.CancellationToken);
         AssertUnknown(check, "IncompatibleResourceRuntimeLayout");
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action verify = () =>
         {
             _ = NativeTaskRuntimeCostVerifier.Check(target.ForkJoinProjection!, target.TotalEntry!,

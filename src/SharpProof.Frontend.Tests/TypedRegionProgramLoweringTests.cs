@@ -150,14 +150,14 @@ public sealed class TypedRegionProgramLoweringTests
     }
 
     [Test]
-    public void CandidateConstructionIsBoundedAndHonorsCancellation()
+    public async Task CandidateConstructionIsBoundedAndHonorsCancellation()
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + string.Concat(Enumerable.Repeat("x = 0;", 5000)) + "return x; }");
         var lowered = subject.Lower();
         Assert.That(lowered.IsExact, Is.False);
         Assert.That(lowered.Program.Blocks.Sum(block => block.Instructions.Length), Is.EqualTo(1));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() => RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, cancellation.Token)));
     }
 

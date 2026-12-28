@@ -12,7 +12,7 @@ public sealed class MalformedCalleeExceptionSummaryTests
 {
 
     [Test]
-    public void FormatTypesUsesFallbackForErrorAndUnencodableSymbols()
+    public async Task FormatTypesUsesFallbackForErrorAndUnencodableSymbols()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
             """
@@ -24,7 +24,7 @@ public sealed class MalformedCalleeExceptionSummaryTests
             """,
             []);
         var tree = compilation.SyntaxTrees.Single();
-        var root = tree.GetRoot();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
         var errorSyntax = root.DescendantNodes()
             .OfType<IdentifierNameSyntax>()

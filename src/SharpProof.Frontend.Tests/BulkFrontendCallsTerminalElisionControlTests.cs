@@ -19,44 +19,44 @@ public sealed class BulkFrontendCallsTerminalElisionControlTests
     [TestCase(-1, 4)]
     [TestCase(0, 6)]
     [TestCase(3, 12)]
-    public void RuntimePrefixAndFollowingMutationRemainOwned(int input, int expected)
+    public async Task RuntimePrefixAndFollowingMutationRemainOwned(int input, int expected)
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int value) { int result = value; result += 3; Log(" + TerminalArgument +
             "); result *= 2; return result; } " + OmittedLog);
-        AssertRuntimeAssignmentsRemainOwned(subject);
-        AssertReplay(subject, input, expected);
+        await AssertRuntimeAssignmentsRemainOwnedAsync(subject);
+        await AssertReplayAsync(subject, input, expected);
     }
 
     [TestCase(-1, 4)]
     [TestCase(0, 5)]
     [TestCase(3, 8)]
-    public void UnrelatedConstantDeadMutationsStayDead(int input, int expected)
+    public async Task UnrelatedConstantDeadMutationsStayDead(int input, int expected)
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int value) { int result = value; if (false) { result = 99; System.Console.WriteLine(\"dead\"); } Log(" + TerminalArgument +
             "); result += 5; if (false) { result = 88; } return result; } " + OmittedLog);
-        AssertRuntimeAssignmentsRemainOwned(subject);
-        AssertReplay(subject, input, expected);
+        await AssertRuntimeAssignmentsRemainOwnedAsync(subject);
+        await AssertReplayAsync(subject, input, expected);
     }
 
     [TestCase(-1, 9)]
     [TestCase(0, 12)]
     [TestCase(3, 21)]
-    public void FinallyRunsAfterTheRecoveredOmittedArgumentContinuation(int input, int expected)
+    public async Task FinallyRunsAfterTheRecoveredOmittedArgumentContinuation(int input, int expected)
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int value) { int result = value; try { Log(" + TerminalArgument +
             "); result += 4; } finally { result *= 3; } return result; } " + OmittedLog);
-        AssertRuntimeAssignmentsRemainOwned(subject);
-        AssertReplay(subject, input, expected);
+        await AssertRuntimeAssignmentsRemainOwnedAsync(subject);
+        await AssertReplayAsync(subject, input, expected);
     }
 
     [TestCase(false, false)]
     [TestCase(false, true)]
     [TestCase(true, false)]
     [TestCase(true, true)]
-    public void NestedCallableBodiesDoNotAcquireTheOmittedOwnersClassification(bool localFunction, bool input)
+    public async Task NestedCallableBodiesDoNotAcquireTheOmittedOwnersClassification(bool localFunction, bool input)
     {
         const string terminal = "flag ? throw new System.NullReferenceException() : throw new System.InvalidOperationException()";
         var argument = localFunction
@@ -68,7 +68,7 @@ public sealed class BulkFrontendCallsTerminalElisionControlTests
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
         var emission = new CSharpInvocationEmissionPolicy(subject.Compilation);
-        var throws = tree.GetRoot().DescendantNodes().OfType<ThrowExpressionSyntax>().ToImmutableArray();
+        var throws = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ThrowExpressionSyntax>().ToImmutableArray();
         Assert.That(throws, Has.Length.EqualTo(2));
         foreach (var syntax in throws)
         {
@@ -76,15 +76,15 @@ public sealed class BulkFrontendCallsTerminalElisionControlTests
             Assert.That(operation, Is.InstanceOf<IThrowOperation>());
             Assert.That(emission.IsElided(operation!), Is.False);
         }
-        AssertReplay(subject, input, 7);
+        await AssertReplayAsync(subject, input, 7);
     }
 
-    private static void AssertRuntimeAssignmentsRemainOwned(TypedProgramSubject subject)
+    private static async Task AssertRuntimeAssignmentsRemainOwnedAsync(TypedProgramSubject subject)
     {
         System.ArgumentNullException.ThrowIfNull(subject);
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var assignments = tree.GetRoot().DescendantNodes().OfType<AssignmentExpressionSyntax>().ToImmutableArray();
+        var assignments = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<AssignmentExpressionSyntax>().ToImmutableArray();
         Assert.That(assignments, Is.Not.Empty);
         var emission = new CSharpInvocationEmissionPolicy(subject.Compilation);
         foreach (var syntax in assignments)
@@ -95,7 +95,7 @@ public sealed class BulkFrontendCallsTerminalElisionControlTests
         }
     }
 
-    private static void AssertReplay(TypedProgramSubject subject, object input, int expected)
+    private static async Task AssertReplayAsync(TypedProgramSubject subject, object input, int expected)
     {
         // TypedProgramSubject also checks Emit and loads the emitted CLR image.
         System.ArgumentNullException.ThrowIfNull(input);
@@ -105,7 +105,7 @@ public sealed class BulkFrontendCallsTerminalElisionControlTests
         Assert.That(subject.Graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(subject.Compilation));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var ownerSyntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+        var ownerSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Single(invocation => invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "Log" });
         var owner = (IInvocationOperation)model.GetOperation(ownerSyntax)!;
         Assert.That(owner.TargetMethod.IsConditional, Is.True);

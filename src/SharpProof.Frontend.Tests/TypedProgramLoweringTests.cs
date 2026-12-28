@@ -175,13 +175,13 @@ public sealed class TypedProgramLoweringTests
     [TestCase("bool Target(char x) => x is >= 'a' and <= 'z';", 'a')]
     [TestCase("bool Target(char x) => x is >= 'a' and <= 'z';", 'A')]
     [TestCase("bool Target(char x) => x is >= 'a' and <= 'z';", '{')]
-    public void ScalarPatternBodyMatchesCompiledCSharp(string members, object input)
+    public async Task ScalarPatternBodyMatchesCompiledCSharp(string members, object input)
     {
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         var builder = new IrProgramBuilder(subject.Factory);
         var block = builder.CreateBlock("entry");
@@ -208,12 +208,12 @@ public sealed class TypedProgramLoweringTests
     [TestCase("bool Target(int d) => d == 0 && 10 / d > 0;", 0)]
     [TestCase("bool Target(int d) => d != 0 || 10 / d > 0;", 0)]
     [TestCase("int Target(int d) => d == 0 ? 10 / d : 1;", 0)]
-    public void DirectBodyShortCircuitMatchesCompiledCSharp(string members, int input)
+    public async Task DirectBodyShortCircuitMatchesCompiledCSharp(string members, int input)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         var builder = new IrProgramBuilder(subject.Factory);
         var entry = builder.CreateBlock("entry");
@@ -241,7 +241,7 @@ public sealed class TypedProgramLoweringTests
     }
 
     [Test]
-    public void DirectBodyUserDefinedShortCircuitRemainsOutsideExactLowering()
+    public async Task DirectBodyUserDefinedShortCircuitRemainsOutsideExactLowering()
     {
         using var subject = TypedProgramSubject.Create(
             "Flag Target(Flag x, Flag y) => x && y; " +
@@ -250,7 +250,7 @@ public sealed class TypedProgramLoweringTests
             "public static bool operator false(Flag x) => false; " +
             "public static Flag operator &(Flag x, Flag y) => x; }");
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         var builder = new IrProgramBuilder(subject.Factory);
@@ -260,12 +260,12 @@ public sealed class TypedProgramLoweringTests
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UserDefinedOperator));
     }
     [TestCase("int Target(int x) => x is int k ? k : 0;")]
-    public void TypeAndDeclarationPatternsRemainOutsideExactLowering(string members)
+    public async Task TypeAndDeclarationPatternsRemainOutsideExactLowering(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var builder = new IrProgramBuilder(subject.Factory);
         var lowered = new RoslynTotalExpressionLowerer(subject.Context, builder)
@@ -308,11 +308,11 @@ public sealed class TypedProgramLoweringTests
     [TestCase("ref readonly int Target() => ref F; static volatile int F;", false)]
     [TestCase("ref readonly int Target(in int x) => ref x;", false)]
     [TestCase("ref int Target() => ref F; static int F;", false)]
-    public void FieldAddressProjectionHasNoResultValue(string members, bool admitted)
+    public async Task FieldAddressProjectionHasNoResultValue(string members, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
-        var declaration = subject.Context.Target.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var declaration = await subject.Context.Target.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         subject.Context.ProjectReadOnlyFieldAddress(declaration, subject.Compilation.GetSemanticModel(declaration.SyntaxTree),
             TestContext.CurrentContext.CancellationToken);
         Assert.That(subject.Context.ProjectsReadOnlyFieldAddress, Is.EqualTo(admitted));
@@ -332,12 +332,12 @@ public sealed class TypedProgramLoweringTests
     [TestCase("public static ref readonly int Value { get { return ref F; } }", true)]
     [TestCase("public static ref readonly int Value { get => ref F; }", true)]
     [TestCase("public static ref readonly int Value { get { F++; return ref F; } }", false)]
-    public void GetterProjectionUsesOnlyTheDirectFieldAddress(string member, bool admitted)
+    public async Task GetterProjectionUsesOnlyTheDirectFieldAddress(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create("int Target() => 0; static int F; " + member);
         var token = TestContext.CurrentContext.CancellationToken;
-        var property = subject.Compilation.SyntaxTrees.Single().GetRoot(token).DescendantNodes().OfType<PropertyDeclarationSyntax>().Single();
+        var property = (await subject.Compilation.SyntaxTrees.Single().GetRootAsync(token)).DescendantNodes().OfType<PropertyDeclarationSyntax>().Single();
         SyntaxNode declaration = property.ExpressionBody is { } arrow ? arrow : property.AccessorList!.Accessors.Single();
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
         var method = SourceBodyGraphs.BodySymbol(declaration, model, token)!;

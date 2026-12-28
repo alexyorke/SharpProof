@@ -18,7 +18,7 @@ public sealed class DictionarySourceHelperOracleTests
     [TestCase("uint")]
     [TestCase("long")]
     [TestCase("ulong")]
-    public void NestedGenericHelpersShareBoundaryKeysAndCallerState(string keyType)
+    public async Task NestedGenericHelpersShareBoundaryKeysAndCallerState(string keyType)
     {
         ArgumentNullException.ThrowIfNull(keyType);
         var source = "using System.Collections.Generic; using SharpProof.Attributes; public static class Probe { " +
@@ -31,11 +31,11 @@ public sealed class DictionarySourceHelperOracleTests
             "static void Store<K, V>(Dictionary<K, V> data, K key, V value) { Forward<K, V>(data, key, value); } " +
             "static void Forward<K, V>(Dictionary<K, V> data, K key, V value) { if (data.ContainsKey(key)) data[key] = value; else data.Add(key, value); } " +
             "static V Read<K, V>(Dictionary<K, V> data, K key) => data[key]; }";
-        Compare(source, [], [], opaqueReturn: false);
+        await CompareAsync(source, [], [], opaqueReturn: false);
     }
 
     [Test]
-    public void SourceHelpersKeepDistinctDictionaryAllocationsSeparate()
+    public async Task SourceHelpersKeepDistinctDictionaryAllocationsSeparate()
     {
         const string source = "using System.Collections.Generic; using SharpProof.Attributes; public static class Probe { " +
             "public static int Target() { Contract.Ensures(true); var first = new Dictionary<long, int>(); var second = new Dictionary<long, int>(); " +
@@ -44,7 +44,7 @@ public sealed class DictionarySourceHelperOracleTests
             "Read<long, int>(second, 1L) == 23 && Read<long, int>(first, 4294967296L) == 31 ? 1 : 0; } " +
             "static void Store<K, V>(Dictionary<K, V> data, K key, V value) { data[key] = value; } " +
             "static V Read<K, V>(Dictionary<K, V> data, K key) => data[key]; }";
-        Compare(source, [], [], opaqueReturn: false);
+        await CompareAsync(source, [], [], opaqueReturn: false);
     }
 
     [TestCase("decimal")]
@@ -59,7 +59,7 @@ public sealed class DictionarySourceHelperOracleTests
     [TestCase("managed-struct")]
     [TestCase("reference")]
     [TestCase("reference-null")]
-    public void GenericDictionaryHelpersPreserveOpaqueValueAtoms(string domain)
+    public async Task GenericDictionaryHelpersPreserveOpaqueValueAtoms(string domain)
     {
         ArgumentNullException.ThrowIfNull(domain);
         var (type, first, second) = Inputs(domain);
@@ -71,10 +71,10 @@ public sealed class DictionarySourceHelperOracleTests
             "static void Replace<K, V>(Dictionary<K, V> data, K key, V value) { Forward<K, V>(data, key, value); } " +
             "static void Forward<K, V>(Dictionary<K, V> data, K key, V value) { data[key] = value; } " +
             "static V Read<K, V>(Dictionary<K, V> data, K key) => data[key]; }";
-        Compare(source, [type], [first, second], opaqueReturn: true);
+        await CompareAsync(source, [type], [first, second], opaqueReturn: true);
     }
 
-    private static void Compare(string source, ImmutableArray<Type> genericTypes, ImmutableArray<object?> runtimeInputs, bool opaqueReturn)
+    private static async Task CompareAsync(string source, ImmutableArray<Type> genericTypes, ImmutableArray<object?> runtimeInputs, bool opaqueReturn)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (genericTypes.IsDefault)
@@ -122,7 +122,7 @@ public sealed class DictionarySourceHelperOracleTests
         var compilation = TestCompilation.CreateExact("DictionarySourceHelperOracle", [("Probe.cs", source)]);
         var syntax = compilation.SyntaxTrees.Single();
         compilation = compilation.ReplaceSyntaxTree(syntax,
-            syntax.WithRootAndOptions(syntax.GetRoot(), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
+            syntax.WithRootAndOptions(await syntax.GetRootAsync(TestContext.CurrentContext.CancellationToken), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(";", emitted.Diagnostics));

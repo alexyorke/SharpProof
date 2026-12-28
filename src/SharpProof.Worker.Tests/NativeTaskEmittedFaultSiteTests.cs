@@ -436,11 +436,11 @@ internal sealed class NativeTaskEmittedFaultSiteTests
     }
 
     [Test]
-    public void CancellationDoesNotTurnAnEmittedInventoryIntoEmptySuccess()
+    public async Task CancellationDoesNotTurnAnEmittedInventoryIntoEmptySuccess()
     {
         var target = Prepare(OptimizationLevel.Release, false, "var values=new int[1];");
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action scan = () => { _ = CompilerTaskPrimitiveIlScanner.Scan(Inventory(target).Bodies.Single().Code, canceled.Token); };
         Action check = () => { _ = NativeTaskEmittedFaultSiteVerifier.Check(target.ForkJoinProjection!, target.TotalEntry!, Layout(), canceled.Token); };
         Assert.Throws<OperationCanceledException>(scan);

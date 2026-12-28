@@ -15,7 +15,7 @@ public sealed class BulkCollectorWireConversionBoundaryTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void SdkClauseMappingsRejectUndefinedConversionInputs(bool evidence)
+    public async Task SdkClauseMappingsRejectUndefinedConversionInputs(bool evidence)
     {
         var compilation = TestCompilation.Create("WireConversionBoundary", """
             using SharpProof.Attributes;
@@ -54,7 +54,7 @@ public sealed class BulkCollectorWireConversionBoundaryTests
             Does.Contain(SharpProof.Attributes.Contract.ConditionalSymbol));
         var runtimeOptions = originalOptions.WithPreprocessorSymbols(originalOptions.PreprocessorSymbolNames
             .Where(symbol => symbol != SharpProof.Attributes.Contract.ConditionalSymbol));
-        var runtimeTree = tree.WithRootAndOptions(tree.GetRoot(), runtimeOptions);
+        var runtimeTree = tree.WithRootAndOptions(await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken), runtimeOptions);
         Assert.That(runtimeTree.ToString(), Is.EqualTo(tree.ToString()));
         Execute(compilation.ReplaceSyntaxTree(tree, runtimeTree), contractCallsEnabled: false);
 

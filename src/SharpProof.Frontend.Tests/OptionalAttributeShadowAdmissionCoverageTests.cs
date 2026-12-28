@@ -14,7 +14,7 @@ public sealed class OptionalAttributeShadowAdmissionCoverageTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualOptionalWithoutExplicitDefaultStaysOutsideShadowAdmission(bool optionalAttribute)
+    public async Task ActualOptionalWithoutExplicitDefaultStaysOutsideShadowAdmission(bool optionalAttribute)
     {
         using var subject = TypedProgramSubject.Create("int Target() => Helper(); public static int Helper(" +
             (optionalAttribute ? "[System.Runtime.InteropServices.Optional] int value" : "int value = 0") +
@@ -22,7 +22,7 @@ public sealed class OptionalAttributeShadowAdmissionCoverageTests
         Assert.That(subject.Invoke([]), Is.EqualTo(17));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
         var targetSyntax = methods.Single(m => m.Identifier.ValueText == "Target");
         var helperSyntax = methods.Single(m => m.Identifier.ValueText == "Helper");
         var invocation = (IInvocationOperation)model.GetOperation(targetSyntax.ExpressionBody!.Expression)!;

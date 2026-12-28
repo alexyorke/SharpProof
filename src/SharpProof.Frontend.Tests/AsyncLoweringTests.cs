@@ -298,7 +298,7 @@ public sealed class AsyncLoweringTests
     [TestCase("Step")]
     [TestCase("Read")]
     [TestCase("StepAfterAwait")]
-    public void AsyncStructRootsOwnTheirReceiverCopy(string name)
+    public async Task AsyncStructRootsOwnTheirReceiverCopy(string name)
     {
         System.ArgumentNullException.ThrowIfNull(name);
         using var subject = TypedProgramSubject.Create("int Target() => 0;", Helpers);
@@ -308,7 +308,7 @@ public sealed class AsyncLoweringTests
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(context.CopiesReceiver, Is.True);
         Assert.That(context.MutatesOwnReceiver, Is.True);
-        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
         var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
         Assert.That(RoslynProgramLowering.LowerCandidate(graph, context).IsExact, Is.True);
@@ -319,7 +319,7 @@ public sealed class AsyncLoweringTests
     [TestCase("await When((dynamic)input).ConfigureAwait(false);", true, false)]
     [TestCase("await When((dynamic)input);", true, false, "public virtual System.Threading.Tasks.Task When(System.Exception input) => System.Threading.Tasks.Task.CompletedTask;")]
     [TestCase("await When((dynamic)input);", true, false, "public System.Threading.Tasks.Task When(int input) => System.Threading.Tasks.Task.CompletedTask;")]
-    public void AnAwaitedDynamicHandlerKeepsBothUnknownCalls(string body, bool opaque, bool exact, string additionalMember = "")
+    public async Task AnAwaitedDynamicHandlerKeepsBothUnknownCalls(string body, bool opaque, bool exact, string additionalMember = "")
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(additionalMember);
@@ -337,7 +337,7 @@ public sealed class AsyncLoweringTests
         var method = subject.Compilation.GetTypeByMetadataName("Projector")!.GetMembers("Project").OfType<IMethodSymbol>().Single();
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
-        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
         var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: opaque);
@@ -418,7 +418,7 @@ public sealed class AsyncLoweringTests
 
     [TestCase("Run")]
     [TestCase("Read")]
-    public void APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)
+    public async Task APoolingBuilderIsAdmittedOnlyAtItsOwnRoot(string name)
     {
         System.ArgumentNullException.ThrowIfNull(name);
         var call = name == "Run" ? "Pooled.Run()" : "Pooled.Read(1)";
@@ -427,7 +427,7 @@ public sealed class AsyncLoweringTests
         var method = subject.Compilation.GetTypeByMetadataName("Pooled")!.GetMembers(name).OfType<IMethodSymbol>().Single();
         Assert.That(TotalLoweringContext.IsAdmittedAsync(method), Is.False);
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
-        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
         var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);

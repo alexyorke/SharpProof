@@ -12,7 +12,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class UserOperatorFieldIncrementApiCoverageTests
 {
     [Test]
-    public void ActualReferenceFieldOperatorIncrementRetainsConservativeAdmission()
+    public async Task ActualReferenceFieldOperatorIncrementRetainsConservativeAdmission()
     {
         const string members = "int Target() => Helper(new Cell { Value = new Counter { Count = 1 } }); " +
             "public static int Helper(Cell cell) { cell.Value++; return cell.Value.Count; }";
@@ -23,7 +23,7 @@ public sealed class UserOperatorFieldIncrementApiCoverageTests
         Assert.That(subject.Invoke([]), Is.EqualTo(2));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var helper = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var helper = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(s => s.Identifier.ValueText == "Helper");
         var syntax = helper.DescendantNodes().OfType<PostfixUnaryExpressionSyntax>().Single();
         var operation = model.GetOperation(syntax);

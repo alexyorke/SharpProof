@@ -132,13 +132,13 @@ public sealed partial class ResourceBoundsTests
     }
 
     [Test]
-    public void AnEditorCalleeWithoutABodyCannotPublishSourceCallBounds()
+    public async Task AnEditorCalleeWithoutABodyCannotPublishSourceCallBounds()
     {
         var compilation = AnalyzerTestHost.CreateCompilation("public static class C { " +
             "public static void Root() {var before=new int[2]; Leaf();} static void Leaf(); }", []);
         Assert.That(compilation.GetDiagnostics().Any(static diagnostic => diagnostic.Id == "CS0501"), Is.True);
         var tree = compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static candidate =>
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static candidate =>
             candidate.Identifier.ValueText == "Root");
         var model = compilation.GetSemanticModel(tree);
         var result = ResourceBoundsAnalysis.Analyze((IMethodSymbol)model.GetDeclaredSymbol(method)!,

@@ -28,7 +28,7 @@ public sealed class BulkContractsApiTests
 
     [TestCase("property", "17")]
     [TestCase("indexer", "index")]
-    public void InventoryCreateUsesTheOwnedExpressionBodyOfARealAccessor(
+    public async Task InventoryCreateUsesTheOwnedExpressionBodyOfARealAccessor(
         string memberKind,
         string expectedBody)
     {
@@ -47,7 +47,7 @@ public sealed class BulkContractsApiTests
             ? type.GetMembers("Value").OfType<IPropertySymbol>().Single()
             : type.GetMembers().OfType<IPropertySymbol>().Single(static candidate => candidate.IsIndexer);
         var accessor = property.GetMethod!;
-        var declaration = property.DeclaringSyntaxReferences.Single().GetSyntax();
+        var declaration = await property.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var expectedExpression = memberKind == "property"
             ? ((PropertyDeclarationSyntax)declaration).ExpressionBody!.Expression
             : ((IndexerDeclarationSyntax)declaration).ExpressionBody!.Expression;

@@ -17,33 +17,33 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
 {
     [TestCase(8)]
     [TestCase(16)]
-    public void ActualUnusedCompilationGraphRetainsBudgetHeadroom(int leafCount)
+    public async Task ActualUnusedCompilationGraphRetainsBudgetHeadroom(int leafCount)
     {
-        MeasureGraph("empty", leafCount, 0);
+        await MeasureGraphAsync("empty", leafCount, 0);
     }
 
     [TestCase(512)]
     [TestCase(1024)]
-    public void ActualFlatMethodGraphRetainsSharedBudgetHeadroom(int statementsPerLeaf)
+    public async Task ActualFlatMethodGraphRetainsSharedBudgetHeadroom(int statementsPerLeaf)
     {
-        MeasureGraph("flat", 16, statementsPerLeaf);
+        await MeasureGraphAsync("flat", 16, statementsPerLeaf);
     }
 
     [TestCase(4095, false)]
     [TestCase(4096, true)]
-    public void ActualUnusedCompilationGraphRespectsDistinctCompilationBoundary(int leafCount, bool exceedsBudget)
+    public async Task ActualUnusedCompilationGraphRespectsDistinctCompilationBoundary(int leafCount, bool exceedsBudget)
     {
-        MeasureGraph("empty", leafCount, 0, exceedsBudget);
+        await MeasureGraphAsync("empty", leafCount, 0, exceedsBudget);
     }
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualFlatMethodGraphRespectsSharedSyntaxReferenceBoundary(bool exceedsBudget)
+    public async Task ActualFlatMethodGraphRespectsSharedSyntaxReferenceBoundary(bool exceedsBudget)
     {
-        MeasureGraph("flat", 16, 65521, exceedsBudget, sharedSyntaxBoundary: true);
+        await MeasureGraphAsync("flat", 16, 65521, exceedsBudget, sharedSyntaxBoundary: true);
     }
 
-    private static void MeasureGraph(string shape, int leafCount, int statementsPerLeaf,
+    private static async Task MeasureGraphAsync(string shape, int leafCount, int statementsPerLeaf,
         bool exceedsBudget = false, bool sharedSyntaxBoundary = false)
     {
         System.ArgumentNullException.ThrowIfNull(shape);
@@ -92,7 +92,7 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
         phaseClock.Restart();
         var leafNodeCounts = leaves.Select(static leaf =>
             leaf.SyntaxTrees.Single().GetRoot().DescendantNodesAndSelf().Count()).ToImmutableArray();
-        var rootNodeCount = caller.SyntaxTrees.Single().GetRoot().DescendantNodesAndSelf().Count();
+        var rootNodeCount = (await caller.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodesAndSelf().Count();
         var maximumDepth = compilations.SelectMany(static compilation => compilation.SyntaxTrees)
             .SelectMany(static tree => tree.GetRoot().DescendantNodesAndSelf())
             .Max(static node => node.Ancestors().Count());

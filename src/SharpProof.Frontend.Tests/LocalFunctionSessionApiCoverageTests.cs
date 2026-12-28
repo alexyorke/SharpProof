@@ -11,13 +11,13 @@ namespace SharpProof.Frontend.Test;
 public sealed class LocalFunctionSessionApiCoverageTests
 {
     [Test]
-    public void StandaloneAuditKeepsDistinctInputsForTheArgumentAndBothCapturedCells()
+    public async Task StandaloneAuditKeepsDistinctInputsForTheArgumentAndBothCapturedCells()
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int value) { int y = 4; int F(int step) { y += step; value++; return y * 10 + value; } return F(2); }");
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var local = tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var local = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(local)!;
         var owner = subject.Context.Target;
         var captures = SourceBodyGraphs.SharedOwnerStorage(local, method, owner, model, default);
@@ -41,7 +41,7 @@ public sealed class LocalFunctionSessionApiCoverageTests
     [TestCase(false, false)]
     [TestCase(true, false)]
     [TestCase(false, true)]
-    public void GenuineLocalFunctionGraphPreparationKeepsCaptureAdmission(bool isStatic, bool captures)
+    public async Task GenuineLocalFunctionGraphPreparationKeepsCaptureAdmission(bool isStatic, bool captures)
     {
         var modifier = isStatic ? "static " : "";
         var expression = captures ? "value + item" : "item + 1";
@@ -51,8 +51,8 @@ public sealed class LocalFunctionSessionApiCoverageTests
         var tree = subject.Compilation.SyntaxTrees.Single();
         Assert.That(subject.Compilation.References.OfType<CompilationReference>(), Is.Empty);
         var model = subject.Compilation.GetSemanticModel(tree);
-        var local = tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var local = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(syntax)!;
         Assert.That(invocation.TargetMethod.MethodKind, Is.EqualTo(MethodKind.LocalFunction));
         Assert.That(invocation.TargetMethod.IsStatic, Is.EqualTo(isStatic));

@@ -208,11 +208,11 @@ internal sealed class IrKernelTests
     }
 
     [Test]
-    public void InterpreterHonorsPreCanceledEvaluation()
+    public async Task InterpreterHonorsPreCanceledEvaluation()
     {
         var factory = new IrFactory();
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
 
         Assert.Throws<OperationCanceledException>(
             (Action)(() => new IrInterpreter(factory).Evaluate(

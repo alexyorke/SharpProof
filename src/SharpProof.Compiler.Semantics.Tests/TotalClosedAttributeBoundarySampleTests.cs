@@ -16,7 +16,7 @@ public sealed class TotalClosedAttributeBoundarySampleTests
     [TestCase("sbyte")]
     [TestCase("ushort")]
     [TestCase("ulong")]
-    public void SourceRangeAttributesRetainTypedCompilerAndClrBoundaries(string typeName)
+    public async Task SourceRangeAttributesRetainTypedCompilerAndClrBoundaries(string typeName)
     {
         ArgumentNullException.ThrowIfNull(typeName);
         var compilation = TestCompilation.Create("TotalClosedBoundarySample", $$"""
@@ -35,7 +35,7 @@ public sealed class TotalClosedAttributeBoundarySampleTests
         Assert.That(emitted.Success, Is.True);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var call = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var call = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var operation = model.GetOperation(call);
         Assert.That(operation, Is.InstanceOf<IInvocationOperation>());
         var target = ((IInvocationOperation)operation!).TargetMethod;

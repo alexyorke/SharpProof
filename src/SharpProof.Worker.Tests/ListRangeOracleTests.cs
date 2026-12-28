@@ -34,10 +34,10 @@ public sealed class ListRangeOracleTests
     [TestCase("var values = new System.Collections.Generic.List<bool>(); values.Insert(0, false); values.Insert(1, true); var copy = values.GetRange(0, 2); values[1] = false; return !copy[0] && copy[1] && !values[1] ? 1 : 0;")]
     [TestCase("int i = 0; data.Insert(item: (i = 1), index: i++); return data[0] * 100 + data[1] * 10 + data[2] + i;")]
     [TestCase("int i = 0; var copy = data.GetRange(count: ++i, index: i++); return copy[0] * 100 + copy.Count * 10 + i;")]
-    public void RangeContentsOrderAndFaultsAgreeWithCompiledRuntime(string body)
+    public async Task RangeContentsOrderAndFaultsAgreeWithCompiledRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        Compare("var data = new System.Collections.Generic.List<int>(); data.Add(11); data.Add(23); " + body);
+        await CompareAsync("var data = new System.Collections.Generic.List<int>(); data.Add(11); data.Add(23); " + body);
     }
 
     [TestCase("sbyte")]
@@ -49,23 +49,23 @@ public sealed class ListRangeOracleTests
     [TestCase("uint")]
     [TestCase("long")]
     [TestCase("ulong")]
-    public void RangeCopiesKeepBothScalarBoundaries(string element)
+    public async Task RangeCopiesKeepBothScalarBoundaries(string element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        Compare("var data = new System.Collections.Generic.List<" + element + ">(); data.Add(" + element + ".MinValue); data.Insert(0, " + element + ".MaxValue); var copy = data.GetRange(0, 2); copy[1] = " + element + ".MaxValue; return data[0] == " + element + ".MaxValue && data[1] == " + element + ".MinValue && copy[0] == " + element + ".MaxValue && copy[1] == " + element + ".MaxValue ? 1 : 0;");
+        await CompareAsync("var data = new System.Collections.Generic.List<" + element + ">(); data.Add(" + element + ".MinValue); data.Insert(0, " + element + ".MaxValue); var copy = data.GetRange(0, 2); copy[1] = " + element + ".MaxValue; return data[0] == " + element + ".MaxValue && data[1] == " + element + ".MinValue && copy[0] == " + element + ".MaxValue && copy[1] == " + element + ".MaxValue ? 1 : 0;");
     }
     [TestCase(0)]
     [TestCase(1)]
     [TestCase(4)]
     [TestCase(5)]
     [TestCase(12)]
-    public void RangeCopiesRetainTheEntireResidualLoopBeyondThePeeledPrefix(int count)
+    public async Task RangeCopiesRetainTheEntireResidualLoopBeyondThePeeledPrefix(int count)
     {
         var adds = string.Join(" ", Enumerable.Range(1, count).Select(value => "data.Add(" + value + ");"));
         var sum = string.Join(" + ", Enumerable.Range(0, count + 1).Select(index => "copy[" + index + "]"));
-        Compare("var data = new System.Collections.Generic.List<int>(); " + adds + " data.Insert(0, 73); var copy = data.GetRange(0, " + (count + 1) + "); data[0] = 99; return " + sum + ";");
+        await CompareAsync("var data = new System.Collections.Generic.List<int>(); " + adds + " data.Insert(0, 73); var copy = data.GetRange(0, " + (count + 1) + "); data[0] = 99; return " + sum + ";");
     }
-    private static void Compare(string body, string members = "")
+    private static async Task CompareAsync(string body, string members = "")
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(members);
@@ -76,7 +76,7 @@ public sealed class ListRangeOracleTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(";", emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,

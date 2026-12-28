@@ -18,11 +18,11 @@ public sealed class TotalClosedAttributeBoundaryMatrixTests
     [TestCase("string?")]
     [TestCase("int[]?")]
     [TestCase("object?")]
-    public void PublicNotNullBindingRetainsNaturalNullAndNonNullReferenceValues(string typeName)
+    public async Task PublicNotNullBindingRetainsNaturalNullAndNonNullReferenceValues(string typeName)
     {
         ArgumentNullException.ThrowIfNull(typeName);
         var compilation = CreateCompilation(typeName, "NonNull");
-        var target = GetTarget(compilation);
+        var target = await GetTargetAsync(compilation);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         var bound = new TotalContractBinder(compilation, factory).BindTotal(context);
@@ -78,11 +78,11 @@ public sealed class TotalClosedAttributeBoundaryMatrixTests
         return compilation;
     }
 
-    private static IMethodSymbol GetTarget(Compilation compilation)
+    private static async Task<IMethodSymbol> GetTargetAsync(Compilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var operation = compilation.GetSemanticModel(tree).GetOperation(tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single());
+        var operation = compilation.GetSemanticModel(tree).GetOperation((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single());
         Assert.That(operation, Is.InstanceOf<IInvocationOperation>());
         var target = ((IInvocationOperation)operation!).TargetMethod;
         Assert.That(SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, compilation.Assembly), Is.True);

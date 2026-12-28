@@ -168,14 +168,14 @@ public sealed class CompilerClosedParameterCaptureBoundaryTests
     }
 
     [Test]
-    public void CancellationBeforeTheFirstRealRowPropagates()
+    public async Task CancellationBeforeTheFirstRealRowPropagates()
     {
         var image = Emit(Subject);
         using var pe = new PEReader(image);
         var reader = pe.GetMetadataReader();
         var (compilation, method) = Import(image, "One");
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         var attributes = ImmutableArray<TotalIlClosedAttribute>.Empty;
 
         Assert.Throws<OperationCanceledException>(new System.Action(() => CompilerClosedParameterCapture.TryCapture(

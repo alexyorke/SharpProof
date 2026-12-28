@@ -12,7 +12,7 @@ public sealed class MetadataExpansionBudgetSweepTests
     // Expanding another assembly's body stops wherever the work runs out: at
     // its shape, at each block, at each fault and at each precondition.
     [Test]
-    public void AnExpandedBodyWithAFaultAndPreconditionsIsExactOnlyWithAllItsWork()
+    public async Task AnExpandedBodyWithAFaultAndPreconditionsIsExactOnlyWithAllItsWork()
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var library = CSharpCompilation.Create("Library",
@@ -26,7 +26,7 @@ public sealed class MetadataExpansionBudgetSweepTests
         var compilation = CSharpCompilation.Create("Subject", [tree],
             TestMetadataReferences.Platform.Append(MetadataReference.CreateFromImage(image.ToArray())),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var syntax = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var symbol = model.GetDeclaredSymbol(syntax, token)!;
         var graph = ControlFlowGraph.Create(syntax, model, token)!;

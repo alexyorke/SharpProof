@@ -34,7 +34,7 @@ public sealed class VisualBasicNarrowCompoundShiftTests
     [TestCase("Byte", (byte)128, -1, false, 1)]
     [TestCase("Short", (short)-32768, -1, false, -1)]
     [TestCase("UShort", (ushort)32768, -1, false, 1)]
-    public void VisualBasicShiftMatchesEmittedRuntime(string storageType, object input, int count, bool leftShift, int expected)
+    public async Task VisualBasicShiftMatchesEmittedRuntime(string storageType, object input, int count, bool leftShift, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(input);
@@ -45,7 +45,7 @@ public sealed class VisualBasicNarrowCompoundShiftTests
             new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On,
                 checkOverflow: true, optimizationLevel: OptimizationLevel.Release));
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single();
         var statement = model.GetOperation(method.Statements.OfType<AssignmentStatementSyntax>().Single());
         Assert.That(statement, Is.InstanceOf<IExpressionStatementOperation>());
         var expression = ((IExpressionStatementOperation)statement!).Operation;
@@ -66,7 +66,7 @@ public sealed class VisualBasicNarrowCompoundShiftTests
     [TestCase("byte", (byte)128, 8, 0)]
     [TestCase("short", (short)16384, 16, -32768)]
     [TestCase("ushort", (ushort)32768, 16, 0)]
-    public void CSharpKeepsPromotedMaskAndCheckedStorage(string storageType, object boundary, int width, int wrapped)
+    public async Task CSharpKeepsPromotedMaskAndCheckedStorage(string storageType, object boundary, int width, int wrapped)
     {
         System.ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(boundary);
@@ -79,7 +79,7 @@ public sealed class VisualBasicNarrowCompoundShiftTests
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: !isChecked,
                     optimizationLevel: OptimizationLevel.Release));
             var model = compilation.GetSemanticModel(tree);
-            var method = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
+            var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
             var graph = ControlFlowGraph.Create(method, model)!;
             AssertRuntimeAndReplay(compilation, graph, boundary, 1, wrapped, isChecked);
             var six = Convert.ChangeType(6, boundary.GetType(), CultureInfo.InvariantCulture);

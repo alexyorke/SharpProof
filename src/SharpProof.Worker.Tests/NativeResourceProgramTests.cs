@@ -313,7 +313,7 @@ public sealed class NativeResourceProgramTests
     [TestCase("for(int i=1;i<16;i*=2) { var a = new int[i]; }")]
     [TestCase("int remaining=n; while(remaining>0) { var a = new int[2]; remaining/=2; }")]
     [TestCase("if(n>0) { var a=new int[2]; } else { var b=new int[5]; }")]
-    public void ActualSourceProgramsHaveIndependentlyRecomputedWorkerBounds(string body)
+    public async Task ActualSourceProgramsHaveIndependentlyRecomputedWorkerBounds(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var source = "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static void Target(int n) { " + body +
@@ -321,7 +321,7 @@ public sealed class NativeResourceProgramTests
         var compilation = TestCompilation.Create("ResourceProgram", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
         var analysis = ResourceBoundsAnalysis.Analyze((IMethodSymbol)model.GetDeclaredSymbol(method)!, model.GetOperation(method.Body!), TestContext.CurrentContext.CancellationToken);
         Assert.That(analysis.Proven, Is.True, analysis.UnknownReason);

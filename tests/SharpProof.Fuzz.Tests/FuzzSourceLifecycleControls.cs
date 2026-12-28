@@ -21,7 +21,7 @@ public sealed class FuzzSourceLifecycleControls
     public async Task ActualInt64ReturnRejectsTheBooleanSourceContract()
     {
         const string finite = "public static long Target(bool value) => 7L;";
-        var actual = CompileActualSource(finite);
+        var actual = await CompileActualSourceAsync(finite);
         using var image = actual.Image;
         Assert.That(actual.ReturnType, Is.EqualTo(SpecialType.System_Int64));
         AssertLoadedTarget(image, 7L);
@@ -36,7 +36,7 @@ public sealed class FuzzSourceLifecycleControls
     public async Task ActualOverlappingManagedLayoutRejectsClrTypeLoad()
     {
         const string finite = LayoutPrefix + "object?" + LayoutSuffix;
-        var actual = CompileActualSource(finite);
+        var actual = await CompileActualSourceAsync(finite);
         using var image = actual.Image;
         Assert.That(actual.ReturnType, Is.EqualTo(SpecialType.System_Boolean));
         var context = new AssemblyLoadContext("SharpProofSourceCampaignBoolean", isCollectible: true);
@@ -63,7 +63,7 @@ public sealed class FuzzSourceLifecycleControls
     public async Task ActualOverlappingIntegerLayoutLoadsAndReplays()
     {
         const string finite = LayoutPrefix + "long" + LayoutSuffix;
-        var actual = CompileActualSource(finite);
+        var actual = await CompileActualSourceAsync(finite);
         using var image = actual.Image;
         Assert.That(actual.ReturnType, Is.EqualTo(SpecialType.System_Boolean));
         AssertLoadedTarget(image, true);
@@ -74,7 +74,7 @@ public sealed class FuzzSourceLifecycleControls
         Assert.That(result.Failures, Is.Empty);
     }
 
-    private static (MemoryStream Image, SpecialType ReturnType) CompileActualSource(string members)
+    private static async Task<(MemoryStream Image, SpecialType ReturnType)> CompileActualSourceAsync(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         var tree = CSharpSyntaxTree.ParseText(
@@ -85,7 +85,7 @@ public sealed class FuzzSourceLifecycleControls
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release, checkOverflow: true,
                 nullableContextOptions: NullableContextOptions.Enable));
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var symbol = compilation.GetSemanticModel(tree).GetDeclaredSymbol(method);
         Assert.That(symbol, Is.Not.Null);
         Assert.That(symbol!.IsStatic, Is.True);

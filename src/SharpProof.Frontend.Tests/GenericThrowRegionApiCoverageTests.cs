@@ -12,7 +12,7 @@ public sealed class GenericThrowRegionApiCoverageTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualThrownTypeParameterRetainsConservativeRegionAdmission(bool generic)
+    public async Task ActualThrownTypeParameterRetainsConservativeRegionAdmission(bool generic)
     {
         var source = generic
             ? "int Target() => Helper<System.Exception>(new System.Exception()); static int Helper<T>(T error) where T : System.Exception { try { throw error; } catch (System.Exception) { return 17; } }"
@@ -21,14 +21,14 @@ public sealed class GenericThrowRegionApiCoverageTests
         Assert.That(subject.Invoke([]), Is.EqualTo(17));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var callSyntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var callSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(callSyntax)!;
         Assert.That(invocation.Instance, Is.Null);
         Assert.That(invocation.Arguments, Has.Length.EqualTo(1));
         Assert.That(invocation.Arguments[0].ArgumentKind, Is.EqualTo(ArgumentKind.Explicit));
         Assert.That(SymbolEqualityComparer.Default.Equals(invocation.Arguments[0].Parameter!.ContainingSymbol,
             invocation.TargetMethod), Is.True);
-        var helperSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var helperSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Helper");
         var helperSymbol = model.GetDeclaredSymbol(helperSyntax)!;
         Assert.That(SymbolEqualityComparer.Default.Equals(helperSymbol, invocation.TargetMethod.OriginalDefinition), Is.True);

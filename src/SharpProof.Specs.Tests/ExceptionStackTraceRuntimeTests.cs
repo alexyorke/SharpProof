@@ -141,7 +141,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
     }
 
     [Test]
-    public void DimensionFaultStringCompositionPreservesCountsWithoutPartialResultsOnFailure()
+    public async Task DimensionFaultStringCompositionPreservesCountsWithoutPartialResultsOnFailure()
     {
         var layout = new ResourceRuntimeLayoutContext("CoreCLR", "8.0.32", "x64", 8);
         var cancellation = TestContext.CurrentContext.CancellationToken;
@@ -166,7 +166,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
         Assert.That(check.CumulativeUpper, Is.Null);
         Assert.That(check.RequiredRuntimeModel, Is.Null);
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action operation = () => { _ = ResourceTaskFaultCarrierCatalog.BoundNativeDimensionFaultStrings(ResourceExpression.One, "Linux", layout, canceled.Token); };
         Assert.Throws<OperationCanceledException>(operation);
     }
@@ -244,7 +244,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
     }
 
     [Test]
-    public void NativeOomMessageCompositionPreservesSymbolicCountsAndRejectsBudgetOrLayoutFailure()
+    public async Task NativeOomMessageCompositionPreservesSymbolicCountsAndRejectsBudgetOrLayoutFailure()
     {
         var layout = new ResourceRuntimeLayoutContext("CoreCLR", "8.0.32", "x64", 8);
         var cancellation = TestContext.CurrentContext.CancellationToken;
@@ -264,7 +264,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
         Assert.That(check.CumulativeUpper, Is.Null);
         Assert.That(check.RequiredRuntimeModel, Is.Null);
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action operation = () => { _ = ResourceTaskFaultCarrierCatalog.BoundNativeOomConstructorMessages(ResourceExpression.One, "Linux", layout, canceled.Token); };
         Assert.Throws<OperationCanceledException>(operation);
     }
@@ -328,7 +328,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
     }
 
     [Test]
-    public void BestOomMaterializationNeverPublishesPartialBoundsOnLayoutOrBudgetFailure()
+    public async Task BestOomMaterializationNeverPublishesPartialBoundsOnLayoutOrBudgetFailure()
     {
         var layout = new ResourceRuntimeLayoutContext("CoreCLR", "8.0.32", "x64", 8);
         var cancellation = TestContext.CurrentContext.CancellationToken;
@@ -345,7 +345,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
         Assert.That(check.CumulativeUpper, Is.Null);
         Assert.That(check.RequiredRuntimeModel, Is.Null);
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action operation = () => { _ = ResourceTaskFaultCarrierCatalog.BoundBestOomInstances(ResourceExpression.One, layout, canceled.Token); };
         Assert.Throws<OperationCanceledException>(operation);
     }
@@ -403,7 +403,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
     }
 
     [Test]
-    public void PrimitiveHelperFramesRequirePinnedLayoutAndPropagateCancellation()
+    public async Task PrimitiveHelperFramesRequirePinnedLayoutAndPropagateCancellation()
     {
         var layout = new ResourceRuntimeLayoutContext("CoreCLR", "8.0.32", "arm64", 8);
         var result = ResourceTaskFaultCarrierCatalog.BoundDirectPrimitiveHCallFrames(ResourcePrimitiveHCallKind.Overflow,
@@ -412,7 +412,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
         Assert.That(result.DirectFramesUpper, Is.Null);
         Assert.That(result.RequiredRuntimeModel, Is.Null);
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action check = () => { _ = ResourceTaskFaultCarrierCatalog.BoundDirectPrimitiveHCallFrames(ResourcePrimitiveHCallKind.Overflow, layout, canceled.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }
@@ -486,7 +486,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
     }
 
     [Test]
-    public void BufferCompositionNeverPublishesPartialBoundsOnBudgetOrLayoutFailure()
+    public async Task BufferCompositionNeverPublishesPartialBoundsOnBudgetOrLayoutFailure()
     {
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var layout = new ResourceRuntimeLayoutContext("CoreCLR", "8.0.32", "x64", 8);
@@ -504,7 +504,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
         Assert.That(result.RequiredRuntimeModel, Is.Null);
         Assert.That(result.UnknownReason, Is.EqualTo("IncompatibleResourceRuntimeLayout"));
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action check = () =>
         {
             _ = ResourceTaskFaultCarrierCatalog.BoundTraceBuffers(ResourceExpression.One, ResourceExpression.One,
@@ -540,7 +540,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
     }
 
     [Test]
-    public void ResolverBudgetsRequirePinnedLayoutAndPropagateCancellation()
+    public async Task ResolverBudgetsRequirePinnedLayoutAndPropagateCancellation()
     {
         var layout = new ResourceRuntimeLayoutContext("CoreCLR", "8.0.32", "arm64", 8);
         var result = ResourceTaskFaultCarrierCatalog.BoundResolverTraceBuffers(1, 1, 30, layout, TestContext.CurrentContext.CancellationToken);
@@ -548,7 +548,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
         Assert.That(result.RequiredRuntimeModel, Is.Null);
         Assert.That(result.UnknownReason, Is.EqualTo("IncompatibleResourceRuntimeLayout"));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () => { _ = ResourceTaskFaultCarrierCatalog.BoundResolverTraceBuffers(1, 1, 30, layout, cancellation.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }
@@ -708,7 +708,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
     }
 
     [Test]
-    public void RawTraceBudgetsRequireThePinnedLayoutAndHonorCancellation()
+    public async Task RawTraceBudgetsRequireThePinnedLayoutAndHonorCancellation()
     {
         var layout = new ResourceRuntimeLayoutContext("CoreCLR", "8.0.32", "arm64", 8);
         var result = ResourceTaskFaultCarrierCatalog.BoundRawTraceBuffers(1, 1, layout, TestContext.CurrentContext.CancellationToken);
@@ -716,7 +716,7 @@ internal sealed class ExceptionStackTraceRuntimeTests
         Assert.That(result.RequiredRuntimeModel, Is.Null);
         Assert.That(result.UnknownReason, Is.EqualTo("IncompatibleResourceRuntimeLayout"));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () => { _ = ResourceTaskFaultCarrierCatalog.BoundRawTraceBuffers(1, 1, layout, cancellation.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }

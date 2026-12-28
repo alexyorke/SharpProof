@@ -8,12 +8,12 @@ namespace SharpProof.Frontend.Test;
 public sealed class NarrowShiftCompilationBoundaryCoverageTests
 {
     [Test]
-    public void ActualNarrowShiftRequiresDefaultOverflowContextAndKeepsCompiledReplay()
+    public async Task ActualNarrowShiftRequiresDefaultOverflowContextAndKeepsCompiledReplay()
     {
         using var ordinary = TypedProgramSubject.Create("byte Target(byte value) => value <<= 1;");
         Assert.That(ordinary.Invoke([(byte)255]), Is.EqualTo((byte)254));
         var tree = ordinary.Compilation.SyntaxTrees.Single();
-        var assignment = tree.GetRoot().DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();
+        var assignment = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();
         var operation = ordinary.Compilation.GetSemanticModel(tree).GetOperation(assignment)!;
         var builder = new IrProgramBuilder(ordinary.Factory);
         var entry = builder.CreateBlock("entry");

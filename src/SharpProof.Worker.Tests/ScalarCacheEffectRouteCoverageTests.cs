@@ -14,7 +14,7 @@ public sealed class ScalarCacheEffectRouteCoverageTests
 {
     [TestCase("int")]
     [TestCase("string")]
-    public void RegisteredEmptyArrayRetainsItsCacheAllocationEffect(string elementType)
+    public async Task RegisteredEmptyArrayRetainsItsCacheAllocationEffect(string elementType)
     {
         System.ArgumentNullException.ThrowIfNull(elementType);
         var tree = CSharpSyntaxTree.ParseText(
@@ -33,7 +33,7 @@ public sealed class ScalarCacheEffectRouteCoverageTests
         }
         finally
         { runtime.Unload(); }
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var method = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var factory = new IrFactory();

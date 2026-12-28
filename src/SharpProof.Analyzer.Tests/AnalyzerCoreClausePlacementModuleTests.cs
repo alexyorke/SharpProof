@@ -39,12 +39,12 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
     [TestCase("local", "empty", ContractClausePlacement.ValidPrologue, 0, null)]
     [TestCase("lambda", "empty", ContractClausePlacement.ValidPrologue, 0, null)]
     [TestCase("delegate", "empty", ContractClausePlacement.ValidPrologue, 0, null)]
-    public void WholePolicyUsesActualCallableAndClausePlacement(string shape, string scenario,
+    public async Task WholePolicyUsesActualCallableAndClausePlacement(string shape, string scenario,
         ContractClausePlacement placement, int count, string? reason)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
         System.ArgumentNullException.ThrowIfNull(shape);
-        var (compilation, method, inventory) = Compile(shape, scenario);
+        var (compilation, method, inventory) = await CompileAsync(shape, scenario);
         Assert.That(inventory.Callable.MethodKind, Is.EqualTo(method.MethodKind));
         Assert.That(inventory.Clauses, Has.Length.EqualTo(scenario == "empty" ? 0 : 1));
         if (scenario != "empty")
@@ -71,10 +71,10 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
     [TestCase("local", 0)]
     [TestCase("lambda", 1)]
     [TestCase("delegate", 1)]
-    public void AnonymousPreconditionReportingIsOwnedByOnePolicyInstance(string shape, int count)
+    public async Task AnonymousPreconditionReportingIsOwnedByOnePolicyInstance(string shape, int count)
     {
         System.ArgumentNullException.ThrowIfNull(shape);
-        var (compilation, _, inventory) = Compile(shape, "requires");
+        var (compilation, _, inventory) = await CompileAsync(shape, "requires");
         var policy = new ContractClausePlacementDiagnostics(compilation, TestContext.CurrentContext.CancellationToken);
         var reportedBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
         policy.ReportAnonymousRequires(inventory, reportedBuilder.Add);
@@ -103,13 +103,13 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
     [TestCase("local", "late-requires", 1)]
     [TestCase("lambda", "late-requires", 1)]
     [TestCase("delegate", "late-requires", 1)]
-    public void OuterInventoryFindsActualNestedClauseOwner(string shape, string scenario, int count)
+    public async Task OuterInventoryFindsActualNestedClauseOwner(string shape, string scenario, int count)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
         System.ArgumentNullException.ThrowIfNull(shape);
-        var (compilation, _, _) = Compile(shape, scenario);
+        var (compilation, _, _) = await CompileAsync(shape, scenario);
         var tree = compilation.SyntaxTrees.Single();
-        var root = tree.GetRoot();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
         var outer = (IMethodSymbol)model.GetDeclaredSymbol(root.DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single())!;
@@ -135,7 +135,7 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
     public async Task CancelledNestedOwnerLookupReportsNoDiagnostics(string shape)
     {
         System.ArgumentNullException.ThrowIfNull(shape);
-        var (compilation, _, _) = Compile(shape, "late-requires");
+        var (compilation, _, _) = await CompileAsync(shape, "late-requires");
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
         var outer = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(
@@ -153,7 +153,7 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
         Assert.That(reported, Is.Empty);
     }
 
-    private static (Compilation Compilation, IMethodSymbol Method, ContractClauseInventory Inventory) Compile(
+    private static async Task<(Compilation Compilation, IMethodSymbol Method, ContractClauseInventory Inventory)> CompileAsync(
         string shape, string scenario)
     {
         var clauses = scenario switch
@@ -181,7 +181,7 @@ internal sealed class AnalyzerCoreClausePlacementModuleTests
         using var emitted = new MemoryStream();
         Assert.That(compilation.Emit(emitted).Success, Is.True);
         var tree = compilation.SyntaxTrees.Single();
-        var root = tree.GetRoot();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
         var method = shape switch
         {

@@ -137,12 +137,12 @@ public sealed class AdmissionCompilerCollectorCoverageTests
     }
 
     [Test]
-    public void ChildControlFlowBoundaryHonorsCancellationBeforeReadingSyntax()
+    public async Task ChildControlFlowBoundaryHonorsCancellationBeforeReadingSyntax()
     {
         var compilation = Compile(RootSource);
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Child").OfType<IMethodSymbol>().Single();
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
 
         Assert.Throws<OperationCanceledException>((Action)(() => CompilerForkJoinResourceLowering.ReadChildBody(
             compilation, method, body =>

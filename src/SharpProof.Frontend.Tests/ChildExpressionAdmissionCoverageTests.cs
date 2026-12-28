@@ -29,14 +29,14 @@ public sealed class ChildExpressionAdmissionCoverageTests
 
     [TestCase("bool Target() => Read().Equals(\"proof\"); static string Read() => \"proof\";")]
     [TestCase("bool Target() => \"proof\".Equals(Read()); static string Read() => \"proof\";")]
-    public void StringEqualityChildCallsRetainTheReceiverAndArgumentAdmission(string members)
+    public async Task StringEqualityChildCallsRetainTheReceiverAndArgumentAdmission(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
         Assert.That(subject.Invoke([]), Is.EqualTo(true));
         Assert.That(subject.Lower().IsExact, Is.False);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(declaration => declaration.Identifier.ValueText == "Target");
         var invocation = subject.Compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression)!;
         var clause = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(invocation);
@@ -51,17 +51,17 @@ public sealed class ChildExpressionAdmissionCoverageTests
 
     [TestCase("bool Target() => Read() && true; static bool Read() => false;", "bool Target() => false && true;")]
     [TestCase("int Target() => Read() ? 7 : 9; static bool Read() => false;", "int Target() => false ? 7 : 9;")]
-    public void DirectBodyConditionalAdmissionDoesNotHideAnUnsupportedChild(string source, string control)
+    public async Task DirectBodyConditionalAdmissionDoesNotHideAnUnsupportedChild(string source, string control)
     {
         System.ArgumentNullException.ThrowIfNull(control);
         System.ArgumentNullException.ThrowIfNull(source);
         using var subject = TypedProgramSubject.Create(source);
         using var supported = TypedProgramSubject.Create(control);
         Assert.That(subject.Invoke([]), Is.EqualTo(supported.Invoke([])));
-        var rejected = LowerDirectBody(subject);
+        var rejected = await LowerDirectBodyAsync(subject);
         Assert.That(rejected.Classification.IsExact, Is.False);
         Assert.That(rejected.Classification.Abstention, Is.Not.EqualTo(FrontendAbstention.None));
-        Assert.That(LowerDirectBody(supported).Classification.IsExact, Is.True);
+        Assert.That((await LowerDirectBodyAsync(supported)).Classification.IsExact, Is.True);
     }
 
     [TestCase("bool Target() => \"proof\".Equals(\"proof\");", true)]
@@ -78,11 +78,11 @@ public sealed class ChildExpressionAdmissionCoverageTests
         Assert.That(execution.ReturnValue!.Boolean, Is.EqualTo(expected));
     }
 
-    private static TotalBodyValue LowerDirectBody(TypedProgramSubject subject)
+    private static async Task<TotalBodyValue> LowerDirectBodyAsync(TypedProgramSubject subject)
     {
         System.ArgumentNullException.ThrowIfNull(subject);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(declaration => declaration.Identifier.ValueText == "Target");
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression)!;
         var builder = new IrProgramBuilder(subject.Factory);

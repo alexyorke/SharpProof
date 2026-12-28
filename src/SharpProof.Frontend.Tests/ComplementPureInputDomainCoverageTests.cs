@@ -9,14 +9,14 @@ public sealed class ComplementPureInputDomainCoverageTests
 {
     [TestCase("bool Target(bool value) => value;", true)]
     [TestCase("byte Target(byte value) => value;", (byte)17)]
-    public void PureComplementRejectsActualBooleanOrUnpromotedByte(string members, object input)
+    public async Task PureComplementRejectsActualBooleanOrUnpromotedByte(string members, object input)
     {
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
         Assert.That(subject.Invoke([input]), Is.EqualTo(input));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression)!;
         var owned = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
         Assert.That(owned.Classification.IsExact, Is.True);

@@ -91,11 +91,11 @@ public sealed class CompilerIlStreamFillTests
     }
 
     [Test]
-    public void CancellationPrecedesReadingAndLeavesTheDestinationUntouched()
+    public async Task CancellationPrecedesReadingAndLeavesTheDestinationUntouched()
     {
         using var stream = new MemoryStream(TwoByteSource.ToArray(), writable: false);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         var destination = new byte[] { 0xcc, 0xcc };
 
         var error = Assert.Throws<OperationCanceledException>((Action)(() =>
@@ -130,12 +130,12 @@ public sealed class CompilerIlStreamFillTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void EmptyDestinationDoesNotReadOrObserveCancellation(bool canceled)
+    public async Task EmptyDestinationDoesNotReadOrObserveCancellation(bool canceled)
     {
         using var stream = new MemoryStream(OneByteSource.ToArray(), writable: false);
         using var cancellation = new CancellationTokenSource();
         if (canceled)
-        { cancellation.Cancel(); }
+        { await cancellation.CancelAsync(); }
 
         CompilerTotalIlBodyProvider.FillExactly(stream, [], cancellation.Token);
 

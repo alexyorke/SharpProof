@@ -431,14 +431,14 @@ internal sealed class PassiveCallableVcTests
     }
 
     [Test]
-    public void ConstructionClosesBeforeOversizedGraphTraversalAndHonorsCancellation()
+    public async Task ConstructionClosesBeforeOversizedGraphTraversalAndHonorsCancellation()
     {
         var oversized = StraightLineCandidate(PassiveCallableVcBuilder.MaximumSteps + 1, 0);
         Assert.That(PassiveCallableVcBuilder.TryBuild(oversized, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.False);
         Assert.That(plan, Is.Null);
         Assert.That(failure, Is.EqualTo(WorkerClaimReason.ResourceLimit));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() =>
             PassiveCallableVcBuilder.TryBuild(StraightLineCandidate(2, 1), out _, out _, cancellation.Token)));
     }

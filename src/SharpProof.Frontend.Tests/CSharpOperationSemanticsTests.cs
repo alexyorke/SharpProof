@@ -36,14 +36,14 @@ public sealed class CSharpOperationSemanticsTests
     [TestCase("bool Target(bool value) => value;", true)]
     [TestCase("long Target(long value) => value;", 1L)]
     [TestCase("uint Target(uint value) => value;", 1U)]
-    public void Int32MathAbsPureRuleRejectsActualTypedNonInt32Inputs(string members, object input)
+    public async Task Int32MathAbsPureRuleRejectsActualTypedNonInt32Inputs(string members, object input)
     {
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
         Assert.That(subject.Invoke([input]), Is.EqualTo(input));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression)!;
         var ownedInput = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
         Assert.That(ownedInput.Classification.IsExact, Is.True);
@@ -73,12 +73,12 @@ public sealed class CSharpOperationSemanticsTests
     [TestCase("int Target(int a, int b) => a / b;", 1, 0)]
     [TestCase("int Target(int a, int b) => a % b;", int.MinValue, -1)]
     [TestCase("byte Target(int a, int b) => checked((byte)a);", 256, 0)]
-    public void SharedThrowClassificationCoversExecutedScalarFaults(string members, int a, int b)
+    public async Task SharedThrowClassificationCoversExecutedScalarFaults(string members, int a, int b)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         ExpressionSyntax syntax = method.ExpressionBody!.Expression;
         while (syntax is CheckedExpressionSyntax checkedExpression)
         {
@@ -98,12 +98,12 @@ public sealed class CSharpOperationSemanticsTests
     [TestCase("bool Target(int a, int b) => true || a / b > 0;", 1, 0, true, true)]
     [TestCase("bool Target(int a, int b) => (a / b > 0) ? true : true;", 1, 0, false, true)]
     [TestCase("bool Target(int a, int b) => b == 0 ? true : a / b > 0;", 1, 0, true, true)]
-    public void PureGuardPreservesTakenFaultsAfterValueFolding(string members, int a, int b, bool safe, bool value)
+    public async Task PureGuardPreservesTakenFaultsAfterValueFolding(string members, int a, int b, bool safe, bool value)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression)!;
         var expression = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
         Assert.That(expression.Classification.IsExact, Is.True);

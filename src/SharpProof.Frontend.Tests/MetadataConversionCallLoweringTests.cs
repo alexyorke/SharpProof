@@ -15,7 +15,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class MetadataConversionCallLoweringTests
 {
     [Test]
-    public void AnExternalStructConversionRunsOnlyOnThePresentBranch()
+    public async Task AnExternalStructConversionRunsOnlyOnThePresentBranch()
     {
         const string declaration = "public readonly struct Header { public static implicit operator string(Header value) => \"text\"; }";
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
@@ -25,7 +25,7 @@ public sealed class MetadataConversionCallLoweringTests
         var tree = CSharpSyntaxTree.ParseText("public static class C { public static string Target(Header? value) => value; }");
         var compilation = CSharpCompilation.Create("Consumer", [tree],
             TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(image.ToArray())), options);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,

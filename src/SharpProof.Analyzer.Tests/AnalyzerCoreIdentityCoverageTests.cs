@@ -10,7 +10,7 @@ namespace SharpProof.Analyzer.Test;
 public sealed class AnalyzerCoreIdentityCoverageTests
 {
     [Test]
-    public void GenericExceptionIdentityRecordsArrayAndContainingTypeArguments()
+    public async Task GenericExceptionIdentityRecordsArrayAndContainingTypeArguments()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
             """
@@ -22,7 +22,7 @@ public sealed class AnalyzerCoreIdentityCoverageTests
             }
             """, []);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         var exception = (INamedTypeSymbol)method.Parameters[0].Type;
         var encoded = CompilerExceptionTypeIdentity.Encode(exception);
@@ -58,12 +58,12 @@ public sealed class AnalyzerCoreIdentityCoverageTests
     }
 
     [Test]
-    public void OperationAncestorsFollowTheSemanticParentChain()
+    public async Task OperationAncestorsFollowTheSemanticParentChain()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
             "public static class Fixture { public static int Target(int x) { return x + 1; } }", []);
         var tree = compilation.SyntaxTrees.Single();
-        var binary = tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
+        var binary = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
         var operation = compilation.GetSemanticModel(tree).GetOperation(binary)!;
         var ancestors = OperationAncestors.Of(operation).ToImmutableArray();
         Assert.That(ancestors, Is.Not.Empty);

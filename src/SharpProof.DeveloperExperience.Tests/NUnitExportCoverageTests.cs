@@ -42,11 +42,11 @@ public sealed class NUnitExportCoverageTests
             Assert.That(pack.ExitCode, Is.Zero, pack.Output);
             reference = new XElement("PackageReference", new XAttribute("Include", id), new XAttribute("Version", "1.0.0"));
         }
-        new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+        await fixture.SaveProjectAsync(new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
             new XElement("PropertyGroup", new XElement("TargetFramework", "net8.0"), new XElement("AssemblyName", "ExportFixture")),
             new XElement("ItemGroup", reference,
                 new XElement("Reference", new XAttribute("Include", "SharpProof.Attributes"),
-                    new XElement("HintPath", typeof(Contract).Assembly.Location))))).Save(fixture.ProjectPath);
+                    new XElement("HintPath", typeof(Contract).Assembly.Location))))));
         var result = await ToolProcess.RunAsync("dotnet", fixture.Root, token, "build",
             Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), "--nologo", "-p:RestoreAdditionalProjectSources=" + dependency);
         Assert.That(result.ExitCode, Is.Zero, result.Output);
@@ -584,7 +584,7 @@ public sealed class NUnitExportCoverageTests
     {
         using var fixture = await ExportFixture.CreateAsync();
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         await Assert.ThatAsync(async () => await fixture.ExportAsync(cancellation.Token),
             Throws.TypeOf<OperationCanceledException>());
         Assert.That(Directory.Exists(fixture.OutputPath), Is.False);
@@ -694,11 +694,11 @@ public sealed class NUnitExportCoverageTests
         fixture.Snapshot = fixture.Snapshot with { Options = fixture.Snapshot.Options with { OutputKind = windowed ? CompilerOutputKind.WindowsApplication : CompilerOutputKind.ConsoleApplication } };
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(File.Exists(Path.Combine(fixture.OutputPath, "Regression.cs")), Is.True);
-        new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+        await fixture.SaveProjectAsync(new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
             new XElement("PropertyGroup", new XElement("TargetFramework", "net8.0"), new XElement("AssemblyName", "ExportFixture"),
                 new XElement("OutputType", windowed ? "WinExe" : "Exe")),
             new XElement("ItemGroup", new XElement("Reference", new XAttribute("Include", "SharpProof.Attributes"),
-                new XElement("HintPath", typeof(Contract).Assembly.Location))))).Save(fixture.ProjectPath);
+                new XElement("HintPath", typeof(Contract).Assembly.Location))))));
         var tested = await ToolProcess.RunAsync("dotnet", fixture.Root, TestContext.CurrentContext.CancellationToken,
             "test", Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), "--nologo");
         Assert.That(tested.ExitCode, Is.EqualTo(1), tested.Output);
@@ -808,8 +808,7 @@ public sealed class NUnitExportCoverageTests
                 // A property-only MSBuild project evaluates without imports, targets, or consumer execution.
                 var project = new XDocument(new XElement("Project", new XElement("PropertyGroup", new XElement("AssemblyName", "ExportFixture"),
                     new XElement("TargetFramework", targetFramework), new XElement("TargetFrameworks", ""))));
-                await using var stream = File.Create(fixture.ProjectPath);
-                await project.SaveAsync(stream, SaveOptions.None, token);
+                await fixture.SaveProjectAsync(project);
                 await File.WriteAllTextAsync(fixture.SourcePath, source, new UTF8Encoding(false), token);
                 return fixture;
             }
@@ -875,6 +874,12 @@ public sealed class NUnitExportCoverageTests
                     References = references
                 }
             };
+        }
+
+        internal async Task SaveProjectAsync(XDocument project)
+        {
+            await using var stream = File.Create(ProjectPath);
+            await project.SaveAsync(stream, SaveOptions.None, TestContext.CurrentContext.CancellationToken);
         }
 
         internal Task ExportAsync(CancellationToken cancellationToken)

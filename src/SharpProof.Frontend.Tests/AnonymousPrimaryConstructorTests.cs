@@ -19,9 +19,9 @@ public sealed class AnonymousPrimaryConstructorTests
     [TestCase("public struct Counter { public int Value; public void Bump() { Value++; } } public class C(Counter value) { public System.Action Target() => () => value.Bump(); }")]
     [TestCase("public class C(object value) { public System.Func<object> Target(object local) => () => local ?? value; }")]
     [TestCase("public class C(int value) { public int Target() { System.Action action = () => value++; action(); return value; } }")]
-    public void PrimaryConstructorStorageIsAReceiverCapture(string source)
+    public async Task PrimaryConstructorStorageIsAReceiverCapture(string source)
     {
-        var (compilation, model, method, creation) = Subject(source);
+        var (compilation, model, method, creation) = await SubjectAsync(source);
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.True);
         var target = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
@@ -34,7 +34,7 @@ public sealed class AnonymousPrimaryConstructorTests
     }
 
     [Test]
-    public void PrimaryConstructorParameterInExpressionTreeLowers()
+    public async Task PrimaryConstructorParameterInExpressionTreeLowers()
     {
         const string source = "public class C(int value) { public System.Linq.Expressions.Expression<System.Func<int>> Target() => () => value; }";
         var token = TestContext.CurrentContext.CancellationToken;
@@ -43,7 +43,7 @@ public sealed class AnonymousPrimaryConstructorTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var method = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
         var conversion = model.GetOperation(method, token)!.Descendants().OfType<IConversionOperation>().Single();
         Assert.That(AnonymousFunctionCreation.Captures(conversion, compilation, token), Is.True);
         var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method, token)!) { Compilation = compilation };
@@ -54,18 +54,18 @@ public sealed class AnonymousPrimaryConstructorTests
     }
 
     [Test]
-    public void NameOfPrimaryParameterDoesNotCaptureTheReceiver()
+    public async Task NameOfPrimaryParameterDoesNotCaptureTheReceiver()
     {
         const string source = "public class C(int value) { public System.Func<string> Target() => () => nameof(value); }";
-        var (compilation, _, _, creation) = Subject(source);
+        var (compilation, _, _, creation) = await SubjectAsync(source);
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
     [TestCase("public class C(int value) { public object Target() { object local = null; System.Action a = () => { value++; local = null; }; a(); return local; } }")]
-    public void OwnedMutableCapturesAndAForeignCaptureOfAPrimaryParameterRemainUnsupported(string source)
+    public async Task OwnedMutableCapturesAndAForeignCaptureOfAPrimaryParameterRemainUnsupported(string source)
     {
-        var (compilation, model, method, _) = Subject(source);
+        var (compilation, model, method, _) = await SubjectAsync(source);
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method)!);
         context.ModelReceiver();
@@ -78,20 +78,20 @@ public sealed class AnonymousPrimaryConstructorTests
     [TestCase("public struct C(int value) { public System.Func<int> Target() => () => value; }")]
     [TestCase("public class C(int value) { public class Nested { public System.Func<int> Target() => () => value; } }")]
     [TestCase("public class C(in int value) { public System.Func<int> Target() => () => value; }")]
-    public void InvalidStaticStructAndForeignCapturesRemainUnsupported(string source)
+    public async Task InvalidStaticStructAndForeignCapturesRemainUnsupported(string source)
     {
-        var (compilation, _, _, creation) = Subject(source);
+        var (compilation, _, _, creation) = await SubjectAsync(source);
         Assert.That(compilation.GetDiagnostics().Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.True);
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
-    private static (CSharpCompilation Compilation, SemanticModel Model, MethodDeclarationSyntax Method, IDelegateCreationOperation Creation) Subject(string source)
+    private static async Task<(CSharpCompilation Compilation, SemanticModel Model, MethodDeclarationSyntax Method, IDelegateCreationOperation Creation)> SubjectAsync(string source)
     {
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
         var compilation = CSharpCompilation.Create("PrimaryConstructorCapture", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
         var operation = model.GetOperation(method)!;
         var creation = operation.Descendants().OfType<IDelegateCreationOperation>().Single();
         return (compilation, model, method, creation);

@@ -14,7 +14,7 @@ public sealed class SourceCallApiCoverageTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ConstructorFramesAdmitScalarFieldBodies(bool conditional)
+    public async Task ConstructorFramesAdmitScalarFieldBodies(bool conditional)
     {
         var body = conditional ? "if(Count==0) Count=2;" : "Count=2;";
         var compilation = TestCompilation.Create("ConstructorFrameControl", [("Subject.cs",
@@ -44,7 +44,7 @@ public sealed class SourceCallApiCoverageTests
             { approximate |= instruction is IrHavocInstruction { Origin: IrHavocOrigin.Approximation }; }
         }
         Assert.That(approximate, Is.False);
-        var syntax = caller.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var syntax = await caller.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var callerGraph = SharpProof.Frontend.SourceBodyGraphs.CreateGraph(syntax, caller,
             compilation.GetSemanticModel(syntax.SyntaxTree), TestContext.CurrentContext.CancellationToken);
         var callerContext = new TotalLoweringContext(new IrFactory(), caller);
@@ -155,12 +155,12 @@ public sealed class SourceCallApiCoverageTests
     [TestCase("declaration")]
     [TestCase("method")]
     [TestCase("model")]
-    public void SourceGraphCreationRequiresItsRoslynInputs(string missing)
+    public async Task SourceGraphCreationRequiresItsRoslynInputs(string missing)
     {
         System.ArgumentNullException.ThrowIfNull(missing);
         var method = Compilation.GetTypeByMetadataName("Subject")!.GetMembers("Callee")
             .OfType<IMethodSymbol>().Single();
-        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var model = Compilation.GetSemanticModel(declaration.SyntaxTree);
         var exception = Assert.Throws<ArgumentNullException>((Action)(() =>
             _ = SourceBodyGraphs.CreateGraph(missing == "declaration" ? null! : declaration,

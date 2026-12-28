@@ -21,7 +21,7 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
     [TestCase("ushort", (ushort)0, false)]
     [TestCase("ushort", ushort.MaxValue, false)]
     [TestCase("int", 0, false)]
-    public void OwnedArrayReadPreservesCompilerPromotionAndOrderedNativeFaults(
+    public async Task OwnedArrayReadPreservesCompilerPromotionAndOrderedNativeFaults(
         string type, object index, bool nullArray)
     {
         System.ArgumentNullException.ThrowIfNull(index);
@@ -40,7 +40,7 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         var indexValue = subject.Value(bindings[1].Current, index);
         var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Current, arrayValue).SetItem(bindings[1].Current, indexValue);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
         var access = (IArrayElementReferenceOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(access.Indices, Has.Length.EqualTo(1));
         Assert.That(access.Indices[0].Type!.SpecialType, Is.EqualTo(SpecialType.System_Int32));
@@ -195,7 +195,7 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
 
     [TestCase(0U, false)]
     [TestCase(uint.MaxValue, true)]
-    public void OwnedUnsignedArrayReadChecksBoundsBeforeSignedNarrowing(uint index, bool boundsFault)
+    public async Task OwnedUnsignedArrayReadChecksBoundsBeforeSignedNarrowing(uint index, bool boundsFault)
     {
         using var subject = TypedProgramSubject.Create("int Target(int[] values, uint index) => values[index];");
         int[] values = [17];
@@ -209,7 +209,7 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         var indexValue = subject.Value(bindings[1].Current, index);
         var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Current, arrayValue).SetItem(bindings[1].Current, indexValue);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
         var access = (IArrayElementReferenceOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(access.Indices, Has.Length.EqualTo(1));
         Assert.That(access.Indices[0].Type!.SpecialType, Is.EqualTo(SpecialType.System_UInt32));

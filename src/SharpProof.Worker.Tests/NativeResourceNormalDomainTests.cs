@@ -231,7 +231,7 @@ internal sealed class NativeResourceNormalDomainTests
     }
 
     [Test]
-    public void BodyAbstractionsAndCancellationCannotPublishNormalCompletionEvidence()
+    public async Task BodyAbstractionsAndCancellationCannotPublishNormalCompletionEvidence()
     {
         var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
@@ -240,7 +240,7 @@ internal sealed class NativeResourceNormalDomainTests
         Assert.That(NativeResourceNormalDomain.Check(ResourceProgram.Zero, owner, TestContext.CurrentContext.CancellationToken),
             Is.EqualTo("ResourceNormalDomainCallableUnsupported"));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () => { _ = NativeResourceNormalDomain.Check(ResourceProgram.Zero, owner, cancellation.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }

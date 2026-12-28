@@ -11,7 +11,7 @@ public sealed class ElementGuardNarrowInputCoverageTests
     private static readonly ImmutableArray<IrExceptionKind> ExpectedFaults = [IrExceptionKind.NullReference, IrExceptionKind.IndexOutOfRange];
 
     [Test]
-    public void PureGuardWidensActualByteParameterAndPreservesNativeFaults()
+    public async Task PureGuardWidensActualByteParameterAndPreservesNativeFaults()
     {
         using var subject = TypedProgramSubject.Create("int Target(int[] items, byte position) => items[position];");
         var nativeItems = new[] { 17 };
@@ -20,7 +20,7 @@ public sealed class ElementGuardNarrowInputCoverageTests
         Assert.That(subject.Invoke([Array.Empty<int>(), (byte)0]), Is.TypeOf<IndexOutOfRangeException>());
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var names = tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>().ToImmutableArray();
+        var names = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IdentifierNameSyntax>().ToImmutableArray();
         var lowerer = new RoslynTotalExpressionLowerer(subject.Context);
         var receiver = lowerer.LowerClause(model.GetOperation(names.Single(name => name.Identifier.ValueText == "items"))!);
         var index = lowerer.LowerClause(model.GetOperation(names.Single(name => name.Identifier.ValueText == "position"))!);

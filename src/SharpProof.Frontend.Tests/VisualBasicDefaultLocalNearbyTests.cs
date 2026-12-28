@@ -21,7 +21,7 @@ public sealed class VisualBasicDefaultLocalNearbyTests
     [TestCase("null-object-default", "Integer", "Dim value As Object\nReturn If(value Is Nothing, 17, 0)", 17)]
     [TestCase("function-result-fallthrough", "Integer", "", 0)]
     [TestCase("function-result-assignment", "Integer", "Target = 17", 17)]
-    public void OrdinaryDefaultStorageAndAssignmentsMatchTheCompiledProgram(string name, string returnType, string body, int expected)
+    public async Task OrdinaryDefaultStorageAndAssignmentsMatchTheCompiledProgram(string name, string returnType, string body, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(name);
@@ -40,7 +40,7 @@ public sealed class VisualBasicDefaultLocalNearbyTests
             var actual = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!.Invoke(null, null);
             Assert.That(actual, Is.EqualTo(expected), name);
             var model = compilation.GetSemanticModel(tree);
-            var graph = ControlFlowGraph.Create(tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single(), model)!;
+            var graph = ControlFlowGraph.Create((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single(), model)!;
             var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
             var factory = new IrFactory();
             var context = new TotalLoweringContext(factory, target);
@@ -57,7 +57,7 @@ public sealed class VisualBasicDefaultLocalNearbyTests
     }
 
     [Test]
-    public void PersistentStaticLocalIsNotModeledAsFreshPerInvocationStorage()
+    public async Task PersistentStaticLocalIsNotModeledAsFreshPerInvocationStorage()
     {
         const string source = "Public Class Subject\nPublic Shared Function Target() As Integer\nStatic value As Integer\nvalue += 1\nReturn value\nEnd Function\nEnd Class";
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "static-local.vb");
@@ -74,7 +74,7 @@ public sealed class VisualBasicDefaultLocalNearbyTests
             Assert.That(method.Invoke(null, null), Is.EqualTo(1));
             Assert.That(method.Invoke(null, null), Is.EqualTo(2));
             var model = compilation.GetSemanticModel(tree);
-            var graph = ControlFlowGraph.Create(tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single(), model)!;
+            var graph = ControlFlowGraph.Create((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single(), model)!;
             var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
             var factory = new IrFactory();
             var lowered = RoslynProgramLowering.LowerCandidate(graph, new TotalLoweringContext(factory, target));

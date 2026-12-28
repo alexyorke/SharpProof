@@ -24,9 +24,9 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
     }
     [TestCase(true, false)]
     [TestCase(false, true)]
-    public void ValidatedBooleanNegationPreservesItsValue(bool value, bool expected)
+    public async Task ValidatedBooleanNegationPreservesItsValue(bool value, bool expected)
     {
-        var condition = ValidateMaxPostcondition(new SpecUnaryDeclaration(IrUnaryOperator.Not,
+        var condition = await ValidateMaxPostconditionAsync(new SpecUnaryDeclaration(IrUnaryOperator.Not,
             new SpecBooleanDeclaration(value), IrTypeKind.Boolean));
         var factory = new IrFactory();
         var integer = factory.GetOrCreateIntegerType(32, true);
@@ -36,14 +36,14 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
 
     [TestCase(7, 3)]
     [TestCase(3, 7)]
-    public void ValidatedConditionalSelectsTheMaximumParameter(int left, int right)
+    public async Task ValidatedConditionalSelectsTheMaximumParameter(int left, int right)
     {
         var first = new SpecVariableDeclaration(SpecVariableRole.Parameter, 0, IrTypeKind.Integer);
         var second = new SpecVariableDeclaration(SpecVariableRole.Parameter, 1, IrTypeKind.Integer);
         var maximum = new SpecConditionalDeclaration(
             new SpecBinaryDeclaration(IrBinaryOperator.GreaterThan, first, second, IrTypeKind.Boolean),
             first, second, IrTypeKind.Integer);
-        var condition = ValidateMaxPostcondition(new SpecBinaryDeclaration(IrBinaryOperator.Equal,
+        var condition = await ValidateMaxPostconditionAsync(new SpecBinaryDeclaration(IrBinaryOperator.Equal,
             maximum, new SpecIntegerDeclaration(7), IrTypeKind.Boolean));
         var factory = new IrFactory();
         var integer = factory.GetOrCreateIntegerType(32, true);
@@ -52,9 +52,9 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
     }
 
     [Test]
-    public void ValidatedLongBclParametersPreserveTheWideLiteral()
+    public async Task ValidatedLongBclParametersPreserveTheWideLiteral()
     {
-        var condition = ValidateMaxPostcondition(new SpecBinaryDeclaration(IrBinaryOperator.Equal,
+        var condition = await ValidateMaxPostconditionAsync(new SpecBinaryDeclaration(IrBinaryOperator.Equal,
             new SpecVariableDeclaration(SpecVariableRole.Parameter, 0, IrTypeKind.Integer),
             new SpecIntegerDeclaration(long.MaxValue), IrTypeKind.Boolean), wide: true);
         var factory = new IrFactory();
@@ -64,9 +64,9 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
     }
 
     [Test]
-    public void ValidatedIntegerNegationRemainsOutsideTheTotalSpecSubset()
+    public async Task ValidatedIntegerNegationRemainsOutsideTheTotalSpecSubset()
     {
-        var condition = ValidateMaxPostcondition(new SpecBinaryDeclaration(IrBinaryOperator.LessThan,
+        var condition = await ValidateMaxPostconditionAsync(new SpecBinaryDeclaration(IrBinaryOperator.LessThan,
             new SpecUnaryDeclaration(IrUnaryOperator.Negate, new SpecIntegerDeclaration(1), IrTypeKind.Integer),
             new SpecIntegerDeclaration(0), IrTypeKind.Boolean));
         var factory = new IrFactory();
@@ -77,7 +77,7 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
     }
 
     [Test]
-    public void ValidatedStringParameterRemainsOutsideTheScalarConverterTypes()
+    public async Task ValidatedStringParameterRemainsOutsideTheScalarConverterTypes()
     {
         var template = ApiSpecTable.Default.Templates.Single(item =>
             item.Target.DocumentationCommentId == "M:System.String.IsNullOrEmpty(System.String)");
@@ -85,7 +85,7 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
             "internal class Subject { bool Run(string value) => System.String.IsNullOrEmpty(value); }", []);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(invocation).Symbol!;
         Assert.That(method.Parameters.Single().Type.SpecialType, Is.EqualTo(SpecialType.System_String));
         Assert.That(method.GetDocumentationCommentId(), Is.EqualTo(template.Target.DocumentationCommentId));
@@ -101,7 +101,7 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
             Throws.TypeOf<ArgumentException>().With.Message.EqualTo("A specification-pack Total term has an invalid type."));
     }
 
-    private static SpecTermDeclaration ValidateMaxPostcondition(SpecTermDeclaration condition, bool wide = false)
+    private static async Task<SpecTermDeclaration> ValidateMaxPostconditionAsync(SpecTermDeclaration condition, bool wide = false)
     {
         System.ArgumentNullException.ThrowIfNull(condition);
         var template = ApiSpecTable.Default.Templates.Single(item => item.Target.WitnessIdentifier == "bcl.math.max.int32-int32");
@@ -109,7 +109,7 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
         var compilation = AnalyzerTestHost.CreateCompilation($"internal class Subject {{ object Run() => System.Math.Max({arguments}); }}", []);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(invocation).Symbol!;
         Assert.That(method.Parameters.All(parameter => parameter.Type.SpecialType ==
             (wide ? SpecialType.System_Int64 : SpecialType.System_Int32)), Is.True);

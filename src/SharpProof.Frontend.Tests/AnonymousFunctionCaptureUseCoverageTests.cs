@@ -59,7 +59,7 @@ internal sealed class AnonymousFunctionCaptureUseCoverageTests
 
     // Null: the lambda may change the variable it captures, so the conversion is not a read-only capture.
     [TestCaseSource(nameof(Data))]
-    public void AUseOfACapturedStructIsReadOnlyOrNot(string lambda, bool? expected)
+    public async Task AUseOfACapturedStructIsReadOnlyOrNot(string lambda, bool? expected)
     {
         ArgumentNullException.ThrowIfNull(lambda);
         var token = TestContext.CurrentContext.CancellationToken;
@@ -68,7 +68,7 @@ internal sealed class AnonymousFunctionCaptureUseCoverageTests
         var compilation = CSharpCompilation.Create("CaptureUse", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
         var creation = model.GetOperation(method, token)!.DescendantsAndSelf().OfType<IDelegateCreationOperation>().First();
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, token), Is.EqualTo(expected));
     }

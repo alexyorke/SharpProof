@@ -11,7 +11,7 @@ namespace SharpProof.Worker.Test.LongFuzz;
 public sealed class ContractClaimGeneratorCompileRegressionTests
 {
     [TestCase(11)]
-    public void ReturnInsideGeneratedFinallyIsAvoided(int seed)
+    public async Task ReturnInsideGeneratedFinallyIsAvoided(int seed)
     {
         var (source, _, _) = new ContractClaimProgramGenerator(new Random(seed)).Program();
         Assert.That(source, Does.Contain("finally {"));
@@ -26,7 +26,7 @@ public sealed class ContractClaimGeneratorCompileRegressionTests
         Assert.That(errors, Is.Empty, $"seed {seed}: {string.Join(" | ", errors.Select(d => d.ToString()))}\n{source}");
         Assert.That(source, Does.Contain("if (y == State) _ = (s == null ? -1 : s.Length);"));
         Assert.That(source, Does.Contain("if (a != null) return (v3 % State);"));
-        var finallyClauses = tree.GetRoot().DescendantNodes().OfType<FinallyClauseSyntax>().ToImmutableArray();
+        var finallyClauses = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<FinallyClauseSyntax>().ToImmutableArray();
         Assert.That(finallyClauses, Is.Not.Empty);
         Assert.That(finallyClauses.SelectMany(clause => clause.Block.DescendantNodes().OfType<ReturnStatementSyntax>()),
             Is.Empty);

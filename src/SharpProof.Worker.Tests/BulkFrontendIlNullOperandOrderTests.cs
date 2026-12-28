@@ -137,7 +137,7 @@ public sealed class BulkFrontendIlNullOperandOrderTests
 
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
-            var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+            var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
             var target = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
             var graph = ControlFlowGraph.Create(declaration, model)!;
             var factory = new IrFactory();

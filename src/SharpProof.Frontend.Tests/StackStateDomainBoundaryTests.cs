@@ -15,10 +15,10 @@ public sealed class StackStateDomainBoundaryTests
     [TestCase("object")]
     [TestCase("decimal")]
     [TestCase("System.Guid")]
-    public void StackStorageAdmitsScalarReferenceAndOpaqueDomains(string element)
+    public async Task StackStorageAdmitsScalarReferenceAndOpaqueDomains(string element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        var (model, syntax, _) = Prepare("System.Collections.Generic.Stack<" + element + "> data", "data.Push(default(" + element + ")); data.Pop(); return data.Count;");
+        var (model, syntax, _) = await PrepareAsync("System.Collections.Generic.Stack<" + element + "> data", "data.Push(default(" + element + ")); data.Pop(); return data.Count;");
         foreach (var invocation in syntax.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
             Assert.That(CSharpOperationSemantics.IsStackStateMember(((IInvocationOperation)model.GetOperation(invocation)!).TargetMethod), Is.True);
@@ -28,10 +28,10 @@ public sealed class StackStateDomainBoundaryTests
     [TestCase("data.Count", 255)]
     [TestCase("Get().Count", 0)]
     [TestCase("Static", 0)]
-    public void StackClausesDeclineUnsupportedReceiversAndDepth(string expression, int depth)
+    public async Task StackClausesDeclineUnsupportedReceiversAndDepth(string expression, int depth)
     {
         ArgumentNullException.ThrowIfNull(expression);
-        var (model, syntax, context) = Prepare("System.Collections.Generic.Stack<int> data", "return " + expression + ";");
+        var (model, syntax, context) = await PrepareAsync("System.Collections.Generic.Stack<int> data", "return " + expression + ";");
         var operation = model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
         var lowered = new RoslynTotalExpressionLowerer(context).LowerClause(operation, depth: depth);
         Assert.That(lowered.Classification.IsExact, Is.False);
@@ -41,10 +41,10 @@ public sealed class StackStateDomainBoundaryTests
     [TestCase("new System.Collections.Generic.Stack<int>(key + 0)", 254)]
     [TestCase("data.Pop()", 255)]
     [TestCase("data.Clear()", 0)]
-    public void RejectedStackAccessDoesNotEmitLogicalStores(string expression, int depth)
+    public async Task RejectedStackAccessDoesNotEmitLogicalStores(string expression, int depth)
     {
         ArgumentNullException.ThrowIfNull(expression);
-        var (model, syntax, context) = Prepare("System.Collections.Generic.Stack<int> data, int key", expression + "; return 0;");
+        var (model, syntax, context) = await PrepareAsync("System.Collections.Generic.Stack<int> data, int key", expression + "; return 0;");
         var operation = model.GetOperation(syntax.DescendantNodes().OfType<ExpressionStatementSyntax>().Single().Expression)!;
         var builder = new IrProgramBuilder(context.Factory);
         var entry = builder.CreateBlock();
@@ -58,7 +58,7 @@ public sealed class StackStateDomainBoundaryTests
             .OfType<IrWriteInstruction>().Where(write => write.IsStore), Is.Empty);
     }
 
-    private static (SemanticModel Model, MethodDeclarationSyntax Syntax, TotalLoweringContext Context) Prepare(string parameters, string body)
+    private static async Task<(SemanticModel Model, MethodDeclarationSyntax Syntax, TotalLoweringContext Context)> PrepareAsync(string parameters, string body)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(body);
@@ -67,7 +67,7 @@ public sealed class StackStateDomainBoundaryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().First();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().First();
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         return (model, syntax, context);
     }

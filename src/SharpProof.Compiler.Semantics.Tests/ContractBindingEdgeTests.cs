@@ -13,7 +13,7 @@ namespace SharpProof.Compiler.Semantics.Test;
 public sealed class ContractBindingEdgeTests
 {
     [Test]
-    public void PoolingValueTaskBuildersRequireAsyncRootAdmission()
+    public async Task PoolingValueTaskBuildersRequireAsyncRootAdmission()
     {
         var compilation = TestCompilation.Create("PoolingRoot", """
             using System.Runtime.CompilerServices;
@@ -25,7 +25,7 @@ public sealed class ContractBindingEdgeTests
             }
             """);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         Assert.That(CallableSubset.IsSupported(method, declaration, allowAsync: true), Is.True);
         Assert.That(CallableSubset.IsSupported(method, declaration), Is.False);
@@ -85,12 +85,12 @@ public sealed class ContractBindingEdgeTests
     // Ordinary non-contract attributes (such as serialization metadata) do not prevent calling it.
     [TestCase("using SharpProof.Attributes; public sealed class C([Positive] int x) { public int X => x; } public static class Caller { public static C Make() => new C(1); }", false)]
     [TestCase("public sealed class TagAttribute : System.Attribute { } public sealed record C([Tag] int X); public static class Caller { public static C Make() => new C(1); }", true)]
-    public void APrimaryConstructorRejectsOnlyContractAttributes(string source, bool exact)
+    public async Task APrimaryConstructorRejectsOnlyContractAttributes(string source, bool exact)
     {
         ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.Create("PrimaryAttributes", source);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, TestContext.CurrentContext.CancellationToken)!;
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
@@ -105,13 +105,13 @@ public sealed class ContractBindingEdgeTests
     // a body past the work limit is not expanded, and a small one is.
     [TestCase(1, true)]
     [TestCase(TotalBodyLowering.MaximumWork, false)]
-    public void EveryCallOfACalleeSharesTheAnswerAboutItsSize(int statements, bool exact)
+    public async Task EveryCallOfACalleeSharesTheAnswerAboutItsSize(int statements, bool exact)
     {
         var compilation = TestCompilation.Create("CalleeSize",
             "public static class C { static int Callee(int x) { " + string.Concat(Enumerable.Repeat("x = 1; ", statements)) + "return x; } " +
             "public static int Caller(int x) => Callee(x) + Callee(x); }");
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Last();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Last();
         var model = compilation.GetSemanticModel(tree);
         var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, TestContext.CurrentContext.CancellationToken)!;
 
@@ -125,7 +125,7 @@ public sealed class ContractBindingEdgeTests
 
     // A nested companion of an open generic type is specialized layer by layer, outer types first.
     [Test]
-    public void ACompanionNestedInANonGenericTypeBinds()
+    public async Task ACompanionNestedInANonGenericTypeBinds()
     {
         var compilation = TestCompilation.Create("NestedCompanion",
             "using SharpProof.Attributes; public sealed class Box<T> { public int Read(bool condition) => 0; } " +
@@ -133,7 +133,7 @@ public sealed class ContractBindingEdgeTests
             "public static int Read(Box<T> receiver, bool condition) { Contract.Requires(condition); return 0; } } } " +
             "public static class Caller { public static int Call(Box<int> box, bool flag) => box.Read(flag); }");
         var tree = compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Last();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Last();
         var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(invocation).Symbol!;
 
         var result = new ContractBinder(compilation).Bind(target);

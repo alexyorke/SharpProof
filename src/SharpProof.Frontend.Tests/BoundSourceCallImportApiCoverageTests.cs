@@ -19,7 +19,7 @@ public sealed class BoundSourceCallImportApiCoverageTests
     [TestCase("assume", false)]
     [TestCase("requires", false)]
     [TestCase("requires", true)]
-    public void ActualBoundCalleeRetainsImporterAndMarkerAdmission(string clauseKind, bool longPath)
+    public async Task ActualBoundCalleeRetainsImporterAndMarkerAdmission(string clauseKind, bool longPath)
     {
         System.ArgumentNullException.ThrowIfNull(clauseKind);
         var clause = clauseKind switch
@@ -47,7 +47,7 @@ public sealed class BoundSourceCallImportApiCoverageTests
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, [5]), Is.EqualTo(6));
             Assert.That(runtime.GetMethod("Helper")!.Invoke(null, [5]), Is.EqualTo(6));
             var model = compilation.GetSemanticModel(tree);
-            var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
             var targetSyntax = methods.Single(m => m.Identifier.ValueText == "Target");
             var helperSyntax = methods.Single(m => m.Identifier.ValueText == "Helper");
             var targetGraph = ControlFlowGraph.Create(targetSyntax, model)!;

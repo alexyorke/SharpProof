@@ -24,7 +24,7 @@ public sealed partial class PackageLayoutSmokeTests
     {
         var feed = await PackagedProductFeed.GetAsync();
 
-        VerifyPackageGraph(feed);
+        await VerifyPackageGraphAsync(feed);
         await VerifyPackageLayoutsAsync(feed);
     }
 
@@ -35,7 +35,7 @@ public sealed partial class PackageLayoutSmokeTests
         using var archive = await ZipFile.OpenReadAsync(
             feed.GetPackage(PackagedProductFeed.VerifierPackageId).Path,
             TestContext.CurrentContext.CancellationToken);
-        using var dependencies = JsonDocument.Parse(ReadArchiveText(archive, "tools/net10/SharpProof.Worker.deps.json"));
+        using var dependencies = JsonDocument.Parse(await ReadArchiveTextAsync(archive, "tools/net10/SharpProof.Worker.deps.json"));
         var windowsAssets = dependencies.RootElement.GetProperty("targets").EnumerateObject()
             .SelectMany(static target => target.Value.ValueKind != JsonValueKind.Object ? throw new System.ArgumentException("Dependency metadata must be an object.", nameof(target)) : (target.Value.EnumerateObject()))
             .Where(static library => library.Value.TryGetProperty("runtimeTargets", out _))
@@ -231,14 +231,14 @@ public sealed partial class PackageLayoutSmokeTests
 
         foreach (var package in feed.Packages)
         {
-            VerifyRepositoryMetadata(package.Path, commit);
+            await VerifyRepositoryMetadataAsync(package.Path, commit);
         }
         foreach (var package in feed.SymbolPackages)
         {
             var symbolPackagePath =
                 feed.GetSymbolPackagePath(package.Id);
-            VerifyRepositoryMetadata(symbolPackagePath, commit);
-            VerifySymbolPackagePair(
+            await VerifyRepositoryMetadataAsync(symbolPackagePath, commit);
+            await VerifySymbolPackagePairAsync(
                 feed.GetPackagePath(package.Id),
                 symbolPackagePath,
                 package.Id + ".nuspec",

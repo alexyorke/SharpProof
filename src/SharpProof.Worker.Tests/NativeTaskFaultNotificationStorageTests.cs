@@ -31,14 +31,14 @@ public sealed class NativeTaskFaultNotificationStorageTests
     }
 
     [Test]
-    public void IncompatibleLayoutsAndCancellationDoNotPublishPartialConstructionBounds()
+    public async Task IncompatibleLayoutsAndCancellationDoNotPublishPartialConstructionBounds()
     {
         var check = NativeTaskFaultNotificationStorageVerifier.Check(2, new("CoreCLR", "8.0.32", "x86", 4),
             TestContext.CurrentContext.CancellationToken);
         Assert.That(check.ConstructionUpper, Is.Null);
         Assert.That(check.UnknownReason, Is.EqualTo("IncompatibleResourceRuntimeLayout"));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action canceled = () =>
         { _ = NativeTaskFaultNotificationStorageVerifier.Check(2, new("CoreCLR", "8.0.32", "x64", 8), cancellation.Token); };
         Assert.Throws<OperationCanceledException>(canceled);

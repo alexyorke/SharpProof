@@ -51,13 +51,13 @@ public sealed class BulkFrontendApiTests
     [TestCase("bool Target<T>(T value) => value is OpenTypeContainer<T>.Nested;", true)]
     [TestCase("bool Target<T>(T value) => value is System.Collections.Generic.Dictionary<System.Collections.Generic.List<int>, System.Collections.Generic.List<int>>;", false)]
     [TestCase("bool Target<T>(T value) => value is var _;", false)]
-    public void GenericTypeTestsUseCompilerOwnedTypesForAllocationClassification(
+    public async Task GenericTypeTestsUseCompilerOwnedTypesForAllocationClassification(
         string targetMember,
         bool expectedMayAllocate)
     {
         System.ArgumentNullException.ThrowIfNull(targetMember);
         using var subject = TypedProgramSubject.Create(targetMember, OpenTypeSource);
-        var operation = TargetExpression(subject);
+        var operation = await TargetExpressionAsync(subject);
 
         var actualMayAllocate = CSharpOperationSemantics.OpaqueTypeTestMayAllocate(
             operation,
@@ -67,11 +67,11 @@ public sealed class BulkFrontendApiTests
     }
 
     [Test]
-    public void CompiledShortArrayAccessUsesTheScalarIndexRules()
+    public async Task CompiledShortArrayAccessUsesTheScalarIndexRules()
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int[] values, short index) => ((values))[index];");
-        var method = TargetMethod(subject);
+        var method = await TargetMethodAsync(subject);
         var syntax = method.DescendantNodes()
             .OfType<ElementAccessExpressionSyntax>()
             .Single();
@@ -102,11 +102,11 @@ public sealed class BulkFrontendApiTests
     }
 
     [Test]
-    public void FreshArrayReceiverUnwrapsParenthesesAndRejectsMissingCompilation()
+    public async Task FreshArrayReceiverUnwrapsParenthesesAndRejectsMissingCompilation()
     {
         using var subject = TypedProgramSubject.Create(
             "int Target() { var values = new int[1]; ((values))[0] = 3; return values[0]; }");
-        var method = TargetMethod(subject);
+        var method = await TargetMethodAsync(subject);
         var access = method.DescendantNodes()
             .OfType<ElementAccessExpressionSyntax>()
             .Single(static element => element.Expression is ParenthesizedExpressionSyntax);
@@ -121,13 +121,13 @@ public sealed class BulkFrontendApiTests
     }
 
     [Test]
-    public void FloatingPointEqualityRetainsItsExplicitUnsupportedClassification(
+    public async Task FloatingPointEqualityRetainsItsExplicitUnsupportedClassification(
         [Values("float", "double")] string scalarType)
     {
         System.ArgumentNullException.ThrowIfNull(scalarType);
         using var subject = TypedProgramSubject.Create(
             $"bool Target({scalarType} left, {scalarType} right) => left == right;");
-        var operation = TargetExpression(subject);
+        var operation = await TargetExpressionAsync(subject);
         var lowered = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
 
         Assert.That(
@@ -145,12 +145,12 @@ public sealed class BulkFrontendApiTests
     }
 
     [Test]
-    public void ExplicitDelegateErasureUsesTheBoundCreationAndParenthesizedValue()
+    public async Task ExplicitDelegateErasureUsesTheBoundCreationAndParenthesizedValue()
     {
         using var subject = TypedProgramSubject.Create(
             "void Target() { System.Action unused = (((new System.Action(DelegateReceiver.RunStatic)))); }",
             DelegateSource);
-        var method = TargetMethod(subject);
+        var method = await TargetMethodAsync(subject);
         var model = subject.Compilation.GetSemanticModel(method.SyntaxTree);
         var body = model.GetOperation(method.Body!);
         var creation = body!
@@ -188,7 +188,7 @@ public sealed class BulkFrontendApiTests
     }
 
     [Test]
-    public void CachedReferencedTypeApiEnumeratesSourceTypesAndHonorsCancellation()
+    public async Task CachedReferencedTypeApiEnumeratesSourceTypesAndHonorsCancellation()
     {
         using var subject = TypedProgramSubject.Create(
             "int Target() => 0;",
@@ -201,7 +201,7 @@ public sealed class BulkFrontendApiTests
         Assert.That(typeNames, Does.Contain("CachedApi.Outer.Nested"));
 
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         var exception = Assert.Throws<OperationCanceledException>((Action)(() =>
         {
             _ = ReferencedTypeSymbols.GetAllCached(
@@ -285,20 +285,20 @@ public sealed class BulkFrontendApiTests
         Assert.That(exception!.ParamName, Is.EqualTo("type"));
     }
 
-    private static MethodDeclarationSyntax TargetMethod(TypedProgramSubject subject)
+    private static async Task<MethodDeclarationSyntax> TargetMethodAsync(TypedProgramSubject subject)
     {
         System.ArgumentNullException.ThrowIfNull(subject);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        return tree.GetRoot()
+        return (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
             .Single(static method => method.Identifier.ValueText == "Target");
     }
 
-    private static IOperation TargetExpression(TypedProgramSubject subject)
+    private static async Task<IOperation> TargetExpressionAsync(TypedProgramSubject subject)
     {
         System.ArgumentNullException.ThrowIfNull(subject);
-        var method = TargetMethod(subject);
+        var method = await TargetMethodAsync(subject);
         var model = subject.Compilation.GetSemanticModel(method.SyntaxTree);
         return model.GetOperation(method.ExpressionBody!.Expression)!;
     }

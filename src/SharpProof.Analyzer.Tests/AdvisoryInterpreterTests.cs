@@ -99,11 +99,11 @@ public sealed class CoreIrAdvisoryInterpreterTests
     public void IterationLimitIsExplicitlyIncomplete()
     { var (program, x) = Loop(); var result = new CoreIrAdvisoryInterpreter(program, [x]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty.Add(x, IntervalValue.Range(0, 5)), 1); Assert.That(result.Gaps, Does.Contain("iteration limit")); Assert.That(result.Accepted, Is.False); Assert.That(result.Outputs, Is.Empty); Assert.That(result.TryGetOutput(0, out _), Is.False); Assert.Throws<InvalidOperationException>((Action)(() => result.RequireOutput(0))); }
     [Test]
-    public void PreCancellationPropagates()
+    public async Task PreCancellationPropagates()
     {
         var (program, x) = Loop();
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() => new CoreIrAdvisoryInterpreter(program, [x]).Run(ImmutableDictionary<IrVarId, IntervalValue>.Empty.Add(x, IntervalValue.Range(0, 5)), token: cancellation.Token)));
     }
     [Test]
@@ -465,12 +465,12 @@ public sealed class CoreIrAdvisorySourceAdmissionTests
 {
     [TestCase("return value + 1;", -1L, 3L)]
     [TestCase("if (value < 0) return 0; return value;", -2L, 2L)]
-    public void DetachedFrontendExceptionalExitDoesNotRejectOrdinarySource(string body, long lower, long upper)
+    public async Task DetachedFrontendExceptionalExitDoesNotRejectOrdinarySource(string body, long lower, long upper)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         var compilation = AnalyzerTestHost.CreateCompilation("static class Subject { public static int Target(int value) { " + body + " } }", []);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new SharpProof.Frontend.TotalLoweringContext(new IrFactory(),
             (Microsoft.CodeAnalysis.IMethodSymbol)Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetDeclaredSymbol(model, syntax)!);

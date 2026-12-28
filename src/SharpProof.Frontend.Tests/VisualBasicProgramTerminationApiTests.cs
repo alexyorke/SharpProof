@@ -14,7 +14,7 @@ public sealed class VisualBasicProgramTerminationApiTests
 {
     [TestCase(true)]
     [TestCase(false)]
-    public void ProgramTerminationIsRejectedAndFiniteReturnRemainsExact(bool terminate)
+    public async Task ProgramTerminationIsRejectedAndFiniteReturnRemainsExact(bool terminate)
     {
         var statement = terminate ? "End" : "Return";
         var source = "Public Class Subject\nPublic Shared Sub Target()\n" + statement + "\nEnd Sub\nPublic Shared Sub Main()\nEnd Sub\nEnd Class";
@@ -26,7 +26,7 @@ public sealed class VisualBasicProgramTerminationApiTests
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>()
             .Single(block => block.SubOrFunctionStatement.Identifier.ValueText == "Target");
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();

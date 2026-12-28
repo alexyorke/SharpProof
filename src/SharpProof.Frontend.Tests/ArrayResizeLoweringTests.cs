@@ -15,7 +15,7 @@ public sealed class ArrayResizeLoweringTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void ConditionalSizeOnThisFieldRequiresAModeledReceiver(bool modelReceiver)
+    public async Task ConditionalSizeOnThisFieldRequiresAModeledReceiver(bool modelReceiver)
     {
         const string source = """
             public class Box
@@ -31,7 +31,7 @@ public sealed class ArrayResizeLoweringTests
         var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
         var compilation = CSharpCompilation.Create("Grow", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var method = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method, token)!);
         if (modelReceiver)

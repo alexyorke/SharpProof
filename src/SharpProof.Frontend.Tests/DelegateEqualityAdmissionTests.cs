@@ -25,13 +25,13 @@ public sealed class DelegateEqualityAdmissionTests
     [TestCase("System.MulticastDelegate left", "left == null", true)]
     [TestCase("System.Action left, System.Action right", "(object)left == (object)right", true)]
     [TestCase("object left, object right", "left != right", true)]
-    public void BodyAndClauseRespectBoundEquality(string parameters, string expression, bool exact)
+    public async Task BodyAndClauseRespectBoundEquality(string parameters, string expression, bool exact)
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
         System.ArgumentNullException.ThrowIfNull(expression);
         using var subject = TypedProgramSubject.Create("bool Target(" + parameters + ") => " + expression + ";");
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality((IBinaryOperation)operation), Is.EqualTo(!exact));
         var clause = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
@@ -43,12 +43,12 @@ public sealed class DelegateEqualityAdmissionTests
 
     [TestCase("System.Delegate")]
     [TestCase("System.MulticastDelegate")]
-    public void GenericDelegateConstraintsDoNotBecomeIdentityComparisons(string constraint)
+    public async Task GenericDelegateConstraintsDoNotBecomeIdentityComparisons(string constraint)
     {
         System.ArgumentNullException.ThrowIfNull(constraint);
         using var subject = TypedProgramSubject.Create("bool Target<T>(T left, T right) where T : " + constraint + " => left == right;");
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality((IBinaryOperation)operation), Is.True);
         var clause = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
@@ -58,30 +58,30 @@ public sealed class DelegateEqualityAdmissionTests
     }
 
     [Test]
-    public void UserDefinedOperatorWithADelegateOperandIsNotDelegateEquality()
+    public async Task UserDefinedOperatorWithADelegateOperandIsNotDelegateEquality()
     {
         const string widget = "public sealed class Widget { public static bool operator ==(Widget a, System.Action b) => false; " +
             "public static bool operator !=(Widget a, System.Action b) => true; " +
             "public override bool Equals(object value) => false; public override int GetHashCode() => 0; }";
         using var subject = TypedProgramSubject.Create("bool Target(Widget left, System.Action right) => left == right;", widget);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static method => method.Identifier.ValueText == "Target");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static method => method.Identifier.ValueText == "Target");
         var binary = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality(binary), Is.False);
     }
 
     [Test]
-    public void ClassConstrainedGenericEqualityIsBoundAsReferenceIdentity()
+    public async Task ClassConstrainedGenericEqualityIsBoundAsReferenceIdentity()
     {
         using var subject = TypedProgramSubject.Create("bool Target<T>(T left, T right) where T : class => left == right;");
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
         var binary = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality(binary), Is.False);
     }
 
     [Test]
-    public void MetadataOperatorWithOneDelegateOperandRemainsAnOpaqueCall()
+    public async Task MetadataOperatorWithOneDelegateOperandRemainsAnOpaqueCall()
     {
         const string widget = "public sealed class Widget { public static bool operator ==(Widget a, System.Action b) => true; " +
             "public static bool operator !=(Widget a, System.Action b) => false; " +
@@ -94,7 +94,7 @@ public sealed class DelegateEqualityAdmissionTests
         var compilation = CSharpCompilation.Create("WidgetConsumer", [tree], TestMetadataReferences.Platform.Concat([MetadataReference.CreateFromImage(image.ToArray())]),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var binary = (IBinaryOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
         Assert.That(binary.OperatorMethod!.DeclaringSyntaxReferences.IsEmpty, Is.True);

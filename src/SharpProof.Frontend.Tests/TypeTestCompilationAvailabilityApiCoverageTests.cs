@@ -10,13 +10,13 @@ namespace SharpProof.Frontend.Test;
 public sealed class TypeTestCompilationAvailabilityApiCoverageTests
 {
     [Test]
-    public void ActualGenericTypeTestUsesConservativePolicyWithoutCompilationAuthority()
+    public async Task ActualGenericTypeTestUsesConservativePolicyWithoutCompilationAuthority()
     {
         using var subject = TypedProgramSubject.Create(
             "bool Target(int value) => Helper(value); static bool Helper<T>(T value) => value is object;");
         Assert.That(subject.Invoke([17]), Is.True);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(syntax => syntax.Identifier.ValueText == "Helper");
         var operation = subject.Compilation.GetSemanticModel(tree)
             .GetOperation(method.ExpressionBody!.Expression);

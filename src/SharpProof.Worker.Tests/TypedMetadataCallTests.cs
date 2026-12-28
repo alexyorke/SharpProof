@@ -272,7 +272,7 @@ public sealed class TypedMetadataCallTests
     }
 
     [Test]
-    public void TypedIlShapeConstructionIsBoundedAndCancellationIsPreserved()
+    public async Task TypedIlShapeConstructionIsBoundedAndCancellationIsPreserved()
     {
         var compilation = TestCompilation.Create("Shape", "public static class Subject { public static void Target() { } }");
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
@@ -281,7 +281,7 @@ public sealed class TypedMetadataCallTests
         Assert.That(TotalIlStack.TryValidate(oversized, _ => true, out var shapes), Is.False);
         Assert.That(shapes, Is.Empty);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         var bounded = new TotalIlBody(method, new string('0', 64), "shape", [], true, 0, [new(0, "Ret", 0)]);
         Assert.Throws<OperationCanceledException>((Action)(() =>
         {

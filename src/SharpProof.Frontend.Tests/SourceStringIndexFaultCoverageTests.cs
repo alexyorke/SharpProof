@@ -10,7 +10,7 @@ public sealed class SourceStringIndexFaultCoverageTests
 {
     [TestCase(null, 7)]
     [TestCase("", 9)]
-    public void SourceReceiverCallPreservesDocumentedLastCharacterFaults(string? input, int expected)
+    public async Task SourceReceiverCallPreservesDocumentedLastCharacterFaults(string? input, int expected)
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(string text) { try { _ = Read(text)[^1]; return 0; } " +
@@ -20,7 +20,7 @@ public sealed class SourceStringIndexFaultCoverageTests
         ImmutableArray<object> arguments = [input!];
         Assert.That(subject.Invoke(arguments), Is.EqualTo(expected));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var indexer = tree.GetRoot().DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
+        var indexer = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(indexer)!;
         var builder = new IrProgramBuilder(subject.Factory);
         var entry = builder.CreateBlock("entry");

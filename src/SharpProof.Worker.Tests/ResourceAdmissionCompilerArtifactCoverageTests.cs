@@ -153,14 +153,14 @@ public sealed class ResourceAdmissionCompilerArtifactCoverageTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void MissingEmittedCodeCannotBecomeAnEmptySuccessfulScan(bool uninitialized)
+    public async Task MissingEmittedCodeCannotBecomeAnEmptySuccessfulScan(bool uninitialized)
     {
         ImmutableArray<byte> code = uninitialized ? default : [];
         var scan = CompilerTaskPrimitiveIlScanner.Scan(code, TestContext.CurrentContext.CancellationToken);
         Assert.That(scan.Instructions, Is.Null);
         Assert.That(scan.UnknownReason, Is.EqualTo("TaskEmittedFaultBodyInstructionUnsupported"));
         using var canceled = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action canceledScan = () => { _ = CompilerTaskPrimitiveIlScanner.Scan(code, canceled.Token); };
         var exception = Assert.Throws<OperationCanceledException>(canceledScan);
         Assert.That(exception!.CancellationToken, Is.EqualTo(canceled.Token));

@@ -26,10 +26,10 @@ public sealed class LockTypeStatementTests
     [TestCase("int Target(System.Threading.Lock? gate, int x) { lock (gate!) { return x; } }")]
     [TestCase("int Target(System.Threading.Lock gate, int x) { lock (gate) { static int F(int v) => v + 1; return F(x); } }")]
     [TestCase("int Target(System.Threading.Lock gate, int x) { int F() => x + 1; lock (gate) { return F(); } }")]
-    public void ALockOnALockLowers(string member)
+    public async Task ALockOnALockLowers(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        var (compilation, graph, context) = Create(member);
+        var (compilation, graph, context) = await CreateAsync(member);
         var session = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session).Lower(graph);
@@ -38,11 +38,11 @@ public sealed class LockTypeStatementTests
 
     // A callee's graph is built the same way.
     [Test]
-    public void ACalleesLockOnALockLowers()
+    public async Task ACalleesLockOnALockLowers()
     {
-        var (compilation, graph, context) = Create("int Target(Box box, System.Threading.Lock gate, int x) { return box.Run(gate, x); } " +
+        var (compilation, graph, context) = await CreateAsync("int Target(Box box, System.Threading.Lock gate, int x) { return box.Run(gate, x); } " +
             "public sealed class Box { public int Run(System.Threading.Lock gate, int x) { lock (gate) { return x + 1; } } }");
-        var method = compilation.SyntaxTrees.Single().GetRoot(TestContext.CurrentContext.CancellationToken)
+        var method = (await compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static declaration => declaration.Identifier.ValueText == "Run");
         var callee = CompilationModelProvider.GetCalleeGraph(compilation, method, TestContext.CurrentContext.CancellationToken)!;
         Assert.That(CompilationModelProvider.GetCalleeGraph(compilation, method, TestContext.CurrentContext.CancellationToken),
@@ -59,12 +59,12 @@ public sealed class LockTypeStatementTests
     [TestCase("int Target(System.Threading.Lock gate, int x) { lock (gate) { return x; } }", false)]
     [TestCase("int Target(object gate, int x) { lock (gate) { return x; } }", true)]
     [TestCase("int Target(System.Threading.Lock gate, int x) { return x; }", true)]
-    public void OnlyALockOnALockChangesTheModel(string member, bool same)
+    public async Task OnlyALockOnALockChangesTheModel(string member, bool same)
     {
         ArgumentNullException.ThrowIfNull(member);
         var compilation = Compile(member);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot(TestContext.CurrentContext.CancellationToken).DescendantNodes()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single();
         var model = CompilationModelProvider.GetSemanticModel(compilation, tree);
         var chosen = CompilationModelProvider.GetGraphModel(model, declaration, TestContext.CurrentContext.CancellationToken);
@@ -82,12 +82,12 @@ public sealed class LockTypeStatementTests
         return compilation;
     }
 
-    private static (CSharpCompilation Compilation, Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph Graph, TotalLoweringContext Context)
-        Create(string member)
+    private static async Task<(CSharpCompilation Compilation, Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph Graph, TotalLoweringContext Context)>
+        CreateAsync(string member)
     {
         var compilation = Compile(member);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot(TestContext.CurrentContext.CancellationToken).DescendantNodes()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().First(static method => method.Identifier.ValueText == "Target");
         var model = CompilationModelProvider.GetSemanticModel(compilation, tree);
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration, TestContext.CurrentContext.CancellationToken)!;

@@ -18,10 +18,10 @@ public sealed class StackStateOracleTests
     [TestCase("uint")]
     [TestCase("long")]
     [TestCase("ulong")]
-    public void StackScalarBoundariesAgreeWithCompiledClr(string type)
+    public async Task StackScalarBoundariesAgreeWithCompiledClr(string type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        Compare("var data = new System.Collections.Generic.Stack<" + type + ">(0); var alias = data; data.Push(" + type + ".MinValue); alias.Push(" + type + ".MaxValue); return data.Pop() == " + type + ".MaxValue && alias.Pop() == " + type + ".MinValue && data.Count == 0 ? 1 : 0;");
+        await CompareAsync("var data = new System.Collections.Generic.Stack<" + type + ">(0); var alias = data; data.Push(" + type + ".MinValue); alias.Push(" + type + ".MaxValue); return data.Pop() == " + type + ".MaxValue && alias.Pop() == " + type + ".MinValue && data.Count == 0 ? 1 : 0;");
     }
 
     [TestCase("var data = new System.Collections.Generic.Stack<int>() { }; data.Push(17); return data.Count + data.Pop();")]
@@ -30,10 +30,10 @@ public sealed class StackStateOracleTests
     [TestCase("var data = new System.Collections.Generic.Stack<int>(); data.Push(17); var alias = data; alias.Push(23); var before = data.Pop(); alias.Push(31); return before * 10000 + data.Pop() * 100 + data.Pop();")]
     [TestCase("var data = new System.Collections.Generic.Stack<bool>(4); data.Push(false); data.Push(true); return data.Pop() && !data.Pop() && data.Count == 0 ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.Stack<string>(); data.Push(null); data.Push(\"value\"); return object.ReferenceEquals(data.Pop(), \"value\") && data.Pop() == null && data.Count == 0 ? 1 : 0;")]
-    public void StackOrderingAndIdentityAgreeWithCompiledClr(string body)
+    public async Task StackOrderingAndIdentityAgreeWithCompiledClr(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        Compare(body);
+        await CompareAsync(body);
     }
 
     [Test]
@@ -62,7 +62,7 @@ public sealed class StackStateOracleTests
         Assert.That(result.ReturnValue.Integer, Is.Zero, "This is a concrete counterexample to strict Count positivity.");
     }
 
-    private static void Compare(string body)
+    private static async Task CompareAsync(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var source = "using SharpProof.Attributes; public static class Probe { public static int Target() { Contract.Ensures(true); " + body + " } }";
@@ -83,7 +83,7 @@ public sealed class StackStateOracleTests
         var compilation = TestCompilation.CreateExact("StackStateOracle", Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary, ImmutableArray.Create(("Probe.cs", source)));
         var syntax = compilation.SyntaxTrees.Single();
         compilation = compilation.ReplaceSyntaxTree(syntax,
-            syntax.WithRootAndOptions(syntax.GetRoot(), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
+            syntax.WithRootAndOptions(await syntax.GetRootAsync(TestContext.CurrentContext.CancellationToken), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         var runtime = new AssemblyLoadContext("StackStateOracle", isCollectible: true);

@@ -127,12 +127,12 @@ public sealed class NativeResourceStackTests
     [TestCase("public static void Target() { for(int i=0;i<100;i++) Leaf(); } private static void Leaf() {}", 2, 40)]
     [TestCase("public static Box Target() { return new Box(); } public class Box { public int Value=Initialize(); public Box() { int local=1; } private static int Initialize() => 1; }", 3, 80)]
     [TestCase("public static Box Target() { return new Box(); } public class Box { public int Value=Initialize(); private static int Initialize() => 1; }", 3, 72)]
-    public void CompilerPreservesSourceActivationBoundaries(string members, int depth, int bytes)
+    public async Task CompilerPreservesSourceActivationBoundaries(string members, int depth, int bytes)
     {
         ArgumentNullException.ThrowIfNull(members);
         var compilation = TestCompilation.Create("StackSourceControl", "public static class C { " + members + " }");
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var declaration = (MethodDeclarationSyntax)method.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var declaration = (MethodDeclarationSyntax)await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var body = compilation.GetSemanticModel(declaration.SyntaxTree).GetOperation(declaration.Body!, TestContext.CurrentContext.CancellationToken);
         var analysis = ResourceBoundsAnalysis.Analyze(method, body, TestContext.CurrentContext.CancellationToken);
         Assert.That(analysis.Bounds, Is.Not.Null, analysis.UnknownReason);
@@ -143,19 +143,19 @@ public sealed class NativeResourceStackTests
     [TestCase("class", false, 32)]
     [TestCase("struct", true, 24)]
     [TestCase("struct", false, -1)]
-    public void ReceiverStorageAdmissionIsIndependentOfSourceAllocationCounts(string kind, bool isStatic, int expectedBytes)
+    public async Task ReceiverStorageAdmissionIsIndependentOfSourceAllocationCounts(string kind, bool isStatic, int expectedBytes)
     {
         ArgumentNullException.ThrowIfNull(kind);
         var source = "public " + kind + " C {public " + (isStatic ? "static " : "") +
             "void Target() {var allocation=new byte[1];}}";
-        AssertSourceStackAdmission(AnalyzeStackSource(source), expectedBytes);
+        AssertSourceStackAdmission(await AnalyzeStackSourceAsync(source), expectedBytes);
     }
 
     [TestCase(false, 255, 2064)]
     [TestCase(false, 256, -1)]
     [TestCase(true, 255, 2064)]
     [TestCase(true, 256, -1)]
-    public void CompleteParameterAndLocalInventoriesCannotBeTruncated(bool parameters, int count, int expectedBytes)
+    public async Task CompleteParameterAndLocalInventoriesCannotBeTruncated(bool parameters, int count, int expectedBytes)
     {
         var declarations = Enumerable.Range(0, count).Select(index => "int value" +
             index.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
@@ -163,28 +163,28 @@ public sealed class NativeResourceStackTests
         var locals = parameters ? "" : string.Join(";", declarations) + ";";
         var source = "public static class C {public static void Target(" + signature + ") {" + locals +
             "var allocation=new byte[1];}}";
-        AssertSourceStackAdmission(AnalyzeStackSource(source), expectedBytes);
+        AssertSourceStackAdmission(await AnalyzeStackSourceAsync(source), expectedBytes);
     }
 
     [Test]
-    public void SourceTraversalBudgetCannotPublishAPartialActivationCertificate()
+    public async Task SourceTraversalBudgetCannotPublishAPartialActivationCertificate()
     {
         var source = "public static class C {public static void Target() {var allocation=new byte[1];" +
             new string(';', 5000) + "}}";
-        var analysis = AnalyzeStackSource(source);
+        var analysis = await AnalyzeStackSourceAsync(source);
         Assert.That(analysis.Proven, Is.False);
         Assert.That(analysis.Bounds, Is.Null);
         Assert.That(analysis.UnknownReason, Is.EqualTo("AnalysisBudgetExceeded"));
     }
 
-    private static ResourceBoundsAnalysis.Result AnalyzeStackSource(string source)
+    private static async Task<ResourceBoundsAnalysis.Result> AnalyzeStackSourceAsync(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
         var token = TestContext.CurrentContext.CancellationToken;
         var compilation = TestCompilation.Create("StackAdmissionSourceControl", source);
         TestCompilation.AssertNoErrors(compilation);
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var declaration = (MethodDeclarationSyntax)method.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var declaration = (MethodDeclarationSyntax)await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(token);
         var body = compilation.GetSemanticModel(declaration.SyntaxTree).GetOperation(declaration.Body!, token);
         return ResourceBoundsAnalysis.Analyze(method, body, token);
     }
@@ -268,10 +268,10 @@ public sealed class NativeResourceStackTests
     }
 
     [Test]
-    public void CancellationPropagatesWithoutAnUnknownStackVerdict()
+    public async Task CancellationPropagatesWithoutAnUnknownStackVerdict()
     {
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() => NativeResourceStackVerifier.Derive(
             ResourceProgram.Activate(Leaf, ResourceProgram.Zero), cancellation.Token)));
     }

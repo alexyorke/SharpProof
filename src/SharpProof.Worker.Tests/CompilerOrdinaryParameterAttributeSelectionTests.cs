@@ -19,7 +19,7 @@ public sealed class CompilerOrdinaryParameterAttributeSelectionTests
             "public static int Target([AllowNull] int value) => value; }",
             "public static class Subject { public static int Target(int value) => Library.Target(value); }");
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var operation = (IInvocationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(invocation)!;
         var method = operation.TargetMethod;
         Assert.That(method.Parameters.Single().GetAttributes().Any(attribute =>

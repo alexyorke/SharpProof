@@ -11,7 +11,7 @@ public sealed class GenericSourceCallBudgetTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ScalarTypeSpecializationRespectsTheSharedConstructionLimit(bool containingType)
+    public async Task ScalarTypeSpecializationRespectsTheSharedConstructionLimit(bool containingType)
     {
         var helper = containingType ? "static class Reader<T> { public static T Reset() => default(T); }" : "static T Reset<T>() => default(T);";
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target() => " +
@@ -19,7 +19,7 @@ public sealed class GenericSourceCallBudgetTests
         var compilation = CSharpCompilation.Create("GenericBudget", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
             method.Identifier.ValueText == "Target");
         var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
         var successful = false;

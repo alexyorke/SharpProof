@@ -15,7 +15,7 @@ public sealed class BulkSourceApiDomainCoverageTests
     private static readonly ImmutableArray<string> ConditionalNullErrors = ["CS0633"];
 
     [Test]
-    public void RealRejectedConditionalAttributeCannotElideTheOwnedInvocation()
+    public async Task RealRejectedConditionalAttributeCannotElideTheOwnedInvocation()
     {
         const string source = "public static class Subject { public static void Target() => Helper(); [System.Diagnostics.Conditional(null)] private static void Helper() { } }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "conditional-null.cs");
@@ -23,7 +23,7 @@ public sealed class BulkSourceApiDomainCoverageTests
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).Select(diagnostic => diagnostic.Id), Is.EqualTo(ConditionalNullErrors));
         using var image = new System.IO.MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.False);
-        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var operation = (IInvocationOperation)compilation.GetSemanticModel(tree).GetOperation(invocation)!;
         Assert.That(operation.TargetMethod.IsConditional, Is.True);
         var policy = new CSharpInvocationEmissionPolicy(compilation);
@@ -32,7 +32,7 @@ public sealed class BulkSourceApiDomainCoverageTests
         using var supported = TypedProgramSubject.Create("int Target() { Helper(); return 17; } [System.Diagnostics.Conditional(\"ENABLED\")] static void Helper() { }", preprocessorSymbols: EnabledSymbols);
         Assert.That(supported.Invoke([]), Is.EqualTo(17));
         var supportedTree = supported.Compilation.SyntaxTrees.Single();
-        var supportedSyntax = supportedTree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var supportedSyntax = (await supportedTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var supportedOperation = supported.Compilation.GetSemanticModel(supportedTree).GetOperation(supportedSyntax)!;
         Assert.That(new CSharpInvocationEmissionPolicy(supported.Compilation).IsElided(supportedOperation), Is.False);
         var lowering = supported.LowerSourceCalls();
@@ -45,18 +45,18 @@ public sealed class BulkSourceApiDomainCoverageTests
     }
 
     [Test]
-    public void WholeEmptyParamsPreparationRejectsRealExplicitArgumentAndAcceptsCompilerEmptyArray()
+    public async Task WholeEmptyParamsPreparationRejectsRealExplicitArgumentAndAcceptsCompilerEmptyArray()
     {
         using var explicitSubject = TypedProgramSubject.Create("int Target(int value) => Read(value); static int Read(int value) => value;");
         Assert.That(explicitSubject.Invoke([17]), Is.EqualTo(17));
-        var explicitArgument = Argument(explicitSubject);
+        var explicitArgument = await ArgumentAsync(explicitSubject);
         Assert.That(explicitArgument.ArgumentKind, Is.EqualTo(ArgumentKind.Explicit));
         var explicitSession = new TotalSourceCallSession(explicitSubject.Compilation, static _ => true, null, default);
         Assert.That(explicitSession.PrepareEmptyParamsArray(explicitArgument), Is.Null);
         Assert.That(explicitSession.ConstructionLimitExceeded, Is.False);
         using var emptySubject = TypedProgramSubject.Create("int Target() => Read(); static int Read(params int[] values) => values.Length;");
         Assert.That(emptySubject.Invoke([]), Is.EqualTo(0));
-        var emptyArgument = Argument(emptySubject);
+        var emptyArgument = await ArgumentAsync(emptySubject);
         Assert.That(emptyArgument.ArgumentKind, Is.EqualTo(ArgumentKind.ParamArray));
         Assert.That(TotalSourceCallSession.IsEmptyParamsArray(emptyArgument), Is.True);
         var emptySession = new TotalSourceCallSession(emptySubject.Compilation, static _ => true, null, default, ResolveArrayEmpty);
@@ -84,11 +84,11 @@ public sealed class BulkSourceApiDomainCoverageTests
         }
     }
 
-    private static IArgumentOperation Argument(TypedProgramSubject subject)
+    private static async Task<IArgumentOperation> ArgumentAsync(TypedProgramSubject subject)
     {
         System.ArgumentNullException.ThrowIfNull(subject);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         return ((IInvocationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!).Arguments.Single();
     }
 }

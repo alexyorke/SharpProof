@@ -11,7 +11,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class PointerArrayTypeTestApiCoverageTests
 {
     [Test]
-    public void ActualPointerArrayTypeTestRetainsConservativeElementDomainPolicy()
+    public async Task ActualPointerArrayTypeTestRetainsConservativeElementDomainPolicy()
     {
         const string members = "public static bool Target(int value) => Helper(value); private static unsafe bool Helper<T>(T value) => value is int*[];";
         var tree = CSharpSyntaxTree.ParseText(FrontendTestHelpers.WrapSubjectMembers(members),
@@ -23,7 +23,7 @@ public sealed class PointerArrayTypeTestApiCoverageTests
         using var output = new MemoryStream();
         var emitted = compilation.Emit(output);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(syntax => syntax.Identifier.ValueText == "Helper");
         var operation = compilation.GetSemanticModel(tree).GetOperation(method.ExpressionBody!.Expression);
         Assert.That(operation, Is.AssignableTo<IIsTypeOperation>());

@@ -11,7 +11,7 @@ public sealed class FrameworkReplayOwnershipTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void OnlyTheFrameworkDefaultGetterReceivesReplayAuthority(bool sourceDefined)
+    public async Task OnlyTheFrameworkDefaultGetterReceivesReplayAuthority(bool sourceDefined)
     {
         var source = "public static class Subject { public static object Target() => System.Collections.Generic.Comparer<int>.Default; }" +
             (sourceDefined ? "namespace System.Collections.Generic { public class Comparer<T> { public static Comparer<T> Default => null; } }" : "");
@@ -20,7 +20,7 @@ public sealed class FrameworkReplayOwnershipTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(

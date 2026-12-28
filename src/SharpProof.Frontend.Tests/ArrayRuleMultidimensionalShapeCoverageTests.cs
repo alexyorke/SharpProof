@@ -10,14 +10,14 @@ namespace SharpProof.Frontend.Test;
 public sealed class ArrayRuleMultidimensionalShapeCoverageTests
 {
     [Test]
-    public void WholeScalarRuleRejectsActualMultidimensionalReadChildren()
+    public async Task WholeScalarRuleRejectsActualMultidimensionalReadChildren()
     {
         using var subject = TypedProgramSubject.Create("int Target(int[,] values) => values[0, 0];");
         var values = Array.CreateInstance(typeof(int), 1, 1);
         values.SetValue(17, 0, 0);
         Assert.That(subject.Invoke([values]), Is.EqualTo(17));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
         var operation = (IArrayElementReferenceOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(operation.Indices, Has.Length.EqualTo(2));
         var lowerer = new RoslynTotalExpressionLowerer(subject.Context);

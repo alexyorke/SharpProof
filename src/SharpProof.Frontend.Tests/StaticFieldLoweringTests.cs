@@ -38,19 +38,19 @@ public sealed class StaticFieldLoweringTests
             }
             public static class Lookup { public static object Get(System.Type type) => null; }
             """)]
-    public void StaticConstructorStoresAreStaticEffects(string source)
+    public async Task StaticConstructorStoresAreStaticEffects(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var lowering = LowerStaticConstructor(source);
+        var lowering = await LowerStaticConstructorAsync(source);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
         Assert.That(writes.Single().Region, Is.EqualTo(IrWriteRegion.Static));
     }
 
     [Test]
-    public void StaticConstructorEvaluatesCallsBeforePublishingTheReference()
+    public async Task StaticConstructorEvaluatesCallsBeforePublishingTheReference()
     {
-        var lowering = LowerStaticConstructor("public class Holder { private static readonly string Value; " +
+        var lowering = await LowerStaticConstructorAsync("public class Holder { private static readonly string Value; " +
             "static Holder() { Value = System.Environment.GetEnvironmentVariable(\"KEY\"); } }");
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var effects = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
@@ -94,14 +94,14 @@ public sealed class StaticFieldLoweringTests
         Assert.That(generic.IsInitializedStaticWrite(closed, simpleAssignment: true), Is.False);
     }
 
-    private static FrontendProgramLoweringResult LowerStaticConstructor(string source)
+    private static async Task<FrontendProgramLoweringResult> LowerStaticConstructorAsync(string source)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
         var compilation = CSharpCompilation.Create("Holder", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot(token).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax, token)!);
         var graph = ControlFlowGraph.Create(syntax, model, token)!;
@@ -124,7 +124,7 @@ public sealed class StaticFieldLoweringTests
     }
 
     [Test]
-    public void OwnTypeInstanceMethodStaticFieldReadLowersEvenWithEffectfulInitializer()
+    public async Task OwnTypeInstanceMethodStaticFieldReadLowersEvenWithEffectfulInitializer()
     {
         const string source = "public class OwnInstance { private static readonly int S = Init(); private static int Init() { System.Console.WriteLine(); return 1; } public int Target() { return S; } }";
         var token = TestContext.CurrentContext.CancellationToken;
@@ -132,7 +132,7 @@ public sealed class StaticFieldLoweringTests
         var compilation = CSharpCompilation.Create("OwnInstanceSubject", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Target");
+        var syntax = (await tree.GetRootAsync(token)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(syntax, token)!);

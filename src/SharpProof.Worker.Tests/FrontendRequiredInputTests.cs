@@ -25,11 +25,11 @@ public sealed class FrontendRequiredInputTests
             """)]);
 
     [Test]
-    public void NullFrontendInputsReportTheirRequiredParameterNames()
+    public async Task NullFrontendInputsReportTheirRequiredParameterNames()
     {
-        var method = GetSubjectDeclaration();
+        var method = await GetSubjectDeclarationAsync();
         var exceptionType = ValidCompilation.GetTypeByMetadataName("System.Exception")!;
-        var creation = GetExceptionCreation();
+        var creation = await GetExceptionCreationAsync();
         var attributeType = ValidCompilation.GetTypeByMetadataName(
             ContractApiMetadata.EnforcePure)!;
 
@@ -61,21 +61,21 @@ public sealed class FrontendRequiredInputTests
     }
 
     [Test]
-    public void ValidFrontendInputsUseRealCompilerAndContractSymbols()
+    public async Task ValidFrontendInputsUseRealCompilerAndContractSymbols()
     {
         var exceptionType = ValidCompilation.GetTypeByMetadataName("System.Exception")!;
         var catchKindsFound = CSharpOperationSemantics.TryCatchKinds(
             ValidCompilation, exceptionType, out var catchKinds);
-        var creation = GetExceptionCreation();
+        var creation = await GetExceptionCreationAsync();
         var thrownType = CSharpOperationSemantics.ThrownType(ValidCompilation, creation);
         var attribute = GetRealEnforcePureAttribute();
         var attributeType = ValidCompilation.GetTypeByMetadataName(
             ContractApiMetadata.EnforcePure)!;
         var sourceTree = ValidCompilation.SyntaxTrees.Single();
-        var sourceMethod = GetSubjectDeclaration();
-        var sameSpanMethodInOtherTree = CSharpSyntaxTree.ParseText(
-                sourceTree.GetText().ToString())
-            .GetRoot()
+        var sourceMethod = await GetSubjectDeclarationAsync();
+        var sameSpanMethodInOtherTree = (await CSharpSyntaxTree.ParseText(
+                (await sourceTree.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString())
+            .GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
             .Single();
@@ -113,16 +113,16 @@ public sealed class FrontendRequiredInputTests
             .Single();
     }
 
-    private static MethodDeclarationSyntax GetSubjectDeclaration()
+    private static async Task<MethodDeclarationSyntax> GetSubjectDeclarationAsync()
     {
-        return ValidCompilation.SyntaxTrees.Single().GetRoot()
+        return (await ValidCompilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
     }
 
-    private static IObjectCreationOperation GetExceptionCreation()
+    private static async Task<IObjectCreationOperation> GetExceptionCreationAsync()
     {
         var tree = ValidCompilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<ObjectCreationExpressionSyntax>()
             .Single();

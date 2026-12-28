@@ -23,10 +23,10 @@ public sealed class ListStateOracleTests
     [TestCase("uint")]
     [TestCase("long")]
     [TestCase("ulong")]
-    public void SharedTypedContentsAgreeWithCompiledRuntimeAtBothBoundaries(string element)
+    public async Task SharedTypedContentsAgreeWithCompiledRuntimeAtBothBoundaries(string element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        Compare("var data = new System.Collections.Generic.List<" + element + ">(); data.Add(" + element + ".MinValue); data.Add(" + element + ".MaxValue); " +
+        await CompareAsync("var data = new System.Collections.Generic.List<" + element + ">(); data.Add(" + element + ".MinValue); data.Add(" + element + ".MaxValue); " +
             "System.Collections.Generic.IList<" + element + "> alias = data; alias[0] = " + element + ".MaxValue; " +
             "return data.Count == 2 && alias[0] == " + element + ".MaxValue && data[1] == " + element + ".MaxValue ? 1 : 0;");
     }
@@ -53,30 +53,30 @@ public sealed class ListStateOracleTests
     [TestCase("var data = new System.Collections.Generic.List<int>() { int.MaxValue }; return unchecked(++data[^1]);")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { int.MaxValue }; try { checked { data[^1]++; } } catch (System.OverflowException) { return data[0]; } return 0;")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { 4 }; int i = 0; var result = (i++ == 0 ? data : null)[^1]++; return result * 100 + i * 10 + data[0];")]
-    public void NormalStateAndEvaluationOrderAgreeWithCompiledRuntime(string body)
+    public async Task NormalStateAndEvaluationOrderAgreeWithCompiledRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        Compare(body);
+        await CompareAsync(body);
     }
 
     [Test]
-    public void NullListFaultsBeforeTheAssignmentValue()
+    public async Task NullListFaultsBeforeTheAssignmentValue()
     {
-        Compare("System.Collections.Generic.List<string> data = null; int zero = 0; try { data[^1] = (1 / zero).ToString(); } catch (System.NullReferenceException) { return 1; } return 0;",
+        await CompareAsync("System.Collections.Generic.List<string> data = null; int zero = 0; try { data[^1] = (1 / zero).ToString(); } catch (System.NullReferenceException) { return 1; } return 0;",
             expectsApproximation: false);
     }
 
     [Test]
-    public void FromEndStoreChecksTheCountAfterGrowth()
+    public async Task FromEndStoreChecksTheCountAfterGrowth()
     {
-        Compare("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); data[^0] = Helper.Add(data); return data[0] == \"a\" && data[1] == \"b\" ? 1 : 0;",
+        await CompareAsync("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); data[^0] = Helper.Add(data); return data[0] == \"a\" && data[1] == \"b\" ? 1 : 0;",
             "public static class Helper { public static string Add(System.Collections.Generic.List<string> data) { data.Add(\"c\"); return \"b\"; } }");
     }
 
     [Test]
-    public void LastItemAppendKeepsTheIndexWhenTheListGrows()
+    public async Task LastItemAppendKeepsTheIndexWhenTheListGrows()
     {
-        Compare("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); data[^1] += Helper.Add(data); return data[0] == \"ab\" && data[1] == \"c\" ? 1 : 0;",
+        await CompareAsync("var data = new System.Collections.Generic.List<string>(); data.Add(\"a\"); data[^1] += Helper.Add(data); return data[0] == \"ab\" && data[1] == \"c\" ? 1 : 0;",
             "public static class Helper { public static string Add(System.Collections.Generic.List<string> data) { data.Add(\"c\"); return \"b\"; } }");
     }
 
@@ -90,14 +90,14 @@ public sealed class ListStateOracleTests
     [TestCase("var empty = new System.Collections.Generic.List<string>(); int zero = 0; empty[^1] += (1 / zero).ToString(); return 0;")]
     [TestCase("var empty = new System.Collections.Generic.List<string>(); empty[^1] = \"x\"; return 0;")]
     [TestCase("var items = new System.Collections.Generic.List<string>(); items.Add(\"x\"); items[^0] = \"y\"; return 0;")]
-    public void BoundsFaultKindAgreesWithCompiledRuntime(string body)
+    public async Task BoundsFaultKindAgreesWithCompiledRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        Compare("var data = new System.Collections.Generic.List<int>(); data.Add(17); " + body);
+        await CompareAsync("var data = new System.Collections.Generic.List<int>(); data.Add(17); " + body);
     }
 
     [Test]
-    public void ConstructionAndStorageDoNotInvokeElementCode()
+    public async Task ConstructionAndStorageDoNotInvokeElementCode()
     {
         var data = new List<Observed>();
         var value = new Observed();
@@ -107,7 +107,7 @@ public sealed class ListStateOracleTests
         Assert.That(data.Count, Is.EqualTo(2));
         Assert.That(ReferenceEquals(data[0], value), Is.True);
         Assert.That(value.Callbacks, Is.Zero);
-        Compare("return new System.Collections.Generic.List<Uninitializable>().Count;",
+        await CompareAsync("return new System.Collections.Generic.List<Uninitializable>().Count;",
             "public sealed class Uninitializable { static Uninitializable() { throw new System.InvalidOperationException(); } public Uninitializable() { throw new System.InvalidOperationException(); } }");
     }
 
@@ -126,7 +126,7 @@ public sealed class ListStateOracleTests
         }
     }
 
-    private static void Compare(string body, string members = "", bool expectsApproximation = true)
+    private static async Task CompareAsync(string body, string members = "", bool expectsApproximation = true)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(members);
@@ -137,7 +137,7 @@ public sealed class ListStateOracleTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(";", emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,

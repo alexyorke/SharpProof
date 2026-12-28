@@ -73,12 +73,12 @@ public sealed class ValueTypeValidationBoundaryTests
     }
 
     [Test]
-    public void InvalidLocalStorageRejects()
+    public async Task InvalidLocalStorageRejects()
     {
         var compilation = CompileVisualBasic("Module Subject\n Sub F()\n Dim broken As Missing\n End Sub\nEnd Module");
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id),
             Is.EqualTo(VisualBasicError));
-        var local = Local(compilation, "broken");
+        var local = await LocalAsync(compilation, "broken");
         Assert.That(local.Type.TypeKind, Is.EqualTo(TypeKind.Error));
         var factory = new IrFactory();
         var variable = factory.CreateVariable("broken", factory.ObjectType);
@@ -88,19 +88,19 @@ public sealed class ValueTypeValidationBoundaryTests
     }
 
     [Test]
-    public void ProgramLoweringRetainsTypeRefusalForBoundErrorLocalStorage()
+    public async Task ProgramLoweringRetainsTypeRefusalForBoundErrorLocalStorage()
     {
         var compilation = CompileVisualBasic("Module Subject\n Sub F()\n Dim broken As Missing\n System.GC.KeepAlive(broken)\n End Sub\nEnd Module");
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => d.Id), Is.EqualTo(VisualBasicError));
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single();
         var graph = ControlFlowGraph.Create(method, model)!;
         var target = (IMethodSymbol)model.GetDeclaredSymbol(method.SubOrFunctionStatement)!;
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
-        var local = Local(compilation, "broken");
+        var local = await LocalAsync(compilation, "broken");
         Assert.That(local.Type.TypeKind, Is.EqualTo(TypeKind.Error));
         // Retain an authentic compiler local already bound in the lowering
         // context, so the whole-program route must refuse its default storage.
@@ -114,11 +114,11 @@ public sealed class ValueTypeValidationBoundaryTests
     }
 
     [Test]
-    public void ScalarLocalStorageStartsAtZero()
+    public async Task ScalarLocalStorageStartsAtZero()
     {
         var compilation = CompileVisualBasic(StorageSource);
         AssertNoErrors(compilation);
-        var local = Local(compilation, "integerValue");
+        var local = await LocalAsync(compilation, "integerValue");
         Assert.That(local.Type.SpecialType, Is.EqualTo(SpecialType.System_Int32));
         var factory = new IrFactory();
         var type = new RoslynTypeMapper(factory).GetTypeId(local.Type);
@@ -132,12 +132,12 @@ public sealed class ValueTypeValidationBoundaryTests
 
     [TestCase("textValue")]
     [TestCase("opaqueValue")]
-    public void ReferenceAndOpaqueLocalStorageRetainDefaults(string name)
+    public async Task ReferenceAndOpaqueLocalStorageRetainDefaults(string name)
     {
         System.ArgumentNullException.ThrowIfNull(name);
         var compilation = CompileVisualBasic(StorageSource);
         AssertNoErrors(compilation);
-        var local = Local(compilation, name);
+        var local = await LocalAsync(compilation, name);
         Assert.That(local.Type.TypeKind, Is.Not.EqualTo(TypeKind.Error));
         Assert.That(CSharpOperationSemantics.IsValueDomain(local.Type), Is.True);
         Assert.That(CSharpOperationSemantics.IsOpaqueDomain(local.Type), Is.EqualTo(name == "opaqueValue"));
@@ -182,12 +182,12 @@ public sealed class ValueTypeValidationBoundaryTests
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 
-    private static ILocalSymbol Local(VisualBasicCompilation compilation, string name)
+    private static async Task<ILocalSymbol> LocalAsync(VisualBasicCompilation compilation, string name)
     {
         System.ArgumentNullException.ThrowIfNull(name);
         System.ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ModifiedIdentifierSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ModifiedIdentifierSyntax>()
             .Single(identifier => identifier.Identifier.ValueText == name);
         return (ILocalSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(syntax)!;
     }

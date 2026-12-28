@@ -134,13 +134,13 @@ internal sealed partial class NativeSpecifiedCallTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ReferenceDictionaryDirectIrPreservesInputIdentity(bool isNull)
+    public async Task ReferenceDictionaryDirectIrPreservesInputIdentity(bool isNull)
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target(object value) { var data = new System.Collections.Generic.Dictionary<int, object>(); data.Add(17, value); return object.ReferenceEquals(data[17], value) ? 1 : 0; } }");
         var compilation = CSharpCompilation.Create("ReferenceDictionaryIrProbe", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,

@@ -16,7 +16,7 @@ public sealed class CompilerOrdinarySourceBoundaryCoverageTests
 {
     [TestCase(1, true)]
     [TestCase(4097, false)]
-    public void RealSourceParameterCountControlsShadowPreparation(int parameterCount, bool expectedPreparation)
+    public async Task RealSourceParameterCountControlsShadowPreparation(int parameterCount, bool expectedPreparation)
     {
         var parameters = string.Join(",", Enumerable.Range(0, parameterCount).Select(index => $"int p{index}"));
         var source = $$"""
@@ -30,7 +30,7 @@ public sealed class CompilerOrdinarySourceBoundaryCoverageTests
         var compilation = TestCompilation.CreateExact("ShadowParameterBoundary", [("parameters.cs", source)]);
         EmitAndCheck(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot();
+        var syntax = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(source.Length, Is.LessThan(65536));
         Assert.That(syntax.DescendantNodesAndSelf().Count(), Is.LessThan(65536));
         var model = compilation.GetSemanticModel(tree);
@@ -115,15 +115,15 @@ public sealed class CompilerOrdinarySourceBoundaryCoverageTests
 
     [TestCase(4096, true)]
     [TestCase(4097, false)]
-    public void ActualOwnedMethodCountRetainsTheBoundedInventory(int methodCount, bool expectedComplete)
+    public async Task ActualOwnedMethodCountRetainsTheBoundedInventory(int methodCount, bool expectedComplete)
     {
         var methods = string.Concat(Enumerable.Range(0, methodCount).Select(index => $"public static void Owner{index}() {{ }}\n"));
         var compilation = TestCompilation.CreateExact("OwnerBoundary", [("owners.cs", "public static class Subject {\n" + methods + "}")]);
         EmitAndCheck(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var declarations = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+        var declarations = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
         Assert.That(declarations, Has.Length.EqualTo(methodCount));
-        Assert.That(tree.GetRoot().DescendantNodesAndSelf().Count(), Is.LessThan(65536));
+        Assert.That((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodesAndSelf().Count(), Is.LessThan(65536));
         var model = compilation.GetSemanticModel(tree);
         Assert.That(model.GetOperation(declarations[0]), Is.InstanceOf<IMethodBodyOperation>());
         Assert.That(model.GetOperation(declarations[declarations.Length - 1]), Is.InstanceOf<IMethodBodyOperation>());
@@ -143,7 +143,7 @@ public sealed class CompilerOrdinarySourceBoundaryCoverageTests
 
     [TestCase(32700, true)]
     [TestCase(32768, false)]
-    public void CompilerProducedAttributeSyntaxObeysWholeInventoryNodeLimit(int attributeCount, bool expectedComplete)
+    public async Task CompilerProducedAttributeSyntaxObeysWholeInventoryNodeLimit(int attributeCount, bool expectedComplete)
     {
         var attributes = string.Join(",", Enumerable.Repeat("Tag", attributeCount));
         var source = "using System; [AttributeUsage(AttributeTargets.Method, AllowMultiple=true)] public sealed class TagAttribute:Attribute { } " +
@@ -151,7 +151,7 @@ public sealed class CompilerOrdinarySourceBoundaryCoverageTests
         var compilation = TestCompilation.CreateExact("SyntaxBoundary", [("attributes.cs", source)]);
         EmitAndCheck(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot();
+        var syntax = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var declaration = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         Assert.That(method.GetAttributes(), Has.Length.EqualTo(attributeCount));

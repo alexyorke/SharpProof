@@ -117,16 +117,16 @@ public sealed class CompilerEvidenceValidationBoundaryTests
     }
 
     [Test]
-    public void OwnedSyntaxEncodingUsesTheOriginalOrdinalPathOrTheMissingOwnerSentinel()
+    public async Task OwnedSyntaxEncodingUsesTheOriginalOrdinalPathOrTheMissingOwnerSentinel()
     {
         var compilation = TestCompilation.CreateExact("SyntaxEvidence", [("syntax.cs", "public static class Subject { public static int First() { int value = 1; return value; } public static int Second() => 2; }")]);
         TestCompilation.AssertNoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var root = tree.GetRoot();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
         var declaration = root.DescendantNodes().OfType<VariableDeclaratorSyntax>().Single();
         var local = (ILocalSymbol)model.GetDeclaredSymbol(declaration)!;
-        var owner = local.ContainingSymbol.DeclaringSyntaxReferences.Single().GetSyntax();
+        var owner = await local.ContainingSymbol.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var unrelated = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Second");
         using var expected = new CanonicalHashWriter();
         expected.Add(4).Add(2).Add(0).Add(0).Add(1);

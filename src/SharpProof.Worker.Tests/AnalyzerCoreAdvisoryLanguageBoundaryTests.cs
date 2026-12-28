@@ -17,7 +17,7 @@ public sealed class AnalyzerCoreAdvisoryLanguageBoundaryTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void RealCompilationLanguageControlsTheGenericAdvisoryBoundary(bool visualBasic)
+    public async Task RealCompilationLanguageControlsTheGenericAdvisoryBoundary(bool visualBasic)
     {
         var supported = CreateSupportedCompilation(
             "using SharpProof.Attributes; public static class Fixture { " +
@@ -46,7 +46,7 @@ public sealed class AnalyzerCoreAdvisoryLanguageBoundaryTests
 
         var method = compilation.GetTypeByMetadataName("Fixture")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly), Is.True);
-        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(compilation.ContainsSyntaxTree(declaration.SyntaxTree), Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(
             compilation.GetSemanticModel(declaration.SyntaxTree).GetDeclaredSymbol(declaration), method), Is.True);

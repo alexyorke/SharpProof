@@ -25,7 +25,7 @@ public sealed class OpaqueStackValueOracleTests
     [TestCase("reference")]
     [TestCase("callbacks")]
     [TestCase("reference-null")]
-    public void OpaqueValuesSurviveGenericStackPushPop(string domain)
+    public async Task OpaqueValuesSurviveGenericStackPushPop(string domain)
     {
         ArgumentNullException.ThrowIfNull(domain);
         var (type, first, second) = Inputs(domain);
@@ -65,7 +65,7 @@ public sealed class OpaqueStackValueOracleTests
         var compilation = TestCompilation.CreateExact("OpaqueStackValueOracle", Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary, ImmutableArray.Create(("Probe.cs", source)));
         var syntax = compilation.SyntaxTrees.Single();
         compilation = compilation.ReplaceSyntaxTree(syntax,
-            syntax.WithRootAndOptions(syntax.GetRoot(), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
+            syntax.WithRootAndOptions(await syntax.GetRootAsync(TestContext.CurrentContext.CancellationToken), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         var runtime = new AssemblyLoadContext("OpaqueStackValueOracle", isCollectible: true);

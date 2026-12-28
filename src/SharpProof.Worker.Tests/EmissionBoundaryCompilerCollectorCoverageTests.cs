@@ -146,11 +146,11 @@ public sealed class EmissionBoundaryCompilerCollectorCoverageTests
     }
 
     [Test]
-    public void MetadataBoundaryCancellationPropagatesInsteadOfBecomingAnUnknown()
+    public async Task MetadataBoundaryCancellationPropagatesInsteadOfBecomingAnUnknown()
     {
         var fixture = CreateFixture(true);
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
 
         Assert.Throws<OperationCanceledException>((Action)(() => CompilerTaskCarrierCollector.ReadSourceBodies(
             [], fixture.Activations, fixture.Shapes, fixture.Framework.ToString(), fixture.Framework, canceled.Token)));

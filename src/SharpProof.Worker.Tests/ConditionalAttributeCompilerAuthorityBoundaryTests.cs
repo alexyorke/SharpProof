@@ -241,13 +241,13 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
             });
             Assert.That(originalSourceLog.IsConditional, Is.True);
             var priorAttributes = originalSourceLog.GetAttributes();
-            QualifyPrivateAttribute(priorAttributes.Single(attribute =>
+            await QualifyPrivateAttributeAsync(priorAttributes.Single(attribute =>
                 SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, priorPrivate)), priorPrivate,
                 settings.ObjectConstructor, settings.StringConstructor, 1, settings.Mixed ? "PRIVATE_PRESENT" : "ABSENT");
             if (settings.Mixed)
             {
                 var priorOfficial = prior.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute")!;
-                QualifyOfficialAttribute(priorAttributes.Single(attribute =>
+                await QualifyOfficialAttributeAsync(priorAttributes.Single(attribute =>
                     SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, priorOfficial)), priorOfficial, "OFFICIAL_ABSENT");
             }
             referenceBuilder.Add(MetadataReference.CreateFromFile(Path.Combine(directory, "prior.dll"),
@@ -311,11 +311,11 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
         Assert.That(attributes.Length, Is.EqualTo(settings.Mixed ? 2 : 1));
         var privateAttribute = attributes.Single(attribute =>
             SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, privateType));
-        QualifyPrivateAttribute(privateAttribute, privateType, settings.ObjectConstructor, settings.StringConstructor,
+        await QualifyPrivateAttributeAsync(privateAttribute, privateType, settings.ObjectConstructor, settings.StringConstructor,
             settings.SuppliedArguments, settings.Override ? "PRIVATE_PRESENT" : settings.Mixed ? "PRIVATE_PRESENT" : "ABSENT");
         if (settings.Mixed)
         {
-            QualifyOfficialAttribute(attributes.Single(attribute =>
+            await QualifyOfficialAttributeAsync(attributes.Single(attribute =>
                 SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, officialType)), officialType, "OFFICIAL_ABSENT", settings.Imported);
         }
         if (settings.Override)
@@ -325,7 +325,7 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
             Assert.That(log.OverriddenMethod, Is.Not.Null);
             Assert.That(log.OverriddenMethod!.ContainingType.Name, Is.EqualTo("Base"));
             Assert.That(log.OverriddenMethod.IsConditional, Is.True);
-            QualifyOfficialAttribute(log.OverriddenMethod.GetAttributes().Single(), officialType, "BASE_ABSENT");
+            await QualifyOfficialAttributeAsync(log.OverriddenMethod.GetAttributes().Single(), officialType, "BASE_ABSENT");
         }
         if (settings.Imported)
         {
@@ -344,7 +344,7 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
         // All actual compiler, PE and typed CLR qualifiers precede the policy oracle.
         Assert.That(actualElided, Is.EqualTo(settings.Elided));
     }
-    private static void QualifyPrivateAttribute(AttributeData attribute, INamedTypeSymbol privateType,
+    private static async Task QualifyPrivateAttributeAsync(AttributeData attribute, INamedTypeSymbol privateType,
         bool objectConstructor, bool stringConstructor, int supplied, string symbol)
     {
         System.ArgumentNullException.ThrowIfNull(attribute);
@@ -376,12 +376,12 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
         }
         else
         {
-            var syntax = (AttributeSyntax)attribute.ApplicationSyntaxReference.GetSyntax();
+            var syntax = (AttributeSyntax)await attribute.ApplicationSyntaxReference.GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
             Assert.That(syntax.ArgumentList!.Arguments.Count(argument => argument.NameEquals == null), Is.EqualTo(supplied));
         }
     }
 
-    private static void QualifyOfficialAttribute(AttributeData attribute, INamedTypeSymbol officialType, string symbol, bool imported = false)
+    private static async Task QualifyOfficialAttributeAsync(AttributeData attribute, INamedTypeSymbol officialType, string symbol, bool imported = false)
     {
         System.ArgumentNullException.ThrowIfNull(attribute);
         System.ArgumentNullException.ThrowIfNull(officialType);
@@ -395,7 +395,7 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
         }
         else
         {
-            var syntax = (AttributeSyntax)attribute.ApplicationSyntaxReference!.GetSyntax();
+            var syntax = (AttributeSyntax)await attribute.ApplicationSyntaxReference!.GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
             Assert.That(syntax.ArgumentList!.Arguments.Count, Is.EqualTo(1));
         }
     }

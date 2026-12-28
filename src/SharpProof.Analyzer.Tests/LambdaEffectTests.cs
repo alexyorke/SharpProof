@@ -64,7 +64,7 @@ public sealed class LambdaEffectTests
     [TestCase("", "", true, true)]
     [TestCase("", "Contract.Requires(x > 0);", false)]
     [TestCase("static Helper() { System.Console.WriteLine(); }", "", false)]
-    public void AnUnexpandedCallInALambdaKeepsEveryEffect(string initializer, string contract, bool admitted, bool expanded = false)
+    public async Task AnUnexpandedCallInALambdaKeepsEveryEffect(string initializer, string contract, bool admitted, bool expanded = false)
     {
         ArgumentNullException.ThrowIfNull(initializer);
         ArgumentNullException.ThrowIfNull(contract);
@@ -76,7 +76,7 @@ public sealed class LambdaEffectTests
         var compilation = AnalyzerTestHost.CreateCompilation(source, Ids);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
-        var lambda = tree.GetRoot().DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var lambda = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(lambda).Symbol!;
         var (body, gap) = AdvisoryLowering.Lower(compilation, method, lambda, TestContext.CurrentContext.CancellationToken);
         Assert.That(body != null, Is.EqualTo(admitted), gap);

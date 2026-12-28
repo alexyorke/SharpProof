@@ -15,12 +15,12 @@ public sealed class CompilerDisjointInputAnalysisTests
     [TestCase(2, 1)]
     [TestCase(46, 1024)]
     [TestCase(129, 0)]
-    public void RealEmittedSiblingTypesRetainOnlyBoundedImpossibleAliases(int count, int expectedPairs)
+    public async Task RealEmittedSiblingTypesRetainOnlyBoundedImpossibleAliases(int count, int expectedPairs)
     {
         var declarations = string.Concat(Enumerable.Range(0, count).Select(index => $"public sealed class A{index} {{ }} "));
         var parameters = string.Join(", ", Enumerable.Range(0, count).Select(index => $"A{index} p{index}"));
         var source = declarations + $"public static class Subject {{ public static int Root({parameters}) => {count}; }}";
-        var (compilation, method, image) = Compile(source);
+        var (compilation, method, image) = await CompileAsync(source);
         Assert.That(method.Parameters, Has.Length.EqualTo(count));
         foreach (var parameter in method.Parameters)
         {
@@ -52,9 +52,9 @@ public sealed class CompilerDisjointInputAnalysisTests
     }
 
     [Test]
-    public void RelatedInputsRemainPossibleAliasesAndScalarsDoNotReceiveReferenceCertificates()
+    public async Task RelatedInputsRemainPossibleAliasesAndScalarsDoNotReceiveReferenceCertificates()
     {
-        var (compilation, method, image) = Compile("public sealed class A { } public sealed class B { } " +
+        var (compilation, method, image) = await CompileAsync("public sealed class A { } public sealed class B { } " +
             "public static class Subject { public static int Root(A first, A repeated, B different, int scalar) " +
             "=> object.ReferenceEquals(first, repeated) ? 1 : 0; }");
         Assert.That(compilation.ClassifyConversion(method.Parameters[0].Type, method.Parameters[1].Type).IsIdentity, Is.True);
@@ -80,15 +80,15 @@ public sealed class CompilerDisjointInputAnalysisTests
     }
 
     [Test]
-    public void RealNonemptyInputAnalysisPreservesCancellation()
+    public async Task RealNonemptyInputAnalysisPreservesCancellation()
     {
-        var (_, method, _) = Compile("public sealed class A { } public sealed class B { } " +
+        var (_, method, _) = await CompileAsync("public sealed class A { } public sealed class B { } " +
             "public static class Subject { public static int Root(A first, B second) => 1; }");
         Assert.Throws<OperationCanceledException>((Action)(() => CompilerDisjointInputAnalysis.Collect(method, new CancellationToken(true))));
         Assert.That(CompilerDisjointInputAnalysis.Collect(method, TestContext.CurrentContext.CancellationToken), Has.Length.EqualTo(1));
     }
 
-    private static (CSharpCompilation Compilation, IMethodSymbol Method, ImmutableArray<byte> Image) Compile(string source)
+    private static async Task<(CSharpCompilation Compilation, IMethodSymbol Method, ImmutableArray<byte> Image)> CompileAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = TestCompilation.CreateExact("OwnedDisjointInputAnalysis", [("disjoint-analysis.cs", source)]);
@@ -97,7 +97,7 @@ public sealed class CompilerDisjointInputAnalysisTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         return (compilation, method, ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length))));
     }

@@ -21,7 +21,7 @@ public sealed class AllocationOracleContradictionControlTests
     [Test]
     public async Task EscapingObjectRejectsForgedPositiveAllocationProof()
     {
-        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(Document(Subject), TestContext.CurrentContext.CancellationToken, allocations: true);
+        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(await DocumentAsync(Subject), TestContext.CurrentContext.CancellationToken, allocations: true);
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
         var measured = Measure(compilation);
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.Effects).Build();
@@ -44,11 +44,11 @@ public sealed class AllocationOracleContradictionControlTests
         Assert.That(observation.IlOracle, Is.EqualTo("PotentialAllocationOpcode"));
     }
 
-    private static OpenSourceCorpusDocument Document(string source)
+    private static async Task<OpenSourceCorpusDocument> DocumentAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var span = method.GetLocation().GetLineSpan();
         return new(2, [], [new("test", "sample.cs", "test", source)],
             [new("sample", "test", "sample.cs", span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1,

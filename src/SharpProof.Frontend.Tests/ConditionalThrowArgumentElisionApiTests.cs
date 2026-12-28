@@ -14,7 +14,7 @@ public sealed class ConditionalThrowArgumentElisionApiTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void CompilerElidedConditionalArgumentsNeverExecuteEitherThrowArm(bool throwWhenNull)
+    public async Task CompilerElidedConditionalArgumentsNeverExecuteEitherThrowArm(bool throwWhenNull)
     {
         var argument = throwWhenNull
             ? "value == null ? throw new System.NullReferenceException() : value.Length > 0"
@@ -23,7 +23,7 @@ public sealed class ConditionalThrowArgumentElisionApiTests
             "); return 7; } [System.Diagnostics.Conditional(\"ABSENT\")] static void Log(bool value) { }");
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(syntax)!;
         Assert.That(invocation.TargetMethod.IsConditional, Is.True);
         Assert.That(invocation.TargetMethod.Parameters.Single().Type.SpecialType, Is.EqualTo(SpecialType.System_Boolean));

@@ -50,7 +50,7 @@ public sealed partial class DotnetApiInventoryTests
         }
     }
     [Test]
-    public void InterfaceArrayAdmissionRejectsDerivedInterfacesAliasesAndReferenceCovariance()
+    public async Task InterfaceArrayAdmissionRejectsDerivedInterfacesAliasesAndReferenceCovariance()
     {
         var tree = CSharpSyntaxTree.ParseText("""
             public interface Derived : System.Collections.Generic.IList<int> { }
@@ -69,7 +69,7 @@ public sealed partial class DotnetApiInventoryTests
         var compilation = CSharpCompilation.Create("InterfaceArrayAdmission", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        foreach (var method in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
+        foreach (var method in (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>())
         {
             var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)model.GetOperation(method.ExpressionBody!.Expression)!;
             Assert.That(CSharpOperationSemantics.ArrayCollectionReceiver(property) != null, Is.EqualTo(method.Identifier.ValueText is "E" or "F" or "H"));
@@ -77,7 +77,7 @@ public sealed partial class DotnetApiInventoryTests
     }
 
     [Test]
-    public void SourceDefinedInterfaceNamesDoNotAcquireFrameworkArraySemantics()
+    public async Task SourceDefinedInterfaceNamesDoNotAcquireFrameworkArraySemantics()
     {
         var tree = CSharpSyntaxTree.ParseText("""
             namespace System.Collections.Generic { public interface ICollection<T> { int Count { get; } } }
@@ -88,20 +88,20 @@ public sealed partial class DotnetApiInventoryTests
         var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException("Runtime references unavailable.")).Split(Path.PathSeparator).ToImmutableArray();
         var compilation = CSharpCompilation.Create("InterfaceArraySpoof", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
         Assert.That(CSharpOperationSemantics.IsArrayCollectionDeclaration(property.Property), Is.False);
         Assert.That(CSharpOperationSemantics.ArrayCollectionReceiver(property), Is.Null);
     }
 
     [Test]
-    public void InterfaceArraySourceSkeletonRetainsBoundsEffectsWithoutOpaqueCalls()
+    public async Task InterfaceArraySourceSkeletonRetainsBoundsEffectsWithoutOpaqueCalls()
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Check(int index) { int[] values = new int[1]; return " + "((System.Collections.Generic.IList<int>)values)[index]; } }");
         var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException("Runtime references unavailable.")).Split(Path.PathSeparator).ToImmutableArray();
         var compilation = CSharpCompilation.Create("InterfaceArraySkeleton", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerShadowSourceBody(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, TestContext.CurrentContext.CancellationToken);
@@ -118,7 +118,7 @@ public sealed partial class DotnetApiInventoryTests
     [TestCase("value")]
     [TestCase("comparison")]
     [TestCase("comparison-receiver")]
-    public void UnmodeledOperandsRemainIncompleteThroughInterfaceAndComparisonIntrinsics(string kind)
+    public async Task UnmodeledOperandsRemainIncompleteThroughInterfaceAndComparisonIntrinsics(string kind)
     {
         global::System.ArgumentNullException.ThrowIfNull(kind);
         var body = kind switch
@@ -134,7 +134,7 @@ public sealed partial class DotnetApiInventoryTests
         var compilation = CSharpCompilation.Create("IncompleteIntrinsicOperands", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Check");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Check");
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         // No callee preparation or opaque-call admission: each source helper
@@ -161,7 +161,7 @@ public sealed partial class DotnetApiInventoryTests
     [TestCase("return (choose ? (System.Collections.Generic.IList<int>)values : (System.Collections.Generic.IList<int>)values).Count;", true)]
     [TestCase("System.Collections.Generic.IList<int> list = values as System.Collections.Generic.IList<int>; return list.Count;", true)]
     [TestCase("System.Collections.Generic.IList<long> list = (System.Collections.Generic.IList<long>)(System.Collections.Generic.IList<int>)values; return list.Count;", false)]
-    public void ReceiverProvenanceRequiresAllDefinitionsAndRejectsEscapes(string body, bool expected)
+    public async Task ReceiverProvenanceRequiresAllDefinitionsAndRejectsEscapes(string body, bool expected)
     {
         global::System.ArgumentNullException.ThrowIfNull(body);
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Check(int[] values, System.Collections.Generic.IList<int> unknown, bool choose) { " + body + " } }");
@@ -169,7 +169,7 @@ public sealed partial class DotnetApiInventoryTests
         var compilation = CSharpCompilation.Create("ReceiverProvenance", [tree], paths.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var graph = ControlFlowGraph.Create(syntax, model)!;
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         context.TrackArrayReceivers(graph);
@@ -178,9 +178,9 @@ public sealed partial class DotnetApiInventoryTests
     }
 
     [Test]
-    public void ReceiverProvenanceBoundsDeepInterfaceConversions()
+    public async Task ReceiverProvenanceBoundsDeepInterfaceConversions()
     {
-        ReceiverProvenanceRequiresAllDefinitionsAndRejectsEscapes("return (" + string.Concat(Enumerable.Repeat("(System.Collections.Generic.IList<int>)", 70)) + "values).Count;", false);
+        await ReceiverProvenanceRequiresAllDefinitionsAndRejectsEscapes("return (" + string.Concat(Enumerable.Repeat("(System.Collections.Generic.IList<int>)", 70)) + "values).Count;", false);
     }
 
     private static bool CheckInterfaceArrayIntrinsic(CSharpCompilation references, string api, bool wrongClaim)

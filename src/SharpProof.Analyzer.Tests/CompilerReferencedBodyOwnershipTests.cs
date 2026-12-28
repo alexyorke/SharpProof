@@ -11,7 +11,7 @@ namespace SharpProof.Analyzer.Test;
 public sealed class CompilerReferencedBodyOwnershipTests
 {
     [Test]
-    public void ActualBuilderReferencedTargetCannotUseRootOnlySourceOrdinals()
+    public async Task ActualBuilderReferencedTargetCannotUseRootOnlySourceOrdinals()
     {
         const string dependencySource = "public static class External { public static int Read(int value) => value; }";
         const string companionSource = """
@@ -64,7 +64,7 @@ public sealed class CompilerReferencedBodyOwnershipTests
             var target = discovery.Targets.Values.Single();
             Assert.That(target.Method.ContainingType.Name, Is.EqualTo("External"));
             Assert.That(target.Method.Name, Is.EqualTo("Read"));
-            var declaration = target.Method.DeclaringSyntaxReferences.Single().GetSyntax();
+            var declaration = await target.Method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
             var isOwned = ReferenceEquals(compilation, owned);
             Assert.That(compilation.SyntaxTrees.Contains(declaration.SyntaxTree), Is.EqualTo(isOwned));
             var trees = CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken);

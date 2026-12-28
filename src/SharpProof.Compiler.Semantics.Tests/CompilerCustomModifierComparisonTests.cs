@@ -14,7 +14,7 @@ public sealed class CompilerCustomModifierComparisonTests
     [TestCase("Cdecl, SuppressGCTransition", "Stdcall, SuppressGCTransition", false)]
     [TestCase("Cdecl, SuppressGCTransition", "SuppressGCTransition", false)]
     [TestCase("SuppressGCTransition", "Cdecl, SuppressGCTransition", false)]
-    public void OrderedModifierComparisonUsesActualCompilerProducedCollections(
+    public async Task OrderedModifierComparisonUsesActualCompilerProducedCollections(
         string leftConventions, string rightConventions, bool expected)
     {
         ArgumentNullException.ThrowIfNull(leftConventions);
@@ -34,7 +34,7 @@ public sealed class CompilerCustomModifierComparisonTests
             .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
         var methods = ImmutableDictionaryCapture.Create(
-            tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>(),
+            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>(),
             static syntax => syntax.Identifier.ValueText,
             syntax => model.GetDeclaredSymbol(syntax)!);
         var left = methods["Left"];

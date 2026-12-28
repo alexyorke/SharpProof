@@ -47,7 +47,7 @@ public sealed class TypedCrossFrameExceptionSearchTests
     }
 
     [Test]
-    public void SharedFramesCloseIncompleteFragmentsAndRetainConstructionAndCancellationBounds()
+    public async Task SharedFramesCloseIncompleteFragmentsAndRetainConstructionAndCancellationBounds()
     {
         using var unsupported = TypedProgramSubject.Create("int Target(int x) { try { return Callee(x); } catch (System.DivideByZeroException) when (x > 0) { return x; } } static int Callee(int value) { value++; return System.Math.Abs(value); }");
         Assert.That(unsupported.LowerSourceCalls().IsExact, Is.False);
@@ -59,7 +59,7 @@ public sealed class TypedCrossFrameExceptionSearchTests
         Assert.That(nested.Invoke([0]), Is.EqualTo(1000));
         Assert.That(nested.LowerSourceCallsOnce().IsExact, Is.False);
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() => individual.LowerSourceCalls(canceled.Token)));
     }
 }

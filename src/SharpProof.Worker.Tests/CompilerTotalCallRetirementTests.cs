@@ -189,7 +189,7 @@ public sealed class CompilerTotalCallRetirementTests
             """,
             Path.Combine(temporary.FullName, "Subject.cs"),
             [firstReference, secondReference]);
-        var method = GetCall(compilation, "Verify", "Identity");
+        var method = await GetCallAsync(compilation, "Verify", "Identity");
         var resolution = new CompilerMetadataResolution.MetadataResolutionContext(compilation);
         for (var lookup = 0; lookup < 2; lookup++)
         {
@@ -217,13 +217,13 @@ public sealed class CompilerTotalCallRetirementTests
         }
     }
 
-    private static IMethodSymbol GetCall(CSharpCompilation compilation, string callerName, string calledMethodName)
+    private static async Task<IMethodSymbol> GetCallAsync(CSharpCompilation compilation, string callerName, string calledMethodName)
     {
         System.ArgumentNullException.ThrowIfNull(calledMethodName);
         System.ArgumentNullException.ThrowIfNull(callerName);
         System.ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == callerName);
         var syntax = declaration.DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Single(invocation => invocation.Expression.ToString().EndsWith(calledMethodName, StringComparison.Ordinal));

@@ -35,11 +35,11 @@ public sealed class AnalyzerApiCoverageTests
     [TestCase("event add", "add")]
     [TestCase("operator", "+")]
     [TestCase("conversion", "implicit")]
-    public void CallableLocationsSelectTheirUserVisibleDeclarationToken(string declarationKind, string expectedToken)
+    public async Task CallableLocationsSelectTheirUserVisibleDeclarationToken(string declarationKind, string expectedToken)
     {
         System.ArgumentNullException.ThrowIfNull(expectedToken);
         var tree = Compilation.SyntaxTrees.Single();
-        var nodes = tree.GetRoot().DescendantNodes().ToImmutableArray();
+        var nodes = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().ToImmutableArray();
         SyntaxNode declaration = declarationKind switch
         {
             "method" => nodes.OfType<MethodDeclarationSyntax>().Single(),
@@ -59,7 +59,7 @@ public sealed class AnalyzerApiCoverageTests
         var location = AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(declaration);
 
         Assert.That(location.SourceTree, Is.SameAs(tree));
-        Assert.That(tree.GetText().ToString(location.SourceSpan), Is.EqualTo(expectedToken));
+        Assert.That((await tree.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString(location.SourceSpan), Is.EqualTo(expectedToken));
     }
 
     [Test]

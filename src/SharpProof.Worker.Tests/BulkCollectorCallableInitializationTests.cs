@@ -77,7 +77,7 @@ public sealed class BulkCollectorCallableInitializationTests
     [TestCase("public static int Value = 7;", false)]
     [TestCase("public static int Value { get; } = 7;", true)]
     [TestCase("public static int Value { get; set; } = 7;", false)]
-    public void OrdinaryScalarInitializersRetainTheirCompilerDeclarationAdmission(string declaration, bool expected)
+    public async Task OrdinaryScalarInitializersRetainTheirCompilerDeclarationAdmission(string declaration, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
         var compilation = TestCompilation.Create("ScalarInitialization",
@@ -85,7 +85,7 @@ public sealed class BulkCollectorCallableInitializationTests
             " [SharpProof.Attributes.ZeroAllocations] public static int Read() => Value; }");
         var owner = compilation.GetTypeByMetadataName("Subject")!;
         var value = owner.GetMembers("Value").Single();
-        Assert.That(value.DeclaringSyntaxReferences.Single().GetSyntax(),
+        Assert.That(await value.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken),
             Is.InstanceOf<VariableDeclaratorSyntax>().Or.InstanceOf<PropertyDeclarationSyntax>());
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);

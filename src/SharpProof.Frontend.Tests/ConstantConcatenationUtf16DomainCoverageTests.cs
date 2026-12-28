@@ -11,7 +11,7 @@ public sealed class ConstantConcatenationUtf16DomainCoverageTests
 {
     [TestCase("\\uD800", 0xD800)]
     [TestCase("\\uDC00", 0xDC00)]
-    public void ActualConstantConcatenationRetainsUnpairedCodeUnitAndAbstains(
+    public async Task ActualConstantConcatenationRetainsUnpairedCodeUnitAndAbstains(
         string escape, int codeUnit)
     {
         System.ArgumentNullException.ThrowIfNull(escape);
@@ -22,7 +22,7 @@ public sealed class ConstantConcatenationUtf16DomainCoverageTests
         Assert.That(text, Has.Length.EqualTo(1));
         Assert.That((int)text[0], Is.EqualTo(codeUnit));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
         var operation = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(operation.OperatorKind, Is.EqualTo(BinaryOperatorKind.Add));
         Assert.That(operation.OperatorMethod, Is.Null);

@@ -24,7 +24,7 @@ public sealed class OpaqueQueueValueOracleTests
     [TestCase("managed-struct")]
     [TestCase("reference")]
     [TestCase("reference-null")]
-    public void OpaqueQueueValuesPreserveBitsAndGenericHelperIdentity(string domain)
+    public async Task OpaqueQueueValuesPreserveBitsAndGenericHelperIdentity(string domain)
     {
         ArgumentNullException.ThrowIfNull(domain);
         var (type, first, second) = Inputs(domain);
@@ -64,7 +64,7 @@ public sealed class OpaqueQueueValueOracleTests
         var compilation = TestCompilation.CreateExact("OpaqueQueueValueOracle", [("Probe.cs", source)]);
         var syntax = compilation.SyntaxTrees.Single();
         compilation = compilation.ReplaceSyntaxTree(syntax,
-            syntax.WithRootAndOptions(syntax.GetRoot(), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
+            syntax.WithRootAndOptions(await syntax.GetRootAsync(TestContext.CurrentContext.CancellationToken), ((CSharpParseOptions)syntax.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty)));
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         var runtime = new AssemblyLoadContext("OpaqueQueueValueOracle", isCollectible: true);

@@ -16,7 +16,7 @@ public sealed class IteratorRequiresSessionApiCoverageTests
     [TestCase(false, true)]
     [TestCase(true, false)]
     [TestCase(true, true)]
-    public void ContractOnlyIteratorPreparationRejectsActualBoundRequires(bool iterator, bool requires)
+    public async Task ContractOnlyIteratorPreparationRejectsActualBoundRequires(bool iterator, bool requires)
     {
         var clause = requires ? "SharpProof.Attributes.Contract.Requires(value > 0);" : "";
         var body = iterator ? "yield return value;" : "return new[] { value };";
@@ -43,11 +43,11 @@ public sealed class IteratorRequiresSessionApiCoverageTests
             loadContext.Unload();
         }
         var model = compilation.GetSemanticModel(tree);
-        var target = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var target = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(static method => method.Identifier.ValueText == "Target");
         var callSyntax = target.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(callSyntax)!;
-        var helper = (MethodDeclarationSyntax)invocation.TargetMethod.DeclaringSyntaxReferences.Single().GetSyntax();
+        var helper = (MethodDeclarationSyntax)await invocation.TargetMethod.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(helper.DescendantNodes().OfType<YieldStatementSyntax>().Any(), Is.EqualTo(iterator));
         Assert.That(invocation.Instance, Is.Null);
         Assert.That(invocation.Arguments, Has.Length.EqualTo(1));

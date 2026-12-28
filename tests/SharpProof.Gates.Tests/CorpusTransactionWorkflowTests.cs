@@ -55,7 +55,7 @@ public sealed class CorpusTransactionWorkflowTests
         var path = Path.Combine(temporary.FullName, "snapshot.txt");
         await File.WriteAllTextAsync(path, "reviewed snapshot\n", TestContext.CurrentContext.CancellationToken);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         await Assert.ThatAsync(async () =>
             await CorpusFileTransaction.WriteAllAsync(temporary.FullName,
                 [new CorpusFileUpdate(path, "replacement\n")], cancellation.Token),

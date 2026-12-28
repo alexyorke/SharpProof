@@ -18,14 +18,14 @@ public sealed class WholeOwnerDataFlowSyntaxProbeTests
     [TestCase("public class C { public static C operator +(C c, int n) { System.Action a = () => System.GC.KeepAlive(n); return c; } }", "operator", "n")]
     [TestCase("public class C { public static implicit operator int(C c) { System.Action a = () => System.GC.KeepAlive(c); return 0; } }", "conversion", "c")]
     [TestCase("public interface I { System.Action M(int n); } public class C : I { System.Action I.M(int n) => () => System.GC.KeepAlive(n); }", "explicit", "n")]
-    public void WholeOwnerFlowReportsCapturedOwnerVariables(string source, string kind, string expected)
+    public async Task WholeOwnerFlowReportsCapturedOwnerVariables(string source, string kind, string expected)
     {
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
         var compilation = CSharpCompilation.Create("ClosureOwnerSyntax", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var root = tree.GetRoot();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         IMethodSymbol owner = kind switch
         {
             "constructor" => (IMethodSymbol)model.GetDeclaredSymbol(root.DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single())!,

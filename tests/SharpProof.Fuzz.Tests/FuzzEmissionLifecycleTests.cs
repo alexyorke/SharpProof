@@ -73,7 +73,7 @@ public sealed class FuzzEmissionLifecycleTests
     }
 
     [Test]
-    public void CompiledMethodShapesExposeOnlyTheirOwnedExpressionOperations()
+    public async Task CompiledMethodShapesExposeOnlyTheirOwnedExpressionOperations()
     {
         const string source = "public static class ExpressionOperationControl { " +
             "public static int Block(int value) { return value + 1; } " +
@@ -98,7 +98,7 @@ public sealed class FuzzEmissionLifecycleTests
         var model = compilation.GetSemanticModel(tree);
         Assert.That(model.SyntaxTree, Is.SameAs(tree));
         var methods = ImmutableDictionaryCapture.Create(
-            tree.GetRoot().DescendantNodes()
+            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>(),
             method => method.Identifier.ValueText,
             static item => item);
@@ -128,7 +128,7 @@ public sealed class FuzzEmissionLifecycleTests
     }
 
     [Test]
-    public void OmittedArraySizeSyntaxHasNoExpressionOperation()
+    public async Task OmittedArraySizeSyntaxHasNoExpressionOperation()
     {
         const string source = "public static class OmittedSizeControl { " +
             "public static int[] Target() => new int[] { 1 }; }";
@@ -149,7 +149,7 @@ public sealed class FuzzEmissionLifecycleTests
             string.Join(Environment.NewLine, emission.Emit.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
         Assert.That(model.SyntaxTree, Is.SameAs(tree));
-        var method = tree.GetRoot().DescendantNodes()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single();
         var symbol = model.GetDeclaredSymbol(method);
         Assert.That(symbol, Is.Not.Null);
@@ -166,7 +166,7 @@ public sealed class FuzzEmissionLifecycleTests
     }
 
     [Test]
-    public void OwnedParameterBindingAcceptsItsBooleanSlotAndRejectsASeventhSlot()
+    public async Task OwnedParameterBindingAcceptsItsBooleanSlotAndRejectsASeventhSlot()
     {
         const string source = "public static class ParameterBindingControl { " +
             "public static bool Supported(long left, long right, bool condition, " +
@@ -190,7 +190,7 @@ public sealed class FuzzEmissionLifecycleTests
             string.Join(Environment.NewLine, emission.Emit.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
         Assert.That(model.SyntaxTree, Is.SameAs(tree));
-        var methods = tree.GetRoot().DescendantNodes()
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().ToImmutableArray();
         Assert.That(methods.Select(method => method.Identifier.ValueText),
             Is.EquivalentTo(ParameterBindingMethodNames));
@@ -239,7 +239,7 @@ public sealed class FuzzEmissionLifecycleTests
     }
 
     [Test]
-    public void FrontendRejectsARealLoneSurrogateLiteralAtClosedSubsetAdmission()
+    public async Task FrontendRejectsARealLoneSurrogateLiteralAtClosedSubsetAdmission()
     {
         var loneSurrogate = new string('\uD800', 1);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Binary(
@@ -273,7 +273,7 @@ public sealed class FuzzEmissionLifecycleTests
             string.Join(Environment.NewLine, emission.Emit.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
         Assert.That(model.SyntaxTree, Is.SameAs(tree));
-        var method = tree.GetRoot().DescendantNodes()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single();
         var symbol = model.GetDeclaredSymbol(method);
         Assert.That(symbol, Is.Not.Null);
@@ -319,7 +319,7 @@ public sealed class FuzzEmissionLifecycleTests
     }
 
     [Test]
-    public void OwnedSemanticEdgeMethodShapesKeepTheirOperationFailureContract()
+    public async Task OwnedSemanticEdgeMethodShapesKeepTheirOperationFailureContract()
     {
         const string source = "public static class SharpProofGeneratedFrontendEdges { " +
             "public static bool EdgeTarget0(bool value) => value; " +
@@ -344,7 +344,7 @@ public sealed class FuzzEmissionLifecycleTests
         var model = compilation.GetSemanticModel(tree);
         Assert.That(model.SyntaxTree, Is.SameAs(tree));
         var methods = ImmutableDictionaryCapture.Create(
-            tree.GetRoot().DescendantNodes()
+            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>(),
             method => method.Identifier.ValueText,
             static item => item);

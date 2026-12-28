@@ -34,7 +34,7 @@ public sealed class FrontendBoundaryCoverageTests
     }
 
     [Test]
-    public void CachedTypeTraversalRetainsCurrentCompilationTypesAndObservesCancellation()
+    public async Task CachedTypeTraversalRetainsCurrentCompilationTypesAndObservesCancellation()
     {
         var compilation = CSharpCompilation.Create("CachedBoundary",
             [CSharpSyntaxTree.ParseText("namespace N { public class Outer { public class Inner {} } }")],
@@ -45,7 +45,7 @@ public sealed class FrontendBoundaryCoverageTests
         Assert.That(first, Is.EqualTo(second));
         Assert.That(first.Select(type => type.ToDisplayString()), Does.Contain("N.Outer.Inner"));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() =>
             _ = ReferencedTypeSymbols.GetAllCached(compilation, cancellation.Token).ToImmutableArray()));
     }
@@ -65,7 +65,7 @@ public sealed class FrontendBoundaryCoverageTests
 
     [TestCase(8, true)]
     [TestCase(70, false)]
-    public void ClosedReferenceCertificateRespectsNestedGenericDepth(int depth, bool expected)
+    public async Task ClosedReferenceCertificateRespectsNestedGenericDepth(int depth, bool expected)
     {
         var typeText = string.Concat(Enumerable.Repeat("Box<", depth)) + "int" + new string('>', depth);
         var tree = CSharpSyntaxTree.ParseText("public sealed class Box<T> {} public class Subject { public " +
@@ -74,20 +74,20 @@ public sealed class FrontendBoundaryCoverageTests
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var field = tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>().Single();
+        var field = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<FieldDeclarationSyntax>().Single();
         var type = compilation.GetSemanticModel(tree).GetTypeInfo(field.Declaration.Type).Type!;
         Assert.That(CompilerIdentityBridge.IsClosedReferenceType(type, TestContext.CurrentContext.CancellationToken), Is.EqualTo(expected));
         Assert.That(CompilerIdentityBridge.IsClosedSealedReferenceType(type, TestContext.CurrentContext.CancellationToken), Is.EqualTo(expected));
     }
 
     [Test]
-    public void ErrorTypeRemainsOpaqueWhenMappingMalformedSource()
+    public async Task ErrorTypeRemainsOpaqueWhenMappingMalformedSource()
     {
         var tree = CSharpSyntaxTree.ParseText("public class Subject { public Missing Target() => null; }");
         var compilation = CSharpCompilation.Create("ErrorTypeBoundary", [tree],
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var symbol = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(syntax)!;
         Assert.That(symbol.ReturnType.TypeKind, Is.EqualTo(TypeKind.Error));
         var factory = new IrFactory();

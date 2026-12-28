@@ -13,7 +13,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class VisualBasicUnusedLocalAdmissionCensus
 {
     [Test]
-    public void InspectPreviouslyAdmittedUnusedLocalStorage()
+    public async Task InspectPreviouslyAdmittedUnusedLocalStorage()
     {
         ImmutableArray<(string Name, string Body)> cases =
         [
@@ -36,7 +36,7 @@ public sealed class VisualBasicUnusedLocalAdmissionCensus
                 image.Position = 0;
                 var actual = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!.Invoke(null, null);
                 Assert.That(actual, Is.EqualTo(7), item.Name);
-                var graph = ControlFlowGraph.Create(tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single(), compilation.GetSemanticModel(tree))!;
+                var graph = ControlFlowGraph.Create((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single(), compilation.GetSemanticModel(tree))!;
                 var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
                 var factory = new IrFactory();
                 var context = new TotalLoweringContext(factory, target);

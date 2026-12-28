@@ -48,7 +48,7 @@ internal sealed class EvidenceSetCoverageTests
     }
 
     [Test]
-    public void InvalidPathsAndCancellationFailBeforeEvidenceIo()
+    public async Task InvalidPathsAndCancellationFailBeforeEvidenceIo()
     {
         var token = TestContext.CurrentContext.CancellationToken;
         Assert.Throws<ArgumentNullException>(new Action(() => { _ = EvidenceSet.Load(null!, null, null, token); }));
@@ -57,7 +57,7 @@ internal sealed class EvidenceSetCoverageTests
         Assert.Throws<ArgumentException>(new Action(() => { _ = EvidenceSet.Load("missing.json", " ", null, token); }));
         Assert.Throws<ArgumentException>(new Action(() => { _ = EvidenceSet.Load("missing.json", null, " ", token); }));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() => { _ = EvidenceSet.Load("missing.json", null, null, cancellation.Token); }));
     }
 

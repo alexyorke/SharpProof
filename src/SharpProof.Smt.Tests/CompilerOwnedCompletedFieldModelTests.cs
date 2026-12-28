@@ -23,10 +23,10 @@ public sealed class CompilerOwnedCompletedFieldModelTests
     [TestCase("uint", 32, false)]
     [TestCase("long", 64, true)]
     [TestCase("ulong", 64, false)]
-    public void CompilerOwnedFieldKeepsItsDeclaredScalarType(string csharpType, int width, bool signedness)
+    public async Task CompilerOwnedFieldKeepsItsDeclaredScalarType(string csharpType, int width, bool signedness)
     {
         System.ArgumentNullException.ThrowIfNull(csharpType);
-        var (factory, variable, field, declaredType) = LowerField(csharpType);
+        var (factory, variable, field, declaredType) = await LowerFieldAsync(csharpType);
         var type = width == 0 ? factory.BooleanType : factory.GetOrCreateIntegerType(width, signedness);
         Assert.That(declaredType, Is.EqualTo(type));
         Assert.That(field.Type, Is.EqualTo(declaredType));
@@ -52,11 +52,11 @@ public sealed class CompilerOwnedCompletedFieldModelTests
 
     [TestCase("string", "string")]
     [TestCase("bool[]", "bool-array")]
-    public void CompilerOwnedBuiltinFieldRecursesIntoTheDeclaredShape(string csharpType, string kind)
+    public async Task CompilerOwnedBuiltinFieldRecursesIntoTheDeclaredShape(string csharpType, string kind)
     {
         System.ArgumentNullException.ThrowIfNull(csharpType);
         System.ArgumentNullException.ThrowIfNull(kind);
-        var (factory, variable, field, declaredType) = LowerField(csharpType);
+        var (factory, variable, field, declaredType) = await LowerFieldAsync(csharpType);
         Assert.That(field.Type, Is.EqualTo(declaredType));
         WithNativeModel(factory, variable,
             [Nonnull(factory, factory.Variable(variable)), Nonnull(factory, field),
@@ -71,9 +71,9 @@ public sealed class CompilerOwnedCompletedFieldModelTests
     }
 
     [Test]
-    public void CompilerOwnedSelfFieldTerminatesAndKeepsTheActualModelIdentity()
+    public async Task CompilerOwnedSelfFieldTerminatesAndKeepsTheActualModelIdentity()
     {
-        var (factory, variable, field, declaredType) = LowerField("Cell");
+        var (factory, variable, field, declaredType) = await LowerFieldAsync("Cell");
         var receiver = factory.Variable(variable);
         Assert.That(declaredType, Is.EqualTo(receiver.Type));
         Assert.That(field.Type, Is.EqualTo(declaredType));
@@ -87,7 +87,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
             });
     }
 
-    private static (IrFactory Factory, IrVarId Variable, IrOpaqueTerm Field, IrTypeId DeclaredType) LowerField(string csharpType)
+    private static async Task<(IrFactory Factory, IrVarId Variable, IrOpaqueTerm Field, IrTypeId DeclaredType)> LowerFieldAsync(string csharpType)
     {
         System.ArgumentNullException.ThrowIfNull(csharpType);
         var source = $"public sealed class Cell {{ public {csharpType} Value; }} public static class Example {{ public static {csharpType} Test(Cell cell) => cell.Value; }}";
@@ -99,7 +99,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         using var emittedAssembly = new MemoryStream();
         var emitted = compilation.Emit(emittedAssembly);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
-        var syntaxRoot = tree.GetRoot();
+        var syntaxRoot = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var syntax = syntaxRoot.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var semanticModel = compilation.GetSemanticModel(tree);
         var actualMethod = (IMethodSymbol)semanticModel.GetDeclaredSymbol(syntax)!;

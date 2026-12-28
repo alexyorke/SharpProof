@@ -125,10 +125,10 @@ public sealed class HashSetStateOracleTests
     [TestCase("uint")]
     [TestCase("long")]
     [TestCase("ulong")]
-    public void PrimitiveMembershipMatchesCompiledRuntime(string element)
+    public async Task PrimitiveMembershipMatchesCompiledRuntime(string element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        Compare("var data = new System.Collections.Generic.HashSet<" + element + ">(1); var alias = data; " +
+        await CompareAsync("var data = new System.Collections.Generic.HashSet<" + element + ">(1); var alias = data; " +
             "var first = data.Add(" + element + ".MinValue); var second = alias.Add(" + element + ".MaxValue); var duplicate = data.Add(" + element + ".MinValue); " +
             "var removed = data.Remove(" + element + ".MinValue); return first && second && !duplicate && removed && !alias.Remove(" + element + ".MinValue) && " +
             "alias.Contains(" + element + ".MaxValue) && !data.Contains(" + element + ".MinValue) && data.Count == 1 ? 1 : 0;");
@@ -140,10 +140,10 @@ public sealed class HashSetStateOracleTests
     [TestCase("var data = new System.Collections.Generic.HashSet<bool>(); data.Add(false); data.Add(true); return data.Count == 2 && data.Remove(false) && !data.Contains(false) && data.Contains(true) ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.HashSet<int>(); var alias = data; data.Add((data = new System.Collections.Generic.HashSet<int>()).Count + 17); return alias.Contains(17) && data.Count == 0 ? 1 : 0;")]
     [TestCase("var data = new System.Collections.Generic.HashSet<int>(); data.Add(1); data.Add(2); data.Add(3); data.Add(4); data.Add(5); data.Add(6); data.Remove(3); data.Add(7); return data.Count == 6 && !data.Contains(3) && data.Contains(7) ? 1 : 0;")]
-    public void SharedStateAndEvaluationOrderMatchCompiledRuntime(string body)
+    public async Task SharedStateAndEvaluationOrderMatchCompiledRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        Compare(body);
+        await CompareAsync(body);
     }
 
     [TestCase("sbyte")]
@@ -156,12 +156,12 @@ public sealed class HashSetStateOracleTests
     [TestCase("long")]
     [TestCase("ulong")]
     [TestCase("bool")]
-    public void CollectionInterfaceMembershipMatchesCompiledRuntime(string element)
+    public async Task CollectionInterfaceMembershipMatchesCompiledRuntime(string element)
     {
         ArgumentNullException.ThrowIfNull(element);
         var first = element == "bool" ? "false" : element + ".MinValue";
         var second = element == "bool" ? "true" : element + ".MaxValue";
-        Compare("var data = new System.Collections.Generic.HashSet<" + element + ">(1); System.Collections.Generic.ICollection<" + element + "> alias = data; " +
+        await CompareAsync("var data = new System.Collections.Generic.HashSet<" + element + ">(1); System.Collections.Generic.ICollection<" + element + "> alias = data; " +
             "alias.Add(" + first + "); alias.Add(" + second + "); alias.Add(" + first + "); var before = data.Count; " +
             "return before == 2 && alias.Remove(" + first + ") && !data.Contains(" + first + ") && alias.Contains(" + second + ") && " +
             "!alias.Remove(" + first + ") && alias.Count == 1 ? 1 : 0;");
@@ -183,13 +183,13 @@ public sealed class HashSetStateOracleTests
     [TestCase("data.Add(marker = 3); return 0;")]
     [TestCase("return data.Contains(17) ? 1 : 0;")]
     [TestCase("return data.Remove(17) ? 1 : 0;")]
-    public void NullCollectionReceiversPreserveFaultsAndArgumentEvaluation(string operation)
+    public async Task NullCollectionReceiversPreserveFaultsAndArgumentEvaluation(string operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
-        Compare("int marker = 7; System.Collections.Generic.ICollection<int> data = null; try { " + operation +
+        await CompareAsync("int marker = 7; System.Collections.Generic.ICollection<int> data = null; try { " + operation +
             " } catch (System.NullReferenceException) { return marker; }", expectedApproximation: false);
     }
-    private static void Compare(string body, bool expectedApproximation = true)
+    private static async Task CompareAsync(string body, bool expectedApproximation = true)
     {
         ArgumentNullException.ThrowIfNull(body);
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target() { " + body + " } }");
@@ -199,7 +199,7 @@ public sealed class HashSetStateOracleTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(";", emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,

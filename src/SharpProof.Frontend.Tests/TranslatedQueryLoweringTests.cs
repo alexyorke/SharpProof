@@ -26,16 +26,16 @@ public sealed class TranslatedQueryLoweringTests
     [TestCase("System.Linq.IQueryable<string> Target(System.Linq.IQueryable<string> xs, string name) { if (string.IsNullOrWhiteSpace(name)) return xs; return from x in xs orderby x where x == name select x; }")]
     [TestCase("System.Collections.Generic.IEnumerable<int> Target(System.Collections.Generic.IEnumerable<int> xs, object tag) { var q = from x in xs where tag != null select x; System.GC.KeepAlive(tag); return q; }")]
     [TestCase("System.Collections.Generic.IEnumerable<int> Target(System.Collections.Generic.IEnumerable<int> xs, int n) { var q = from x in xs where ++n > 0 select x; return q; }")]
-    public void QueryExpressionsLowerExactly(string member)
+    public async Task QueryExpressionsLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        var (compilation, method) = CompileMethod("using System.Linq; public sealed class Subject { " + member + " }");
-        var lowered = Lower(compilation, method, opaqueCalls: true);
+        var (compilation, method) = await CompileMethodAsync("using System.Linq; public sealed class Subject { " + member + " }");
+        var lowered = await LowerAsync(compilation, method, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [Test]
-    public void QueryCapturingStringReadAfterExposureIsRefused()
+    public async Task QueryCapturingStringReadAfterExposureIsRefused()
     {
         const string source = """
             using System.Linq;
@@ -49,14 +49,14 @@ public sealed class TranslatedQueryLoweringTests
                 }
             }
             """;
-        var (compilation, method) = CompileMethod(source);
-        var lowered = Lower(compilation, method, opaqueCalls: true);
+        var (compilation, method) = await CompileMethodAsync(source);
+        var lowered = await LowerAsync(compilation, method, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.False);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
     }
 
     [Test]
-    public void QueryWritingCapturedReferenceReadAfterExposureIsRefused()
+    public async Task QueryWritingCapturedReferenceReadAfterExposureIsRefused()
     {
         const string source = """
             using System.Collections.Generic;
@@ -71,14 +71,14 @@ public sealed class TranslatedQueryLoweringTests
                 }
             }
             """;
-        var (compilation, method) = CompileMethod(source);
-        var lowered = Lower(compilation, method, opaqueCalls: true);
+        var (compilation, method) = await CompileMethodAsync(source);
+        var lowered = await LowerAsync(compilation, method, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.False);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
     }
 
     [Test]
-    public void QueryCapturingThisInConstructorIsRefused()
+    public async Task QueryCapturingThisInConstructorIsRefused()
     {
         const string source = """
             using System.Collections.Generic;
@@ -95,14 +95,14 @@ public sealed class TranslatedQueryLoweringTests
             """;
         var (compilation, tree) = Compile(source);
         var model = compilation.GetSemanticModel(tree);
-        var ctor = tree.GetRoot().DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var ctor = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
         var symbol = (IMethodSymbol)model.GetDeclaredSymbol(ctor)!;
-        var lowered = Lower(compilation, symbol, opaqueCalls: true);
+        var lowered = await LowerAsync(compilation, symbol, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.False);
     }
 
     [Test]
-    public void QueryCapturingPrimaryConstructorParameterLowersExactly()
+    public async Task QueryCapturingPrimaryConstructorParameterLowersExactly()
     {
         const string source = """
             using System.Collections.Generic;
@@ -113,13 +113,13 @@ public sealed class TranslatedQueryLoweringTests
                     from x in xs where x > threshold select x;
             }
             """;
-        var (compilation, method) = CompileMethod(source);
-        var lowered = Lower(compilation, method, opaqueCalls: true);
+        var (compilation, method) = await CompileMethodAsync(source);
+        var lowered = await LowerAsync(compilation, method, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [Test]
-    public void QueryOnlyOwnerReportsCapturedStorageAndClosureFrame()
+    public async Task QueryOnlyOwnerReportsCapturedStorageAndClosureFrame()
     {
         const string capturingSource = """
             using System.Collections.Generic;
@@ -133,7 +133,7 @@ public sealed class TranslatedQueryLoweringTests
                 }
             }
             """;
-        var (compilation, method) = CompileMethod(capturingSource);
+        var (compilation, method) = await CompileMethodAsync(capturingSource);
         var captured = AnonymousFunctionCreation.OwnerCapturedStorage(method, compilation, static () => { }, Token);
         Assert.That(captured.IsDefault, Is.False);
         Assert.That(captured.Select(static symbol => symbol.Name).Order(StringComparer.Ordinal).ToArray(),
@@ -141,11 +141,11 @@ public sealed class TranslatedQueryLoweringTests
 
         var tree = compilation.SyntaxTrees.Single();
         var body = compilation.GetSemanticModel(tree).GetOperation(
-            tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().Body!)!;
+            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single().Body!)!;
         Assert.That(AnonymousFunctionCreation.FrameCapture(body, method, null, Token), Is.Not.Null);
         Assert.That(AnonymousFunctionCreation.FrameCapture(body, method, null, Token, includeAnonymous: false), Is.Null);
 
-        var lowered = Lower(compilation, method, opaqueCalls: true);
+        var lowered = await LowerAsync(compilation, method, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True);
         var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
         Assert.That(calls.Any(call => lowered.Program.Factory.GetOperationInfo(call.Operation).Description is { } description &&
@@ -153,7 +153,7 @@ public sealed class TranslatedQueryLoweringTests
     }
 
     [Test]
-    public void NonCapturingQueryHasNoClosureFrame()
+    public async Task NonCapturingQueryHasNoClosureFrame()
     {
         const string source = """
             using System.Collections.Generic;
@@ -166,19 +166,19 @@ public sealed class TranslatedQueryLoweringTests
                 }
             }
             """;
-        var (compilation, method) = CompileMethod(source);
+        var (compilation, method) = await CompileMethodAsync(source);
         var captured = AnonymousFunctionCreation.OwnerCapturedStorage(method, compilation, static () => { }, Token);
         Assert.That(captured.IsDefault, Is.False);
         Assert.That(captured, Is.Empty);
 
         var tree = compilation.SyntaxTrees.Single();
         var body = compilation.GetSemanticModel(tree).GetOperation(
-            tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().Body!)!;
+            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single().Body!)!;
         Assert.That(AnonymousFunctionCreation.FrameCapture(body, method, null, Token), Is.Null);
     }
 
     [Test]
-    public void QueryCapturesAreDistinguishedPerClauseIncludingThisNameOfAndConst()
+    public async Task QueryCapturesAreDistinguishedPerClauseIncludingThisNameOfAndConst()
     {
         const string source = """
             using System.Collections.Generic;
@@ -197,10 +197,10 @@ public sealed class TranslatedQueryLoweringTests
                 }
             }
             """;
-        var (compilation, method) = CompileMethod(source);
+        var (compilation, method) = await CompileMethodAsync(source);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var creations = graph.Blocks
             .SelectMany(static block => block.BranchValue is { } branch ? block.Operations.Append(branch) : block.Operations)
@@ -217,15 +217,15 @@ public sealed class TranslatedQueryLoweringTests
     }
 
     [Test]
-    public void LargeQueryExhaustsFlowAnonymousLookupWorkBudget()
+    public async Task LargeQueryExhaustsFlowAnonymousLookupWorkBudget()
     {
         var clauses = string.Concat(Enumerable.Repeat("where x > 0 ", 700));
         var source = "using System.Collections.Generic; using System.Linq; public static class Subject { " +
             "public static IEnumerable<int> Target(IEnumerable<int> xs) => from x in xs " + clauses + "select x; }";
-        var (compilation, method) = CompileMethod(source);
+        var (compilation, method) = await CompileMethodAsync(source);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var creations = graph.Blocks
             .SelectMany(static block => block.BranchValue is { } branch ? block.Operations.Append(branch) : block.Operations)
@@ -238,15 +238,15 @@ public sealed class TranslatedQueryLoweringTests
 
     [TestCase("from x in xs where x > 0 select x", false)]
     [TestCase("from x in xs where x > n select x", true)]
-    public void QueryExpressionTreeOutsideCfgReportsWhetherItCaptures(string queryText, bool expected)
+    public async Task QueryExpressionTreeOutsideCfgReportsWhetherItCaptures(string queryText, bool expected)
     {
         ArgumentNullException.ThrowIfNull(queryText);
         var source = "using System.Linq; public static class Subject { " +
             "public static IQueryable<int> Target(IQueryable<int> xs, int n) => " + queryText + "; }";
-        var (compilation, _) = CompileMethod(source);
+        var (compilation, _) = await CompileMethodAsync(source);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var query = tree.GetRoot().DescendantNodes().OfType<QueryExpressionSyntax>().Single();
+        var query = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<QueryExpressionSyntax>().Single();
         var conversion = model.GetOperation(query, Token)!.Descendants().OfType<IConversionOperation>()
             .Single(static item => SourceBodyGraphs.IsExpressionType(item.Type));
         Assert.That(conversion.Operand, Is.InstanceOf<IAnonymousFunctionOperation>());
@@ -281,7 +281,7 @@ public sealed class TranslatedQueryLoweringTests
     }
 
     [Test]
-    public void QueryExpressionIsRejectedInContractClauses()
+    public async Task QueryExpressionIsRejectedInContractClauses()
     {
         const string source = """
             using System.Collections.Generic;
@@ -291,10 +291,10 @@ public sealed class TranslatedQueryLoweringTests
                 public static IEnumerable<int> Target(IEnumerable<int> xs) => from x in xs select x;
             }
             """;
-        var (compilation, method) = CompileMethod(source);
+        var (compilation, method) = await CompileMethodAsync(source);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var query = tree.GetRoot().DescendantNodes().OfType<QueryExpressionSyntax>().Single();
+        var query = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<QueryExpressionSyntax>().Single();
         var operation = model.GetOperation(query, Token)!;
         Assert.That(operation, Is.InstanceOf<ITranslatedQueryOperation>());
         var context = new TotalLoweringContext(new IrFactory(), method) { Compilation = compilation };
@@ -304,7 +304,7 @@ public sealed class TranslatedQueryLoweringTests
     }
 
     [Test]
-    public void InlinedGenericQueryOverWidenedArrayCertifiesBridgedSequenceConversion()
+    public async Task InlinedGenericQueryOverWidenedArrayCertifiesBridgedSequenceConversion()
     {
         const string source = """
             using System;
@@ -320,8 +320,8 @@ public sealed class TranslatedQueryLoweringTests
                     select f();
             }
             """;
-        var (compilation, method) = CompileMethod(source);
-        var lowered = Lower(compilation, method, opaqueCalls: true, unknownInitializerCalls: true);
+        var (compilation, method) = await CompileMethodAsync(source);
+        var lowered = await LowerAsync(compilation, method, opaqueCalls: true, unknownInitializerCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var factory = lowered.Program.Factory;
         var sequenceType = factory.RuntimeTypes.Single(rt => factory.GetTypeInfo(rt).Kind == IrTypeKind.Sequence);
@@ -329,7 +329,7 @@ public sealed class TranslatedQueryLoweringTests
     }
 
     [Test]
-    public void QueryCallingMetadataWithoutOpaqueCallsIsRejected()
+    public async Task QueryCallingMetadataWithoutOpaqueCallsIsRejected()
     {
         const string source = """
             using System.Collections.Generic;
@@ -339,8 +339,8 @@ public sealed class TranslatedQueryLoweringTests
                 public static IEnumerable<int> Target(IEnumerable<int> xs) => from x in xs where x > 0 select x;
             }
             """;
-        var (compilation, method) = CompileMethod(source);
-        var lowered = Lower(compilation, method, opaqueCalls: false);
+        var (compilation, method) = await CompileMethodAsync(source);
+        var lowered = await LowerAsync(compilation, method, opaqueCalls: false);
         Assert.That(lowered.IsExact, Is.False);
     }
 
@@ -357,18 +357,18 @@ public sealed class TranslatedQueryLoweringTests
         return (compilation, tree);
     }
 
-    private static (CSharpCompilation Compilation, IMethodSymbol Method) CompileMethod(string source)
+    private static async Task<(CSharpCompilation Compilation, IMethodSymbol Method)> CompileMethodAsync(string source)
     {
         var (compilation, tree) = Compile(source);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(static item => item.Identifier.ValueText == "Target");
         var symbol = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(method)!;
         return (compilation, symbol);
     }
 
-    private static FrontendProgramLoweringResult Lower(CSharpCompilation compilation, IMethodSymbol method, bool opaqueCalls, bool unknownInitializerCalls = false)
+    private static async Task<FrontendProgramLoweringResult> LowerAsync(CSharpCompilation compilation, IMethodSymbol method, bool opaqueCalls, bool unknownInitializerCalls = false)
     {
-        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax(Token);
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(Token);
         var model = compilation.GetSemanticModel(declaration.SyntaxTree);
         var graph = ControlFlowGraph.Create(declaration, model, Token)!;
         var context = new TotalLoweringContext(new IrFactory(), method) { Compilation = compilation };

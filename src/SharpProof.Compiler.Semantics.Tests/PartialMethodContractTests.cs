@@ -234,7 +234,7 @@ public sealed class PartialMethodContractTests
 
     [TestCase(MethodKind.EventAdd)]
     [TestCase(MethodKind.EventRemove)]
-    public void ReferencedPartialEventAccessorsUseImplementationBodies(
+    public async Task ReferencedPartialEventAccessorsUseImplementationBodies(
         MethodKind accessorKind)
     {
         var compilation = CreateCompilation([(
@@ -286,7 +286,7 @@ public sealed class PartialMethodContractTests
         var assignmentKind = accessorKind == MethodKind.EventAdd
             ? SyntaxKind.AddAssignmentExpression
             : SyntaxKind.SubtractAssignmentExpression;
-        var eventReference = consumerTree.GetRoot().DescendantNodes()
+        var eventReference = (await consumerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<AssignmentExpressionSyntax>()
             .Single(assignment => assignment.IsKind(assignmentKind))
             .Left;

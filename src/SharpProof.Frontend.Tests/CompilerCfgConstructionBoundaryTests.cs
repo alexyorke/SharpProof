@@ -16,7 +16,7 @@ public sealed class CompilerCfgConstructionBoundaryTests
 {
     [TestCase(2100, "AE050150ED4DDF971D30C0A807739946C6FAD01E7EB0083EE0F7F03276BD17E1", false)]
     [TestCase(64, "B81010213D6F7DD51702DE13A91382E6BD31EB45141C5A2E4B1E639901EED83E", true)]
-    public void FrozenIndependentBranchProgramsReportTheirActualCfgAndLowering(
+    public async Task FrozenIndependentBranchProgramsReportTheirActualCfgAndLowering(
         int expectedIfCount, string expectedHash, bool positiveControl)
     {
         System.ArgumentNullException.ThrowIfNull(expectedHash);
@@ -62,12 +62,12 @@ public sealed class CompilerCfgConstructionBoundaryTests
             var target = assembly.GetType("LunaCfgProbe")!.GetMethod("Target")!;
             var native = (int)target.Invoke(null, new object[] { -1 })!;
 
-            var methodSyntax = tree.GetRoot().DescendantNodes()
+            var methodSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
                 .OfType<MethodDeclarationSyntax>()
                 .Single(method => method.Identifier.ValueText == "Target");
             var model = compilation.GetSemanticModel(tree);
             var graph = ControlFlowGraph.Create(methodSyntax, model)!;
-            var actualIfCount = tree.GetRoot().DescendantNodes().OfType<IfStatementSyntax>().Count();
+            var actualIfCount = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IfStatementSyntax>().Count();
             Assert.That(actualIfCount, Is.EqualTo(expectedIfCount));
 
             var factory = new IrFactory();

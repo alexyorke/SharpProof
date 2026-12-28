@@ -162,16 +162,16 @@ public sealed class StackTypeCalculusCoverageTests
     }
 
     [TestCaseSource(nameof(Joins))]
-    public void WholeJoinTable(string left, string right, string? expected)
+    public async Task WholeJoinTable(string left, string right, string? expected)
     {
         System.ArgumentNullException.ThrowIfNull(left);
         System.ArgumentNullException.ThrowIfNull(right);
-        var joined = Shape(left).TryJoin(Shape(right), out var value);
+        var joined = (await ShapeAsync(left)).TryJoin(await ShapeAsync(right), out var value);
         Assert.That(joined, Is.EqualTo(expected != null));
         if (expected == null)
         { Assert.That(value.IsValid, Is.False); }
         else
-        { Assert.That(value.Equals((object)Shape(expected)), Is.True); }
+        { Assert.That(value.Equals((object)await ShapeAsync(expected)), Is.True); }
     }
 
     private static IEnumerable<TestCaseData> ReferencePairs()
@@ -184,8 +184,8 @@ public sealed class StackTypeCalculusCoverageTests
     }
 
     [TestCaseSource(nameof(ReferencePairs))]
-    public void WholeReferenceCompatibilityTable(string left, string right, bool expected)
-    { System.ArgumentNullException.ThrowIfNull(left, nameof(left)); System.ArgumentNullException.ThrowIfNull(right, nameof(right)); Assert.That(TotalIlStackType.CompatibleReferences(Shape(left), Shape(right)), Is.EqualTo(expected)); }
+    public async Task WholeReferenceCompatibilityTable(string left, string right, bool expected)
+    { System.ArgumentNullException.ThrowIfNull(left, nameof(left)); System.ArgumentNullException.ThrowIfNull(right, nameof(right)); Assert.That(TotalIlStackType.CompatibleReferences(await ShapeAsync(left), await ShapeAsync(right)), Is.EqualTo(expected)); }
 
     private static IEnumerable<TestCaseData> Stores()
     {
@@ -197,8 +197,8 @@ public sealed class StackTypeCalculusCoverageTests
     }
 
     [TestCaseSource(nameof(Stores))]
-    public void WholeStoreAcceptanceTable(string value, string target, bool expected)
-    { System.ArgumentNullException.ThrowIfNull(target, nameof(target)); System.ArgumentNullException.ThrowIfNull(value, nameof(value)); Assert.That(Shape(value).Accepts(Type(target)), Is.EqualTo(expected)); }
+    public async Task WholeStoreAcceptanceTable(string value, string target, bool expected)
+    { System.ArgumentNullException.ThrowIfNull(target, nameof(target)); System.ArgumentNullException.ThrowIfNull(value, nameof(value)); Assert.That((await ShapeAsync(value)).Accepts(Type(target)), Is.EqualTo(expected)); }
 
     [TestCase("bool", 32, false, true)]
     [TestCase("int", 32, false, false)]
@@ -269,10 +269,10 @@ public sealed class StackTypeCalculusCoverageTests
 
     [TestCase("NullObject")]
     [TestCase("NullText")]
-    public void ActualNullReferenceConstantsHaveObjectStorage(string method)
+    public async Task ActualNullReferenceConstantsHaveObjectStorage(string method)
     {
         System.ArgumentNullException.ThrowIfNull(method);
-        var shape = NullShape(Expression(method));
+        var shape = NullShape(await ExpressionAsync(method));
         Assert.That(shape.IsNullReference, Is.True);
         Assert.That(shape.IsReference, Is.True);
         Assert.That(shape.NumericWidth, Is.Zero);
@@ -283,21 +283,21 @@ public sealed class StackTypeCalculusCoverageTests
     [TestCase("Zero", "bool", 0)]
     [TestCase("One", "bool", 1)]
     [TestCase("Other", "int", 17)]
-    public void ActualI4ConstantsRetainTheirBooleanSubset(string method, string expected, int constant)
+    public async Task ActualI4ConstantsRetainTheirBooleanSubset(string method, string expected, int constant)
     {
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(method);
-        var operation = Expression(method);
+        var operation = await ExpressionAsync(method);
         Assert.That(operation.ConstantValue.HasValue, Is.True);
         Assert.That(operation.ConstantValue.Value, Is.EqualTo(constant));
         Assert.That(Invoke(method, []), Is.EqualTo(constant));
         var shape = TotalIlStackType.FromInt32Constant((int)operation.ConstantValue.Value!);
-        Assert.That(shape.Equals(Shape(expected)), Is.True);
-        Assert.That(shape.WidenBooleanCompatibleI4().Equals(Shape("int")), Is.True);
+        Assert.That(shape.Equals(await ShapeAsync(expected)), Is.True);
+        Assert.That(shape.WidenBooleanCompatibleI4().Equals(await ShapeAsync("int")), Is.True);
     }
 
     [Test]
-    public void ActualTypeFactoriesHaveTheirDeclaredValueEquivalenceClasses()
+    public async Task ActualTypeFactoriesHaveTheirDeclaredValueEquivalenceClasses()
     {
         var values = ImmutableHashSet.CreateBuilder<TotalIlStackType>();
         foreach (var type in Methods.Keys)
@@ -305,10 +305,10 @@ public sealed class StackTypeCalculusCoverageTests
             if (TotalIlStackType.TryFromTypeSymbol(Type(type), out var shape))
             { values.Add(shape); }
         }
-        values.Add(Shape("null"));
+        values.Add(await ShapeAsync("null"));
         Assert.That(values.Count, Is.EqualTo(6));
         foreach (var category in Categories)
-        { Assert.That(values.Contains(Shape(category)), Is.True); }
+        { Assert.That(values.Contains(await ShapeAsync(category)), Is.True); }
     }
 
     private ITypeSymbol Type(string key)
@@ -318,18 +318,18 @@ public sealed class StackTypeCalculusCoverageTests
             .GetMembers(Methods[key]).OfType<IMethodSymbol>().Single().ReturnType;
     }
 
-    private IOperation Expression(string method)
+    private async Task<IOperation> ExpressionAsync(string method)
     {
         System.ArgumentNullException.ThrowIfNull(method);
-        var syntax = _model.SyntaxTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await _model.SyntaxTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(candidate => candidate.Identifier.ValueText == method).ExpressionBody!.Expression;
         return _model.GetOperation(syntax)!;
     }
 
-    private TotalIlStackType Shape(string key)
+    private async Task<TotalIlStackType> ShapeAsync(string key)
     {
         if (key == "null")
-        { return NullShape(Expression("NullObject")); }
+        { return NullShape(await ExpressionAsync("NullObject")); }
         var created = TotalIlStackType.TryFromTypeSymbol(Type(key), out var shape);
         Assert.That(created, Is.True);
         return shape;

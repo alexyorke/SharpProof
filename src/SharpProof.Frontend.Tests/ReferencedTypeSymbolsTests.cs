@@ -26,13 +26,13 @@ public sealed class ReferencedTypeSymbolsTests
     ];
 
     [Test]
-    public void PreCanceledTraversalStopsInTypeFreeNamespaceTree()
+    public async Task PreCanceledTraversalStopsInTypeFreeNamespaceTree()
     {
         var compilation = CreateCompilation(
             "Cancellation",
             "namespace A.B.C.D { }", []);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
 
         var exception = Assert.Throws<OperationCanceledException>(
             (Action)(() => ReferencedTypeSymbols.GetAll(
@@ -45,7 +45,7 @@ public sealed class ReferencedTypeSymbolsTests
     }
 
     [Test]
-    public void CancellationAfterTypeStopsBeforeTypeFreeNamespaceDescent()
+    public async Task CancellationAfterTypeStopsBeforeTypeFreeNamespaceDescent()
     {
         var compilation = CreateCompilation(
             "CancellationDuringTraversal",
@@ -62,7 +62,7 @@ public sealed class ReferencedTypeSymbolsTests
             cancellation.Token).GetEnumerator();
         Assert.That(types.MoveNext(), Is.True);
         Assert.That(types.Current.Name, Is.EqualTo("Marker"));
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
 
         var exception = Assert.Throws<OperationCanceledException>(
             (Action)(() => types.MoveNext()));

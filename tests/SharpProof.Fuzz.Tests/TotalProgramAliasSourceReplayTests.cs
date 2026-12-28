@@ -32,7 +32,7 @@ public sealed class TotalProgramAliasSourceReplayTests
         {
             Assert.That(ReferenceEquals(arguments[1], arguments[2]), Is.EqualTo(sharedIdentity));
         }
-        AssertActualCompilerAndInterpreter(member, arguments, sharedIdentity);
+        await AssertActualCompilerAndInterpreterAsync(member, arguments, sharedIdentity);
 
         var replay = new TotalProgramSourceReplay(12350 + parameterCount);
         await replay.CompareBatchAsync([new(member, arguments, false)], 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -48,7 +48,7 @@ public sealed class TotalProgramAliasSourceReplayTests
         Assert.That(result.ExceptionalExits, Is.Zero);
     }
 
-    private static void AssertActualCompilerAndInterpreter(string member,
+    private static async Task AssertActualCompilerAndInterpreterAsync(string member,
         ImmutableArray<object?> arguments, bool expected)
     {
         if (arguments.IsDefault)
@@ -64,7 +64,7 @@ public sealed class TotalProgramAliasSourceReplayTests
         using var image = emission.Image;
         Assert.That(emission.Emit.Success, Is.True, string.Join("\n", emission.Emit.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var declared = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         Assert.That(declared.Parameters, Has.Length.EqualTo(arguments.Length));
         Assert.That(declared.Parameters.All(parameter => parameter.Type.SpecialType == SpecialType.System_Object), Is.True);

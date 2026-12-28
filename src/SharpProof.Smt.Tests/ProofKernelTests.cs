@@ -415,7 +415,7 @@ internal sealed class ProofKernelTests
     {
         var fixture = CreateFixture();
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Func<Task> action = () => new ProofKernel(
                 new StubBackend(BackendCheckResult.Unsatisfiable([])))
             .VerifyAsync(fixture.Query, cancellation.Token);

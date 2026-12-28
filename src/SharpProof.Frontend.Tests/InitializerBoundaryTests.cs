@@ -25,12 +25,12 @@ public sealed class InitializerBoundaryTests
     }
 
     [Test]
-    public void ABaseCallThatDoesNotBindForwardsNothing()
+    public async Task ABaseCallThatDoesNotBindForwardsNothing()
     {
         var compilation = Compile("public sealed class E : System.InvalidOperationException { public E(int x) : base(x) { } } " +
             "public static class C { public static object Make() => new E(1); }");
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
         var creation = (IObjectCreationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
 
         Assert.That(CSharpOperationSemantics.ForwardedCoreExceptionConstructor(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
@@ -38,11 +38,11 @@ public sealed class InitializerBoundaryTests
 
     // The owner of a field initializer that captures a primary-constructor parameter has no body to scan.
     [Test]
-    public void APrimaryConstructorCaptureHasNoBodyToScan()
+    public async Task APrimaryConstructorCaptureHasNoBodyToScan()
     {
         var compilation = Compile("public sealed class C(int x) { public System.Func<int> F = () => x; }");
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ParenthesizedLambdaExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ParenthesizedLambdaExpressionSyntax>().Single();
         var lambda = compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var creation = (IDelegateCreationOperation)lambda.Parent!;
 
@@ -63,11 +63,11 @@ public sealed class InitializerBoundaryTests
 
     // A method with both kinds of body does not compile, and its graph holds a region that is not lowered.
     [Test]
-    public void ABodyWrittenTwiceIsNotLowered()
+    public async Task ABodyWrittenTwiceIsNotLowered()
     {
         var compilation = Compile("public static class C { public static int Target(int x) { return x; } => 0; }");
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var graph = ControlFlowGraph.Create(syntax, model, TestContext.CurrentContext.CancellationToken)!;
         var context = new TotalLoweringContext(new SharpProof.Ir.IrFactory(), model.GetDeclaredSymbol(syntax)!);
@@ -79,11 +79,11 @@ public sealed class InitializerBoundaryTests
 
     // The compiler splices the operand of an identity cast as it does the hole itself.
     [Test]
-    public void AnIdentityCastDoesNotHideAnInterpolationHole()
+    public async Task AnIdentityCastDoesNotHideAnInterpolationHole()
     {
         var compilation = Compile("public static class C { public static string Make(string a, string b) => $\"{(string)(a + b)}{a}\"; }");
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<BinaryExpressionSyntax>().Single();
 
         Assert.That(CSharpOperationSemantics.IsStringOnlyInterpolationHole(compilation.GetSemanticModel(tree).GetOperation(syntax)!), Is.True);
     }
@@ -116,14 +116,14 @@ public sealed class InitializerBoundaryTests
     // Each call to a callee this size costs its expansion's work, so a body with this many calls lowers only
     // with every callee run as an unknown call, under the enlarged budget.
     [Test]
-    public void ALargeBodyOfCallsIsExactWithEveryCalleeUnexpanded()
+    public async Task ALargeBodyOfCallsIsExactWithEveryCalleeUnexpanded()
     {
         const int count = 400;
         var calls = string.Concat(Enumerable.Repeat("x = Big(x); ", count));
         var body = string.Concat(Enumerable.Repeat("v++; ", 300));
         var compilation = Compile("public static class C { public static int Target(int x) { " + calls + "return x; } static int Big(int v) { " + body + "return v; } }");
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().First();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().First();
         var model = compilation.GetSemanticModel(tree);
         var graph = ControlFlowGraph.Create(syntax, model, TestContext.CurrentContext.CancellationToken)!;
         var context = new TotalLoweringContext(new SharpProof.Ir.IrFactory(), model.GetDeclaredSymbol(syntax)!)

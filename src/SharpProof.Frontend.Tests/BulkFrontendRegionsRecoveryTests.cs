@@ -14,7 +14,7 @@ public sealed class BulkFrontendRegionsRecoveryTests
 {
     [TestCase("throw;", "CS0156", ControlFlowBranchSemantics.Rethrow)]
     [TestCase("if (x == 0) throw; return x;", "CS0156", ControlFlowBranchSemantics.Rethrow)]
-    public void CompilerRecoveryTerminalOutsideCatchIsRejected(string body, string diagnosticId,
+    public async Task CompilerRecoveryTerminalOutsideCatchIsRejected(string body, string diagnosticId,
         ControlFlowBranchSemantics semantics)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -30,7 +30,7 @@ public sealed class BulkFrontendRegionsRecoveryTests
         using var stream = new MemoryStream();
         Assert.That(compilation.Emit(stream).Success, Is.False);
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(declaration => declaration.Identifier.ValueText == "Target");
         var graph = ControlFlowGraph.Create(method, model)!;
         var terminal = graph.Blocks.Single(block => block.IsReachable &&

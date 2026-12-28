@@ -192,10 +192,10 @@ public sealed class ResourceAsymptoticGrowthTests
         Assert.That(growth.Order, Is.EqualTo(expected));
     }
     [Test]
-    public void CancellationPropagatesRatherThanPublishingAnUnknownOrder()
+    public async Task CancellationPropagatesRatherThanPublishingAnUnknownOrder()
     {
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() => ResourceAsymptoticGrowth.Analyze(ResourceExpression.One, cancellation.Token)));
     }
 }

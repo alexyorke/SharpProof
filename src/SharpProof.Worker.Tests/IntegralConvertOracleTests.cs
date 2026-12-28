@@ -35,12 +35,12 @@ public sealed class IntegralConvertOracleTests
     }
 
     [Test]
-    public void IntegralToInt64DoesNotHideAnUnsupportedArgument()
+    public async Task IntegralToInt64DoesNotHideAnUnsupportedArgument()
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static long Target(int value) => System.Convert.ToInt64(value.GetHashCode()); }");
         var compilation = CSharpCompilation.Create("UnsupportedArgument", [tree], TestMetadataReferences.Platform);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var builder = new IrProgramBuilder(factory);
@@ -51,14 +51,14 @@ public sealed class IntegralConvertOracleTests
     }
 
     [Test]
-    public void SourceConvertLookalikeCannotCreateAFrameworkReadinessSite()
+    public async Task SourceConvertLookalikeCannotCreateAFrameworkReadinessSite()
     {
         var tree = CSharpSyntaxTree.ParseText("namespace System { public static class Convert { public static long ToInt64(int value) => 42; } } public static class Probe { public static long Target(int value) { return System.Convert.ToInt64(value); } }");
         var compilation = CSharpCompilation.Create("SourceConvert", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,
@@ -87,24 +87,24 @@ public sealed class IntegralConvertOracleTests
     [TestCase("ulong", "18446744073709551615")]
     [TestCase("bool", "false")]
     [TestCase("bool", "true")]
-    public void IntegralToInt64MatchesClrAtDomainBoundaries(string type, string input)
+    public async Task IntegralToInt64MatchesClrAtDomainBoundaries(string type, string input)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(input);
-        Compare(type, input, "return unchecked(System.Convert.ToInt64(value: value));");
+        await CompareAsync(type, input, "return unchecked(System.Convert.ToInt64(value: value));");
     }
 
     [TestCase("return System.Convert.ToInt64(value) + ++value;")]
     [TestCase("var values = new int[1]; values[0] = value; return System.Convert.ToInt64(values[0]) + (values[0] = 17);")]
     [TestCase("return System.Convert.ToInt64(++value) + value;")]
     [TestCase("return System.Convert.ToInt64(value++) + value;")]
-    public void IntegralToInt64KeepsEvaluationOrder(string body)
+    public async Task IntegralToInt64KeepsEvaluationOrder(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        Compare("int", "16", body);
+        await CompareAsync("int", "16", body);
     }
 
-    private static void Compare(string type, string input, string body)
+    private static async Task CompareAsync(string type, string input, string body)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(type);
@@ -116,7 +116,7 @@ public sealed class IntegralConvertOracleTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(";", emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,

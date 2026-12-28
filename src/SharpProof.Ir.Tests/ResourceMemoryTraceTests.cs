@@ -147,7 +147,7 @@ public sealed class ResourceMemoryTraceTests
     }
 
     [Test]
-    public void EventBudgetAndCancellationDoNotYieldPartialResults()
+    public async Task EventBudgetAndCancellationDoNotYieldPartialResults()
     {
         var events = Enumerable.Repeat(Root(0, 0), ResourceMemoryTrace.MaximumEvents + 1).ToImmutableArray();
         Assert.That(ResourceMemoryTrace.Evaluate(events, 0, TestContext.CurrentContext.CancellationToken).UnknownReason,
@@ -158,7 +158,7 @@ public sealed class ResourceMemoryTraceTests
         Assert.That(exhausted.UnknownReason, Is.EqualTo("MemoryTraceBudgetExceeded"));
         Assert.That(exhausted.Bounds, Is.Null);
         using var source = new CancellationTokenSource();
-        source.Cancel();
+        await source.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() => ResourceMemoryTrace.Evaluate([], 0, source.Token)));
         Assert.Throws<ArgumentException>((Action)(() => ResourceMemoryTrace.Evaluate(default, 0, TestContext.CurrentContext.CancellationToken)));
     }

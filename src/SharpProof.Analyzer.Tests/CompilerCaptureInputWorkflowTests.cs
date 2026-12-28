@@ -48,7 +48,7 @@ public sealed class CompilerCaptureInputWorkflowTests
     }
 
     [Test]
-    public void EnhancedLineDirectiveCaptureBindsTheRealCompilerLocation()
+    public async Task EnhancedLineDirectiveCaptureBindsTheRealCompilerLocation()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(
             """
@@ -61,7 +61,7 @@ public sealed class CompilerCaptureInputWorkflowTests
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var captured = CompilerCompilationCapture.CaptureTree(tree, TestContext.CurrentContext.CancellationToken);
-        var identifier = tree.GetRoot().DescendantTokens().Single(token =>
+        var identifier = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantTokens().Single(token =>
             token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Identity");
         var location = CompilerSourceLocationProjection.Create(identifier.GetLocation());
         using (Assert.EnterMultipleScope())

@@ -61,7 +61,7 @@ public sealed class ResourceFrontendAdmissionGapTests
 
     [TestCase(-1, true)]
     [TestCase(1, false)]
-    public void OuterLambdaCaptureAnalysisIncludesTheNestedRootCaptureUnion(int delta, bool admitted)
+    public async Task OuterLambdaCaptureAnalysisIncludesTheNestedRootCaptureUnion(int delta, bool admitted)
     {
         var count = ResourceAllocationShape.MaximumFields + delta;
         var names = Enumerable.Range(0, count).Select(static index => "p" + index.ToString(CultureInfo.InvariantCulture)).ToArray();
@@ -73,7 +73,7 @@ public sealed class ResourceFrontendAdmissionGapTests
         var compilation = Compile(source);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var lambdas = tree.GetRoot().DescendantNodes().OfType<LambdaExpressionSyntax>().ToArray();
+        var lambdas = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LambdaExpressionSyntax>().ToArray();
         Assert.That(lambdas, Has.Length.EqualTo(2));
         var outer = model.AnalyzeDataFlow(lambdas[0])!;
         var inner = model.AnalyzeDataFlow(lambdas[1])!;
@@ -89,14 +89,14 @@ public sealed class ResourceFrontendAdmissionGapTests
     }
 
     [Test]
-    public void RepeatedCharacterAllocationCannotHideAnUnresolvedLengthCall()
+    public async Task RepeatedCharacterAllocationCannotHideAnUnresolvedLengthCall()
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int value) { s_count = value; return new string('x', Count(ref s_count)).Length; } static int s_count; " +
             "static int Count(ref int value) { value++; return value; }");
         Assert.That(subject.Invoke([3]), Is.EqualTo(4));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
         var creation = (IObjectCreationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.IsRepeatedCharacterStringCreation(creation), Is.True);
         var builder = new IrProgramBuilder(subject.Factory);
@@ -163,7 +163,7 @@ public sealed class ResourceFrontendAdmissionGapTests
     }
 
     [Test]
-    public void NestedObjectInitializerCannotHideAnUnmodeledMetadataCall()
+    public async Task NestedObjectInitializerCannotHideAnUnmodeledMetadataCall()
     {
         const string target = "int Target() { var item = new Payload(); return item.Child.Value; }";
         const string cell = "public sealed class Cell { public int Value; }";
@@ -172,7 +172,7 @@ public sealed class ResourceFrontendAdmissionGapTests
         Assert.That(subject.Invoke([]), Is.EqualTo(7));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>().Single(static field => field.Declaration.Variables.Any(static variable => variable.Identifier.ValueText == "Child"));
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<FieldDeclarationSyntax>().Single(static field => field.Declaration.Variables.Any(static variable => variable.Identifier.ValueText == "Child"));
         var initializer = (IFieldInitializerOperation)model.GetOperation(declaration.Declaration.Variables.Single().Initializer!)!;
         var creation = (IObjectCreationOperation)initializer.Value;
         Assert.That(creation.Initializer!.Initializers.Single(), Is.InstanceOf<ISimpleAssignmentOperation>());
@@ -197,7 +197,7 @@ public sealed class ResourceFrontendAdmissionGapTests
     }
 
     [Test]
-    public void MultipleDeclaratorInitializersBindAndExecuteDistinctFieldSlots()
+    public async Task MultipleDeclaratorInitializersBindAndExecuteDistinctFieldSlots()
     {
         using var subject = TypedProgramSubject.Create(
             "int Target() { var item = new Payload(); return item.First * 10 + item.Second; }",
@@ -206,7 +206,7 @@ public sealed class ResourceFrontendAdmissionGapTests
         Assert.That(subject.Invoke([]), Is.EqualTo(34));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var variables = tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>().Single().Declaration.Variables;
+        var variables = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<FieldDeclarationSyntax>().Single().Declaration.Variables;
         foreach (var variable in variables)
         {
             var initializer = model.GetOperation(variable.Initializer!) as IFieldInitializerOperation;
@@ -224,7 +224,7 @@ public sealed class ResourceFrontendAdmissionGapTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void PartialPropertyInitializerRecoveryRequiresTheActualAssociatedBackingField(bool duplicateInitializer)
+    public async Task PartialPropertyInitializerRecoveryRequiresTheActualAssociatedBackingField(bool duplicateInitializer)
     {
         var source = "public sealed partial class Payload { public partial int Value { get; set; } = 7; " +
             "public partial int Value { get => field; set => field = value; }" + (duplicateInitializer ? " = 9;" : "") +
@@ -242,7 +242,7 @@ public sealed class ResourceFrontendAdmissionGapTests
         else
         { Assert.That(errors, Is.Empty); }
         var model = compilation.GetSemanticModel(tree);
-        var declarations = tree.GetRoot().DescendantNodes().OfType<PropertyDeclarationSyntax>().ToArray();
+        var declarations = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<PropertyDeclarationSyntax>().ToArray();
         Assert.That(declarations, Has.Length.EqualTo(2));
         var definition = (IPropertySymbol)model.GetDeclaredSymbol(declarations[0])!;
         var implementation = (IPropertySymbol)model.GetDeclaredSymbol(declarations[1])!;
@@ -261,7 +261,7 @@ public sealed class ResourceFrontendAdmissionGapTests
             Assert.That(initializer!.InitializedProperties, Has.Length.EqualTo(1));
             Assert.That(initializer.Value.ConstantValue.Value, Is.EqualTo(declaration == declarations[0] ? 7 : 9));
         }
-        var methodSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var methodSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(methodSyntax)!;
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);

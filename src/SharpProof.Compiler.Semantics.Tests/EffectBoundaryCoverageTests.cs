@@ -80,9 +80,9 @@ public sealed class EffectBoundaryCoverageTests
     }
 
     [Test]
-    public void InitializerProjectionRecognizesFieldsPropertiesAndAbsentInitializers()
+    public async Task InitializerProjectionRecognizesFieldsPropertiesAndAbsentInitializers()
     {
-        var root = CSharpSyntaxTree.ParseText("class C { int f = 1; int g; int P { get; } = 2; }").GetRoot();
+        var root = await CSharpSyntaxTree.ParseText("class C { int f = 1; int g; int P { get; } = 2; }").GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var variables = root.DescendantNodes().OfType<VariableDeclaratorSyntax>().ToImmutableArray();
         Assert.That(EffectProjections.GetInitializerExpression(variables[0])!.ToString(), Is.EqualTo("1"));
         Assert.That(EffectProjections.GetInitializerExpression(variables[1]), Is.Null);
@@ -124,11 +124,11 @@ public sealed class EffectBoundaryCoverageTests
     }
 
     [Test]
-    public void DirectWitnessRetainsCompilerOriginAndDeclaredException()
+    public async Task DirectWitnessRetainsCompilerOriginAndDeclaredException()
     {
         var compilation = TestCompilation.Create("Witness", "class C { int M() => 1; }");
         var tree = compilation.SyntaxTrees.Single();
-        var literal = tree.GetRoot().DescendantNodes().OfType<LiteralExpressionSyntax>().Single();
+        var literal = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LiteralExpressionSyntax>().Single();
         var origin = compilation.GetSemanticModel(tree).GetOperation(literal)!;
         var type = compilation.GetTypeByMetadataName("System.Exception")!;
         var eventKind = EffectDirectEventKinds.WireNames[0];

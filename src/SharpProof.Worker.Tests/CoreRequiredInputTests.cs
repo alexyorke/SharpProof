@@ -17,9 +17,9 @@ namespace SharpProof.Worker.Test;
 public sealed class CoreRequiredInputTests
 {
     [Test]
-    public void CreateGraphRejectsNullRequiredInputsAndAcceptsRealSource()
+    public async Task CreateGraphRejectsNullRequiredInputsAndAcceptsRealSource()
     {
-        var fixture = CreateSourceFixture();
+        var fixture = await CreateSourceFixtureAsync();
 
         AssertArgumentNull(
             "declaration",
@@ -40,9 +40,9 @@ public sealed class CoreRequiredInputTests
     }
 
     [Test]
-    public void LowerRejectsNullRequiredInputsAndLowersARealBody()
+    public async Task LowerRejectsNullRequiredInputsAndLowersARealBody()
     {
-        var fixture = CreateSourceFixture();
+        var fixture = await CreateSourceFixtureAsync();
         var context = new TotalLoweringContext(
             new IrFactory(), fixture.Method);
 
@@ -66,9 +66,9 @@ public sealed class CoreRequiredInputTests
     }
 
     [Test]
-    public void ClosedContractValidationRejectsNullRequiredInputsAndAcceptsRealSession()
+    public async Task ClosedContractValidationRejectsNullRequiredInputsAndAcceptsRealSession()
     {
-        var fixture = CreateSourceFixture();
+        var fixture = await CreateSourceFixtureAsync();
         var session = new AnalyzerSession(
             fixture.Compilation,
             CompilerConfiguration.AdvisoryAll,
@@ -90,13 +90,13 @@ public sealed class CoreRequiredInputTests
     }
 
     [Test]
-    public void InvalidTreeConfigurationRejectsNullOptionsAndReadsRoslynDefaults()
+    public async Task InvalidTreeConfigurationRejectsNullOptionsAndReadsRoslynDefaults()
     {
         AssertArgumentNull(
             "options",
             () => CompilerConfiguration.GetInvalidTreeConfigurationValues(null!));
 
-        var fixture = CreateSourceFixture();
+        var fixture = await CreateSourceFixtureAsync();
         var analyzerOptions = new AnalyzerOptions([]);
         var treeOptions = analyzerOptions.AnalyzerConfigOptionsProvider
             .GetOptions(fixture.Declaration.SyntaxTree);
@@ -107,9 +107,9 @@ public sealed class CoreRequiredInputTests
     }
 
     [Test]
-    public void AdvisoryRunRejectsNullInitialStateAndAcceptsNormallyLoweredProgram()
+    public async Task AdvisoryRunRejectsNullInitialStateAndAcceptsNormallyLoweredProgram()
     {
-        var fixture = CreateSourceFixture();
+        var fixture = await CreateSourceFixtureAsync();
         var context = new TotalLoweringContext(
             new IrFactory(), fixture.Method);
         var lowering = TotalBodyLowering.Lower(
@@ -133,7 +133,7 @@ public sealed class CoreRequiredInputTests
         Assert.That(result.Accepted, Is.True);
     }
 
-    private static SourceFixture CreateSourceFixture()
+    private static async Task<SourceFixture> CreateSourceFixtureAsync()
     {
         var compilation = TestCompilation.CreateExact(
             "Pr275CoreRequiredInput",
@@ -147,7 +147,7 @@ public sealed class CoreRequiredInputTests
                 }
                 """)]);
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
             .Single();

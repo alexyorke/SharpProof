@@ -66,7 +66,7 @@ public sealed class CompilerGraphSemanticModelInvariantTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void VisualBasicOriginalBodiesRetainTheirCompilation(bool anonymous)
+    public async Task VisualBasicOriginalBodiesRetainTheirCompilation(bool anonymous)
     {
         var body = anonymous
             ? "Dim apply As System.Func(Of Integer, Integer) = Function(item As Integer) item + 7\nReturn apply(value)"
@@ -79,7 +79,7 @@ public sealed class CompilerGraphSemanticModelInvariantTests
                 optimizationLevel: OptimizationLevel.Release));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>().Single();
         var graph = ControlFlowGraph.Create(syntax, model)!;
         AssertOriginalCompilation(graph, compilation);
         if (anonymous)

@@ -46,7 +46,7 @@ public sealed class CompilerImplicitSliceSourceCoverageTests
             Assert.That(image.Length, Is.GreaterThan(0));
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
-            var indexerSyntax = tree.GetRoot().DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
+            var indexerSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
             var operation = model.GetOperation(indexerSyntax);
             Assert.That(operation, Is.InstanceOf<IImplicitIndexerReferenceOperation>());
             var indexer = (IImplicitIndexerReferenceOperation)operation!;
@@ -73,7 +73,7 @@ public sealed class CompilerImplicitSliceSourceCoverageTests
             var reachable = artifact.ReachableSource!;
             var root = reachable.Roots.Single();
             var body = reachable.Bodies.Single(candidate => candidate.BodyId == root.BodyId);
-            var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(node => node.Identifier.ValueText == "Root");
+            var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(node => node.Identifier.ValueText == "Root");
             Assert.That(root.CallableId, Is.EqualTo(claim.CallableId));
             Assert.That(body.MethodIdentity, Is.EqualTo(claim.CallableId));
             Assert.That(body.Start, Is.EqualTo(declaration.SpanStart));

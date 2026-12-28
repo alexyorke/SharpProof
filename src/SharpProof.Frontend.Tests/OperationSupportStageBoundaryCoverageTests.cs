@@ -9,13 +9,13 @@ namespace SharpProof.Frontend.Test;
 public sealed class OperationSupportStageBoundaryCoverageTests
 {
     [Test]
-    public void UndefinedSupportStageRejectsActualCompiledLiteralKind()
+    public async Task UndefinedSupportStageRejectsActualCompiledLiteralKind()
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target() => 17; }");
         var compilation = CSharpCompilation.Create("OperationStageBoundary", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var literal = tree.GetRoot().DescendantNodes().OfType<LiteralExpressionSyntax>().Single();
+        var literal = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LiteralExpressionSyntax>().Single();
         var operation = compilation.GetSemanticModel(tree).GetOperation(literal)!;
         Assert.That(operation.Kind, Is.EqualTo(OperationKind.Literal));
         Assert.That(CSharpOperationSemantics.IsSupported(OperationSupportStage.ContractExpressionLowering, operation.Kind), Is.True);

@@ -18,7 +18,7 @@ public sealed class RepeatedRequiresFilterWorkApiCoverageTests
 {
     [TestCase(8, 2, false)]
     [TestCase(100, 24, true)]
-    public void ActualRepeatedRequiresFilterImportsRetainTheDefaultWorkBoundary(int clauses, int calls, bool limited)
+    public async Task ActualRepeatedRequiresFilterImportsRetainTheDefaultWorkBoundary(int clauses, int calls, bool limited)
     {
         var requirements = string.Join(" ", Enumerable.Range(0, clauses).Select(i =>
             "SharpProof.Attributes.Contract.Requires(value >= " + i.ToString(CultureInfo.InvariantCulture) + ");"));
@@ -40,7 +40,7 @@ public sealed class RepeatedRequiresFilterWorkApiCoverageTests
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, [5000]), Is.EqualTo(5000 + calls));
             Assert.That(runtime.GetMethod("Helper")!.Invoke(null, [5000]), Is.EqualTo(5001));
             var model = compilation.GetSemanticModel(tree);
-            var declarations = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var declarations = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
             var target = declarations.Single(d => d.Identifier.ValueText == "Target");
             var helper = declarations.Single(d => d.Identifier.ValueText == "Helper");
             Assert.That(target.DescendantNodes().OfType<InvocationExpressionSyntax>().Count(), Is.EqualTo(calls));

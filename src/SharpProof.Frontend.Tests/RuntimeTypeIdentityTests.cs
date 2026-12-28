@@ -23,11 +23,11 @@ public sealed class RuntimeTypeIdentityTests
     [TestCase("int[,]", "int[]", false)]
     [TestCase("Box<(int x, int y)[]>", "Box<(int a, int b)[]>", true)]
     [TestCase("Outer<int>.Inner<string>", "Outer<long>.Inner<string>", false)]
-    public void RuntimeTypeInterningErasesSpellingWithoutErasingDistinctTypes(string first, string second, bool same)
+    public async Task RuntimeTypeInterningErasesSpellingWithoutErasingDistinctTypes(string first, string second, bool same)
     {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
-        var (left, right) = Types(first, second);
+        var (left, right) = await TypesAsync(first, second);
         var factory = new IrFactory();
         Assert.That(CompilerIdentityBridge.SameRuntimeType(left, right), Is.EqualTo(same));
         var identity = CompilerIdentityBridge.InternType(factory, left);
@@ -37,7 +37,7 @@ public sealed class RuntimeTypeIdentityTests
 
     [TestCase(70, false)]
     [TestCase(12, true)]
-    public void IncompleteRuntimeComparisonCannotCertifyDisjointness(int depth, bool binary)
+    public async Task IncompleteRuntimeComparisonCannotCertifyDisjointness(int depth, bool binary)
     {
         var first = "(int x, int y)";
         var second = "(int a, int b)";
@@ -46,16 +46,16 @@ public sealed class RuntimeTypeIdentityTests
             first = binary ? "Pair<" + first + "," + first + ">" : "Box<" + first + ">";
             second = binary ? "Pair<" + second + "," + second + ">" : "Box<" + second + ">";
         }
-        var (left, right) = Types(first, second);
+        var (left, right) = await TypesAsync(first, second);
         Assert.That(CompilerIdentityBridge.SameRuntimeType(left, right), Is.True);
         var factory = new IrFactory();
         Assert.That(CompilerIdentityBridge.InternType(factory, left), Is.Not.EqualTo(CompilerIdentityBridge.InternType(factory, right)));
     }
 
     [Test]
-    public void RuntimeIdentityComparerRetainsItsDefensiveNullableContract()
+    public async Task RuntimeIdentityComparerRetainsItsDefensiveNullableContract()
     {
-        var (symbol, _) = Types("int", "int");
+        var (symbol, _) = await TypesAsync("int", "int");
         var comparerType = typeof(CompilerIdentityBridge).GetNestedType("RuntimeTypeComparer", System.Reflection.BindingFlags.NonPublic)!;
         var comparer = (IEqualityComparer<ITypeSymbol>)comparerType.GetField("Instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
         Assert.That(comparer.Equals(null, null), Is.True);
@@ -105,7 +105,7 @@ public sealed class RuntimeTypeIdentityTests
         Assert.That(factory.GetImplementedReferenceInterfaces(mapped), Is.EqualTo(new[] { resolved }));
     }
 
-    private static (ITypeSymbol First, ITypeSymbol Second) Types(string first, string second)
+    private static async Task<(ITypeSymbol First, ITypeSymbol Second)> TypesAsync(string first, string second)
     {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
@@ -114,7 +114,7 @@ public sealed class RuntimeTypeIdentityTests
         var compilation = CSharpCompilation.Create("RuntimeIdentity", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var fields = tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>().ToImmutableArray();
+        var fields = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<FieldDeclarationSyntax>().ToImmutableArray();
         var model = compilation.GetSemanticModel(tree);
         return (model.GetTypeInfo(fields[0].Declaration.Type).Type!, model.GetTypeInfo(fields[1].Declaration.Type).Type!);
     }

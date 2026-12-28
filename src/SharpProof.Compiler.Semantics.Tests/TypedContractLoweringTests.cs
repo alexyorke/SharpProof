@@ -15,7 +15,7 @@ namespace SharpProof.Compiler.Semantics.Test;
 internal sealed class TypedContractLoweringTests
 {
     [Test]
-    public void ContractBindingEntryPointsHonorCancellation()
+    public async Task ContractBindingEntryPointsHonorCancellation()
     {
         var subject = Subject.Create("""
             using SharpProof.Attributes;
@@ -29,7 +29,7 @@ internal sealed class TypedContractLoweringTests
         var binder = new ContractBinder(subject.Compilation);
         var totalBinder = new TotalContractBinder(binder, subject.Factory);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
 
         Assert.Throws<OperationCanceledException>(new Action(() =>
             binder.Bind(subject.Context.Target, cancellationToken: cancellation.Token)));
@@ -359,7 +359,7 @@ internal sealed class TypedContractLoweringTests
     }
 
     [Test]
-    public void ForeignBodyCannotBorrowAnotherCallableContext()
+    public async Task ForeignBodyCannotBorrowAnotherCallableContext()
     {
         var subject = Subject.Create("""
             using SharpProof.Attributes;
@@ -368,7 +368,7 @@ internal sealed class TypedContractLoweringTests
                 public static int Other(int y) { Contract.Requires(y > 0); return y; }
             }
             """);
-        var other = subject.Compilation.SyntaxTrees.Single().GetRoot().DescendantNodes()
+        var other = (await subject.Compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Other");
         var model = subject.Compilation.GetSemanticModel(other.SyntaxTree);
         var graph = ControlFlowGraph.Create(other, model)!;
@@ -381,7 +381,7 @@ internal sealed class TypedContractLoweringTests
     [TestCase("unsupported-conditional", ContractBindingFailure.UnsupportedExpression)]
     [TestCase("misplaced-clause", ContractBindingFailure.InvalidClausePlacement)]
     [TestCase("invalid-intrinsic", ContractBindingFailure.ResultOutsideEnsures)]
-    public void RejectedContractsRetainEarlierClausesAndBodyMutations(string scenario, ContractBindingFailure failure)
+    public async Task RejectedContractsRetainEarlierClausesAndBodyMutations(string scenario, ContractBindingFailure failure)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
         var returnAttribute = scenario == "closed-return" ? "[return: InRange(2, 1)]" : "";
@@ -410,11 +410,11 @@ internal sealed class TypedContractLoweringTests
         var binding = new TotalContractBinder(subject.Compilation, subject.Factory).BindTotal(subject.Context);
         Assert.That(binding.Failure, Is.EqualTo(failure));
         Assert.That(binding.Clauses, Is.Empty);
-        AssertRejectedBodyRetained(subject);
+        await AssertRejectedBodyRetainedAsync(subject);
     }
 
     [Test]
-    public void MissingRuntimeContractApiCannotEraseLookalikeCalls()
+    public async Task MissingRuntimeContractApiCannotEraseLookalikeCalls()
     {
         var subject = Subject.Create("""
             using SharpProof.Attributes;
@@ -434,11 +434,11 @@ internal sealed class TypedContractLoweringTests
         var binding = new TotalContractBinder(subject.Compilation, subject.Factory).BindTotal(subject.Context);
         Assert.That(binding.Failure, Is.EqualTo(ContractBindingFailure.ContractApiUnavailable));
         Assert.That(binding.Clauses, Is.Empty);
-        AssertRejectedBodyRetained(subject);
+        await AssertRejectedBodyRetainedAsync(subject);
     }
 
     [Test]
-    public void ForeignFactoryRejectionLeavesTheContextUnmodified()
+    public async Task ForeignFactoryRejectionLeavesTheContextUnmodified()
     {
         var subject = Subject.Create("""
             using SharpProof.Attributes;
@@ -452,7 +452,7 @@ internal sealed class TypedContractLoweringTests
             """);
         var binder = new TotalContractBinder(subject.Compilation, new IrFactory());
         Assert.Throws<ArgumentException>(new Action(() => binder.BindTotal(subject.Context)));
-        AssertRejectedBodyRetained(subject);
+        await AssertRejectedBodyRetainedAsync(subject);
         Assert.That(subject.Bind().Clauses, Has.Length.EqualTo(1));
         Assert.That(subject.Lower().IsExact, Is.True);
     }
@@ -510,10 +510,10 @@ internal sealed class TypedContractLoweringTests
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(5)));
     }
 
-    private static void AssertRejectedBodyRetained(Subject subject)
+    private static async Task AssertRejectedBodyRetainedAsync(Subject subject)
     {
         System.ArgumentNullException.ThrowIfNull(subject);
-        var method = subject.Compilation.SyntaxTrees.Single().GetRoot().DescendantNodes()
+        var method = (await subject.Compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var invocation = method.DescendantNodes().OfType<InvocationExpressionSyntax>().First();
         var mutation = method.DescendantNodes().OfType<AssignmentExpressionSyntax>().Single();

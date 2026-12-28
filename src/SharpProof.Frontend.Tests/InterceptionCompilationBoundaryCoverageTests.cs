@@ -12,7 +12,7 @@ public sealed class InterceptionCompilationBoundaryCoverageTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualInvocationRequiresCompilationToExcludePossibleInterception(bool featureEnabled)
+    public async Task ActualInvocationRequiresCompilationToExcludePossibleInterception(bool featureEnabled)
     {
         var options = new CSharpParseOptions(LanguageVersion.CSharp13).WithFeatures(featureEnabled
             ? [new KeyValuePair<string, string>("InterceptorsNamespaces", "Interception")]
@@ -21,13 +21,13 @@ public sealed class InterceptionCompilationBoundaryCoverageTests
         var compilation = CSharpCompilation.Create("InterceptionBoundary", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var operation = (IInvocationOperation)compilation.GetSemanticModel(tree).GetOperation(invocation)!;
         Assert.That(CSharpOperationSemantics.IsIntercepted(operation, compilation), Is.False);
         Assert.That(CSharpOperationSemantics.IsIntercepted(operation, null), Is.EqualTo(featureEnabled));
         using var stream = new MemoryStream();
         Assert.That(compilation.Emit(stream).Success, Is.True);
-        var targetSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var targetSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(declaration => declaration.Identifier.ValueText == "Target");
         var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(targetSyntax)!;
         var context = new TotalLoweringContext(new IrFactory(), target);

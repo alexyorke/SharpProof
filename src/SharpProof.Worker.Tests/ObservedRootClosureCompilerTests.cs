@@ -52,7 +52,7 @@ public sealed class ObservedRootClosureCompilerTests
     [TestCase(true, "local")]
     [TestCase(false, "local-array")]
     [TestCase(true, "local-array")]
-    public void RootCaptureFramesPrecedeUserControlFlow(bool release, string shape)
+    public async Task RootCaptureFramesPrecedeUserControlFlow(bool release, string shape)
     {
         ArgumentNullException.ThrowIfNull(shape);
         var body = shape switch
@@ -74,7 +74,7 @@ public sealed class ObservedRootClosureCompilerTests
         var compilation = TestCompilation.Create("RootClosureCompiler", [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var methodSymbol = (IMethodSymbol)CompilationModelProvider.GetSemanticModel(compilation, tree).GetDeclaredSymbol(declaration)!;
         var plan = RootParameterClosurePlan.TryCreate(methodSymbol, compilation, TestContext.CurrentContext.CancellationToken);
         using var image = new MemoryStream();

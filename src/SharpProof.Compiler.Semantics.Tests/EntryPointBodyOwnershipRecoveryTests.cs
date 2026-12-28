@@ -11,7 +11,7 @@ public sealed class EntryPointBodyOwnershipRecoveryTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void NamedMainCannotOwnTheCompilerProducedTopLevelBody(bool selectNamedMain)
+    public async Task NamedMainCannotOwnTheCompilerProducedTopLevelBody(bool selectNamedMain)
     {
         var compilation = TestCompilation.Create("EntryPointBodyOwnershipRecovery", """
             using SharpProof.Attributes;
@@ -39,7 +39,7 @@ public sealed class EntryPointBodyOwnershipRecoveryTests
         }
 
         var tree = compilation.SyntaxTrees.Single();
-        var root = (CompilationUnitSyntax)tree.GetRoot();
+        var root = (CompilationUnitSyntax)await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var model = compilation.GetSemanticModel(tree);
         var topLevel = (IMethodSymbol)model.GetEnclosingSymbol(
             root.Members.OfType<GlobalStatementSyntax>().Single().SpanStart)!;
@@ -55,8 +55,8 @@ public sealed class EntryPointBodyOwnershipRecoveryTests
         Assert.That(SymbolEqualityComparer.Default.Equals(topLevel, namedMain), Is.False);
         Assert.That(SymbolEqualityComparer.Default.Equals(
             compilation.GetEntryPoint(TestContext.CurrentContext.CancellationToken), selectNamedMain ? namedMain : topLevel), Is.True);
-        Assert.That(topLevel.DeclaringSyntaxReferences.Single().GetSyntax(), Is.TypeOf<CompilationUnitSyntax>());
-        Assert.That(namedMain.DeclaringSyntaxReferences.Single().GetSyntax(), Is.TypeOf<MethodDeclarationSyntax>());
+        Assert.That(await topLevel.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken), Is.TypeOf<CompilationUnitSyntax>());
+        Assert.That(await namedMain.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken), Is.TypeOf<MethodDeclarationSyntax>());
 
         var builder = new ContractClauseInventoryBuilder(compilation);
         var ownTopLevel = builder.Create(topLevel, body);

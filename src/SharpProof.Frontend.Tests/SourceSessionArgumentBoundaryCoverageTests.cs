@@ -12,13 +12,13 @@ namespace SharpProof.Frontend.Test;
 public sealed class SourceSessionArgumentBoundaryCoverageTests
 {
     [Test]
-    public void GenuineCalleeArgumentsPrepareAndDuplicateOrdinalApiInputIsRejected()
+    public async Task GenuineCalleeArgumentsPrepareAndDuplicateOrdinalApiInputIsRejected()
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int left, int right) => Helper(left, right); static int Helper(int left, int right) => left + right;");
         Assert.That(subject.Invoke([7, 3]), Is.EqualTo(10));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(invocation.Instance, Is.Null);
         Assert.That(invocation.Arguments, Has.Length.EqualTo(2));
@@ -30,7 +30,7 @@ public sealed class SourceSessionArgumentBoundaryCoverageTests
             Assert.That(SymbolEqualityComparer.Default.Equals(argument.Parameter!.ContainingSymbol,
                 invocation.TargetMethod), Is.True);
         }
-        var helperSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var helperSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Helper");
         var helperGraph = ControlFlowGraph.Create(helperSyntax, subject.Compilation.GetSemanticModel(tree))!;
         bool PrepareCallee(TotalLoweringContext candidate)

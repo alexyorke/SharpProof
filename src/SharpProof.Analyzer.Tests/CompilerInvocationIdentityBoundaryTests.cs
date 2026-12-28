@@ -90,7 +90,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
 
     [TestCase("")]
     [TestCase(" \t")]
-    public void NestedIdentityRejectsBlankParentForAnEmittedLocalMethod(string parent)
+    public async Task NestedIdentityRejectsBlankParentForAnEmittedLocalMethod(string parent)
     {
         System.ArgumentNullException.ThrowIfNull(parent);
         var compilation = AnalyzerTestHost.CreateCompilation(
@@ -106,7 +106,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
             diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var owner = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var localDeclaration = declaration.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
         var local = (IMethodSymbol)model.GetDeclaredSymbol(localDeclaration)!;
@@ -139,15 +139,15 @@ public sealed class CompilerInvocationIdentityBoundaryTests
 
     [TestCase(0)]
     [TestCase(2)]
-    public void EmittedInvocationArityRetainsArgumentAndMethodIdentity(int arity)
+    public async Task EmittedInvocationArityRetainsArgumentAndMethodIdentity(int arity)
     {
         var arguments = arity == 0 ? "" : "value, 3";
         var expected = arity == 0 ? 7 : 43;
-        var first = Fingerprint(arity, "value", "Target", arguments, expected);
-        var renamed = Fingerprint(arity, "renamed", "Target",
+        var first = await FingerprintAsync(arity, "value", "Target", arguments, expected);
+        var renamed = await FingerprintAsync(arity, "renamed", "Target",
             arity == 0 ? "" : "renamed, 3", expected);
-        var differentMethod = Fingerprint(arity, "value", "Other", arguments, expected);
-        var ordinary = Fingerprint(1, "value", "Target", "value", 4);
+        var differentMethod = await FingerprintAsync(arity, "value", "Other", arguments, expected);
+        var ordinary = await FingerprintAsync(1, "value", "Target", "value", 4);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(64));
@@ -158,12 +158,12 @@ public sealed class CompilerInvocationIdentityBoundaryTests
         }
         if (arity == 2)
         {
-            Assert.That(Fingerprint(2, "value", "Target", "3, value", 34), Is.Not.EqualTo(first));
-            Assert.That(Fingerprint(2, "value", "Target", "value, 4", 44), Is.Not.EqualTo(first));
+            Assert.That(await FingerprintAsync(2, "value", "Target", "3, value", 34), Is.Not.EqualTo(first));
+            Assert.That(await FingerprintAsync(2, "value", "Target", "value, 4", 44), Is.Not.EqualTo(first));
         }
     }
 
-    private static string Fingerprint(int arity, string parameter, string target, string arguments, int expected)
+    private static async Task<string> FingerprintAsync(int arity, string parameter, string target, string arguments, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(arguments);
         System.ArgumentNullException.ThrowIfNull(parameter);
@@ -193,7 +193,7 @@ public sealed class CompilerInvocationIdentityBoundaryTests
             diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Root");
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var syntax = declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();

@@ -38,9 +38,9 @@ public sealed class GoldenLoweringTests
         System.ArgumentNullException.ThrowIfNull(caseName);
         var fixture = await GoldenTest.LoadAsync("lowering", caseName);
         var sourceText = reformat
-            ? "\n// Relocated and reformatted fixture.\n" + CSharpSyntaxTree.ParseText(fixture.Source,
+            ? "\n// Relocated and reformatted fixture.\n" + (await CSharpSyntaxTree.ParseText(fixture.Source,
                 new CSharpParseOptions(LanguageVersion.CSharp12))
-                .GetRoot().NormalizeWhitespace(indentation: "  ", eol: "\n").ToFullString()
+                .GetRootAsync(TestContext.CurrentContext.CancellationToken)).NormalizeWhitespace(indentation: "  ", eol: "\n").ToFullString()
             : fixture.Source;
         var tree = CSharpSyntaxTree.ParseText(sourceText, new CSharpParseOptions(LanguageVersion.CSharp12), caseName + ".cs");
         var sourceAnchors = new GoldenSourceAnchors(tree);
@@ -50,7 +50,7 @@ public sealed class GoldenLoweringTests
         var compilation = CSharpCompilation.Create("GoldenLowering", [tree], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(node => node.Identifier.ValueText == "Target").ToImmutableArray();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Where(node => node.Identifier.ValueText == "Target").ToImmutableArray();
         var method = methods.Single(node => node.Body != null || node.ExpressionBody != null);
         var total = fixture.Source.StartsWith("// golden-mode: Total\n", StringComparison.Ordinal);
         var factory = new IrFactory();

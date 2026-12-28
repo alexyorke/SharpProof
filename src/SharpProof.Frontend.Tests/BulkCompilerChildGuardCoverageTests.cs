@@ -12,13 +12,13 @@ public sealed class BulkCompilerChildGuardCoverageTests
 {
 
     [Test]
-    public void RealGenericTypeTestPreservesUnsupportedUnboxingChild()
+    public async Task RealGenericTypeTestPreservesUnsupportedUnboxingChild()
     {
         using var subject = TypedProgramSubject.Create("bool Target(object value) => Helper<int>(value); static bool Helper<T>(object value) => ((T)value) is int;");
         Assert.That(subject.Invoke([17]), Is.True);
         Assert.That(subject.Invoke(["word"]), Is.InstanceOf<InvalidCastException>());
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Helper");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Helper");
         var model = subject.Compilation.GetSemanticModel(tree);
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var operation = (IIsTypeOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;

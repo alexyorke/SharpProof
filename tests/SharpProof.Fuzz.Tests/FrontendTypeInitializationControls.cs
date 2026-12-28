@@ -17,7 +17,7 @@ public sealed class FrontendTypeInitializationControls
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualTypeInitializationPreservesItsClrAndExpressionOutcomes(bool fault)
+    public async Task ActualTypeInitializationPreservesItsClrAndExpressionOutcomes(bool fault)
     {
         var initializer = fault
             ? "State = 7; throw new System.InvalidOperationException(\"actual-type-initializer\");"
@@ -35,7 +35,7 @@ public sealed class FrontendTypeInitializationControls
         var emission = GeneratedCompilationEmitter.Emit(compilation, TestContext.CurrentContext.CancellationToken);
         using var image = emission.Image;
         Assert.That(emission.Emit.Success, Is.True, string.Join(Environment.NewLine, emission.Emit.Diagnostics));
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var symbol = model.GetDeclaredSymbol(syntax);
         Assert.That(symbol, Is.Not.Null);

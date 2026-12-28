@@ -37,9 +37,9 @@ public sealed class AdvisoryClauseDisplayTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualParameterAttributeAndListNameTheParameter(bool useList)
+    public async Task ActualParameterAttributeAndListNameTheParameter(bool useList)
     {
-        var root = EmittedRoot();
+        var root = await EmittedRootAsync();
         var parameter = root.DescendantNodes().OfType<ParameterSyntax>().Single(static node => node.Identifier.ValueText == "value" && node.AttributeLists.Count == 1);
         var list = parameter.AttributeLists.Single();
         var location = useList ? list.GetLocation() : list.Attributes.Single().GetLocation();
@@ -48,23 +48,23 @@ public sealed class AdvisoryClauseDisplayTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualInvocationAndNamedArgumentDisplayTheSameCondition(bool useArgument)
+    public async Task ActualInvocationAndNamedArgumentDisplayTheSameCondition(bool useArgument)
     {
-        var root = EmittedRoot();
+        var root = await EmittedRootAsync();
         var invocation = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Single(static node => node.Expression is IdentifierNameSyntax { Identifier.ValueText: "Need" });
         var location = useArgument ? invocation.ArgumentList.Arguments.Single().GetLocation() : invocation.GetLocation();
         Assert.That(AdvisoryClauseDisplay.Text(location), Is.EqualTo("value > 0"));
     }
 
     [Test]
-    public void ActualOtherSyntaxKeepsItsText()
+    public async Task ActualOtherSyntaxKeepsItsText()
     {
-        var root = EmittedRoot();
+        var root = await EmittedRootAsync();
         var expression = root.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!;
         Assert.That(AdvisoryClauseDisplay.Text(expression.GetLocation()), Is.EqualTo("value"));
     }
 
-    private static SyntaxNode EmittedRoot()
+    private static async Task<SyntaxNode> EmittedRootAsync()
     {
         var compilation = TestCompilation.Create("Pr275AdvisoryClauseDisplay", Source, includeSharpProofReference: false);
         TestCompilation.AssertNoErrors(compilation);
@@ -72,6 +72,6 @@ public sealed class AdvisoryClauseDisplayTests
         var emitted = compilation.Emit(stream);
         Assert.That(emitted.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         Assert.That(emitted.Success, Is.True);
-        return compilation.SyntaxTrees.Single().GetRoot();
+        return await compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken);
     }
 }

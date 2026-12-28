@@ -320,7 +320,7 @@ public sealed class ControlFlowLongFuzzTests
             return;
         }
         session.Count("compiled:" + generated.Family);
-        methodBody = Retype(methodBody, type == "eff" ? "int" : type);
+        methodBody = await RetypeAsync(methodBody, type == "eff" ? "int" : type);
         var signature = "public static " + TypeName(type == "eff" ? "int" : type) + " Target(int x) { ";
         var runtimeCompilation = Compile(Source(RuntimeState, signature, Runtime(methodBody)));
         if (HasErrors(runtimeCompilation))
@@ -466,7 +466,7 @@ public sealed class ControlFlowLongFuzzTests
         };
     }
 
-    private static string Retype(string body, string type)
+    private static async Task<string> RetypeAsync(string body, string type)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         if (type is not ("void" or "bool"))
@@ -479,8 +479,8 @@ public sealed class ControlFlowLongFuzzTests
         // nested local functions and lambdas keep their own return types.
         const string prefix = "class C { static int Target(int x) { ";
         var parseable = body.Replace("%%", "; ", StringComparison.Ordinal);
-        var root = CSharpSyntaxTree.ParseText(prefix + parseable + " } }",
-            new CSharpParseOptions(LanguageVersion.CSharp12)).GetRoot();
+        var root = await CSharpSyntaxTree.ParseText(prefix + parseable + " } }",
+            new CSharpParseOptions(LanguageVersion.CSharp12)).GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var returns = root.DescendantNodes().OfType<ReturnStatementSyntax>()
             .Where(statement => statement.Expression is not null &&
                 !statement.Ancestors().Any(ancestor => ancestor is null ? throw new System.ArgumentNullException(nameof(ancestor)) : (ancestor is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)))

@@ -91,11 +91,11 @@ internal sealed class NativeTaskContextDispatchStorageTests
     }
 
     [Test]
-    public void ContextDispatchInstancesHonorCancellation()
+    public async Task ContextDispatchInstancesHonorCancellation()
     {
         var (projection, root) = Fixture(2, true);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action operation = () =>
         { _ = NativeTaskFaultCarrierStorageVerifier.CheckContextDispatchInstances(projection, root, Layout(), cancellation.Token); };
         Assert.Throws<OperationCanceledException>(operation);

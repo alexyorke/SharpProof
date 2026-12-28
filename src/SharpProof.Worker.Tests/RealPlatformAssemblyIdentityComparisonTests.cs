@@ -15,7 +15,7 @@ namespace SharpProof.Worker.Test;
 public sealed class RealPlatformAssemblyIdentityComparisonTests
 {
     [Test]
-    public void ActualConsoleReferenceAcceptsItsIdentityAndRejectsDifferentRealPlatformToken()
+    public async Task ActualConsoleReferenceAcceptsItsIdentityAndRejectsDifferentRealPlatformToken()
     {
         var compilation = TestCompilation.Create("RealPlatformIdentityComparison", """
             public static class Subject
@@ -25,7 +25,7 @@ public sealed class RealPlatformAssemblyIdentityComparisonTests
             """);
         TestCompilation.AssertNoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var operation = compilation.GetSemanticModel(tree).GetOperation(invocation);
         Assert.That(operation, Is.InstanceOf<IInvocationOperation>());
         var consoleIdentity = ((IInvocationOperation)operation!).TargetMethod.ContainingAssembly.Identity;

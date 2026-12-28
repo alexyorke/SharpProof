@@ -316,7 +316,7 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("nint")]
     [TestCase("void*")]
     [TestCase("delegate*<void>")]
-    public void UnsafeNonConstantSizeOfLowersWithOpaqueCalls(string operand)
+    public async Task UnsafeNonConstantSizeOfLowersWithOpaqueCalls(string operand)
     {
         ArgumentNullException.ThrowIfNull(operand);
         var comp = TestCompilation.Create("UnsafeSizeOf", $$"""
@@ -327,7 +327,7 @@ public sealed class W4CrashesAndExpressionLoweringTests
             """, allowUnsafe: true);
         var tree = comp.SyntaxTrees.Single();
         var model = comp.GetSemanticModel(tree);
-        var methodSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var methodSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var symbol = model.GetDeclaredSymbol(methodSyntax)!;
         var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(methodSyntax, model)!;
 
@@ -348,14 +348,14 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase(SpecialType.System_Single, 4)]
     [TestCase(SpecialType.System_Double, 8)]
     [TestCase(SpecialType.System_Decimal, 16)]
-    public void SpecializedSizeOfUsesTheClosedTypeWidth(SpecialType type, int bytes)
+    public async Task SpecializedSizeOfUsesTheClosedTypeWidth(SpecialType type, int bytes)
     {
         var compilation = TestCompilation.Create("SpecializedSizeOf",
             "public static class Host { public static unsafe int Target<T>() where T : unmanaged => sizeof(T); }",
             allowUnsafe: true);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var symbol = model.GetDeclaredSymbol(method)!;
         var context = new TotalLoweringContext(new IrFactory(), symbol) { Compilation = compilation };
         context.BindRuntimeTypeArgument(symbol.TypeParameters.Single(), compilation.GetSpecialType(type));
@@ -371,7 +371,7 @@ public sealed class W4CrashesAndExpressionLoweringTests
     // Metadata user-defined conversion with an implicit widening before the
     // operator (`int -> long -> Money`) and wrapping after (`Money -> Money?`).
     [Test]
-    public void MetadataConversionWithSurroundingStandardConversionLowers()
+    public async Task MetadataConversionWithSurroundingStandardConversionLowers()
     {
         var externalComp = TestCompilation.Create("ExternalLib", """
             namespace ExternalLib
@@ -403,7 +403,7 @@ public sealed class W4CrashesAndExpressionLoweringTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(comp.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = comp.GetSemanticModel(tree);
-        foreach (var methodSyntax in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
+        foreach (var methodSyntax in (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>())
         {
             var symbol = model.GetDeclaredSymbol(methodSyntax)!;
             var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(methodSyntax, model)!;

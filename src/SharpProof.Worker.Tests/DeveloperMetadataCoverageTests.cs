@@ -202,7 +202,7 @@ internal sealed class DeveloperMetadataCoverageTests
     }
 
     [Test]
-    public void DiagnosticSourceProjectionPreservesMappedAndGeneratedPathCases()
+    public async Task DiagnosticSourceProjectionPreservesMappedAndGeneratedPathCases()
     {
         Assert.That(WorkerProtocolJson.IsNoneLocation(CompilerSourceLocationProjection.Create(Location.None)), Is.True);
         Assert.That(CompilerSourceLocationProjection.MappedPath(null, default), Is.EqualTo("<compiler-generated>"));
@@ -215,7 +215,7 @@ internal sealed class DeveloperMetadataCoverageTests
             Is.EqualTo(Path.GetFullPath("/physical/Subject.cs")));
         var mappedTree = CSharpSyntaxTree.ParseText("#line 5 \"MappedView.cs\"\nclass Subject {}",
             path: "/physical/Subject.cs");
-        var mapped = mappedTree.GetMappedLineSpan(new TextSpan(mappedTree.GetText().Lines[1].Start, 1));
+        var mapped = mappedTree.GetMappedLineSpan(new TextSpan((await mappedTree.GetTextAsync(TestContext.CurrentContext.CancellationToken)).Lines[1].Start, 1));
         Assert.That(mapped.HasMappedPath, Is.True);
         var start = new LinePosition(4, 2);
         var end = new LinePosition(4, 3);

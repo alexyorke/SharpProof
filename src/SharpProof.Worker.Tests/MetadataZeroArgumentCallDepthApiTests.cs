@@ -65,7 +65,7 @@ public sealed class MetadataZeroArgumentCallDepthApiTests
         Assert.That(subject.RootMethod.Invoke(null, null), Is.EqualTo(0));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var factory = new IrFactory();

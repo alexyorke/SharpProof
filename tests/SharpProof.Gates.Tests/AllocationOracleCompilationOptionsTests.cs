@@ -24,7 +24,7 @@ public sealed class AllocationOracleCompilationOptionsTests
     {
         var source = "public static class C { public static int Target(int x) { " +
             (nullReceiver ? NullReceiverBody : StaticBody) + " } }";
-        var compilation = Prepare(source, allocations: true, release);
+        var compilation = await PrepareAsync(source, allocations: true, release);
         var measured = Measure<int>(compilation, "C");
         Assert.That(measured.Throws, Is.EqualTo(nullReceiver && !release ? 32 : 0));
         Assert.That(measured.FailureType, nullReceiver && !release ? Is.EqualTo(typeof(ArgumentException)) : Is.Null);
@@ -54,7 +54,7 @@ public sealed class AllocationOracleCompilationOptionsTests
     [Test]
     public async Task LegacyNullReceiverReleaseDoesNotThrow()
     {
-        var compilation = Prepare("public static class C { public static int Target(int x) { " + NullReceiverBody + " } }",
+        var compilation = await PrepareAsync("public static class C { public static int Target(int x) { " + NullReceiverBody + " } }",
             allocations: false, release: true);
         var measured = Measure<int>(compilation, "C");
         Assert.That(measured.Throws, Is.Zero);
@@ -72,7 +72,7 @@ public sealed class AllocationOracleCompilationOptionsTests
     [TestCase(true)]
     public async Task EscapingDelegateStillAllocates(bool release)
     {
-        var compilation = Prepare("public static class C { static int Echo(int x) => x;\n" +
+        var compilation = await PrepareAsync("public static class C { static int Echo(int x) => x;\n" +
             "public static System.Func<int, int> Target(int x) { return new System.Func<int, int>(Echo); } }",
             allocations: true, release);
         var measured = Measure<Func<int, int>>(compilation, "C");
@@ -98,7 +98,7 @@ public sealed class AllocationOracleCompilationOptionsTests
         var source = "public static class Positive { public static int Target(int x) { " +
             (nullReceiver ? NullReceiverBody : StaticBody) + " } }\n" +
             "public static class Negative { public static int Target(int x) { object value = new object(); return x; } }";
-        var document = Document(source, positiveFirst);
+        var document = await DocumentAsync(source, positiveFirst);
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken, allocations: true);
         var measured = Measure<int>(compilation, "Positive");
         Assert.That(measured.Bytes, Is.Zero);
@@ -121,19 +121,19 @@ public sealed class AllocationOracleCompilationOptionsTests
         Assert.That(report.RuntimeContradictions, Is.Zero);
     }
 
-    private static CSharpCompilation Prepare(string source, bool allocations, bool release)
+    private static async Task<CSharpCompilation> PrepareAsync(string source, bool allocations, bool release)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(Document(source), TestContext.CurrentContext.CancellationToken, allocations);
+        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(await DocumentAsync(source), TestContext.CurrentContext.CancellationToken, allocations);
         return compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
     }
 
-    private static OpenSourceCorpusDocument Document(string source, bool positiveFirst = true)
+    private static async Task<OpenSourceCorpusDocument> DocumentAsync(string source, bool positiveFirst = true)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source);
         var methods = ImmutableArray.CreateBuilder<OpenSourceCorpusMethod>();
-        foreach (var method in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Identifier.ValueText == "Target"))
+        foreach (var method in (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Identifier.ValueText == "Target"))
         {
             var owner = ((ClassDeclarationSyntax)method.Parent!).Identifier.ValueText;
             var id = owner == "C" ? "sample" : (owner == "Positive") == positiveFirst ? "a" : "b";

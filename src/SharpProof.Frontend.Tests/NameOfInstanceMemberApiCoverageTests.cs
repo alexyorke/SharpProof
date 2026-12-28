@@ -11,14 +11,14 @@ public sealed class NameOfInstanceMemberApiCoverageTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualNameOfInstanceMemberHasNoRuntimeReceiver(bool property)
+    public async Task ActualNameOfInstanceMemberHasNoRuntimeReceiver(bool property)
     {
         var declaration = property ? "public int Value { get; }" : "public int Value;";
         using var subject = TypedProgramSubject.Create("bool Target() => nameof(Cell.Value) == \"Value\";",
             "public sealed class Cell { " + declaration + " }");
         Assert.That(subject.Invoke([]), Is.True);
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Single(s => s.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" });
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax);
         Assert.That(operation, Is.InstanceOf<INameOfOperation>());

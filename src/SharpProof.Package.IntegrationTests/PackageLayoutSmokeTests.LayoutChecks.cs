@@ -19,7 +19,7 @@ namespace SharpProof.Package.Test;
 
 public sealed partial class PackageLayoutSmokeTests
 {
-    private static void VerifyPackageGraph(PackagedProductFeed feed)
+    private static async Task VerifyPackageGraphAsync(PackagedProductFeed feed)
     {
         System.ArgumentNullException.ThrowIfNull(feed);
         var expectedDependencyBuilder = ImmutableDictionary.CreateBuilder<string, ImmutableArray<(string Id, string Version)>>(StringComparer.Ordinal);
@@ -35,13 +35,13 @@ public sealed partial class PackageLayoutSmokeTests
         var expectedDependencies = expectedDependencyBuilder.ToImmutable();
         foreach (var package in feed.Packages)
         {
-            using var archive = ZipFile.OpenRead(package.Path);
+            await using var archive = await ZipFile.OpenReadAsync(package.Path, TestContext.CurrentContext.CancellationToken);
             var nuspec = archive.Entries.Single(entry =>
                 entry.FullName.EndsWith(
                     ".nuspec",
                     StringComparison.OrdinalIgnoreCase));
-            using var stream = nuspec.Open();
-            var document = XDocument.Load(stream);
+            await using var stream = await nuspec.OpenAsync(TestContext.CurrentContext.CancellationToken);
+            var document = await XDocument.LoadAsync(stream, LoadOptions.None, TestContext.CurrentContext.CancellationToken);
             var metadata = document.Descendants().Single(element =>
                 element.Name.LocalName == "metadata");
             Assert.That(
@@ -56,10 +56,10 @@ public sealed partial class PackageLayoutSmokeTests
                 metadata.Elements().Single(element =>
                     element.Name.LocalName == "icon").Value,
                 Is.EqualTo("icon.png"));
-            using (var icon = archive.GetEntry("icon.png")!.Open())
+            await using (var icon = await archive.GetEntry("icon.png")!.OpenAsync(TestContext.CurrentContext.CancellationToken))
             {
                 var header = new byte[24];
-                icon.ReadExactly(header);
+                await icon.ReadExactlyAsync(header, TestContext.CurrentContext.CancellationToken);
                 Assert.That(header[..8], Is.EqualTo(PngSignature));
                 Assert.That(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(16, 4)), Is.EqualTo(128));
                 Assert.That(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(20, 4)), Is.EqualTo(128));
@@ -117,7 +117,7 @@ public sealed partial class PackageLayoutSmokeTests
         System.ArgumentNullException.ThrowIfNull(feed);
         var attributes = feed.GetPackage(
             PackagedProductFeed.AttributesPackageId);
-        AssertArchiveLayout(
+        await AssertArchiveLayoutAsync(
             attributes.Path,
             [
                 "_rels/.rels",
@@ -142,7 +142,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         var portable = feed.GetPackage(
             PackagedProductFeed.MainPackageId);
-        AssertArchiveLayout(
+        await AssertArchiveLayoutAsync(
             portable.Path,
             [
                 "_rels/.rels",
@@ -158,7 +158,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         var verifier = feed.GetPackage(
             PackagedProductFeed.VerifierPackageId);
-        AssertArchiveLayout(
+        await AssertArchiveLayoutAsync(
             verifier.Path,
             [
                 "_rels/.rels",
@@ -186,16 +186,15 @@ public sealed partial class PackageLayoutSmokeTests
                 .. ExpectedNativeZ3Entries
             ]);
         await VerifyVerifierLayoutAsync(verifier.Path);
-        VerifyPortableLayout(verifier.Path);
+        await VerifyPortableLayoutAsync(verifier.Path);
 
-        var allEntries = feed.Packages.SelectMany(package =>
+        var allEntries = ImmutableArray.CreateBuilder<(string Id, string FullName)>();
+        foreach (var package in feed.Packages)
         {
             System.ArgumentNullException.ThrowIfNull(package);
-            using var archive = ZipFile.OpenRead(package.Path);
-            return archive.Entries
-                .Select(entry => (package.Id, entry.FullName))
-                .ToImmutableArray();
-        }).ToImmutableArray();
+            await using var archive = await ZipFile.OpenReadAsync(package.Path, TestContext.CurrentContext.CancellationToken);
+            allEntries.AddRange(archive.Entries.Select(entry => (package.Id, entry.FullName)));
+        }
         Assert.That(
             allEntries.Where(static entry =>
                 entry.FullName.EndsWith(
@@ -215,14 +214,14 @@ public sealed partial class PackageLayoutSmokeTests
                 (PackagedProductFeed.VerifierPackageId, entry))));
     }
 
-    private static void AssertArchiveLayout(
+    private static async Task AssertArchiveLayoutAsync(
         string packagePath,
         ImmutableArray<string> expectedEntries)
     {
         if (expectedEntries.IsDefault)
         { throw new ArgumentException("Array must be initialized.", nameof(expectedEntries)); }
         System.ArgumentNullException.ThrowIfNull(packagePath);
-        using var archive = ZipFile.OpenRead(packagePath);
+        await using var archive = await ZipFile.OpenReadAsync(packagePath, TestContext.CurrentContext.CancellationToken);
         var entries = archive.Entries
             .Select(static entry =>
                 NormalizeGeneratedPackageEntry(entry.FullName))
@@ -233,7 +232,7 @@ public sealed partial class PackageLayoutSmokeTests
             Path.GetFileName(packagePath));
     }
 
-    private static void VerifySymbolPackagePair(
+    private static async Task VerifySymbolPackagePairAsync(
         string packagePath,
         string symbolPackagePath,
         string nuspecName,
@@ -243,7 +242,7 @@ public sealed partial class PackageLayoutSmokeTests
         System.ArgumentNullException.ThrowIfNull(nuspecName);
         System.ArgumentNullException.ThrowIfNull(packagePath);
         System.ArgumentNullException.ThrowIfNull(symbolPackagePath);
-        using var package = ZipFile.OpenRead(packagePath);
+        await using var package = await ZipFile.OpenReadAsync(packagePath, TestContext.CurrentContext.CancellationToken);
         var packageEntries = package.Entries
             .Select(static entry => entry.FullName)
             .ToImmutableArray();
@@ -265,7 +264,7 @@ public sealed partial class PackageLayoutSmokeTests
             expectedPdbEntries,
             Is.Not.Empty,
             Path.GetFileName(packagePath));
-        AssertArchiveLayout(
+        await AssertArchiveLayoutAsync(
             symbolPackagePath,
             [
                 "_rels/.rels",
@@ -276,26 +275,26 @@ public sealed partial class PackageLayoutSmokeTests
                 .. expectedPdbEntries
             ]);
 
-        using var symbols = ZipFile.OpenRead(symbolPackagePath);
+        await using var symbols = await ZipFile.OpenReadAsync(symbolPackagePath, TestContext.CurrentContext.CancellationToken);
         foreach (var pdbEntry in expectedPdbEntries)
         {
             var entry = symbols.GetEntry(pdbEntry) ??
                 throw new InvalidDataException(
                     "Symbol package entry was not found: " + pdbEntry);
-            VerifyPortablePdbSourceLink(entry, commit);
+            await VerifyPortablePdbSourceLinkAsync(entry, commit);
         }
     }
 
-    private static void VerifyPortablePdbSourceLink(
+    private static async Task VerifyPortablePdbSourceLinkAsync(
         ZipArchiveEntry entry,
         string commit)
     {
         System.ArgumentNullException.ThrowIfNull(commit);
         System.ArgumentNullException.ThrowIfNull(entry);
         using var image = new MemoryStream();
-        using (var stream = entry.Open())
+        await using (var stream = await entry.OpenAsync(TestContext.CurrentContext.CancellationToken))
         {
-            stream.CopyTo(image);
+            await stream.CopyToAsync(image, TestContext.CurrentContext.CancellationToken);
         }
 
         image.Position = 0;
@@ -361,13 +360,13 @@ public sealed partial class PackageLayoutSmokeTests
             entry.FullName);
     }
 
-    private static void VerifyRepositoryMetadata(
+    private static async Task VerifyRepositoryMetadataAsync(
         string packagePath,
         string commit)
     {
         System.ArgumentNullException.ThrowIfNull(commit);
         System.ArgumentNullException.ThrowIfNull(packagePath);
-        var document = PackageNuspecReader.Read(packagePath);
+        var document = await PackageNuspecReader.ReadAsync(packagePath, TestContext.CurrentContext.CancellationToken);
         var repository = document.Descendants().Single(element =>
             element.Name.LocalName == "repository");
         Assert.That(
@@ -420,10 +419,10 @@ public sealed partial class PackageLayoutSmokeTests
                 StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void VerifyPortableLayout(string packagePath)
+    private static async Task VerifyPortableLayoutAsync(string packagePath)
     {
         System.ArgumentNullException.ThrowIfNull(packagePath);
-        using var archive = ZipFile.OpenRead(packagePath);
+        await using var archive = await ZipFile.OpenReadAsync(packagePath, TestContext.CurrentContext.CancellationToken);
         var entries = archive.Entries
             .Select(static entry => entry.FullName)
             .ToImmutableArray();
@@ -489,7 +488,7 @@ public sealed partial class PackageLayoutSmokeTests
             entries,
             Does.Contain("build/SharpProof.targets"));
         Assert.That(
-            ReadArchiveText(
+            await ReadArchiveTextAsync(
                 archive,
                 "build/SharpProof.props"),
             Does.Contain(
@@ -500,7 +499,7 @@ public sealed partial class PackageLayoutSmokeTests
                     "$(MSBuildThisFileDirectory)../tools/shared/netstandard2.0")
                 .And.Not.Contain(@"..\tools\analyzers"));
         Assert.That(
-            ReadArchiveText(
+            await ReadArchiveTextAsync(
                 archive,
                 "build/SharpProof.targets"),
             Does.Not.Contain("*.dll")
@@ -520,7 +519,7 @@ public sealed partial class PackageLayoutSmokeTests
     private static async Task VerifyVerifierLayoutAsync(string packagePath)
     {
         System.ArgumentNullException.ThrowIfNull(packagePath);
-        using var archive = ZipFile.OpenRead(packagePath);
+        await using var archive = await ZipFile.OpenReadAsync(packagePath, TestContext.CurrentContext.CancellationToken);
         var entries = archive.Entries
             .Select(static entry => entry.FullName)
             .ToImmutableArray();
@@ -567,7 +566,7 @@ public sealed partial class PackageLayoutSmokeTests
             Does.Contain(
                 "build/SharpProof.Verifier.defaults.props"));
         Assert.That(
-            ReadArchiveText(
+            await ReadArchiveTextAsync(
                 archive,
                 "build/SharpProof.Verifier.defaults.props"),
             Does.Contain(
@@ -575,13 +574,13 @@ public sealed partial class PackageLayoutSmokeTests
                 .And.Contain(
                     "<SharpProofVerifyCacheMaximumBytes"));
         Assert.That(
-            ReadArchiveText(
+            await ReadArchiveTextAsync(
                 archive,
                 "build/SharpProof.Verifier.props"),
             Does.Contain(
                 "$(MSBuildThisFileDirectory)SharpProof.Verifier.defaults.props"));
         using var dependencies = JsonDocument.Parse(
-            ReadArchiveText(archive, "tools/net10/SharpProof.Worker.deps.json"));
+            await ReadArchiveTextAsync(archive, "tools/net10/SharpProof.Worker.deps.json"));
         Assert.That(FindForbiddenWorkerDependencies(dependencies.RootElement), Is.Empty,
             "The worker dependency manifest must not reference compiler or application API assemblies.");
 
@@ -654,60 +653,60 @@ public sealed partial class PackageLayoutSmokeTests
                 "SharpProof.Host",
                 "toolchain.json"), TestContext.CurrentContext.CancellationToken));
         var z3 = catalog.RootElement.GetProperty("z3");
-        VerifyCompressedPackagePayload(
+        await VerifyCompressedPackagePayloadAsync(
             archive,
             "tools/native/linux-x64/libz3.so.br",
             z3.GetProperty("libraryBytes").GetInt64(),
             z3.GetProperty("librarySha256").GetString()!);
         var linuxArm64 = z3.GetProperty("linuxArm64");
-        VerifyCompressedPackagePayload(
+        await VerifyCompressedPackagePayloadAsync(
             archive,
             "tools/native/linux-arm64/libz3.so.br",
             linuxArm64.GetProperty("libraryBytes").GetInt64(),
             linuxArm64.GetProperty("librarySha256").GetString()!);
         var linuxMuslX64 = z3.GetProperty("linuxMuslX64");
-        VerifyCompressedPackagePayload(
+        await VerifyCompressedPackagePayloadAsync(
             archive,
             "tools/native/linux-musl-x64/libz3.so.br",
             linuxMuslX64.GetProperty("libraryBytes").GetInt64(),
             linuxMuslX64.GetProperty("librarySha256").GetString()!);
         var linuxMuslArm64 = z3.GetProperty("linuxMuslArm64");
-        VerifyCompressedPackagePayload(
+        await VerifyCompressedPackagePayloadAsync(
             archive,
             "tools/native/linux-musl-arm64/libz3.so.br",
             linuxMuslArm64.GetProperty("libraryBytes").GetInt64(),
             linuxMuslArm64.GetProperty("librarySha256").GetString()!);
         var freebsdX64 = z3.GetProperty("freebsdX64");
-        VerifyCompressedPackagePayload(
+        await VerifyCompressedPackagePayloadAsync(
             archive,
             "tools/native/freebsd-x64/libz3.so.br",
             freebsdX64.GetProperty("libraryBytes").GetInt64(),
             freebsdX64.GetProperty("librarySha256").GetString()!);
         var freebsdArm64 = z3.GetProperty("freebsdArm64");
-        VerifyCompressedPackagePayload(
+        await VerifyCompressedPackagePayloadAsync(
             archive,
             "tools/native/freebsd-arm64/libz3.so.br",
             freebsdArm64.GetProperty("libraryBytes").GetInt64(),
             freebsdArm64.GetProperty("librarySha256").GetString()!);
         var windows = z3.GetProperty("windows");
-        VerifyCompressedPackagePayload(
+        await VerifyCompressedPackagePayloadAsync(
             archive,
             "tools/native/win-x64/libz3.dll.br",
             windows.GetProperty("libraryBytes").GetInt64(),
             windows.GetProperty("librarySha256").GetString()!);
         var windowsArm64 = z3.GetProperty("windowsArm64");
-        VerifyCompressedPackagePayload(
+        await VerifyCompressedPackagePayloadAsync(
             archive,
             "tools/native/win-arm64/libz3.dll.br",
             windowsArm64.GetProperty("libraryBytes").GetInt64(),
             windowsArm64.GetProperty("librarySha256").GetString()!);
         var windowsX86 = z3.GetProperty("windowsX86");
-        VerifyCompressedPackagePayload(
+        await VerifyCompressedPackagePayloadAsync(
             archive,
             "tools/native/win-x86/libz3.dll.br",
             windowsX86.GetProperty("libraryBytes").GetInt64(),
             windowsX86.GetProperty("librarySha256").GetString()!);
-        VerifyPackagePayload(
+        await VerifyPackagePayloadAsync(
             archive,
             "tools/shared/worker/Microsoft.Z3.dll",
             z3.GetProperty("managedAssemblyBytes").GetInt64(),
@@ -715,7 +714,7 @@ public sealed partial class PackageLayoutSmokeTests
         foreach (var architecture in ImmutableArray.Create("arm64", "x64"))
         {
             var mac = catalog.RootElement.GetProperty("macos").GetProperty(architecture);
-            VerifyCompressedPackagePayload(
+            await VerifyCompressedPackagePayloadAsync(
                 archive,
                 $"tools/native/osx-{architecture}/libz3.dylib.br",
                 mac.GetProperty("libraryBytes").GetInt64(),
@@ -723,7 +722,7 @@ public sealed partial class PackageLayoutSmokeTests
         }
     }
 
-    private static void VerifyCompressedPackagePayload(
+    private static async Task VerifyCompressedPackagePayloadAsync(
         ZipArchive archive,
         string path,
         long expectedBytes,
@@ -738,13 +737,13 @@ public sealed partial class PackageLayoutSmokeTests
             entry.CompressedLength,
             Is.EqualTo(entry.Length),
             "Pre-compressed Brotli entries must be stored without redundant outer DEFLATE: " + path);
-        using var entryStream = entry.Open();
-        using var brotli = new BrotliStream(entryStream, CompressionMode.Decompress);
+        await using var entryStream = await entry.OpenAsync(TestContext.CurrentContext.CancellationToken);
+        await using var brotli = new BrotliStream(entryStream, CompressionMode.Decompress);
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[81920];
         var totalBytes = 0L;
         int read;
-        while ((read = brotli.Read(buffer, 0, buffer.Length)) != 0)
+        while ((read = await brotli.ReadAsync(buffer, TestContext.CurrentContext.CancellationToken)) != 0)
         {
             totalBytes += read;
             hasher.AppendData(buffer, 0, read);
@@ -754,7 +753,7 @@ public sealed partial class PackageLayoutSmokeTests
         Assert.That(actualSha256, Is.EqualTo(expectedSha256), path);
     }
 
-    private static void VerifyPackagePayload(
+    private static async Task VerifyPackagePayloadAsync(
         ZipArchive archive,
         string path,
         long expectedBytes,
@@ -765,20 +764,21 @@ public sealed partial class PackageLayoutSmokeTests
             throw new InvalidOperationException(
                 "Package entry was not found: " + path);
         Assert.That(entry.Length, Is.EqualTo(expectedBytes), path);
-        using var stream = entry.Open();
+        await using var stream = await entry.OpenAsync(TestContext.CurrentContext.CancellationToken);
         var actualSha256 = Convert.ToHexStringLower(
-            SHA256.HashData(stream));
+            await SHA256.HashDataAsync(stream, TestContext.CurrentContext.CancellationToken));
         Assert.That(actualSha256, Is.EqualTo(expectedSha256), path);
     }
 
-    private static string ReadArchiveText(
+    private static async Task<string> ReadArchiveTextAsync(
         ZipArchive archive,
         string entryPath)
     {
         var entry = archive.GetEntry(entryPath) ??
             throw new InvalidOperationException(
                 "Package entry was not found: " + entryPath);
-        using var reader = new StreamReader(entry.Open());
-        return reader.ReadToEnd();
+        await using var stream = await entry.OpenAsync(TestContext.CurrentContext.CancellationToken);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(TestContext.CurrentContext.CancellationToken);
     }
 }

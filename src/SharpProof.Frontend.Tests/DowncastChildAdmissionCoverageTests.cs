@@ -8,14 +8,14 @@ namespace SharpProof.Frontend.Test;
 public sealed class DowncastChildAdmissionCoverageTests
 {
     [Test]
-    public void ActualReferenceDowncastKeepsRejectedChildAndOwnedParameterAdmission()
+    public async Task ActualReferenceDowncastKeepsRejectedChildAndOwnedParameterAdmission()
     {
         const string declaration = "public sealed class Box { }";
         using var rejected = TypedProgramSubject.Create("bool Target() => (Box)Read() != null; " +
             "private static object Read() => new Box();", declaration);
         Assert.That(rejected.Invoke([]), Is.True);
         var tree = rejected.Compilation.SyntaxTrees.Single();
-        var cast = tree.GetRoot().DescendantNodes().OfType<CastExpressionSyntax>().Single();
+        var cast = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<CastExpressionSyntax>().Single();
         var operation = rejected.Compilation.GetSemanticModel(tree).GetOperation(cast)!;
         var builder = new IrProgramBuilder(rejected.Factory);
         var entry = builder.CreateBlock("entry");

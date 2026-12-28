@@ -15,9 +15,9 @@ public sealed class CompilerElisionContinuationPlannerTests
     private const string Terminal = "flag ? throw new System.NullReferenceException() : throw new System.InvalidOperationException()";
 
     [Test]
-    public void TerminalOwnerRecoveryRestoresOnlyItsActualBlock()
+    public async Task TerminalOwnerRecoveryRestoresOnlyItsActualBlock()
     {
-        var subject = Create("{ Log(" + Terminal + "); return 7; }");
+        var subject = await CreateAsync("{ Log(" + Terminal + "); return 7; }");
         var source = ElidedBranch(subject);
         Assert.That(subject.Planner.TryRecoverCompilerElidedOwner(source, [], out var recovered), Is.True);
         Assert.That(recovered.IsReachable, Is.False);
@@ -30,9 +30,9 @@ public sealed class CompilerElisionContinuationPlannerTests
     }
 
     [Test]
-    public void OmittedRuntimeOperationRefusesOwnerRecovery()
+    public async Task OmittedRuntimeOperationRefusesOwnerRecovery()
     {
-        var subject = Create("{ Runtime(); Log(" + Terminal + "); return 7; }");
+        var subject = await CreateAsync("{ Runtime(); Log(" + Terminal + "); return 7; }");
         var source = ElidedBranch(subject);
         var runtime = subject.Graph.Blocks.Single(block => block.Operations.Any(operation =>
             operation is null ? throw new System.ArgumentNullException(nameof(operation)) : (operation.Syntax.ToString().Contains("Runtime()", StringComparison.Ordinal))));
@@ -43,9 +43,9 @@ public sealed class CompilerElisionContinuationPlannerTests
     }
 
     [Test]
-    public void OmittedRuntimeBranchRefusesOwnerRecovery()
+    public async Task OmittedRuntimeBranchRefusesOwnerRecovery()
     {
-        var subject = Create("{ if (other) { Runtime(); } Log(" + Terminal + "); return 7; }");
+        var subject = await CreateAsync("{ if (other) { Runtime(); } Log(" + Terminal + "); return 7; }");
         var source = ElidedBranch(subject);
         var runtime = subject.Graph.Blocks.Single(block => block.BranchValue?.Syntax.ToString() == "other");
         Assert.That(runtime.Operations, Is.Empty);
@@ -56,11 +56,11 @@ public sealed class CompilerElisionContinuationPlannerTests
     }
 
     [Test]
-    public void ForeignAuthenticOwnerIsNotIndexedOrCached()
+    public async Task ForeignAuthenticOwnerIsNotIndexedOrCached()
     {
-        var subject = Create("{ Log(" + Terminal + "); return 7; }",
+        var subject = await CreateAsync("{ Log(" + Terminal + "); return 7; }",
             "public static int Other(bool flag, bool other) { Log(" + Terminal + "); return 8; }");
-        var syntax = subject.Compilation.SyntaxTrees.Single().GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await subject.Compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Other");
         var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
         var graph = ControlFlowGraph.Create(syntax, model)!;
@@ -76,9 +76,9 @@ public sealed class CompilerElisionContinuationPlannerTests
     }
 
     [Test]
-    public void UnreachableCompilerBranchCannotSelectLiveEmissionEdge()
+    public async Task UnreachableCompilerBranchCannotSelectLiveEmissionEdge()
     {
-        var subject = Create("{ if (false) { if (other) { Runtime(); } Runtime(); } return 7; }");
+        var subject = await CreateAsync("{ if (false) { if (other) { Runtime(); } Runtime(); } return 7; }");
         var source = subject.Graph.Blocks.Single(block => block.BranchValue?.Syntax.ToString() == "other");
         Assert.That(source.IsReachable, Is.False);
         Assert.That(source.ConditionKind, Is.Not.EqualTo(ControlFlowConditionKind.None));
@@ -92,9 +92,9 @@ public sealed class CompilerElisionContinuationPlannerTests
     }
 
     [Test]
-    public void NonBranchContinuationRequestIsRejectedWithoutPopWork()
+    public async Task NonBranchContinuationRequestIsRejectedWithoutPopWork()
     {
-        var subject = Create("{ return 7; }");
+        var subject = await CreateAsync("{ return 7; }");
         var source = subject.Graph.Blocks.Single(block =>
             block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return);
         Assert.That(source.BranchValue, Is.InstanceOf<ILiteralOperation>());
@@ -105,9 +105,9 @@ public sealed class CompilerElisionContinuationPlannerTests
     }
 
     [Test]
-    public void SuccessfulSiblingScansDoNotAuthorizeConflictingCachedStops()
+    public async Task SuccessfulSiblingScansDoNotAuthorizeConflictingCachedStops()
     {
-        var subject = Create("{ if (other) { Log(flag && other); } else { Log(flag || other); } return 7; }");
+        var subject = await CreateAsync("{ if (other) { Log(flag && other); } else { Log(flag || other); } return 7; }");
         var children = subject.Graph.Blocks.Where(block => block.ConditionKind != ControlFlowConditionKind.None &&
             block.BranchValue != null && subject.Emission.IsElided(block.BranchValue)).ToImmutableArray();
         Assert.That(children, Has.Length.EqualTo(2));
@@ -136,9 +136,9 @@ public sealed class CompilerElisionContinuationPlannerTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void WorkAccountUsesTheActualDefaultPool(bool sharedSession)
+    public async Task WorkAccountUsesTheActualDefaultPool(bool sharedSession)
     {
-        var subject = Create("{ return 7; }");
+        var subject = await CreateAsync("{ return 7; }");
         var session = sharedSession
             ? new TotalSourceCallSession(subject.Compilation, null, null, TestContext.CurrentContext.CancellationToken) : null;
         var work = new TotalRegionWork(TestContext.CurrentContext.CancellationToken, session);
@@ -162,9 +162,9 @@ public sealed class CompilerElisionContinuationPlannerTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void CancellationPrecedesChargingTheActualWorkAccount(bool sharedSession)
+    public async Task CancellationPrecedesChargingTheActualWorkAccount(bool sharedSession)
     {
-        var subject = Create("{ return 7; }");
+        var subject = await CreateAsync("{ return 7; }");
         var session = sharedSession
             ? new TotalSourceCallSession(subject.Compilation, null, null, TestContext.CurrentContext.CancellationToken) : null;
         var work = new TotalRegionWork(new CancellationToken(canceled: true), session);
@@ -181,9 +181,9 @@ public sealed class CompilerElisionContinuationPlannerTests
     }
 
     [Test]
-    public void ReusedStopSlotsRetainContinuationRepairPriority()
+    public async Task ReusedStopSlotsRetainContinuationRepairPriority()
     {
-        var subject = Create("{ if (flag) return 1; if (other) return 2; return 3; }");
+        var subject = await CreateAsync("{ if (flag) return 1; if (other) return 2; return 3; }");
         var blocks = subject.Graph.Blocks;
         Assert.That(blocks.Length, Is.GreaterThanOrEqualTo(5));
         var stops = new CompilerElisionContinuationPlanner.OrderedStops();
@@ -208,7 +208,7 @@ public sealed class CompilerElisionContinuationPlannerTests
         return source;
     }
 
-    private static Subject Create(string body, string additionalMember = "")
+    private static async Task<Subject> CreateAsync(string body, string additionalMember = "")
     {
         System.ArgumentNullException.ThrowIfNull(additionalMember);
         System.ArgumentNullException.ThrowIfNull(body);
@@ -224,7 +224,7 @@ public sealed class CompilerElisionContinuationPlannerTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var graph = ControlFlowGraph.Create(syntax, model)!;

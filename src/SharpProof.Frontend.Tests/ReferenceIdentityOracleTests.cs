@@ -21,14 +21,14 @@ public sealed class ReferenceIdentityOracleTests
     [TestCase(true, 2)]
     [TestCase(true, 3)]
     [TestCase(true, 4)]
-    public void FrameworkReferenceIdentityAgreesWithClr(bool clause, int scenario)
+    public async Task FrameworkReferenceIdentityAgreesWithClr(bool clause, int scenario)
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static bool Target(object left, object right) => object.ReferenceEquals(objB: right, objA: left); }");
         var compilation = CSharpCompilation.Create("ReferenceIdentityOracle", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         object? left = scenario is 0 or 1 ? null : new EqualByValue();

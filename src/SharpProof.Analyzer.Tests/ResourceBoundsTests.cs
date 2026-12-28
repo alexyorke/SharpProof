@@ -145,12 +145,12 @@ public sealed partial class ResourceBoundsTests
     }
 
     [Test]
-    public void CancellationPropagates()
+    public async Task CancellationPropagates()
     {
         var compilation = AnalyzerTestHost.CreateCompilation("public class C { public void M() {} }", []);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         Action canceled = () => ResourceBoundsAnalysis.Analyze(
             (IMethodSymbol)model.GetDeclaredSymbol(method)!, model.GetOperation(method.Body!), new CancellationToken(true));
         Assert.Throws<OperationCanceledException>(canceled);

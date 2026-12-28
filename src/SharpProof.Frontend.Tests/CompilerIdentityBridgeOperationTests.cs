@@ -38,9 +38,9 @@ public sealed class CompilerIdentityBridgeOperationTests
     ];
 
     [Test]
-    public void PureOperationsInternBySemanticContent()
+    public async Task PureOperationsInternBySemanticContent()
     {
-        var (factory, operations) = Subject();
+        var (factory, operations) = await SubjectAsync();
         var identities = operations.Select(operation => CompilerIdentityBridge.InternOperation(factory, operation, null, isPure: true)).ToArray();
         Assert.That(identities[1], Is.EqualTo(identities[0]), "the same operation spelled again");
         foreach (var other in new[] { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 })
@@ -58,18 +58,18 @@ public sealed class CompilerIdentityBridgeOperationTests
     }
 
     [Test]
-    public void ImpureOperationsInternByReference()
+    public async Task ImpureOperationsInternByReference()
     {
-        var (factory, operations) = Subject();
+        var (factory, operations) = await SubjectAsync();
         var first = CompilerIdentityBridge.InternOperation(factory, operations[0], null, isPure: false);
         Assert.That(CompilerIdentityBridge.InternOperation(factory, operations[0], null, isPure: false), Is.EqualTo(first));
         Assert.That(CompilerIdentityBridge.InternOperation(factory, operations[1], null, isPure: false), Is.Not.EqualTo(first));
     }
 
     [Test]
-    public void ASymbolInternsAsItself()
+    public async Task ASymbolInternsAsItself()
     {
-        var (factory, operations) = Subject();
+        var (factory, operations) = await SubjectAsync();
         var method = operations[0].SemanticModel!.Compilation.GetTypeByMetadataName("Subject")!.GetMembers("M").Single();
         var identity = CompilerIdentityBridge.InternOperation(factory, operations[0], method, isPure: true);
         Assert.That(identity, Is.EqualTo(CompilerIdentityBridge.InternSymbol(factory, method)));
@@ -80,9 +80,9 @@ public sealed class CompilerIdentityBridgeOperationTests
     }
 
     [Test]
-    public void ARuntimeAncestorNeedsToBeNamed()
+    public async Task ARuntimeAncestorNeedsToBeNamed()
     {
-        var (_, operations) = Subject();
+        var (_, operations) = await SubjectAsync();
         Assert.That(CompilerIdentityBridge.DerivesAtRuntime(operations[0].Type, null), Is.False);
         Assert.That(CompilerIdentityBridge.DerivesAtRuntime(operations[0].Type, operations[0].Type), Is.True);
     }
@@ -126,7 +126,7 @@ public sealed class CompilerIdentityBridgeOperationTests
     }
 
     [Test]
-    public void OnlyAnInstancePropertyWithoutArgumentsCanBeALength()
+    public async Task OnlyAnInstancePropertyWithoutArgumentsCanBeALength()
     {
         const string Source = """
             public class Subject
@@ -145,7 +145,7 @@ public sealed class CompilerIdentityBridgeOperationTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
         var results = new Dictionary<string, bool>();
-        foreach (var method in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
+        foreach (var method in (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>())
         {
             var expression = method.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!;
             var operation = model.GetOperation(expression);
@@ -165,7 +165,7 @@ public sealed class CompilerIdentityBridgeOperationTests
         }));
     }
 
-    private static (IrFactory Factory, IOperation[] Operations) Subject()
+    private static async Task<(IrFactory Factory, IOperation[] Operations)> SubjectAsync()
     {
         // A bare null has no type to discard into, so it is read through a cast and taken back out of it.
         var statements = string.Join(Environment.NewLine, Expressions.Select(static expression => "_ = " + (expression == "null" ? "(object?)null" : expression) + ";"));
@@ -175,7 +175,7 @@ public sealed class CompilerIdentityBridgeOperationTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics(TestContext.CurrentContext.CancellationToken).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var operations = tree.GetRoot().DescendantNodes().OfType<AssignmentExpressionSyntax>()
+        var operations = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<AssignmentExpressionSyntax>()
             .Select(assignment => assignment.Right is CheckedExpressionSyntax scope ? scope.Expression : assignment.Right)
             .Select(expression => model.GetOperation(expression, TestContext.CurrentContext.CancellationToken)!)
             .Select(static operation => operation is IConversionOperation { Operand.ConstantValue: { HasValue: true, Value: null } } conversion ? conversion.Operand : operation)

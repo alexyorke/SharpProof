@@ -14,7 +14,7 @@ public sealed class PartialReferenceReturnEditingRecoveryTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void PartialDefinitionRejectsAnImplementationWithADifferentReferenceResult(bool mismatched)
+    public async Task PartialDefinitionRejectsAnImplementationWithADifferentReferenceResult(bool mismatched)
     {
         var returnArgument = mismatched ? "int" : "string";
         var source = $$"""
@@ -40,7 +40,7 @@ public sealed class PartialReferenceReturnEditingRecoveryTests
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary,
                 NullableContextOptions.Enable));
         var model = compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Where(syntax => syntax.Identifier.ValueText == "Read").ToImmutableArray();
         var definitionSyntax = methods.Single(syntax => syntax.Body == null);
         var implementationSyntax = methods.Single(syntax => syntax.Body != null);
@@ -63,7 +63,7 @@ public sealed class PartialReferenceReturnEditingRecoveryTests
         var implementation = model.GetDeclaredSymbol(implementationSyntax)!;
         Assert.That(definition.PartialImplementationPart, Is.SameAs(implementation));
         Assert.That(implementation.PartialDefinitionPart, Is.SameAs(definition));
-        var call = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+        var call = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Single(syntax => syntax.Expression.ToString() == "Target.Read");
         var callOperation = model.GetOperation(call);
         Assert.That(callOperation, Is.InstanceOf<IInvocationOperation>());

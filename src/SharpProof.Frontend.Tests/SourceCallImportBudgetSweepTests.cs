@@ -16,7 +16,7 @@ public sealed class SourceCallImportBudgetSweepTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void PreconditionsAndFilterImportsCloseCleanlyAcrossWorkAllowances(bool filtered)
+    public async Task PreconditionsAndFilterImportsCloseCleanlyAcrossWorkAllowances(bool filtered)
     {
         var requirements = string.Join(" ", Enumerable.Range(0, 8).Select(index =>
             "SharpProof.Attributes.Contract.Requires(value >= " + index.ToString(CultureInfo.InvariantCulture) + ");"));
@@ -38,7 +38,7 @@ public sealed class SourceCallImportBudgetSweepTests
             var runtime = load.LoadFromStream(image).GetType("Subject")!;
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, [17]), Is.EqualTo(19));
             var model = compilation.GetSemanticModel(tree);
-            var declarations = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var declarations = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
             var target = declarations.Single(method => method.Identifier.ValueText == "Target");
             var helper = declarations.Single(method => method.Identifier.ValueText == "Helper");
             var targetSymbol = model.GetDeclaredSymbol(target)!;

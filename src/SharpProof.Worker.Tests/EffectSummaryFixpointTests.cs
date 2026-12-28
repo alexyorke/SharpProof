@@ -127,11 +127,11 @@ public sealed class EffectSummaryFixpointTests
     }
 
     [Test]
-    public void CancelledSummaryConstructionStopsImmediately()
+    public async Task CancelledSummaryConstructionStopsImmediately()
     {
         var graph = Graph("[ZeroAllocations] public static int Root() => 1;");
         using var cancelled = new CancellationTokenSource();
-        cancelled.Cancel();
+        await cancelled.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() => EffectSummaryFixpoint.ComputeValidated(graph, cancelled.Token)));
     }
 

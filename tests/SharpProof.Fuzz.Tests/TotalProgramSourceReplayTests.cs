@@ -18,7 +18,7 @@ public sealed class TotalProgramSourceReplayTests
     public async Task OrdinaryIdentityUsesActualCompilerInterpreterAndNativeProofs()
     {
         const string member = "public static long Target0(long value) => value;";
-        var reference = ObserveActualSource([member], ["Target0"]);
+        var reference = await ObserveActualSourceAsync([member], ["Target0"]);
         Assert.That(reference.Values, Is.EqualTo(ImmutableArray.Create<object?>(7L)));
         Assert.That(reference.Classifications[0].Exact, Is.True);
         var replay = new TotalProgramSourceReplay(12345);
@@ -33,7 +33,7 @@ public sealed class TotalProgramSourceReplayTests
     {
         const string member = "public static long Target0(long value) { " +
             "for (int i = 0; i < 2; i++) value = unchecked(value + 1); return value; }";
-        var reference = ObserveActualSource([member], ["Target0"]);
+        var reference = await ObserveActualSourceAsync([member], ["Target0"]);
         Assert.That(reference.Values, Is.EqualTo(ImmutableArray.Create<object?>(9L)));
         Assert.That(reference.Classifications[0].Exact, Is.True);
         var replay = new TotalProgramSourceReplay(12346);
@@ -47,7 +47,7 @@ public sealed class TotalProgramSourceReplayTests
     public async Task OrdinaryLockReturnsNormallyAndRetainsItsActualUnsupportedInterpreterExit()
     {
         var member = LockMember(0);
-        var reference = ObserveActualSource([member], ["Target0"]);
+        var reference = await ObserveActualSourceAsync([member], ["Target0"]);
         Assert.That(reference.Values, Is.EqualTo(ImmutableArray.Create<object?>(7L)));
         Assert.That(reference.Classifications[0].Exact, Is.True);
         Assert.That(reference.Classifications[0].Execution, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
@@ -74,7 +74,7 @@ public sealed class TotalProgramSourceReplayTests
     {
         const string member = "public static long Target0(long value) { " +
             "try { return 49L / value; } catch (System.Exception error) { return 0; } }";
-        var reference = ObserveActualSource([member], ["Target0"]);
+        var reference = await ObserveActualSourceAsync([member], ["Target0"]);
         Assert.That(reference.Values, Is.EqualTo(ImmutableArray.Create<object?>(7L)));
         Assert.That(reference.Classifications[0].Exact, Is.True);
         var replay = new TotalProgramSourceReplay(12353);
@@ -89,7 +89,7 @@ public sealed class TotalProgramSourceReplayTests
     {
         const string member = "public static long Target0(long value) { " +
             "System.Func<long, long> divide = x => 49L / x; return divide(value); }";
-        var reference = ObserveActualSource([member], ["Target0"]);
+        var reference = await ObserveActualSourceAsync([member], ["Target0"]);
         Assert.That(reference.Values, Is.EqualTo(ImmutableArray.Create<object?>(7L)));
         Assert.That(reference.Classifications[0].Exact, Is.False);
         var replay = new TotalProgramSourceReplay(12351);
@@ -132,7 +132,7 @@ public sealed class TotalProgramSourceReplayTests
     {
         const string member = "public static long Target0(long value) => value; " +
             "public static long Target1(long value) => value + 1L;";
-        var reference = ObserveActualSource([member], ["Target0", "Target1"]);
+        var reference = await ObserveActualSourceAsync([member], ["Target0", "Target1"]);
         Assert.That(reference.Values, Is.EqualTo(ImmutableArray.Create<object?>(7L, 8L)));
         Assert.That(reference.Classifications, Has.Length.EqualTo(2));
         Assert.That(reference.Classifications.All(item => item.Exact), Is.True);
@@ -148,7 +148,7 @@ public sealed class TotalProgramSourceReplayTests
     {
         var members = Enumerable.Range(0, 65).Select(LockMember).ToImmutableArray();
         var names = Enumerable.Range(0, 65).Select(index => "Target" + index).ToImmutableArray();
-        var reference = ObserveActualSource(members, names);
+        var reference = await ObserveActualSourceAsync(members, names);
         Assert.That(reference.Values, Has.Length.EqualTo(65));
         Assert.That(reference.Values, Is.All.EqualTo(7L));
         Assert.That(reference.Classifications.All(item => item.Exact &&
@@ -193,8 +193,8 @@ public sealed class TotalProgramSourceReplayTests
                 optimizationLevel: OptimizationLevel.Release));
     }
 
-    private static (ImmutableArray<object?> Values, ImmutableArray<(bool Exact, string Abstention, IrProgramExecutionStatus? Execution)> Classifications)
-        ObserveActualSource(ImmutableArray<string> members, ImmutableArray<string> names)
+    private static async Task<(ImmutableArray<object?> Values, ImmutableArray<(bool Exact, string Abstention, IrProgramExecutionStatus? Execution)> Classifications)>
+        ObserveActualSourceAsync(ImmutableArray<string> members, ImmutableArray<string> names)
     {
         if (names.IsDefault)
         { throw new ArgumentException("Array must be initialized.", nameof(names)); }
@@ -207,7 +207,7 @@ public sealed class TotalProgramSourceReplayTests
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var methods = ImmutableDictionaryCapture.Create(
-            tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Where(method => method.Identifier.ValueText.StartsWith("Target", StringComparison.Ordinal)),
             method => method.Identifier.ValueText,
             static item => item);

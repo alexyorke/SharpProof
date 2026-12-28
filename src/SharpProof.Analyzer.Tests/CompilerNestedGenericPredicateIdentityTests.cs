@@ -13,12 +13,12 @@ namespace SharpProof.Analyzer.Test;
 public sealed class CompilerNestedGenericPredicateIdentityTests
 {
     [Test]
-    public void ManifestRetainsDescendantGenericRolesInsideAnExecutedPredicate()
+    public async Task ManifestRetainsDescendantGenericRolesInsideAnExecutedPredicate()
     {
-        var first = Capture("TFirst", "TSecond", selectedOrdinal: 0, expectedValue: 7);
-        var renamed = Capture("TRenamedFirst", "TRenamedSecond", selectedOrdinal: 0, expectedValue: 7);
-        var second = Capture("TFirst", "TSecond", selectedOrdinal: 1, expectedValue: 7);
-        var changedPredicate = Capture("TFirst", "TSecond", selectedOrdinal: 0, expectedValue: 8);
+        var first = await CaptureAsync("TFirst", "TSecond", selectedOrdinal: 0, expectedValue: 7);
+        var renamed = await CaptureAsync("TRenamedFirst", "TRenamedSecond", selectedOrdinal: 0, expectedValue: 7);
+        var second = await CaptureAsync("TFirst", "TSecond", selectedOrdinal: 1, expectedValue: 7);
+        var changedPredicate = await CaptureAsync("TFirst", "TSecond", selectedOrdinal: 0, expectedValue: 8);
 
         using (Assert.EnterMultipleScope())
         {
@@ -31,7 +31,7 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
         }
     }
 
-    private static (string Fingerprint, string ClaimId) Capture(
+    private static async Task<(string Fingerprint, string ClaimId)> CaptureAsync(
         string firstType, string secondType, int selectedOrdinal, int expectedValue)
     {
         System.ArgumentNullException.ThrowIfNull(secondType);
@@ -59,7 +59,7 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
 
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var rootSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var rootSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var owner = (IMethodSymbol)model.GetDeclaredSymbol(rootSyntax)!;
         var localSyntax = rootSyntax.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
         var local = (IMethodSymbol)model.GetDeclaredSymbol(localSyntax)!;

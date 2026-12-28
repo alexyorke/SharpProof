@@ -19,7 +19,7 @@ public sealed class BulkFrontendCallsBothConstructorCaptureRegressionTests
     [TestCase(true, false)]
     [TestCase(false, true)]
     [TestCase(true, true)]
-    public void BothConstructorArgumentsPreserveTheirOmittedRuntimeContinuation(bool partial, bool enabled)
+    public async Task BothConstructorArgumentsPreserveTheirOmittedRuntimeContinuation(bool partial, bool enabled)
     {
         const string targetSource = "public static int Target(bool flag) { Log(flag ? throw new System.NullReferenceException(flag ? \"left\" : \"right\") : " +
             "throw new System.InvalidOperationException(flag ? \"left\" : \"right\")); return 17; }";
@@ -37,7 +37,7 @@ public sealed class BulkFrontendCallsBothConstructorCaptureRegressionTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var graph = ControlFlowGraph.Create(syntax, model)!;

@@ -16,7 +16,7 @@ public sealed class ScalarPatternConstantApiCoverageTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void ActualOutOfRangeBytePatternConstantIsRejectedWithoutAProgramContext(bool relational)
+    public async Task ActualOutOfRangeBytePatternConstantIsRejectedWithoutAProgramContext(bool relational)
     {
         var source = "private static void Target(byte value) { var result = value is " +
             (relational ? "> 256" : "256") + "; }";
@@ -28,7 +28,7 @@ public sealed class ScalarPatternConstantApiCoverageTests
         Assert.That(errors.Select(static diagnostic => diagnostic.Id), Is.EqualTo(ExpectedDiagnosticIds));
         using var output = new MemoryStream();
         Assert.That(compilation.Emit(output).Success, Is.False);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
         var operation = compilation.GetSemanticModel(tree).GetOperation(syntax);
         Assert.That(operation, Is.AssignableTo<IIsPatternOperation>());
         var pattern = (IIsPatternOperation)operation!;
@@ -50,7 +50,7 @@ public sealed class ScalarPatternConstantApiCoverageTests
         ImmutableArray<object> inputs = [relational ? (byte)1 : (byte)0];
         Assert.That(control.Invoke(inputs), Is.EqualTo(true));
         var controlTree = control.Compilation.SyntaxTrees.Single();
-        var controlSyntax = controlTree.GetRoot().DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
+        var controlSyntax = (await controlTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
         var controlPattern = (IIsPatternOperation)control.Compilation.GetSemanticModel(controlTree).GetOperation(controlSyntax)!;
         var controlOperand = PatternOperand(controlPattern.Pattern, relational);
         var controlType = new RoslynTypeMapper(control.Factory).GetTypeId(controlPattern.Value.Type);

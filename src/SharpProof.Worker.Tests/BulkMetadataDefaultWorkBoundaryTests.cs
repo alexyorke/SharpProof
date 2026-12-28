@@ -32,12 +32,12 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         Assert.That(candidate.RootMethod.Invoke(null, [3, 2]), Is.EqualTo(-2));
         var fault = Assert.Throws<TargetInvocationException>(new Action(() => candidate.RootMethod.Invoke(null, [3, 0])));
         Assert.That(fault!.InnerException, Is.InstanceOf<DivideByZeroException>());
-        AssertCallerShape(candidate.Compilation, discarded: false);
+        await AssertCallerShapeAsync(candidate.Compilation, discarded: false);
         var references = Capture(candidate.Compilation);
         var body = Resolve(candidate, references);
         AssertInstructions(body, DivisionInstructions(125), 381);
         Assert.That(body.MaximumStack, Is.EqualTo(2));
-        AssertCompleteControl(candidate, DivisionInputs, -2);
+        await AssertCompleteControlAsync(candidate, DivisionInputs, -2);
     }
 
     // The enlarged work is a boundary too: 1,300 negations decode, as the body is under the instruction limit,
@@ -51,7 +51,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         Assert.That(candidate.RootMethod.Invoke(null, [3, 2]), Is.EqualTo(1));
         var fault = Assert.Throws<TargetInvocationException>(new Action(() => candidate.RootMethod.Invoke(null, [3, 0])));
         Assert.That(fault!.InnerException, Is.InstanceOf<DivideByZeroException>());
-        AssertCallerShape(candidate.Compilation, discarded: false);
+        await AssertCallerShapeAsync(candidate.Compilation, discarded: false);
         var references = Capture(candidate.Compilation);
         var body = Resolve(candidate, references);
         AssertInstructions(body, DivisionInstructions(1300), 3906);
@@ -63,7 +63,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         using var control = await MetadataTestSubject.CreateAsync(DivisionLibrary(1), caller, includeSharpProofReference: true);
         Assert.That(control.Method.Invoke(null, [3, 2]), Is.EqualTo(-2));
         Assert.That(control.RootMethod.Invoke(null, [3, 2]), Is.EqualTo(-2));
-        AssertCompleteControl(control, DivisionInputs, -2);
+        await AssertCompleteControlAsync(control, DivisionInputs, -2);
     }
 
     // The clause work of 168 additions ran out of the default work; with eight times the work it completes.
@@ -74,17 +74,17 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         using var candidate = await MetadataTestSubject.CreateAsync(MetadataLibrary(168), caller, includeSharpProofReference: true);
         Assert.That(candidate.Method.Invoke(null, [3]), Is.EqualTo(171));
         Assert.That(candidate.RootMethod.Invoke(null, [3]), Is.EqualTo(3));
-        AssertCallerShape(candidate.Compilation, discarded: true);
+        await AssertCallerShapeAsync(candidate.Compilation, discarded: true);
         var references = Capture(candidate.Compilation);
         var body = Resolve(candidate, references);
         AssertInstructions(body, MetadataInstructions(168), 680);
         Assert.That(body.MaximumStack, Is.EqualTo(2));
-        AssertCompleteControl(candidate, MetadataInputs, 3);
+        await AssertCompleteControlAsync(candidate, MetadataInputs, 3);
 
         using var control = await MetadataTestSubject.CreateAsync(MetadataLibrary(1), caller, includeSharpProofReference: true);
         Assert.That(control.Method.Invoke(null, [3]), Is.EqualTo(4));
         Assert.That(control.RootMethod.Invoke(null, [3]), Is.EqualTo(3));
-        AssertCompleteControl(control, MetadataInputs, 3);
+        await AssertCompleteControlAsync(control, MetadataInputs, 3);
     }
 
     private static string DivisionLibrary(int negations)
@@ -138,12 +138,12 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         return expected.ToImmutable();
     }
 
-    private static void AssertCallerShape(CSharpCompilation compilation, bool discarded)
+    private static async Task AssertCallerShapeAsync(CSharpCompilation compilation, bool discarded)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var graph = ControlFlowGraph.Create(declaration, model)!;
         Assert.That(RoslynTotalProgramLowerer.MaximumRegionSteps, Is.EqualTo(4096));
@@ -241,14 +241,14 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         Assert.That(batch.Gaps.Single().Reason, Is.EqualTo("UnsupportedBody"));
     }
 
-    private static void AssertCompleteControl(MetadataTestSubject subject, ImmutableArray<int> inputs, int expected)
+    private static async Task AssertCompleteControlAsync(MetadataTestSubject subject, ImmutableArray<int> inputs, int expected)
     {
         if (inputs.IsDefault)
         {
             throw new ArgumentException("Array must be initialized.", nameof(inputs));
         }
         System.ArgumentNullException.ThrowIfNull(subject);
-        AssertCallerShape(subject.Compilation, discarded: inputs.Length == 1);
+        await AssertCallerShapeAsync(subject.Compilation, discarded: inputs.Length == 1);
         var references = Capture(subject.Compilation);
         _ = Resolve(subject, references);
         var batch = Prepare(subject.Compilation, references);

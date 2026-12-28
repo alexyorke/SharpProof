@@ -93,13 +93,13 @@ public sealed class ResourceExpressionCodecTests
     }
 
     [Test]
-    public void AnalyzerBoundsCrossTheArtifactCodecWithInputOrdinals()
+    public async Task AnalyzerBoundsCrossTheArtifactCodecWithInputOrdinals()
     {
         const string source = "public class C { public void M(int n) { for(int i=0;i<n;i++) { var a = new int[2]; } } }";
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var result = ResourceBoundsAnalysis.Analyze((IMethodSymbol)model.GetDeclaredSymbol(method)!,
             model.GetOperation(method.Body!), TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Proven, Is.True, result.UnknownReason);

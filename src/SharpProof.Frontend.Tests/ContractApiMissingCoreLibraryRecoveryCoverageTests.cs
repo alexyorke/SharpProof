@@ -13,9 +13,9 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
     private const string SubjectSource = "public static class Subject { public static bool Target(bool value) => value; }\n";
 
     [Test]
-    public void MissingCoreLibraryRejectsAuthenticContractAfterPrimitiveMetadataAdmission()
+    public async Task MissingCoreLibraryRejectsAuthenticContractAfterPrimitiveMetadataAdmission()
     {
-        var (compilation, contract) = CreateSubject(includePlatform: false);
+        var (compilation, contract) = await CreateSubjectAsync(includePlatform: false);
         Assert.That(compilation.References.Count(), Is.EqualTo(1));
         Assert.That(compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute"), Is.Null);
         foreach (var special in ImmutableArray.Create(SpecialType.System_String, SpecialType.System_Boolean, SpecialType.System_Void))
@@ -43,9 +43,9 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
     }
 
     [Test]
-    public void FullyReferencedAuthenticContractResolvesAndEmitsTheSameSubject()
+    public async Task FullyReferencedAuthenticContractResolvesAndEmitsTheSameSubject()
     {
-        var (compilation, contract) = CreateSubject(includePlatform: true);
+        var (compilation, contract) = await CreateSubjectAsync(includePlatform: true);
         Assert.That(compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute"), Is.Not.Null);
         AssertPrimitiveMetadataShape(contract, TypeKind.Struct);
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
@@ -75,7 +75,7 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
         }
     }
 
-    private static (CSharpCompilation Compilation, INamedTypeSymbol Contract) CreateSubject(bool includePlatform)
+    private static async Task<(CSharpCompilation Compilation, INamedTypeSymbol Contract)> CreateSubjectAsync(bool includePlatform)
     {
         var assembly = typeof(SharpProof.Attributes.Contract).Assembly;
         var reference = MetadataReference.CreateFromFile(assembly.Location);
@@ -103,7 +103,7 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
         Assert.That(contract.ContainingAssembly.Identity.CultureName, Is.Null.Or.Empty);
 
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         Assert.That(model.Compilation, Is.SameAs(compilation));
         Assert.That(target.DeclaringSyntaxReferences.Single().SyntaxTree, Is.SameAs(tree));

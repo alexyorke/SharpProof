@@ -26,7 +26,7 @@ public sealed class MetadataInvocationBindingInvariantTests
     {
         System.ArgumentNullException.ThrowIfNull(call);
         using var subject = await CreateSubjectAsync(call);
-        var invocation = Invocation(subject.Compilation);
+        var invocation = await InvocationAsync(subject.Compilation);
         Assert.That(invocation.Instance, Is.Null);
         Assert.That(invocation.TargetMethod.IsStatic, Is.True);
         Assert.That(invocation.Arguments, Has.Length.EqualTo(2));
@@ -74,9 +74,9 @@ public sealed class MetadataInvocationBindingInvariantTests
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .Select(diagnostic => diagnostic.Id), Is.EqualTo(ExpectedRecoveryDiagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         Assert.That(model.GetOperation(syntax), Is.InstanceOf<IInvalidOperation>());
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
         var graph = ControlFlowGraph.Create(method, model)!;
         var factory = new IrFactory();
@@ -99,11 +99,11 @@ public sealed class MetadataInvocationBindingInvariantTests
             "using SharpProof.Attributes; public static class Subject { public static int Target(int value) { Contract.Ensures(true); return " + call + "; } }");
     }
 
-    private static IInvocationOperation Invocation(CSharpCompilation compilation)
+    private static async Task<IInvocationOperation> InvocationAsync(CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Single(invocation => invocation.Expression.ToString() == "Library.Target");
         return (IInvocationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
     }

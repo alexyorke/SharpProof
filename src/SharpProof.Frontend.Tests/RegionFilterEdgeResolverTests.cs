@@ -35,9 +35,9 @@ public sealed class RegionFilterEdgeResolverTests
         """;
 
     [Test]
-    public void CompilerFilterDispatchResolvesToRejection()
+    public async Task CompilerFilterDispatchResolvesToRejection()
     {
-        var subject = CreateSubject(TestContext.CurrentContext.CancellationToken);
+        var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.Single(branch =>
             Inside(branch.Source.EnclosingRegion, subject.Filter) &&
             branch.Semantics == ControlFlowBranchSemantics.StructuredExceptionHandling);
@@ -46,9 +46,9 @@ public sealed class RegionFilterEdgeResolverTests
     }
 
     [Test]
-    public void CompilerCatchEntryResolvesToAcceptance()
+    public async Task CompilerCatchEntryResolvesToAcceptance()
     {
-        var subject = CreateSubject(TestContext.CurrentContext.CancellationToken);
+        var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.First(branch =>
             Inside(branch.Source.EnclosingRegion, subject.Filter) &&
             branch.Destination is { } destination && Inside(destination.EnclosingRegion, subject.Catch));
@@ -58,9 +58,9 @@ public sealed class RegionFilterEdgeResolverTests
     }
 
     [Test]
-    public void CompilerFilterInteriorResolvesToItsBlock()
+    public async Task CompilerFilterInteriorResolvesToItsBlock()
     {
-        var subject = CreateSubject(TestContext.CurrentContext.CancellationToken);
+        var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.First(branch =>
             Inside(branch.Source.EnclosingRegion, subject.Filter) &&
             branch.Destination is { } destination && Inside(destination.EnclosingRegion, subject.Filter));
@@ -70,16 +70,16 @@ public sealed class RegionFilterEdgeResolverTests
     }
 
     [Test]
-    public void NullEdgeRefusesControlFlow()
+    public async Task NullEdgeRefusesControlFlow()
     {
-        var subject = CreateSubject(TestContext.CurrentContext.CancellationToken);
+        var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         AssertIncomplete(subject, null);
     }
 
     [Test]
-    public void CompilerEntryOutsideTheFilterRefusesControlFlow()
+    public async Task CompilerEntryOutsideTheFilterRefusesControlFlow()
     {
-        var subject = CreateSubject(TestContext.CurrentContext.CancellationToken);
+        var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Graph.Blocks[0].FallThroughSuccessor!;
         Assert.That(edge.Semantics, Is.EqualTo(ControlFlowBranchSemantics.Regular));
         Assert.That(edge.Destination, Is.Not.Null);
@@ -90,27 +90,27 @@ public sealed class RegionFilterEdgeResolverTests
     }
 
     [Test]
-    public void CompilerReturnEdgeRefusesControlFlow()
+    public async Task CompilerReturnEdgeRefusesControlFlow()
     {
-        var subject = CreateSubject(TestContext.CurrentContext.CancellationToken);
+        var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.Single(branch => branch.Semantics == ControlFlowBranchSemantics.Return);
         Assert.That(edge.Destination, Is.Not.Null);
         AssertIncomplete(subject, edge);
     }
 
     [Test]
-    public void CompilerThrowEdgeRefusesControlFlow()
+    public async Task CompilerThrowEdgeRefusesControlFlow()
     {
-        var subject = CreateSubject(TestContext.CurrentContext.CancellationToken);
+        var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.Single(branch => branch.Semantics == ControlFlowBranchSemantics.Throw);
         Assert.That(edge.Destination, Is.Null);
         AssertIncomplete(subject, edge);
     }
 
     [Test]
-    public void CompilerFinallyCrossingEdgeRefusesControlFlow()
+    public async Task CompilerFinallyCrossingEdgeRefusesControlFlow()
     {
-        var subject = CreateSubject(TestContext.CurrentContext.CancellationToken);
+        var subject = await CreateSubjectAsync(TestContext.CurrentContext.CancellationToken);
         var edge = subject.Edges.First(branch =>
             branch.Semantics == ControlFlowBranchSemantics.Regular && !branch.FinallyRegions.IsEmpty);
         Assert.That(edge.Destination, Is.Not.Null);
@@ -119,10 +119,10 @@ public sealed class RegionFilterEdgeResolverTests
     }
 
     [Test]
-    public void CancellationPrecedesNullEdgeValidation()
+    public async Task CancellationPrecedesNullEdgeValidation()
     {
         var token = new CancellationToken(canceled: true);
-        var subject = CreateSubject(token);
+        var subject = await CreateSubjectAsync(token);
         var exception = Assert.Throws<OperationCanceledException>(new Action(() => subject.Resolver.Resolve(null)))!;
         Assert.That(exception.CancellationToken, Is.EqualTo(token));
     }
@@ -135,7 +135,7 @@ public sealed class RegionFilterEdgeResolverTests
         Assert.That(exception.Reason, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
     }
 
-    private static Subject CreateSubject(CancellationToken cancellationToken)
+    private static async Task<Subject> CreateSubjectAsync(CancellationToken cancellationToken)
     {
         var tree = CSharpSyntaxTree.ParseText(Source, new CSharpParseOptions(LanguageVersion.CSharp12),
             path: "filter-edge-resolver.cs", cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -145,7 +145,7 @@ public sealed class RegionFilterEdgeResolverTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
-        var syntax = tree.GetRoot(TestContext.CurrentContext.CancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
         var target = model.GetDeclaredSymbol(syntax, TestContext.CurrentContext.CancellationToken)!;

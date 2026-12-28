@@ -12,7 +12,7 @@ public sealed class FieldMutationMaterializationCoverageTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void PostfixValueRemainsMaterializedBeforeTheFollowingRead(bool property)
+    public async Task PostfixValueRemainsMaterializedBeforeTheFollowingRead(bool property)
     {
         var declaration = property ? "public int Value { get; set; }" : "public int Value;";
         using var subject = TypedProgramSubject.Create(
@@ -20,7 +20,7 @@ public sealed class FieldMutationMaterializationCoverageTests
             "public sealed class Cell { " + declaration + " }");
         Assert.That(subject.Invoke([]), Is.EqualTo(35));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<PostfixUnaryExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<PostfixUnaryExpressionSyntax>().Single();
         var operation = (IIncrementOrDecrementOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(operation.IsPostfix, Is.True);
         Assert.That(operation.OperatorMethod, Is.Null);

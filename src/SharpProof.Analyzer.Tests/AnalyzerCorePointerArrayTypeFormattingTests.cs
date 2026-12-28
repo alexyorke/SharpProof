@@ -13,7 +13,7 @@ public sealed class AnalyzerCorePointerArrayTypeFormattingTests
     [TestCase(0)]
     [TestCase(1)]
     [TestCase(2)]
-    public void ActualPointerArrayArgumentsRetainWholeTypeFormatting(int pointerDepth)
+    public async Task ActualPointerArrayArgumentsRetainWholeTypeFormatting(int pointerDepth)
     {
         var element = "Leaf" + new string('*', pointerDepth);
         var source = "public struct Leaf { public int Value; } " +
@@ -29,7 +29,7 @@ public sealed class AnalyzerCorePointerArrayTypeFormattingTests
         Assert.That(image.Length, Is.GreaterThan(0));
 
         var tree = compilation.SyntaxTrees.Single();
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
         Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly), Is.True);
         var failure = method.Parameters.Single().Type as INamedTypeSymbol;

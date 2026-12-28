@@ -195,10 +195,10 @@ public sealed class NativeResourceAllocationTests
     }
 
     [Test]
-    public void CancellationPropagatesWithoutPartialBound()
+    public async Task CancellationPropagatesWithoutPartialBound()
     {
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action verify = () => NativeResourceAllocationVerifier.Verify(ResourceProgram.Zero, "owned", Owner(), Layout(), cancellation.Token);
         Assert.Throws<OperationCanceledException>(verify);
     }
@@ -207,7 +207,7 @@ public sealed class NativeResourceAllocationTests
     [TestCase("for(int i=0;i<n;i++) { var a = new int[3]; }", 280)]
     [TestCase("Leaf(n);", 224)]
     [TestCase("if(n>0) { var a=new short[3]; } else { var a=new double[3]; }", 48)]
-    public void CompilerOwnedProgramsRetainStorageThroughCallsAndTransport(string body, int expected)
+    public async Task CompilerOwnedProgramsRetainStorageThroughCallsAndTransport(string body, int expected)
     {
         ArgumentNullException.ThrowIfNull(body);
         var source = "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static void Target(int n) { " + body +
@@ -215,7 +215,7 @@ public sealed class NativeResourceAllocationTests
         var compilation = TestCompilation.Create("ResourceBytes", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
             .Single(static candidate => candidate.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
         var cancellation = TestContext.CurrentContext.CancellationToken;

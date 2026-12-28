@@ -11,7 +11,7 @@ public sealed class ArrayClearAdmissionTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void NonClearCallsAndSourceDefinedArrayCannotAcquireClearState(bool spoof)
+    public async Task NonClearCallsAndSourceDefinedArrayCannotAcquireClearState(bool spoof)
     {
         var source = spoof
             ? "namespace System { public class Array { public static void Clear(Array data, int index, int length) { } } } public static class Probe { public static void Target() { System.Array.Clear(null, 0, 0); } }"
@@ -19,7 +19,7 @@ public sealed class ArrayClearAdmissionTests
         var tree = CSharpSyntaxTree.ParseText(source);
         var compilation = CSharpCompilation.Create("ClearOwnership", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.IsArrayClear(invocation.TargetMethod), Is.False);
         Assert.That(CSharpOperationSemantics.TypedArrayClearReceiver(invocation), Is.Null);
@@ -32,14 +32,14 @@ public sealed class ArrayClearAdmissionTests
     [TestCase("int[,] data", "data", false)]
     [TestCase("object data", "(int[])data", true)]
     [TestCase("decimal[] data", "data", true)]
-    public void ClearRequiresTypedSzStorageAndRetainsCheckedDowncasts(string parameters, string value, bool admitted)
+    public async Task ClearRequiresTypedSzStorageAndRetainsCheckedDowncasts(string parameters, string value, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(value);
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static void Target(" + parameters + ") { System.Array.Clear(" + value + ", 0, 1); } }");
         var compilation = CSharpCompilation.Create("ClearAdmission", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         var operand = CSharpOperationSemantics.TypedArrayClearReceiver(invocation);
         Assert.That(operand != null, Is.EqualTo(admitted));

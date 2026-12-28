@@ -9,7 +9,7 @@ namespace SharpProof.Analyzer.Test;
 public sealed class AnalyzerSyntaxHelpersTests
 {
     [Test]
-    public void CallableLocationsIdentifyEverySupportedDeclarationShape()
+    public async Task CallableLocationsIdentifyEverySupportedDeclarationShape()
     {
         const string source = """
             using System;
@@ -25,7 +25,7 @@ public sealed class AnalyzerSyntaxHelpersTests
                 public static implicit operator int(Fixture value) => 0;
             }
             """;
-        var root = CSharpSyntaxTree.ParseText(source).GetRoot();
+        var root = await CSharpSyntaxTree.ParseText(source).GetRootAsync(TestContext.CurrentContext.CancellationToken);
         var method = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var property = root.DescendantNodes().OfType<PropertyDeclarationSyntax>().Single();
         var indexer = root.DescendantNodes().OfType<IndexerDeclarationSyntax>().Single();

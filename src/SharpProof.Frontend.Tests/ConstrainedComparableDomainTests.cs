@@ -14,13 +14,13 @@ namespace SharpProof.Frontend.Test;
 public sealed class ConstrainedComparableDomainTests
 {
     [Test]
-    public void StaticCallsAndConstantFieldsDoNotExposeManagedReceiverLocations()
+    public async Task StaticCallsAndConstantFieldsDoNotExposeManagedReceiverLocations()
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { const int Value = 17; public static int Target(int value) => Other(value) + Value.CompareTo(23); static int Other(int value) => value; }");
         var compilation = CSharpCompilation.Create("ComparableCopies", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().First();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().First();
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         foreach (var call in syntax.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
@@ -31,13 +31,13 @@ public sealed class ConstrainedComparableDomainTests
     }
 
     [Test]
-    public void ConstructedComparableInstanceFramesRetainTheirScalarParameterDomain()
+    public async Task ConstructedComparableInstanceFramesRetainTheirScalarParameterDomain()
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target() => new Box<int>().Compare(23); public sealed class Box<T> where T : System.IComparable<T> { public T Value; public int Compare(T replacement) => Value.CompareTo(Value = replacement); } }");
         var compilation = CSharpCompilation.Create("ComparableInstance", [tree], TestMetadataReferences.Platform.Add(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().First();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().First();
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         var callerGraph = ControlFlowGraph.Create(syntax, model)!;
         var invocation = callerGraph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue is { } branch ? ImmutableArray.Create(branch) : ImmutableArray<IOperation>.Empty)).SelectMany(operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Single();
@@ -69,13 +69,13 @@ public sealed class ConstrainedComparableDomainTests
     [TestCase(SpecialType.System_Decimal, false)]
     [TestCase(SpecialType.System_Object, false)]
     [TestCase(SpecialType.System_IntPtr, false)]
-    public void OnlyAuditedIntegerTypesSupplyConstrainedComparisonSemantics(SpecialType element, bool expected)
+    public async Task OnlyAuditedIntegerTypesSupplyConstrainedComparisonSemantics(SpecialType element, bool expected)
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target<T>(T x, T y) where T : System.IComparable<T> => x.CompareTo(y); }");
         var compilation = CSharpCompilation.Create("ComparableDomain", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = model.GetDeclaredSymbol(syntax)!;
         var context = new TotalLoweringContext(new IrFactory(), method);
         foreach (var parameter in method.Parameters)
@@ -88,13 +88,13 @@ public sealed class ConstrainedComparableDomainTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void UnboundOrInterfaceReceiversDoNotGainIntegerImplementationFacts(bool throughInterface)
+    public async Task UnboundOrInterfaceReceiversDoNotGainIntegerImplementationFacts(bool throughInterface)
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target<T>(" + (throughInterface ? "System.IComparable<T>" : "T") + " x, T y) where T : System.IComparable<T> => x.CompareTo(y); }");
         var compilation = CSharpCompilation.Create("ComparableDispatch", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = model.GetDeclaredSymbol(syntax)!;
         var context = new TotalLoweringContext(new IrFactory(), method);
         if (throughInterface)
@@ -106,25 +106,25 @@ public sealed class ConstrainedComparableDomainTests
     }
 
     [Test]
-    public void SourceDefinedComparableLookalikesCannotSupplyFrameworkSemantics()
+    public async Task SourceDefinedComparableLookalikesCannotSupplyFrameworkSemantics()
     {
         var tree = CSharpSyntaxTree.ParseText("namespace System { public interface IComparable<T> { int CompareTo(T value); } } public static class Probe { public static int Target<T>(T x, T y) where T : System.IComparable<T> => x.CompareTo(y); }");
         var compilation = CSharpCompilation.Create("UserComparable", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.IsGenericComparableDeclaration(invocation.TargetMethod), Is.False);
     }
 
     [Test]
-    public void ConstrainedComparableCallsRetainTheTypeParameterReceiver()
+    public async Task ConstrainedComparableCallsRetainTheTypeParameterReceiver()
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target<T>(T x, T y) where T : System.IComparable<T> => x.CompareTo(y); }");
         var compilation = CSharpCompilation.Create("ComparableReceiver", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(invocation.TargetMethod.OriginalDefinition.GetDocumentationCommentId(), Is.EqualTo("M:System.IComparable`1.CompareTo(`0)"));
         Assert.That(invocation.Instance!.Type!.TypeKind, Is.EqualTo(TypeKind.TypeParameter), invocation.Instance.Kind.ToString());

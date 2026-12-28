@@ -16,7 +16,7 @@ public sealed class VisualBasicRegionProgramTerminationApiTests
 {
     [TestCase(true)]
     [TestCase(false)]
-    public void TerminationInsideFinallyRegionIsRejectedAndFiniteReturnIsExact(bool terminate)
+    public async Task TerminationInsideFinallyRegionIsRejectedAndFiniteReturnIsExact(bool terminate)
     {
         var statement = terminate ? "End" : "Return x + 1";
         var source = "Public Class Subject\nPublic Shared Function Target(x As Integer) As Integer\nTry\n" +
@@ -30,7 +30,7 @@ public sealed class VisualBasicRegionProgramTerminationApiTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>()
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodBlockSyntax>()
             .Single(block => block.SubOrFunctionStatement.Identifier.ValueText == "Target");
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();

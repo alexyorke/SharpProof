@@ -14,7 +14,7 @@ namespace SharpProof.Worker.Test;
 public sealed class CompilerModuleInitializerApiBoundaryTests
 {
     [Test]
-    public void RealAccessorDiagnosticPreservesComponentAndPublicCaptureBoundaries()
+    public async Task RealAccessorDiagnosticPreservesComponentAndPublicCaptureBoundaries()
     {
         const string validSource = "using SharpProof.Attributes; using System.Runtime.CompilerServices; public static class Subject { [ModuleInitializer] public static void Initialize() { } [DoesNotThrow] public static int Root() => 1; }";
         const string errorSource = "using SharpProof.Attributes; using System.Runtime.CompilerServices; public static class Subject { public static int Value { [ModuleInitializer] get => 1; } [DoesNotThrow] public static int Root() => 1; }";
@@ -43,13 +43,13 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
         Assert.That(compilation.GetDiagnostics().Any(diagnostic => diagnostic.Id == "CS8813" && diagnostic.Severity == DiagnosticSeverity.Error), Is.True);
         using var invalidImage = new MemoryStream();
         Assert.That(compilation.Emit(invalidImage).Success, Is.False);
-        var accessor = tree.GetRoot().DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
+        var accessor = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var method = (IMethodSymbol)model.GetDeclaredSymbol(accessor)!;
         Assert.That(method.MethodKind, Is.EqualTo(MethodKind.PropertyGet));
         Assert.That(method.IsStatic, Is.True);
         Assert.That(method.GetAttributes().Single().AttributeClass!.ToDisplayString(), Is.EqualTo("System.Runtime.CompilerServices.ModuleInitializerAttribute"));
-        Assert.That(method.DeclaringSyntaxReferences.Single().GetSyntax(), Is.SameAs(accessor));
+        Assert.That(await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken), Is.SameAs(accessor));
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var target = discovery.Targets.Values.Single();
         Assert.That(target.Method.Name, Is.EqualTo("Root"));
@@ -80,7 +80,7 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
     [TestCase("operator", MethodKind.UserDefinedOperator)]
     [TestCase("conversion", MethodKind.Conversion)]
     [TestCase("destructor", MethodKind.Destructor)]
-    public void OtherRealNonordinaryMembersPreserveInitializerBoundaries(string shape, MethodKind expectedKind)
+    public async Task OtherRealNonordinaryMembersPreserveInitializerBoundaries(string shape, MethodKind expectedKind)
     {
         const string validSource = "using SharpProof.Attributes; using System.Runtime.CompilerServices; public class Subject { [ModuleInitializer] public static void Initialize() { } [DoesNotThrow] public static int Root() => 1; }";
         var member = shape switch
@@ -116,7 +116,7 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
             .Single(candidate => candidate.GetAttributes().Any(attribute => attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass!.ToDisplayString() ==
                 "System.Runtime.CompilerServices.ModuleInitializerAttribute")));
         Assert.That(method.MethodKind, Is.EqualTo(expectedKind));
-        var syntax = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var syntax = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(syntax.SyntaxTree, Is.SameAs(tree));
         Assert.That(syntax, Is.Not.InstanceOf<MethodDeclarationSyntax>());
         Assert.That(syntax, Is.Not.InstanceOf<ConstructorDeclarationSyntax>());

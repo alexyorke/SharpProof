@@ -28,7 +28,7 @@ internal sealed class NativeEffectOracleGateTests
     [Test]
     public async Task RecursiveSourceSummariesAreObservedWithoutPublishingProofs()
     {
-        var document = Document("""
+        var document = await DocumentAsync("""
             public static class C {
                 public static int Target(int x) => Helper(x);
                 static int Helper(int x) => Target(x);
@@ -51,7 +51,7 @@ internal sealed class NativeEffectOracleGateTests
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(parameter);
-        var document = Document("public static class C { public static int Target(" + parameter + ") { " + body + " } }");
+        var document = await DocumentAsync("public static class C { public static int Target(" + parameter + ") { " + body + " } }");
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken);
         var report = await NativeEffectOracleGate.ObserveAsync(compilation, ["sample"], RepositoryLayout.FindRoot(), "test", 1, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(report.Rows.Single().NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
@@ -67,7 +67,7 @@ internal sealed class NativeEffectOracleGateTests
         var source = escapes
             ? "public static class C { public static System.Func<string> Target(int x) { return new System.Func<string>(((string)null).Trim); } }"
             : "public static class C { public static int Target(int x) { System.Func<string> action = new System.Func<string>(((string)null).Trim); return x; } }";
-        var report = await NativeEffectOracleGate.ObserveAsync(OpenSourceCorpusRunner.PrepareExceptionProbe(Document(source), TestContext.CurrentContext.CancellationToken),
+        var report = await NativeEffectOracleGate.ObserveAsync(OpenSourceCorpusRunner.PrepareExceptionProbe(await DocumentAsync(source), TestContext.CurrentContext.CancellationToken),
             ["sample"], RepositoryLayout.FindRoot(), "test", 1, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(report.Rows.Single().NativeOutcome, Is.EqualTo(escapes ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Proven));
         Assert.That(report.Rows.Single().RuntimeOracle, Is.EqualTo(escapes ? "Confirmed" : "NotRun"));
@@ -94,7 +94,7 @@ internal sealed class NativeEffectOracleGateTests
     [Test]
     public async Task SimpleSourceProofSurvivesArtifactRoundTrip()
     {
-        var document = Document("public static class C { public static int Target(int x) { return x; } }");
+        var document = await DocumentAsync("public static class C { public static int Target(int x) { return x; } }");
         var report = await NativeEffectOracleGate.ObserveAsync(OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken),
             ["sample"], RepositoryLayout.FindRoot(), "test", 1, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(report.Rows.Single().NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Proven));
@@ -105,7 +105,7 @@ internal sealed class NativeEffectOracleGateTests
     [Test]
     public async Task UnknownBodiesAreCountedInsteadOfExcludedFromCoverage()
     {
-        var document = Document("public static class C { public static int Target(int x) { System.Console.WriteLine(x); return x; } }");
+        var document = await DocumentAsync("public static class C { public static int Target(int x) { System.Console.WriteLine(x); return x; } }");
         var report = await NativeEffectOracleGate.ObserveAsync(OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken),
             ["sample"], RepositoryLayout.FindRoot(), "test", 1, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(report.CheckedMethodCount, Is.EqualTo(1));
@@ -134,11 +134,11 @@ internal sealed class NativeEffectOracleGateTests
             native != WorkerClaimOutcome.Unknown, false, null, "NotRun");
     }
 
-    private static OpenSourceCorpusDocument Document(string source)
+    private static async Task<OpenSourceCorpusDocument> DocumentAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var span = method.GetLocation().GetLineSpan();
         return new(2, [], [new("test", "sample.cs", "test", source)],
@@ -166,7 +166,7 @@ internal sealed class NativeEffectOracleGateTests
     {
         System.ArgumentNullException.ThrowIfNull(allocationIlOracle);
         System.ArgumentNullException.ThrowIfNull(body);
-        var document = Document("public static class C { public static int Target(int x) { " + body + " } }");
+        var document = await DocumentAsync("public static class C { public static int Target(int x) { " + body + " } }");
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document, TestContext.CurrentContext.CancellationToken, allocations: true);
         var report = await NativeEffectOracleGate.ObserveAsync(compilation, ["sample"], RepositoryLayout.FindRoot(), "test", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(report.ContractKind, Is.EqualTo("ZeroAllocations"));
@@ -218,7 +218,7 @@ internal sealed class NativeEffectOracleGateTests
         System.ArgumentNullException.ThrowIfNull(generic);
         System.ArgumentNullException.ThrowIfNull(owner);
         System.ArgumentNullException.ThrowIfNull(requires);
-        var document = Document(owner + " { public static int Target" + generic + "() { " + requires + " return 1; } }");
+        var document = await DocumentAsync(owner + " { public static int Target" + generic + "() { " + requires + " return 1; } }");
         var report = await NativeEffectOracleGate.ObserveAsync(OpenSourceCorpusRunner.PrepareExceptionProbe(document,
             TestContext.CurrentContext.CancellationToken, allocations: true), ["sample"], RepositoryLayout.FindRoot(), "test", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(report.Rows.Single().NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Proven));
@@ -229,7 +229,7 @@ internal sealed class NativeEffectOracleGateTests
     [Test]
     public async Task AllocationOracleDoesNotInventConcreteInterfaceInputs()
     {
-        var document = Document("public static class C { public static int Target(System.Collections.Generic.IList<int> values) { " +
+        var document = await DocumentAsync("public static class C { public static int Target(System.Collections.Generic.IList<int> values) { " +
             "SharpProof.Attributes.Contract.Requires(values != null); return 17; } }");
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(document,
             TestContext.CurrentContext.CancellationToken, allocations: true);
@@ -269,7 +269,7 @@ internal sealed class NativeEffectOracleGateTests
     public async Task AllocationOracleInvokesExactScalarArgumentTypesWithoutHarnessAllocations(string type)
     {
         System.ArgumentNullException.ThrowIfNull(type);
-        var document = Document("public static class C { public static " + type + " Target(" + type + " x) { return x; } }");
+        var document = await DocumentAsync("public static class C { public static " + type + " Target(" + type + " x) { return x; } }");
         var report = await NativeEffectOracleGate.ObserveAsync(OpenSourceCorpusRunner.PrepareExceptionProbe(document,
             TestContext.CurrentContext.CancellationToken, allocations: true), ["sample"], RepositoryLayout.FindRoot(), "test", 1, allocations: true, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(report.Rows.Single().RuntimeOracle, Is.EqualTo("Confirmed"));
@@ -279,7 +279,7 @@ internal sealed class NativeEffectOracleGateTests
     [Test]
     public async Task IndependentSourceOracleRejectsAnIncorrectAllocationProof()
     {
-        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(Document(
+        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(await DocumentAsync(
             "public static class C { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] public static object Target(int x) { return new object(); } }"),
             TestContext.CurrentContext.CancellationToken, allocations: true);
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.Effects).Build();
@@ -320,7 +320,7 @@ internal sealed class NativeEffectOracleGateTests
     public async Task PurityOracleUsesProductionArtifactRoundTrip(string body, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        var document = Document("public static class C { public static int Target(int x) { " + body + " } }");
+        var document = await DocumentAsync("public static class C { public static int Target(int x) { " + body + " } }");
         var report = await NativeEffectOracleGate.ObserveAsync(OpenSourceCorpusRunner.PrepareExceptionProbe(document,
             TestContext.CurrentContext.CancellationToken, purity: true), ["sample"], RepositoryLayout.FindRoot(), "test", 1, purity: true, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(report.ContractKind, Is.EqualTo("EnforcePure"));

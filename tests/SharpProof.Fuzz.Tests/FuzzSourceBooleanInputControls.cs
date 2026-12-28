@@ -19,7 +19,7 @@ public sealed class FuzzSourceBooleanInputControls
     [Test]
     public async Task ActualBooleanInputsPreserveAllFourClrAndInterpreterOutcomes()
     {
-        AssertActualBooleanParameters(Finite, FalsePair, false);
+        await AssertActualBooleanParametersAsync(Finite, FalsePair, false);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         var result = await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, Finite, [false, false], Partial,
@@ -42,7 +42,7 @@ public sealed class FuzzSourceBooleanInputControls
             string.Join(", ", names.Select(name => "bool " + name)) + ") => " +
             string.Join(" || ", names) + ";";
         var inputs = Enumerable.Repeat(false, names.Length).ToImmutableArray();
-        AssertActualBooleanParameters(finite, inputs, false);
+        await AssertActualBooleanParametersAsync(finite, inputs, false);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, inputs.Select(input => (object?)input).ToImmutableArray(),
@@ -52,7 +52,7 @@ public sealed class FuzzSourceBooleanInputControls
             "The finite source safety condition is not defined and true for every bounded assignment."));
     }
 
-    private static void AssertActualBooleanParameters(string members, ImmutableArray<bool> inputs, bool expected)
+    private static async Task AssertActualBooleanParametersAsync(string members, ImmutableArray<bool> inputs, bool expected)
     {
         if (inputs.IsDefault)
         { throw new ArgumentException("Array must be initialized.", nameof(inputs)); }
@@ -68,7 +68,7 @@ public sealed class FuzzSourceBooleanInputControls
         var emission = GeneratedCompilationEmitter.Emit(compilation, TestContext.CurrentContext.CancellationToken);
         using var image = emission.Image;
         Assert.That(emission.Emit.Success, Is.True, string.Join(Environment.NewLine, emission.Emit.Diagnostics));
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var symbol = compilation.GetSemanticModel(tree).GetDeclaredSymbol(method);
         Assert.That(symbol, Is.Not.Null);
         Assert.That(symbol!.IsStatic, Is.True);

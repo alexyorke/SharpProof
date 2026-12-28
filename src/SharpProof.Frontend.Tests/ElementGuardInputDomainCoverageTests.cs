@@ -10,7 +10,7 @@ public sealed class ElementGuardInputDomainCoverageTests
 {
     [TestCase("bool Target(int[] items, long position) => items != null && position >= 0;", 1L)]
     [TestCase("bool Target(int[] items, bool position) => items != null && position;", true)]
-    public void PureGuardRejectsActualWideOrBooleanInput(string members, object position)
+    public async Task PureGuardRejectsActualWideOrBooleanInput(string members, object position)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         System.ArgumentNullException.ThrowIfNull(position);
@@ -19,7 +19,7 @@ public sealed class ElementGuardInputDomainCoverageTests
         Assert.That(subject.Invoke([null!, position]), Is.False);
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var names = tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>().ToImmutableArray();
+        var names = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IdentifierNameSyntax>().ToImmutableArray();
         var receiver = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(model.GetOperation(names.Single(name => name.Identifier.ValueText == "items"))!);
         var index = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(model.GetOperation(names.Single(name => name.Identifier.ValueText == "position"))!);
         Assert.That(receiver.Classification.IsExact, Is.True);

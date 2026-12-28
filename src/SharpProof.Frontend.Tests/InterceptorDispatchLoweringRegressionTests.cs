@@ -14,7 +14,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class InterceptorDispatchLoweringRegressionTests
 {
     [Test]
-    public void TotalLoweringAbstainsOnAnInterceptedCall()
+    public async Task TotalLoweringAbstainsOnAnInterceptedCall()
     {
         const string callerSource = """
             public static class Subject
@@ -53,7 +53,7 @@ public sealed class InterceptorDispatchLoweringRegressionTests
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var callerModel = locationCompilation.GetSemanticModel(callerTree);
-        var invocationSyntax = callerTree.GetRoot()
+        var invocationSyntax = (await callerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Single();
@@ -101,7 +101,7 @@ public sealed class InterceptorDispatchLoweringRegressionTests
             model.GetInterceptorMethod(invocationSyntax)?.Name,
             Is.EqualTo("Replace"));
 
-        var method = callerTree.GetRoot()
+        var method = (await callerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
             .Single(static declaration => declaration.Identifier.ValueText == "Target");

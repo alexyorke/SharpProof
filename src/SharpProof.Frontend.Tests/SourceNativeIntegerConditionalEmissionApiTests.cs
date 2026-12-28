@@ -68,7 +68,7 @@ public sealed class SourceNativeIntegerConditionalEmissionApiTests
     [TestCase(false, true, TestName = "SP_NATIVE_CONDITIONAL_001_SourceNativeEnabled")]
     [TestCase(true, false, TestName = "SP_NATIVE_CONDITIONAL_001_SourceNativeOverloadAbsent")]
     [TestCase(true, true, TestName = "SP_NATIVE_CONDITIONAL_001_SourceNativeOverloadEnabled")]
-    public void SourceNativeMethodsDecodeTheActualDeclaration(bool overloaded, bool enabled)
+    public async Task SourceNativeMethodsDecodeTheActualDeclaration(bool overloaded, bool enabled)
     {
         var options = new CSharpParseOptions(LanguageVersion.CSharp9, preprocessorSymbols: enabled ? EnabledSymbols : []);
         var core = CoreSource.Replace("TRACE_MEMBERS", overloaded ? OverloadedMembers : SimpleMember, StringComparison.Ordinal);
@@ -85,7 +85,7 @@ public sealed class SourceNativeIntegerConditionalEmissionApiTests
         var emitted = compilation.Emit(image, options: new EmitOptions(runtimeMetadataVersion: "v4.0.30319"));
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(callerTree);
-        var targetSyntax = callerTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var targetSyntax = (await callerTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var invocationSyntax = targetSyntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(invocationSyntax)!;
         var method = invocation.TargetMethod;

@@ -18,20 +18,20 @@ public sealed class FrontendSourceReplayTests
     private static readonly GeneratedCSharpCase Second = new(GeneratedCSharpExpression.Right(), 23, 31, false);
 
     [Test]
-    public void ActualExpressionBodyReplaysItsCompiledArgument()
+    public async Task ActualExpressionBodyReplaysItsCompiledArgument()
     {
         const string source = Header + "public static long Target0(" + Parameters + ") => left;\n}\n";
-        AssertActualCompilation(source, [First], [7], [true]);
+        await AssertActualCompilationAsync(source, [First], [7], [true]);
         var result = FrontendDifferentialOracle.CompareSourceBatch(source, [First], cancellationToken: TestContext.CurrentContext.CancellationToken).Single();
         Assert.That(result.Status, Is.EqualTo(FuzzOracleStatus.Agreement), result.Detail);
         Assert.That(result.ExceptionKind, Is.Null);
     }
 
     [Test]
-    public void ActualBlockBodyKeepsTheOperationRejection()
+    public async Task ActualBlockBodyKeepsTheOperationRejection()
     {
         const string source = Header + "public static long Target0(" + Parameters + ") { return left; }\n}\n";
-        AssertActualCompilation(source, [First], [7], [false]);
+        await AssertActualCompilationAsync(source, [First], [7], [false]);
         var result = FrontendDifferentialOracle.CompareSourceBatch(source, [First], cancellationToken: TestContext.CurrentContext.CancellationToken).Single();
         Assert.That(result.Status, Is.EqualTo(FuzzOracleStatus.Mismatch));
         Assert.That(result.Detail, Is.EqualTo("Roslyn did not expose the generated method operation."));
@@ -39,10 +39,10 @@ public sealed class FrontendSourceReplayTests
     }
 
     [Test]
-    public void ActualExtraMethodRejectsTheSmallerInputCohort()
+    public async Task ActualExtraMethodRejectsTheSmallerInputCohort()
     {
         var source = TwoMethodSource();
-        AssertActualCompilation(source, [First, Second], [7, 31], [true, true]);
+        await AssertActualCompilationAsync(source, [First, Second], [7, 31], [true, true]);
         var result = FrontendDifferentialOracle.CompareSourceBatch(source, [First], cancellationToken: TestContext.CurrentContext.CancellationToken).Single();
         Assert.That(result.Status, Is.EqualTo(FuzzOracleStatus.Mismatch));
         Assert.That(result.Detail, Is.EqualTo("Roslyn exposed an unexpected generated method count."));
@@ -50,10 +50,10 @@ public sealed class FrontendSourceReplayTests
     }
 
     [Test]
-    public void ActualTwoMethodCohortRetainsMethodAndInputOrder()
+    public async Task ActualTwoMethodCohortRetainsMethodAndInputOrder()
     {
         var source = TwoMethodSource();
-        AssertActualCompilation(source, [First, Second], [7, 31], [true, true]);
+        await AssertActualCompilationAsync(source, [First, Second], [7, 31], [true, true]);
         var results = FrontendDifferentialOracle.CompareSourceBatch(source, [First, Second], cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(results.Length, Is.EqualTo(2));
         Assert.That(results.Select(result => result.Status), Is.All.EqualTo(FuzzOracleStatus.Agreement),
@@ -104,7 +104,7 @@ public sealed class FrontendSourceReplayTests
                 nullableContextOptions: NullableContextOptions.Enable));
     }
 
-    private static void AssertActualCompilation(string source, ImmutableArray<GeneratedCSharpCase> inputs,
+    private static async Task AssertActualCompilationAsync(string source, ImmutableArray<GeneratedCSharpCase> inputs,
         ImmutableArray<long> expected, ImmutableArray<bool> hasExpressionBody)
     {
         if (expected.IsDefault)
@@ -123,7 +123,7 @@ public sealed class FrontendSourceReplayTests
             string.Join(Environment.NewLine, emission.Emit.Diagnostics));
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .OrderBy(method => method.Identifier.ValueText, StringComparer.Ordinal).ToImmutableArray();
         Assert.That(methods.Length, Is.EqualTo(inputs.Length));
         var context = new AssemblyLoadContext("FrontendSourceReplayPremise", isCollectible: true);

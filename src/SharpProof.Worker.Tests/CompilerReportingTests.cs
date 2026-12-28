@@ -196,11 +196,11 @@ public sealed class CompilerReportingTests
     }
 
     [Test]
-    public void ReportingMapLookupHonorsCancellationAndSourceBounds()
+    public async Task ReportingMapLookupHonorsCancellationAndSourceBounds()
     {
         var tree = Tree("physical.cs");
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() =>
             CompilerSourceCoordinates.FindUniqueTree(Location(), [tree], canceled.Token)));
         var location = Location();

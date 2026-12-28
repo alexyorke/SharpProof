@@ -11,12 +11,12 @@ namespace SharpProof.Frontend.Test;
 public sealed class CompilationModelProviderTests
 {
     [Test]
-    public void CalleeGraphsAreSharedOnlyWithinTheSameModelAndDeclaration()
+    public async Task CalleeGraphsAreSharedOnlyWithinTheSameModelAndDeclaration()
     {
         var tree = CSharpSyntaxTree.ParseText("static class C { static int A() => 1; static int B() => 2; }");
         var first = CreateCompilation("First", tree, TestMetadataReferences.Platform);
         var second = CreateCompilation("Second", tree, TestMetadataReferences.Platform);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
         var token = TestContext.CurrentContext.CancellationToken;
         var graph = CompilationModelProvider.GetCalleeGraph(first, methods[0], token);
         Assert.That(graph, Is.Not.Null);

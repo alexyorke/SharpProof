@@ -64,7 +64,7 @@ public sealed class TypedLoopLoweringTests
     }
 
     [Test]
-    public void OriginalCyclicInterpreterKeepsItsStepAndCancellationBounds()
+    public async Task OriginalCyclicInterpreterKeepsItsStepAndCancellationBounds()
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { while (true) x++; }");
         var lowered = subject.Lower();
@@ -73,7 +73,7 @@ public sealed class TypedLoopLoweringTests
         var execution = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, inputs, maximumSteps: 4096, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.StepLimit));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() => new IrProgramInterpreter(subject.Factory).Execute(lowered.Program, inputs, maximumSteps: 10000, cancellationToken: cancellation.Token)));
     }
 }

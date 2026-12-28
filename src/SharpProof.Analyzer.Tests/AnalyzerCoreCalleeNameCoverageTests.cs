@@ -11,7 +11,7 @@ public sealed class AnalyzerCoreCalleeNameCoverageTests
     [TestCase(false, false)]
     [TestCase(true, false)]
     [TestCase(true, true)]
-    public void FormatterUsesOnlyARealResolvableCompilerCallee(bool referenced, bool useCallsite)
+    public async Task FormatterUsesOnlyARealResolvableCompilerCallee(bool referenced, bool useCallsite)
     {
         var origin = AnalyzerTestHost.CreateCompilation(
             "public static class RemoteApi { public static int Value() => 1; }", [])
@@ -35,7 +35,7 @@ public sealed class AnalyzerCoreCalleeNameCoverageTests
             Assert.That(CompilerIdentityBridge.CreateSymbolDisplay(imported), Is.EqualTo(identity));
             if (useCallsite)
             {
-                location = caller.SyntaxTrees.Single().GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+                location = (await caller.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>()
                     .Single().GetLocation();
             }
         }

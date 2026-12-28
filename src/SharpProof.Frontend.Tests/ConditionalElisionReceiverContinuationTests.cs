@@ -13,7 +13,7 @@ public sealed class ConditionalElisionReceiverContinuationTests
 {
     [TestCase(true)]
     [TestCase(false)]
-    public void ConditionalAccessReceiverThrowPreservesOmittedAndOrdinaryEvaluation(bool elided)
+    public async Task ConditionalAccessReceiverThrowPreservesOmittedAndOrdinaryEvaluation(bool elided)
     {
         const string members = """
             int Target(string value)
@@ -49,7 +49,7 @@ public sealed class ConditionalElisionReceiverContinuationTests
             { Assert.That(native, Is.EqualTo(7)); }
         }
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var accessSyntax = tree.GetRoot().DescendantNodes().OfType<ConditionalAccessExpressionSyntax>().Single();
+        var accessSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ConditionalAccessExpressionSyntax>().Single();
         var access = (IConditionalAccessOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(accessSyntax)!;
         Assert.That(access.Operation, Is.InstanceOf<IConditionalOperation>());
         var emission = new CSharpInvocationEmissionPolicy(subject.Compilation);

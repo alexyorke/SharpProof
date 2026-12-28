@@ -92,11 +92,11 @@ internal sealed partial class NativeResourceContractTests
     }
 
     [Test]
-    public void ReplayEntryShapeValidationPropagatesCancellationBeforeRejectingAModel()
+    public async Task ReplayEntryShapeValidationPropagatesCancellationBeforeRejectingAModel()
     {
         var owner = Prepare(Source("[ResourceUpperBound(ResourceMetric.ArrayAllocations,0)]", "")).Total!;
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () =>
         {
             _ = NativeResourceViolationReplay.EntryModelIsOwned(owner,
@@ -363,13 +363,13 @@ internal sealed partial class NativeResourceContractTests
     }
 
     [Test]
-    public void ResourceEntryContractsHonorCancellationEvenWithoutClauses()
+    public async Task ResourceEntryContractsHonorCancellationEvenWithoutClauses()
     {
         var target = Read(CreateArtifact("using SharpProof.Attributes; public static class C { " +
             "[ResourceUpperBound(ResourceMetric.ArrayAllocations,0)] public static void Target() {var value=new int[1];} }"));
         var candidate = PassiveCallableArtifactAdapter.Enroll(target)!;
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () =>
         {
             _ = NativeResourceViolationReplay.EntryContractsHold(candidate,

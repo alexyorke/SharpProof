@@ -16,7 +16,7 @@ public sealed class ActualCompilerCaptureCacheTests
     [TestCase(2, true)]
     [TestCase(3, false)]
     [TestCase(3, true)]
-    public void ActualTreeTextLengthsBecomeAvailableOnlyAfterOwnedCapture(int treeCount, bool supplyActualText)
+    public async Task ActualTreeTextLengthsBecomeAvailableOnlyAfterOwnedCapture(int treeCount, bool supplyActualText)
     {
         var compilation = TestCompilation.Create("Pr275ActualCaptureCache",
             Enumerable.Range(0, treeCount).Select(index =>
@@ -34,14 +34,14 @@ public sealed class ActualCompilerCaptureCacheTests
         var selectedOrdinal = treeCount - 1;
         var captured = supplyActualText
             ? CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken,
-                selectedOrdinal, trees[selectedOrdinal].GetText())
+                selectedOrdinal, await trees[selectedOrdinal].GetTextAsync(TestContext.CurrentContext.CancellationToken))
             : CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken);
         Assert.That(CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken), Is.SameAs(captured));
         Assert.That(captured, Has.Count.EqualTo(treeCount));
         for (var ordinal = 0; ordinal < treeCount; ordinal++)
         {
             Assert.That(CompilerCompilationCapture.TryGetCapturedTreeTextLength(compilation, ordinal, out var length), Is.True);
-            Assert.That(length, Is.EqualTo(trees[ordinal].GetText().Length));
+            Assert.That(length, Is.EqualTo((await trees[ordinal].GetTextAsync(TestContext.CurrentContext.CancellationToken)).Length));
             Assert.That(captured[ordinal].TextLength, Is.EqualTo(length));
             Assert.That(captured[ordinal].Sha256,
                 Is.EqualTo(CompilerCompilationCapture.CaptureTree(trees[ordinal], TestContext.CurrentContext.CancellationToken).Sha256));
@@ -57,7 +57,7 @@ public sealed class ActualCompilerCaptureCacheTests
     [TestCase(1)]
     [TestCase(4)]
     [TestCase(9)]
-    public void EnhancedLineDirectivesRetainActualRoslynCharacterOffsets(int offset)
+    public async Task EnhancedLineDirectivesRetainActualRoslynCharacterOffsets(int offset)
     {
         var source = $"#line (10,2)-(10,80) {offset} \"original.dsl\"\n" +
             new string(' ', offset) + "public static class Subject { public static int Value() => 7; }\n#line default\n";
@@ -68,7 +68,7 @@ public sealed class ActualCompilerCaptureCacheTests
         var tree = compilation.SyntaxTrees.Single();
         var mapping = tree.GetLineMappings().Single(static item => item.CharacterOffset.HasValue);
         var captured = CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).Single();
-        var line = tree.GetText().Lines[mapping.Span.Start.Line];
+        var line = (await tree.GetTextAsync(TestContext.CurrentContext.CancellationToken)).Lines[mapping.Span.Start.Line];
         var entry = captured.LineMap.Single(item => item.SourceStart == line.Start);
 
         Assert.That(mapping.CharacterOffset, Is.EqualTo(offset));
@@ -77,7 +77,7 @@ public sealed class ActualCompilerCaptureCacheTests
         Assert.That(entry.MappedPath, Is.EqualTo("original.dsl"));
         Assert.That(entry.MappedLine, Is.EqualTo(tree.GetMappedLineSpan(new Microsoft.CodeAnalysis.Text.TextSpan(line.Start, 0))
             .StartLinePosition.Line));
-        Assert.That(captured.TextLength, Is.EqualTo(tree.GetText().Length));
+        Assert.That(captured.TextLength, Is.EqualTo((await tree.GetTextAsync(TestContext.CurrentContext.CancellationToken)).Length));
     }
 
     [Test]

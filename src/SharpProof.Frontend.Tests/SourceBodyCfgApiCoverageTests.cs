@@ -10,13 +10,13 @@ namespace SharpProof.Frontend.Test;
 public sealed class SourceBodyCfgApiCoverageTests
 {
     [Test]
-    public void CompilerCfgBodyNodeRejectionDoesNotChangeTheOwningMethodWorkflow()
+    public async Task CompilerCfgBodyNodeRejectionDoesNotChangeTheOwningMethodWorkflow()
     {
         using var subject = TypedProgramSubject.Create("int Target(int value) { return value + 1; }");
         Assert.That(subject.Invoke([17]), Is.EqualTo(18));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(syntax => syntax.Identifier.ValueText == "Target");
         Assert.That(method.Body, Is.Not.Null);
         // A method body operation has a parent. Roslyn requires its declaration

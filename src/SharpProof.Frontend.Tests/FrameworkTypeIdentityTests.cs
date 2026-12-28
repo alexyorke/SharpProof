@@ -26,13 +26,13 @@ public sealed class FrameworkTypeIdentityTests
     }
 
     [Test]
-    public void ASourceTypeWithAFrameworkNameIsNotAFrameworkValue()
+    public async Task ASourceTypeWithAFrameworkNameIsNotAFrameworkValue()
     {
         var compilation = Compile("Shadow", "namespace System.Threading { public sealed class AsyncLocal<T> { } } " +
             "public class C { object M() => new System.Threading.AsyncLocal<int>(); }", new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var tree = compilation.SyntaxTrees.Single();
         var creation = (IObjectCreationOperation)compilation.GetSemanticModel(tree)
-            .GetOperation(tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single())!;
+            .GetOperation((await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single())!;
 
         Assert.That(CSharpOperationSemantics.IsFrameworkValueCreation(creation, out _, out _), Is.False);
     }
@@ -80,14 +80,14 @@ public sealed class FrameworkTypeIdentityTests
     [TestCase("return RuntimeHelpers.Box(type: type.TypeHandle, target: ref MemoryMarshal.GetArrayDataReference(bytes));", false)]
     [TestCase("return RuntimeHelpers.Box(ref bytes[0], type.TypeHandle);", false)]
     [TestCase("return RuntimeHelpers.Box(ref MemoryMarshal.GetArrayDataReference(bytes), ((System.Type)((dynamic)type).Value).TypeHandle);", false)]
-    public void RuntimeBoxRequiresAFrameworkArrayDataReference(string body, bool admitted)
+    public async Task RuntimeBoxRequiresAFrameworkArrayDataReference(string body, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         var source = "using System.Runtime.CompilerServices; using System.Runtime.InteropServices; " +
             "public static class C { public static object Target(System.Type type) { " +
             "if (System.Nullable.GetUnderlyingType(type) is not null) return null; " +
             "byte[] bytes = new byte[RuntimeHelpers.SizeOf(type.TypeHandle)]; " + body + " } }";
-        var (lowered, factory) = LowerNet10(source);
+        var (lowered, factory) = await LowerNet10Async(source);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
@@ -125,10 +125,10 @@ public sealed class FrameworkTypeIdentityTests
     [TestCase("Base64Url.TryEncodeToUtf8(input, output, out count)", true)]
     [TestCase("Base64Url.IsValid(input, out count)", true)]
     [TestCase("Base64Url.TryDecodeFromUtf8(input, output, out counts[0])", false)]
-    public void Base64UrlUsesTheFrameworkSpanOverloads(string expression, bool admitted)
+    public async Task Base64UrlUsesTheFrameworkSpanOverloads(string expression, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(expression);
-        var (lowered, _) = LowerNet10("using System; using System.Buffers.Text; public class C { " +
+        var (lowered, _) = await LowerNet10Async("using System; using System.Buffers.Text; public class C { " +
             "public bool Target(ReadOnlySpan<byte> input, Span<byte> output, int[] counts) { " +
             "int count = 0; try { return " + expression + "; } catch { return false; } } }");
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
@@ -153,14 +153,14 @@ public sealed class FrameworkTypeIdentityTests
                 return true;
             }
             """, true)]
-    public void DecodingHexadecimalUsesDistinctCountStorage(string member, bool admitted)
+    public async Task DecodingHexadecimalUsesDistinctCountStorage(string member, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        var (lowered, _) = LowerNet10("public static class Subject { public static " + member + " }", admitsReferenceParameters: true);
+        var (lowered, _) = await LowerNet10Async("public static class Subject { public static " + member + " }", admitsReferenceParameters: true);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
-    private static (FrontendProgramLoweringResult Lowered, IrFactory Factory) LowerNet10(string source, bool admitsReferenceParameters = false)
+    private static async Task<(FrontendProgramLoweringResult Lowered, IrFactory Factory)> LowerNet10Async(string source, bool admitsReferenceParameters = false)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), "framework.cs");
@@ -170,7 +170,7 @@ public sealed class FrameworkTypeIdentityTests
         var compilation = CSharpCompilation.Create("FrameworkSubject", [tree], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!)

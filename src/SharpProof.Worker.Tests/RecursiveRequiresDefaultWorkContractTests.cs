@@ -20,7 +20,7 @@ public sealed class RecursiveRequiresDefaultWorkContractTests
     // more than 4096 instructions is past the limit that stays.
     [TestCase(400, false)]
     [TestCase(4200, true)]
-    public void ActiveRecursiveRequiresRetainTheDefaultWorkBoundary(int clauses, bool limited)
+    public async Task ActiveRecursiveRequiresRetainTheDefaultWorkBoundary(int clauses, bool limited)
     {
         var requirements = string.Join(" ", Enumerable.Repeat("Contract.Requires(true);", clauses));
         var source = "using SharpProof.Attributes; public static class Subject { public static int Target() { " +
@@ -39,7 +39,7 @@ public sealed class RecursiveRequiresDefaultWorkContractTests
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         Assert.That(image.Length, Is.GreaterThan(0));
 
-        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var declaration = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         Assert.That(declaration.DescendantNodesAndSelf().Count(), Is.EqualTo(8 * clauses + 8));
         var model = compilation.GetSemanticModel(tree);
         var target = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;

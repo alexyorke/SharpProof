@@ -26,22 +26,22 @@ public sealed class ArrayClearOracleTests
     [TestCase("var data = new int[] { 3, 5, 7, 11 }; var alias = data; var other = new int[] { 17, 19, 23, 29 }; System.Array.Clear(data, (data = other).Length - 3, 2); return alias[0] + alias[1] + alias[2] + alias[3] + data[1];")]
     [TestCase("var data = new int[] { 3, 5, 7, 11 }; var i = 0; System.Array.Clear(length: ++i, array: data, index: ++i); return i + data[0] + data[1] + data[2] + data[3];")]
     [TestCase("var data = new int[] { 3, 5, 7, 11 }; System.Array.Clear(data, 0, 4); data[1] = 13; System.Array.Clear(data, 2, 2); return data[0] + data[1] + data[2] + data[3];")]
-    public void ArrayClearStateAndArgumentOrderAgreeWithClr(string body)
+    public async Task ArrayClearStateAndArgumentOrderAgreeWithClr(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        CheckArrayClearClrAndIr(body, null);
+        await CheckArrayClearClrAndIrAsync(body, null);
     }
 
     [Test]
-    public void ArrayClearSafeCovariantCastPreservesArgumentOrder()
+    public async Task ArrayClearSafeCovariantCastPreservesArgumentOrder()
     {
         string[] data = ["first", "second"];
-        CheckArrayClearClrAndIr("var i = 0; System.Array.Clear((object[])data, i++, ++i - 1); return i;", data);
+        await CheckArrayClearClrAndIrAsync("var i = 0; System.Array.Clear((object[])data, i++, ++i - 1); return i;", data);
         Assert.That(data[0], Is.Null);
         Assert.That(data[1], Is.EqualTo("second"));
     }
 
-    private static void CheckArrayClearClrAndIr(string body, string[]? data)
+    private static async Task CheckArrayClearClrAndIrAsync(string body, string[]? data)
     {
         ArgumentNullException.ThrowIfNull(body);
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target(" + (data == null ? "" : "string[] data") + ") { " + body + " } }");
@@ -51,7 +51,7 @@ public sealed class ArrayClearOracleTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(";", emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,

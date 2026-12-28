@@ -22,21 +22,21 @@ public sealed class GoldenAnalyzerTests
         var fixture = await GoldenTest.LoadAsync("analyzer", caseName);
         if (fixture.Source.StartsWith("// golden-scenario: core-advisory\n", StringComparison.Ordinal))
         {
-            await GoldenTest.CompareAsync(fixture, FormatCoreAdvisory(fixture.Source));
+            await GoldenTest.CompareAsync(fixture, await FormatCoreAdvisoryAsync(fixture.Source));
             return;
         }
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(fixture.Source, "contracts", ["SP0027"], filePath: caseName + ".cs");
         await GoldenTest.CompareAsync(fixture, FormatDiagnostics(diagnostics));
     }
 
-    private static string FormatCoreAdvisory(string source)
+    private static async Task<string> FormatCoreAdvisoryAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var rows = ImmutableArray.CreateBuilder<string>();
-        foreach (var syntax in tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+        foreach (var syntax in (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
                      .OrderBy(static method => method.Identifier.ValueText, StringComparer.Ordinal))
         {
             var context = new SharpProof.Frontend.TotalLoweringContext(new IrFactory(),

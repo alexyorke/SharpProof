@@ -31,14 +31,14 @@ public sealed class NullableComparerDomainTests
     [TestCase(false, 0)]
     [TestCase(true, 0)]
     [TestCase(false, 255)]
-    public void PureComparisonClausesRetainReceiverAndDepthSafety(bool isNull, int depth)
+    public async Task PureComparisonClausesRetainReceiverAndDepthSafety(bool isNull, int depth)
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target(System.Collections.Generic.Comparer<int> comparer, int x, int y) => comparer.Compare(x, y); }");
         var compilation = CSharpCompilation.Create("NullableComparerClause", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         context.SpecializeNullableDefaultComparerParameter(context.Parameters[0].Parameter);
@@ -67,7 +67,7 @@ public sealed class NullableComparerDomainTests
     [TestCase(true, "var before = value; value = System.Collections.Generic.Comparer<int>.Default;")]
     [TestCase(false, "System.Collections.Generic.IList<int> before = new int[1]; (value == null ? ref before : ref before) = value;")]
     [TestCase(true, "var before = System.Collections.Generic.Comparer<int>.Default; (value == null ? ref before : ref before) = value;")]
-    public void ReceiverDefinitionsMustIncludeUnknownParameterEntryValues(bool comparer, string definitions)
+    public async Task ReceiverDefinitionsMustIncludeUnknownParameterEntryValues(bool comparer, string definitions)
     {
         ArgumentNullException.ThrowIfNull(definitions);
         var source = comparer
@@ -78,7 +78,7 @@ public sealed class NullableComparerDomainTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model)!;
         context.TrackArrayReceivers(graph);

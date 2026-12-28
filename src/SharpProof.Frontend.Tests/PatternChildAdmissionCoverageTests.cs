@@ -314,12 +314,12 @@ public sealed class PatternChildAdmissionCoverageTests
     }
 
     [Test]
-    public void ActualPatternInputKeepsUnboxingClosureAndIntegerReplayControl()
+    public async Task ActualPatternInputKeepsUnboxingClosureAndIntegerReplayControl()
     {
         using var rejected = TypedProgramSubject.Create("bool Target(object value) => (int)(decimal)value is >= 0;");
         Assert.That(rejected.Invoke([0m]), Is.True);
         var tree = rejected.Compilation.SyntaxTrees.Single();
-        var pattern = tree.GetRoot().DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
+        var pattern = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
         var operation = rejected.Compilation.GetSemanticModel(tree).GetOperation(pattern)!;
         var builder = new IrProgramBuilder(rejected.Factory);
         var entry = builder.CreateBlock("entry");

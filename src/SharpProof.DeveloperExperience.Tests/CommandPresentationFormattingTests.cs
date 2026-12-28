@@ -354,7 +354,7 @@ internal sealed class CommandPresentationFormattingTests
         await Assert.ThatAsync(async () => await CommandPresentationFormatter.WriteAsync(output, presentation, (CommandOutputFormat)999, token),
             Throws.TypeOf<ArgumentOutOfRangeException>());
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         await Assert.ThatAsync(async () => await CommandPresentationFormatter.WriteAsync(output, presentation, CommandOutputFormat.Json, cancellation.Token),
             Throws.TypeOf<OperationCanceledException>());
         Assert.That(output.ToString(), Is.Empty);

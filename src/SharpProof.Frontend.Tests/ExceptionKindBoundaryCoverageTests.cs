@@ -20,24 +20,24 @@ public sealed class ExceptionKindBoundaryCoverageTests
     [TestCase("new System.ArgumentNullException(\"parameter\", \"message\")", 1)]
     [TestCase("new System.ArgumentNullException()", null)]
     [TestCase("new System.Security.Cryptography.CryptographicException(\"format\", \"insert\")", null)]
-    public void ConstructorResourceGuardsDistinguishMessageRoles(string expression, int? expected)
+    public async Task ConstructorResourceGuardsDistinguishMessageRoles(string expression, int? expected)
     {
         ArgumentNullException.ThrowIfNull(expression);
         using var subject = TypedProgramSubject.Create("object Target() => " + expression + ";");
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
         var creation = (IObjectCreationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.ExceptionConstructorMessageGuard(creation.Constructor!), Is.EqualTo(expected));
     }
 
     [Test]
-    public void ConstructorResourceGuardsRejectSourceLookalikesAndOrdinaryMethods()
+    public async Task ConstructorResourceGuardsRejectSourceLookalikesAndOrdinaryMethods()
     {
         var tree = CSharpSyntaxTree.ParseText("namespace System { public class ArgumentException : Exception { public ArgumentException(string message) {} } } public static class Subject { public static object Target() => new System.ArgumentException(\"message\"); }");
         var compilation = CSharpCompilation.Create("SourceExceptionLookalike", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
         var creation = (IObjectCreationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.IsAuditedMessageExceptionDeclaration(creation.Constructor!), Is.False);
         Assert.That(CSharpOperationSemantics.IsExceptionResourceLockDeclaration(creation.Constructor!), Is.False);
@@ -72,12 +72,12 @@ public sealed class ExceptionKindBoundaryCoverageTests
     [TestCase("new System.AggregateException((string)null)", "AggregateNull")]
     [TestCase("new System.Collections.Generic.KeyNotFoundException((string)null)", "KeyNotFoundNull")]
     [TestCase("new System.Diagnostics.UnreachableException((string)null)", null)]
-    public void ExceptionReplayDescriptionsHaveFixedConstructorIdentities(string expression, string? expected)
+    public async Task ExceptionReplayDescriptionsHaveFixedConstructorIdentities(string expression, string? expected)
     {
         ArgumentNullException.ThrowIfNull(expression);
         using var subject = TypedProgramSubject.Create("object Target() => " + expression + ";");
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
         var creation = (IObjectCreationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(CSharpOperationSemantics.ExceptionInitializationKind(creation.Constructor!), Is.EqualTo(expected));
     }
@@ -111,7 +111,7 @@ public sealed class ExceptionKindBoundaryCoverageTests
     }
 
     [Test]
-    public void ActualMissingBaseTypeCannotSupplyCoreExceptionCreation()
+    public async Task ActualMissingBaseTypeCannotSupplyCoreExceptionCreation()
     {
         var tree = CSharpSyntaxTree.ParseText("public class Derived : MissingBase { } public static class Subject { public static object Target() => new Derived(); }");
         var compilation = CSharpCompilation.Create("MissingExceptionBase", [tree], TestMetadataReferences.Platform,
@@ -119,7 +119,7 @@ public sealed class ExceptionKindBoundaryCoverageTests
         Assert.That(compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && diagnostic.Id == "CS0246"), Is.True);
         using var image = new System.IO.MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.False);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
         var creation = (IObjectCreationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
         Assert.That(creation.Type!.BaseType!.TypeKind, Is.EqualTo(TypeKind.Error));
         Assert.That(CSharpOperationSemantics.IsCoreExceptionCreation(creation), Is.False);
@@ -128,7 +128,7 @@ public sealed class ExceptionKindBoundaryCoverageTests
         Assert.That(actual, Is.TypeOf<Exception>());
         Assert.That(((Exception)actual!).Message, Is.EqualTo("bad"));
         var supportedTree = supported.Compilation.SyntaxTrees.Single();
-        var supportedSyntax = supportedTree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var supportedSyntax = (await supportedTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
         var supportedCreation = (IObjectCreationOperation)supported.Compilation.GetSemanticModel(supportedTree).GetOperation(supportedSyntax)!;
         Assert.That(CSharpOperationSemantics.IsCoreExceptionCreation(supportedCreation), Is.True);
     }

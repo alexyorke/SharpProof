@@ -72,7 +72,7 @@ internal sealed class EffectContractWireParityTests
         var parseErrors = syntaxTree.GetDiagnostics()
             .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
             .ToImmutableArray();
-        var executableSyntax = FindExecutableCatalogSyntax(syntaxTree.GetRoot());
+        var executableSyntax = FindExecutableCatalogSyntax(await syntaxTree.GetRootAsync(TestContext.CurrentContext.CancellationToken));
 
         using (Assert.EnterMultipleScope())
         {
@@ -87,7 +87,7 @@ internal sealed class EffectContractWireParityTests
                     executableSyntax.Select(node =>
                         $"{node.Kind()}@{node.GetLocation().GetLineSpan().StartLinePosition}")));
 
-            var executableProbe = CSharpSyntaxTree.ParseText("""
+            var executableProbe = await CSharpSyntaxTree.ParseText("""
                 internal static class ExecutableProbe
                 {
                     internal static bool IsParameter(int value) => value == 1;
@@ -98,7 +98,7 @@ internal sealed class EffectContractWireParityTests
                         return false;
                     }
                 }
-                """, new CSharpParseOptions(LanguageVersion.Preview)).GetRoot();
+                """, new CSharpParseOptions(LanguageVersion.Preview)).GetRootAsync(TestContext.CurrentContext.CancellationToken);
             var probeSyntax = FindExecutableCatalogSyntax(executableProbe);
             Assert.That(
                 probeSyntax.OfType<MethodDeclarationSyntax>()

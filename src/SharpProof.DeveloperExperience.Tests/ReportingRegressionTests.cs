@@ -56,10 +56,10 @@ internal sealed class ReportingRegressionTests
     }
 
     [Test]
-    public void CanceledEvidenceReadDoesNotTouchMissingFile()
+    public async Task CanceledEvidenceReadDoesNotTouchMissingFile()
     {
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() => { _ = EvidenceSet.ReadBounded("missing.json", 1024, cancellation.Token); }));
     }
 }

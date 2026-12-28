@@ -174,7 +174,7 @@ public sealed class ContractClauseInventoryTests
     }
 
     [Test]
-    public void TopLevelDirectClausesUseTheGlobalStatementPrologue()
+    public async Task TopLevelDirectClausesUseTheGlobalStatementPrologue()
     {
         const string source =
             """
@@ -190,7 +190,7 @@ public sealed class ContractClauseInventoryTests
         var model = compilation.GetSemanticModel(tree);
         var entry = compilation.GetEntryPoint(TestContext.CurrentContext.CancellationToken)!;
         var inventory = new ContractClauseInventoryBuilder(compilation)
-            .Create(entry, model.GetOperation(tree.GetRoot()));
+            .Create(entry, model.GetOperation(await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)));
         ImmutableArray<ContractClausePlacement> expected = [
             ContractClausePlacement.ValidPrologue,
             ContractClausePlacement.Late
@@ -202,7 +202,7 @@ public sealed class ContractClauseInventoryTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void TopLevelDirectClausesUseTheGlobalStatementPrologue(bool asynchronous)
+    public async Task TopLevelDirectClausesUseTheGlobalStatementPrologue(bool asynchronous)
     {
         var source =
             $$"""
@@ -220,7 +220,7 @@ public sealed class ContractClauseInventoryTests
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var entry = compilation.GetEntryPoint(TestContext.CurrentContext.CancellationToken)!;
-        var body = model.GetOperation(tree.GetRoot());
+        var body = model.GetOperation(await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken));
         Assert.That(body, Is.Not.Null);
         Assert.That(entry.DeclaringSyntaxReferences.Any(reference =>
             reference.GetSyntax() is CompilationUnitSyntax unit &&
@@ -263,7 +263,7 @@ public sealed class ContractClauseInventoryTests
     }
 
     [Test]
-    public void NonRootOperationCannotPromoteConditionalClauseToPrologue()
+    public async Task NonRootOperationCannotPromoteConditionalClauseToPrologue()
     {
         const string source =
             """
@@ -285,7 +285,7 @@ public sealed class ContractClauseInventoryTests
             .GetMembers("Analyze")
             .OfType<IMethodSymbol>()
             .Single();
-        var invocation = tree.GetRoot().DescendantNodes()
+        var invocation = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Single();
         var operation = model.GetOperation(invocation)!;
@@ -332,7 +332,7 @@ public sealed class ContractClauseInventoryTests
     }
 
     [Test]
-    public void NestedRejectedContractApiUsageBelongsToNestedCallable()
+    public async Task NestedRejectedContractApiUsageBelongsToNestedCallable()
     {
         const string source =
             """
@@ -359,7 +359,7 @@ public sealed class ContractClauseInventoryTests
         var model = compilation.GetSemanticModel(tree);
         var target = compilation.GetTypeByMetadataName("Target")!;
         var outer = target.GetMembers("Analyze").OfType<IMethodSymbol>().Single();
-        var localSyntax = tree.GetRoot().DescendantNodes()
+        var localSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<LocalFunctionStatementSyntax>()
             .Single();
         var local = model.GetDeclaredSymbol(localSyntax)!;
@@ -373,7 +373,7 @@ public sealed class ContractClauseInventoryTests
     }
 
     [Test]
-    public void ConditionalAncestorsOutsideLocalCallableAreIgnored()
+    public async Task ConditionalAncestorsOutsideLocalCallableAreIgnored()
     {
         const string source =
             """
@@ -393,7 +393,7 @@ public sealed class ContractClauseInventoryTests
             """;
         var compilation = CreateCompilation(source, includeSharpProofReference: true);
         var tree = compilation.SyntaxTrees.Single();
-        var localSyntax = tree.GetRoot().DescendantNodes()
+        var localSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<LocalFunctionStatementSyntax>()
             .Single();
         var local = compilation.GetSemanticModel(tree)
@@ -444,7 +444,7 @@ public sealed class ContractClauseInventoryTests
     }
 
     [Test]
-    public void ForeignImplementationBodyReturnsRejectedInventoryWithoutRetainingBody()
+    public async Task ForeignImplementationBodyReturnsRejectedInventoryWithoutRetainingBody()
     {
         var (ownerCompilation, foreignCompilation) = CreateForeignFixture();
         var owner = ownerCompilation.GetTypeByMetadataName("Owner")!
@@ -452,7 +452,7 @@ public sealed class ContractClauseInventoryTests
             .OfType<IMethodSymbol>()
             .Single();
         var foreignTree = foreignCompilation.SyntaxTrees.Single();
-        var foreignBody = foreignTree.GetRoot().DescendantNodes()
+        var foreignBody = (await foreignTree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
             .Single()
             .Body!;
@@ -469,7 +469,7 @@ public sealed class ContractClauseInventoryTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void SharedSyntaxTreeDoesNotAuthorizeForeignSemanticObjects(bool foreignCallable)
+    public async Task SharedSyntaxTreeDoesNotAuthorizeForeignSemanticObjects(bool foreignCallable)
     {
         var owner = CreateCompilation("""
             using SharpProof.Attributes;
@@ -481,7 +481,7 @@ public sealed class ContractClauseInventoryTests
             """, includeSharpProofReference: true);
         var foreign = owner.WithAssemblyName("Foreign");
         var tree = owner.SyntaxTrees.Single();
-        var body = tree.GetRoot().DescendantNodes()
+        var body = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single().Body!;
         var callable = (foreignCallable ? foreign : owner)
             .GetTypeByMetadataName("Target")!.GetMembers("Analyze")
@@ -577,7 +577,7 @@ public sealed class ContractClauseInventoryTests
     // A kept lambda inventory holds the semantic model of the whole enclosing
     // method, so a method with many lambdas would exhaust memory.
     [Test]
-    public void AnonymousFunctionResultsAreNotKept()
+    public async Task AnonymousFunctionResultsAreNotKept()
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var compilation = CreateCompilation(
@@ -585,7 +585,7 @@ public sealed class ContractClauseInventoryTests
             includeSharpProofReference: true);
         var tree = compilation.SyntaxTrees.Single();
         var lambda = (IMethodSymbol)compilation.GetSemanticModel(tree)
-            .GetSymbolInfo(tree.GetRoot(token).DescendantNodes().OfType<LambdaExpressionSyntax>().Single(), token).Symbol!;
+            .GetSymbolInfo((await tree.GetRootAsync(token)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single(), token).Symbol!;
         var method = compilation.GetTypeByMetadataName("Target")!.GetMembers("Make").OfType<IMethodSymbol>().Single();
         var builder = new ContractClauseInventoryBuilder(compilation);
         var resolver = new EffectiveContractSourceResolver(compilation, builder, token);

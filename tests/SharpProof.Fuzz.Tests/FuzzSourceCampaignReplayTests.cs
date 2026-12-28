@@ -85,7 +85,7 @@ public sealed class FuzzSourceCampaignReplayTests
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         const string partial = "public static bool Target(long value) => 1L / value == 0; " +
             "public static bool NormalCompletion(long value) => true;";
-        AssertActualFaultSource(partial);
+        await AssertActualFaultSourceAsync(partial);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, HealthyFinite, [0L], partial, [[0L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
         await Assert.ThatAsync(replay,
@@ -96,7 +96,7 @@ public sealed class FuzzSourceCampaignReplayTests
     public async Task ActualCheckedArithmeticIsSafeThroughoutTheFiniteDomain()
     {
         const string finite = "public static bool Target(long value) => value + 1 >= 0;";
-        AssertActualBooleanSource(finite, "Target", 0L, true);
+        await AssertActualBooleanSourceAsync(finite, "Target", 0L, true);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         var result = await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, [0L], HealthyPartial, [[0L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -108,7 +108,7 @@ public sealed class FuzzSourceCampaignReplayTests
     public async Task ActualNormalDivisionSampleCannotAdmitAnUnsafeFiniteDomain()
     {
         const string finite = "public static bool Target(long value) => 1L / value == 0;";
-        AssertActualBooleanSource(finite, "Target", 1L, false);
+        await AssertActualBooleanSourceAsync(finite, "Target", 1L, false);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, [1L], HealthyPartial, [[0L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -122,9 +122,9 @@ public sealed class FuzzSourceCampaignReplayTests
     {
         const string partial = "public static bool Target(long value) => 1L / value == 0; " +
             "public static bool NormalCompletion(long value) => value != 0;";
-        AssertActualBooleanSource(partial, "NormalCompletion", 0L, false);
-        AssertActualBooleanSource(partial, "Target", 1L, false);
-        AssertActualBooleanSource(partial, "Target", 2L, true);
+        await AssertActualBooleanSourceAsync(partial, "NormalCompletion", 0L, false);
+        await AssertActualBooleanSourceAsync(partial, "Target", 1L, false);
+        await AssertActualBooleanSourceAsync(partial, "Target", 2L, true);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         var result = await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, HealthyFinite, [0L], partial, [[0L], [1L], [2L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -140,7 +140,7 @@ public sealed class FuzzSourceCampaignReplayTests
     public async Task ActualBlockBodyRejectsTheExpressionOnlySourceContract()
     {
         const string finite = "public static bool Target(long value) { return value >= 0; }";
-        AssertActualBooleanSource(finite, "Target", 0L, true);
+        await AssertActualBooleanSourceAsync(finite, "Target", 0L, true);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, [0L], HealthyPartial, [[0L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -153,7 +153,7 @@ public sealed class FuzzSourceCampaignReplayTests
     {
         const string finite = "public static bool Target(long value) => 1L / value == 0; " +
             "public static bool NormalCompletion(long value) => true;";
-        AssertActualFaultSource(finite);
+        await AssertActualFaultSourceAsync(finite);
         var positive = new GeneratedCSharpCase(GeneratedCSharpExpression.Boolean(true), 0, 0, true);
         Func<Task> replay = async () => await FuzzRunner.ReplaySourceCasesAsync(
             [new(positive, finite, [0L], HealthyPartial, [[0L]])], cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -185,7 +185,7 @@ public sealed class FuzzSourceCampaignReplayTests
             Throws.TypeOf<InvalidOperationException>().With.Message.StartsWith("Source campaign C# did not compile: ").And.Message.Contains("CS1029"));
     }
 
-    private static void AssertActualBooleanSource(string members, string name, long input, bool expected)
+    private static async Task AssertActualBooleanSourceAsync(string members, string name, long input, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         System.ArgumentNullException.ThrowIfNull(name);
@@ -199,7 +199,7 @@ public sealed class FuzzSourceCampaignReplayTests
         var emission = GeneratedCompilationEmitter.Emit(compilation, TestContext.CurrentContext.CancellationToken);
         using var image = emission.Image;
         Assert.That(emission.Emit.Success, Is.True, string.Join(Environment.NewLine, emission.Emit.Diagnostics));
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(candidate => candidate.Identifier.ValueText == name);
         var symbol = compilation.GetSemanticModel(tree).GetDeclaredSymbol(method);
         Assert.That(symbol, Is.Not.Null);
@@ -222,7 +222,7 @@ public sealed class FuzzSourceCampaignReplayTests
         }
     }
 
-    private static void AssertActualFaultSource(string members)
+    private static async Task AssertActualFaultSourceAsync(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         var source = "#nullable enable\npublic static class SharpProofSourceCampaignBoolean {\n" + members + "\n}\n";
@@ -235,7 +235,7 @@ public sealed class FuzzSourceCampaignReplayTests
         var emission = GeneratedCompilationEmitter.Emit(compilation, TestContext.CurrentContext.CancellationToken);
         using var image = emission.Image;
         Assert.That(emission.Emit.Success, Is.True, string.Join(Environment.NewLine, emission.Emit.Diagnostics));
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
         Assert.That(methods.Select(method => method.Identifier.ValueText),
             Is.EqualTo(FaultMethodNames));
         var model = compilation.GetSemanticModel(tree);

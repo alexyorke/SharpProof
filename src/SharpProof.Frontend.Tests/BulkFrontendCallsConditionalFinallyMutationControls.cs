@@ -18,7 +18,7 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
     [TestCase(true, false)]
     [TestCase(false, true)]
     [TestCase(true, true)]
-    public void ConditionalArgumentMutationsAndFinallyKeepTheirCompiledEffects(bool partial, bool enabled)
+    public async Task ConditionalArgumentMutationsAndFinallyKeepTheirCompiledEffects(bool partial, bool enabled)
     {
         const string targetSource = "public static int Target(bool flag) { int result = 17; " +
             "try { Log(flag ? ++result : --result); result += 2; } finally { result *= 3; } return result; }";
@@ -36,7 +36,7 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var graph = ControlFlowGraph.Create(syntax, model)!;

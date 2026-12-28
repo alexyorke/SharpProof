@@ -79,11 +79,11 @@ public sealed class ExporterRegressionTests
     }
 
     [Test]
-    public void ExpressionsWithoutMethodBodiesCannotBeRewritten()
+    public async Task ExpressionsWithoutMethodBodiesCannotBeRewritten()
     {
         var compilation = CompanionScaffoldingTests.Compilation("public static class Api { public static bool Run(int value) => value > 0; }");
         var tree = compilation.SyntaxTrees.Single();
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var symbol = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
         var error = Assert.Throws<InvalidOperationException>(new Action(() =>
@@ -94,12 +94,12 @@ public sealed class ExporterRegressionTests
     }
 
     [Test]
-    public void ContractRecognitionRequiresTheBoundSharpProofContractType()
+    public async Task ContractRecognitionRequiresTheBoundSharpProofContractType()
     {
         var compilation = CompanionScaffoldingTests.Compilation("using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(value > 0); Fake.Ensures(value > 0); return value; } } public static class Fake { public static void Ensures(bool value) { } }");
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var invocations = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
+        var invocations = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(NUnitExporter.IsContract(model, invocations[0], "Ensures"), Is.True);
@@ -109,12 +109,12 @@ public sealed class ExporterRegressionTests
     }
 
     [Test]
-    public void TypeQualifierRegionsCannotBecomeObservableParameterStorage()
+    public async Task TypeQualifierRegionsCannotBecomeObservableParameterStorage()
     {
         var compilation = CompanionScaffoldingTests.Compilation("public static class Api { public static int Run(int value) { return int.MaxValue; } }");
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var qualifier = tree.GetRoot().DescendantNodes().OfType<MemberAccessExpressionSyntax>().Single().Expression;
+        var qualifier = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MemberAccessExpressionSyntax>().Single().Expression;
         var invalidRegion = model.AnalyzeDataFlow(qualifier)!;
         Assert.That(invalidRegion.Succeeded, Is.False);
         var error = Assert.Throws<InvalidOperationException>(new Action(() =>
@@ -134,12 +134,12 @@ public sealed class ExporterRegressionTests
     }
 
     [Test]
-    public void SuccessfulRoslynRegionsExposeExactlyWrittenOrAddressTakenStorage()
+    public async Task SuccessfulRoslynRegionsExposeExactlyWrittenOrAddressTakenStorage()
     {
         var compilation = CompanionScaffoldingTests.Compilation("public static class Api { public static int Run(int first, int second) { first++; return first + second; } }");
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var body = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().Body!;
+        var body = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single().Body!;
         var region = model.AnalyzeDataFlow(body);
         var storage = NUnitExporter.ScalarContractRewriter.GetUnobservableStorage(region).Select(static symbol =>
             (symbol ?? throw new ArgumentNullException(nameof(symbol))).Name).ToArray();

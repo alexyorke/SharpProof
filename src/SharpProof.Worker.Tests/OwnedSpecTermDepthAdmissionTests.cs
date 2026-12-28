@@ -54,7 +54,7 @@ public sealed class OwnedSpecTermDepthAdmissionTests
             analysisOptions.PreprocessorSymbolNames.Where(symbol => symbol != Contract.ConditionalSymbol));
         Assert.That(runtimeOptions.PreprocessorSymbolNames, Does.Not.Contain(Contract.ConditionalSymbol));
         var runtimeCompilation = compilation.RemoveAllSyntaxTrees()
-            .AddSyntaxTrees(tree.WithRootAndOptions(tree.GetRoot(), runtimeOptions));
+            .AddSyntaxTrees(tree.WithRootAndOptions(await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken), runtimeOptions));
         Assert.That(runtimeCompilation.SyntaxTrees.Single().ToString(), Is.EqualTo(tree.ToString()));
         TestCompilation.AssertNoErrors(runtimeCompilation);
         using var runtimeImage = new MemoryStream();

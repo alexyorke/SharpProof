@@ -23,11 +23,11 @@ public sealed class ExtensionsValueTaskRootLoweringTests
     // Another assembly's struct of the same name is not the package's and a method-level builder runs its own code.
     [TestCase("Another.Package", "public async ext::System.Threading.Tasks.ValueTask<int> Target(int x) { return x + 1; }", false)]
     [TestCase("System.Threading.Tasks.Extensions", "[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] public async ext::System.Threading.Tasks.ValueTask<int> Target(int x) { return x + 1; }", false)]
-    public void AnExtensionsPackageValueTaskRootLowersAsACoreOneDoes(string assemblyName, string member, bool admitted)
+    public async Task AnExtensionsPackageValueTaskRootLowersAsACoreOneDoes(string assemblyName, string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(assemblyName);
         ArgumentNullException.ThrowIfNull(member);
-        var lowered = Lower(assemblyName, "public sealed class B { " + member + " }", "B");
+        var lowered = await LowerAsync(assemblyName, "public sealed class B { " + member + " }", "B");
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (!admitted)
         { return; }
@@ -41,10 +41,10 @@ public sealed class ExtensionsValueTaskRootLoweringTests
     // ValueTask of a constructed type. It runs as an unknown call, as one returning the core library's does.
     [TestCase("string")]
     [TestCase("Box<int>")]
-    public void AnAwaitedGenericExtensionsValueTaskCalleeRunsAsAnUnknownCall(string argument)
+    public async Task AnAwaitedGenericExtensionsValueTaskCalleeRunsAsAnUnknownCall(string argument)
     {
         ArgumentNullException.ThrowIfNull(argument);
-        var lowered = Lower("System.Threading.Tasks.Extensions",
+        var lowered = await LowerAsync("System.Threading.Tasks.Extensions",
             "public class Box<T> { public int Count; } public sealed class B { public async System.Threading.Tasks.Task<int> Target(int x) { " +
             "var b = await Callee<" + argument + ">(x).ConfigureAwait(false); return b.Count; } " +
             "private static async ext::System.Threading.Tasks.ValueTask<Box<T>> Callee<T>(int x) { return new Box<T>(); } }", "B");
@@ -52,14 +52,14 @@ public sealed class ExtensionsValueTaskRootLoweringTests
     }
 
     [Test]
-    public void AStructRootReturningAnExtensionsValueTaskUsesTheStateMachinesReceiverCopy()
+    public async Task AStructRootReturningAnExtensionsValueTaskUsesTheStateMachinesReceiverCopy()
     {
-        var lowered = Lower("System.Threading.Tasks.Extensions",
+        var lowered = await LowerAsync("System.Threading.Tasks.Extensions",
             "public struct S { public int N; public async ext::System.Threading.Tasks.ValueTask<int> Target() { N++; return N; } }", "S");
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    private static FrontendProgramLoweringResult Lower(string assemblyName, string source, string typeName)
+    private static async Task<FrontendProgramLoweringResult> LowerAsync(string assemblyName, string source, string typeName)
     {
         var parse = new CSharpParseOptions(LanguageVersion.CSharp12);
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
@@ -68,7 +68,7 @@ public sealed class ExtensionsValueTaskRootLoweringTests
         Assert.That(compilation.GetDiagnostics(TestContext.CurrentContext.CancellationToken).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
             Is.Empty);
         var method = compilation.GetTypeByMetadataName(typeName)!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var declaration = await method.DeclaringSyntaxReferences.Single().GetSyntaxAsync(TestContext.CurrentContext.CancellationToken);
         var graph = SourceBodyGraphs.CreateGraph(declaration, method, compilation.GetSemanticModel(tree), default)!;
         var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();

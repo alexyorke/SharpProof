@@ -15,9 +15,9 @@ public sealed class DictionaryOldHeapBindingTests
     // It tests lowering and snapshot evaluation, not worker verification of a
     // source callee's postconditions or support for arbitrary incoming receivers.
     [Test]
-    public void SpecializedDictionaryOldReadsEntryHeapWhileOrdinaryReadsSeeUpdates()
+    public async Task SpecializedDictionaryOldReadsEntryHeapWhileOrdinaryReadsSeeUpdates()
     {
-        var (compilation, graph, context) = Prepare();
+        var (compilation, graph, context) = await PrepareAsync();
         var parameter = context.Parameters.Single();
         context.SpecializeDictionaryOriginParameter(parameter.Parameter);
         var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context);
@@ -70,9 +70,9 @@ public sealed class DictionaryOldHeapBindingTests
     }
 
     [Test]
-    public void ArbitraryIncomingDictionaryOldStillHasNoConstructorOrigin()
+    public async Task ArbitraryIncomingDictionaryOldStillHasNoConstructorOrigin()
     {
-        var (compilation, _, context) = Prepare();
+        var (compilation, _, context) = await PrepareAsync();
         var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context);
         Assert.That(binding.IsSuccess, Is.False);
         Assert.That(binding.Failure, Is.EqualTo(ContractBindingFailure.UnsupportedExpression));
@@ -102,7 +102,7 @@ public sealed class DictionaryOldHeapBindingTests
         return fieldBuilder.ToImmutable();
     }
 
-    private static (Compilation Compilation, ControlFlowGraph Graph, TotalLoweringContext Context) Prepare()
+    private static async Task<(Compilation Compilation, ControlFlowGraph Graph, TotalLoweringContext Context)> PrepareAsync()
     {
         var compilation = TestCompilation.Create("DictionaryOldHeapBinding", """
             using SharpProof.Attributes;
@@ -119,7 +119,7 @@ public sealed class DictionaryOldHeapBindingTests
             """);
         TestCompilation.AssertNoErrors(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!);
         return (compilation, ControlFlowGraph.Create(syntax, model)!, context);

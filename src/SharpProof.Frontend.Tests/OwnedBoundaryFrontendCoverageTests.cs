@@ -57,13 +57,13 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     [TestCase("Static", false)]
     [TestCase("Unsupported", false)]
     [TestCase("Value", true)]
-    public void InitializerStoreRejectsAnUnmodeledFieldOrWrongValueTypeWithoutWriting(string name, bool wrongType)
+    public async Task InitializerStoreRejectsAnUnmodeledFieldOrWrongValueTypeWithoutWriting(string name, bool wrongType)
     {
         ArgumentNullException.ThrowIfNull(name);
         using var subject = TypedProgramSubject.Create("int Target() => 7;",
             "public sealed class Box { public int Value; public float Unsupported; public static int Static; }");
         var field = subject.Compilation.GetTypeByMetadataName("Box")!.GetMembers(name).OfType<IFieldSymbol>().Single();
-        var syntax = subject.Compilation.SyntaxTrees.Single().GetRoot().DescendantNodes()
+        var syntax = (await subject.Compilation.SyntaxTrees.Single().GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes()
             .OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
         var initializer = subject.Compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax)!;
         var builder = new IrProgramBuilder(subject.Factory);
@@ -82,14 +82,14 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     }
 
     [Test]
-    public void RepeatedCharacterAllocationDoesNotHideAnUnmodeledLengthCall()
+    public async Task RepeatedCharacterAllocationDoesNotHideAnUnmodeledLengthCall()
     {
         using var subject = TypedProgramSubject.Create(
             "string Target(int count) => new string('x', Count(count)); static int Count(int value) => value;");
         Assert.That(subject.Invoke([3]), Is.EqualTo("xxx"));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var creation = (IObjectCreationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(
-            tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single())!;
+            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single())!;
         Assert.That(CSharpOperationSemantics.IsRepeatedCharacterStringCreation(creation), Is.True);
         var builder = new IrProgramBuilder(subject.Factory);
         var entry = builder.CreateBlock();
@@ -122,7 +122,7 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     }
 
     [Test]
-    public void AnUnresolvedLayoutAttributeCannotAcquireDefaultFieldStoreEvidence()
+    public async Task AnUnresolvedLayoutAttributeCannotAcquireDefaultFieldStoreEvidence()
     {
         var compilation = Compile(
             "[Missing] public sealed class Box { public int Value; } " +
@@ -132,7 +132,7 @@ public sealed class OwnedBoundaryFrontendCoverageTests
         Assert.That(CSharpOperationSemantics.CompleteObjectStorage(field.ContainingType,
             TestContext.CurrentContext.CancellationToken), Is.Not.Null);
         Assert.That(CSharpOperationSemantics.HasIndependentFieldStorage(field), Is.False);
-        Assert.That(Lower(compilation).IsExact, Is.False);
+        Assert.That((await LowerAsync(compilation)).IsExact, Is.False);
     }
 
     [TestCase(false)]
@@ -228,12 +228,12 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     }
 
     [Test]
-    public void LazyInitializerValidationRejectsBeforeAdvancingToAnInvalidSuffix()
+    public async Task LazyInitializerValidationRejectsBeforeAdvancingToAnInvalidSuffix()
     {
         var compilation = Compile("public class Box { public int Before=2; }");
         var type = compilation.GetTypeByMetadataName("Box")!;
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<VariableDeclaratorSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<VariableDeclaratorSyntax>().Single();
         var field = (IFieldInitializerOperation)compilation.GetSemanticModel(tree).GetOperation(syntax.Initializer!)!;
         var suffixVisited = false;
         var disposed = false;
@@ -258,12 +258,12 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     }
 
     [Test]
-    public void LazyInitializerCancellationStopsTheCurrentEnumerationAndPreventsTheNextOne()
+    public async Task LazyInitializerCancellationStopsTheCurrentEnumerationAndPreventsTheNextOne()
     {
         var compilation = Compile("public class Box { public int Before=2; }");
         var type = compilation.GetTypeByMetadataName("Box")!;
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<VariableDeclaratorSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<VariableDeclaratorSyntax>().Single();
         var field = (IFieldInitializerOperation)compilation.GetSemanticModel(tree).GetOperation(syntax.Initializer!)!;
         using var cancellation = new CancellationTokenSource();
         var visited = 0;
@@ -287,14 +287,14 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     }
 
     [Test]
-    public void CompilerInitializerOperationsPublishInOrderOrRejectTheWholeInventory()
+    public async Task CompilerInitializerOperationsPublishInOrderOrRejectTheWholeInventory()
     {
         var compilation = Compile("public class Box { public int Before=2; public int Value { get; }=3; public int Computed => 4; }");
         var type = compilation.GetTypeByMetadataName("Box")!;
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
-        var fieldSyntax = tree.GetRoot().DescendantNodes().OfType<VariableDeclaratorSyntax>().Single();
-        var propertySyntax = tree.GetRoot().DescendantNodes().OfType<PropertyDeclarationSyntax>()
+        var fieldSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<VariableDeclaratorSyntax>().Single();
+        var propertySyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<PropertyDeclarationSyntax>()
             .Single(static property => property.Identifier.ValueText == "Value");
         var field = (IFieldInitializerOperation)model.GetOperation(fieldSyntax.Initializer!)!;
         var property = (IPropertyInitializerOperation)model.GetOperation(propertySyntax.Initializer!)!;
@@ -326,7 +326,7 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     }
 
     [Test]
-    public void CompilerInitializerValidationRequiresInitializedContextAndHonorsCancellation()
+    public async Task CompilerInitializerValidationRequiresInitializedContextAndHonorsCancellation()
     {
         var compilation = Compile("public class Box { }");
         var type = compilation.GetTypeByMetadataName("Box")!;
@@ -337,14 +337,14 @@ public sealed class OwnedBoundaryFrontendCoverageTests
         Assert.Throws<ArgumentException>((Action)(() =>
             RoslynTotalProgramLowerer.TryConstructionInitializerValues(type, default, default, out _)));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() =>
             RoslynTotalProgramLowerer.TryConstructionInitializerValues(type, [], cancellation.Token, out _)));
     }
 
     [TestCase(ResourceAllocationShape.MaximumFields, true)]
     [TestCase(ResourceAllocationShape.MaximumFields + 1, false)]
-    public void RootCaptureInventoryRejectsOversizedCompilerFramesBeforePublishingAPlan(int count, bool admitted)
+    public async Task RootCaptureInventoryRejectsOversizedCompilerFramesBeforePublishingAPlan(int count, bool admitted)
     {
         var names = Enumerable.Range(0, count).Select(static ordinal => "p" + ordinal).ToArray();
         var parameters = string.Join(",", names.Select(static name => "int " + name));
@@ -352,7 +352,7 @@ public sealed class OwnedBoundaryFrontendCoverageTests
             ") => () => System.GC.KeepAlive(new int[] {" + string.Join(",", names) + "}); }");
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var tree = compilation.SyntaxTrees.Single();
-        var lambda = tree.GetRoot().DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var lambda = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
         var flow = compilation.GetSemanticModel(tree).AnalyzeDataFlow(lambda)!;
         Assert.That(flow.Succeeded, Is.True);
         Assert.That(flow.CapturedInside.Length, Is.EqualTo(count));
@@ -363,7 +363,7 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     }
 
     [Test]
-    public void NestedRootCapturesBelongToTheOuterCompilerDataFlowInventory()
+    public async Task NestedRootCapturesBelongToTheOuterCompilerDataFlowInventory()
     {
         var compilation = Compile("public static class Subject { public static System.Func<System.Action> Target(int first, int second) " +
             "=> () => { System.Action left=()=>System.GC.KeepAlive(first); " +
@@ -371,7 +371,7 @@ public sealed class OwnedBoundaryFrontendCoverageTests
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var lambdas = tree.GetRoot().DescendantNodes().OfType<LambdaExpressionSyntax>().ToArray();
+        var lambdas = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LambdaExpressionSyntax>().ToArray();
         Assert.That(lambdas, Has.Length.EqualTo(3));
         var rootCaptures = model.AnalyzeDataFlow(lambdas[0])!.CapturedInside;
         Assert.That(rootCaptures.Length, Is.EqualTo(2));
@@ -387,7 +387,7 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     }
 
     [Test]
-    public void OversizedNestedBodyIsRejectedByTheSharedOperationInventory()
+    public async Task OversizedNestedBodyIsRejectedByTheSharedOperationInventory()
     {
         var statements = string.Concat(Enumerable.Repeat("value = value;", 1500));
         var compilation = Compile("public static class Subject { public static System.Func<System.Action> Target(int root) " +
@@ -395,21 +395,21 @@ public sealed class OwnedBoundaryFrontendCoverageTests
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var lambda = tree.GetRoot().DescendantNodes().OfType<LambdaExpressionSyntax>().First();
+        var lambda = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LambdaExpressionSyntax>().First();
         var operation = (IAnonymousFunctionOperation)model.GetOperation(lambda)!;
         Assert.That(operation.Body.Descendants().Count(), Is.GreaterThan(4096));
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation,
             TestContext.CurrentContext.CancellationToken), Is.Null);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>((Action)(() => RootParameterClosurePlan.TryCreate(method, compilation, cancellation.Token)));
     }
 
-    private static FrontendProgramLoweringResult Lower(CSharpCompilation compilation)
+    private static async Task<FrontendProgramLoweringResult> LowerAsync(CSharpCompilation compilation)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(),
             (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)

@@ -20,7 +20,7 @@ public sealed class AnalyzerSessionCancellationTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void CancellationStopsLazyContractInitialization(
+    public async Task CancellationStopsLazyContractInitialization(
         bool resolveContractSource)
     {
         var compilation = SharedCompilation;
@@ -34,7 +34,7 @@ public sealed class AnalyzerSessionCancellationTests
             CompilerConfiguration.AdvisoryAll,
             cancellation.Token);
 
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
 
         Assert.That(
             (Action)(() =>

@@ -29,7 +29,7 @@ public sealed class SwitchExpressionTerminalElisionTests
     [TestCase("nested", true, TestName = "SwitchTerminal_Nested_Enabled")]
     [TestCase("local", false, TestName = "SwitchTerminal_Local_Omitted")]
     [TestCase("local", true, TestName = "SwitchTerminal_Local_Enabled")]
-    public void SwitchArgumentsPreserveOmissionAndEnabledFaults(string shape, bool enabled)
+    public async Task SwitchArgumentsPreserveOmissionAndEnabledFaults(string shape, bool enabled)
     {
         System.ArgumentNullException.ThrowIfNull(shape);
         var expression = Expression(shape);
@@ -52,7 +52,7 @@ public sealed class SwitchExpressionTerminalElisionTests
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
 
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);
         var parentGraph = ControlFlowGraph.Create(syntax, model)!;

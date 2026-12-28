@@ -98,11 +98,11 @@ public sealed class NativeTaskCarrierStorageTests
     }
 
     [Test]
-    public void CarrierShapeCancellationDoesNotReturnAPartialFieldInventory()
+    public async Task CarrierShapeCancellationDoesNotReturnAPartialFieldInventory()
     {
         var (compilation, type) = CompileCarrierShape("[CompilerGenerated] public class Frame {public bool Value;}", "Frame");
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action inspect = () => { _ = InspectCarrierShape(type, compilation, canceled.Token); };
         var exception = Assert.Throws<TargetInvocationException>(inspect)!;
         Assert.That(exception.InnerException, Is.TypeOf<OperationCanceledException>());
@@ -241,7 +241,7 @@ public sealed class NativeTaskCarrierStorageTests
     [TestCase("missing", "TaskSourceBodyEvidenceUnavailable")]
     [TestCase("foreign", "TaskSourceBodyEvidenceInvalid")]
     [TestCase("layout", "IncompatibleResourceRuntimeLayout")]
-    public void DirectSourceFrameFailuresPublishNeitherCountNorRequiredModel(string corruption, string reason)
+    public async Task DirectSourceFrameFailuresPublishNeitherCountNorRequiredModel(string corruption, string reason)
     {
         ArgumentNullException.ThrowIfNull(corruption);
         ArgumentNullException.ThrowIfNull(reason);
@@ -264,7 +264,7 @@ public sealed class NativeTaskCarrierStorageTests
         Assert.That(check.RequiredCompilerModel, Is.Null);
         Assert.That(check.RequiredRuntimeModel, Is.Null);
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action operation = () => { _ = NativeTaskCarrierStorageVerifier.CheckDirectSourceFrames(shapes, projection, root, layout, canceled.Token); };
         Assert.Throws<OperationCanceledException>(operation);
         var owned = NativeTaskCarrierStorageVerifier.CheckOwnedSourceFrames(shapes, projection, root, layout, cancellation);
@@ -378,7 +378,7 @@ public sealed class NativeTaskCarrierStorageTests
     [TestCase(null, "TaskSourceBodyEvidenceUnavailable")]
     [TestCase("UnsupportedSourceBody", "UnsupportedSourceBody")]
     [TestCase("", "TaskSourceBodyEvidenceInvalid")]
-    public void SourceBodyUnknownNeverPublishesAnActivationModel(string? reason, string expected)
+    public async Task SourceBodyUnknownNeverPublishesAnActivationModel(string? reason, string expected)
     {
         ArgumentNullException.ThrowIfNull(expected);
         var (shapes, projection, root) = Fixture(0);
@@ -404,7 +404,7 @@ public sealed class NativeTaskCarrierStorageTests
             Assert.Throws<InvalidDataException>(encode);
         }
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action verify = () => { _ = NativeTaskCarrierStorageVerifier.CheckSourceBodies(shapes, projection, root, Layout(), canceled.Token); };
         Assert.Throws<OperationCanceledException>(verify);
         var incompatible = NativeTaskCarrierStorageVerifier.CheckSourceBodies(shapes, projection, root, new("CoreCLR", "8.0.32", "arm64", 8), cancellation);
@@ -524,7 +524,7 @@ public sealed class NativeTaskCarrierStorageTests
     }
 
     [Test]
-    public void SourceBodyInventoryClearsEarlierMethodsWhenALaterBodyIsUnsupported()
+    public async Task SourceBodyInventoryClearsEarlierMethodsWhenALaterBodyIsUnsupported()
     {
         const string source = "using System.Threading.Tasks; public static class C {public static Task Root(int n) => " +
             "Task.WhenAll(Task.Run(()=>Good(n)),Task.Run(()=>Bad(n))); static void Good(int n) {} static void Bad(int n) {Bad(n);} }";
@@ -538,7 +538,7 @@ public sealed class NativeTaskCarrierStorageTests
         Assert.That(collector.CaptureCallbackActivations(method, "root", cancellation).Activations, Is.Not.Null,
             "Source-body rejection does not erase the separate forwarding fact.");
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action check = () => { _ = collector.CaptureSourceBodies(method, "root", canceled.Token); };
         Assert.Throws<OperationCanceledException>(check);
         Assert.That(collector.CaptureSourceBodies(method, " ", cancellation).Inventory, Is.Null);
@@ -686,7 +686,7 @@ public sealed class NativeTaskCarrierStorageTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void CallbackSourceCompositionRequiresOwnedCarriersAndCompatibleLayout(bool incompatibleLayout)
+    public async Task CallbackSourceCompositionRequiresOwnedCarriersAndCompatibleLayout(bool incompatibleLayout)
     {
         var (shapes, projection, root) = Fixture(0);
         var cancellation = TestContext.CurrentContext.CancellationToken;
@@ -701,7 +701,7 @@ public sealed class NativeTaskCarrierStorageTests
         Assert.That(check.RequiredCompilerModel, Is.Null);
         Assert.That(check.UnknownReason, Is.EqualTo(incompatibleLayout ? "IncompatibleResourceRuntimeLayout" : "TaskCompilerCarrierOwnershipUnproved"));
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action verify = () => { _ = NativeTaskCarrierStorageVerifier.CheckCallbackActivations(shapes, projection, root, Layout(), canceled.Token); };
         Assert.Throws<OperationCanceledException>(verify);
     }
@@ -735,7 +735,7 @@ public sealed class NativeTaskCarrierStorageTests
     }
 
     [Test]
-    public void CallbackActivationCaptureRejectsUnsupportedRootsAndHonorsCancellation()
+    public async Task CallbackActivationCaptureRejectsUnsupportedRootsAndHonorsCancellation()
     {
         var (compilation, method, _, _) = Compile(false, OptimizationLevel.Release);
         var collector = new CompilerTaskCarrierCollector(compilation);
@@ -743,7 +743,7 @@ public sealed class NativeTaskCarrierStorageTests
         Assert.That(capture.Activations, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo("TaskCarrierRootUnsupported"));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () => { _ = collector.CaptureCallbackActivations(method, "root", cancellation.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }
@@ -1426,7 +1426,7 @@ public sealed class NativeTaskCarrierStorageTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void BoundaryOwnershipReusesCarrierAndLayoutAdmission(bool incompatibleLayout)
+    public async Task BoundaryOwnershipReusesCarrierAndLayoutAdmission(bool incompatibleLayout)
     {
         var (shapes, projection, root) = Fixture(2);
         if (!incompatibleLayout)
@@ -1436,7 +1436,7 @@ public sealed class NativeTaskCarrierStorageTests
             incompatibleLayout ? new("CoreCLR", "8.0.32", "arm64", 8) : Layout(), cancellation);
         Assert.That(reason, Is.EqualTo(incompatibleLayout ? "IncompatibleResourceRuntimeLayout" : "TaskCompilerCarrierOwnershipUnproved"));
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
+        await canceled.CancelAsync();
         Action check = () => { _ = NativeTaskCarrierStorageVerifier.CheckExceptionBoundary(shapes, projection, root, Layout(), canceled.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }
@@ -1590,7 +1590,7 @@ public sealed class NativeTaskCarrierStorageTests
     }
 
     [Test]
-    public void ExceptionBoundaryCaptureRejectsUnsupportedRootsAndHonorsCancellation()
+    public async Task ExceptionBoundaryCaptureRejectsUnsupportedRootsAndHonorsCancellation()
     {
         var (compilation, method, _, _) = Compile(true, OptimizationLevel.Release);
         var collector = new CompilerTaskCarrierCollector(compilation);
@@ -1598,7 +1598,7 @@ public sealed class NativeTaskCarrierStorageTests
         Assert.That(capture.Boundary, Is.Null);
         Assert.That(capture.UnknownReason, Is.EqualTo("TaskCarrierRootUnsupported"));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action canceled = () => { _ = collector.CaptureExceptionBoundary(method, "root", cancellation.Token); };
         Assert.Throws<OperationCanceledException>(canceled);
     }
@@ -1685,11 +1685,11 @@ public sealed class NativeTaskCarrierStorageTests
     }
 
     [Test]
-    public void CancellationPropagates()
+    public async Task CancellationPropagates()
     {
         var (shapes, projection, root) = Fixture(0);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () => { _ = NativeTaskCarrierStorageVerifier.Check(shapes, projection, root, Layout(), cancellation.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }
@@ -1976,12 +1976,12 @@ public sealed class NativeTaskCarrierStorageTests
     }
 
     [Test]
-    public void ComposedStorageHonorsCancellation()
+    public async Task ComposedStorageHonorsCancellation()
     {
         var (shapes, projection, root) = Fixture(0);
         projection = projection with { Carriers = new(shapes, null) };
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () => { _ = NativeTaskStorageVerifier.Check(projection, root, Layout(), cancellation.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }
@@ -2091,11 +2091,11 @@ public sealed class NativeTaskCarrierStorageTests
     }
 
     [Test]
-    public void ClosedNotificationPrefixesHonorCancellation()
+    public async Task ClosedNotificationPrefixesHonorCancellation()
     {
         var (projection, root) = FaultProjection(2, true);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () => { _ = NativeTaskFaultNotificationStorageVerifier.CheckJoinedPrefixes(projection, root, Layout(), cancellation.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }
@@ -2145,11 +2145,11 @@ public sealed class NativeTaskCarrierStorageTests
     }
 
     [Test]
-    public void FaultCarrierPrefixesPreserveCancellation()
+    public async Task FaultCarrierPrefixesPreserveCancellation()
     {
         var (projection, root) = FaultProjection(2, false);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Action check = () => { _ = NativeTaskFaultCarrierStorageVerifier.Check(projection, root, Layout(), cancellation.Token); };
         Assert.Throws<OperationCanceledException>(check);
     }

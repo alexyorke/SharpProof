@@ -22,7 +22,7 @@ public sealed class PrimaryConstructorLambdaMetadataTests
     [TestCase(true, false, false, true, false)]
     [TestCase(false, true, false, true, false)]
     [TestCase(false, false, true, true, false)]
-    public void PrimaryCaptureRequiresReviewedDelegateConstruction(bool initializer, bool managedConstructor, bool badSignature,
+    public async Task PrimaryCaptureRequiresReviewedDelegateConstruction(bool initializer, bool managedConstructor, bool badSignature,
         bool generic, bool admitted)
     {
         var delegateName = generic ? "ExternalDelegate<int>" : "ExternalDelegate";
@@ -33,7 +33,7 @@ public sealed class PrimaryConstructorLambdaMetadataTests
         var diagnostics = compilation.GetDiagnostics();
         if (!badSignature)
         { Assert.That(diagnostics.Where(static item => item.Severity == DiagnosticSeverity.Error), Is.Empty); }
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
         var operation = compilation.GetSemanticModel(tree).GetOperation(method)!;
         var creations = operation.Descendants().OfType<IDelegateCreationOperation>().ToArray();
         if (creations.Length == 0 && badSignature)
@@ -47,14 +47,14 @@ public sealed class PrimaryConstructorLambdaMetadataTests
     [TestCase(true, false, true)]
     [TestCase(false, true, false)]
     [TestCase(false, true, true)]
-    public void PrimaryCaptureRejectsMalformedDelegateType(bool unsealedType, bool managedInvoke, bool generic)
+    public async Task PrimaryCaptureRejectsMalformedDelegateType(bool unsealedType, bool managedInvoke, bool generic)
     {
         var delegateName = generic ? "ExternalDelegate<int>" : "ExternalDelegate";
         var tree = CSharpSyntaxTree.ParseText($"public class C(int value) {{ public {delegateName} Target() => () => System.GC.KeepAlive(value); }}");
         var reference = MetadataReference.CreateFromImage(CreateImage(false, false, false, generic, unsealedType, managedInvoke));
         var compilation = CSharpCompilation.Create("subject", [tree], TestMetadataReferences.Platform.Add(reference),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var method = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
         var creation = compilation.GetSemanticModel(tree).GetOperation(method)!.Descendants().OfType<IDelegateCreationOperation>().Single();
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }

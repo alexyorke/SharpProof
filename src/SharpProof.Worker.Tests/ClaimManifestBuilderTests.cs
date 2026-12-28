@@ -120,7 +120,7 @@ public sealed class ClaimManifestBuilderTests
     }
 
     [Test]
-    public void ShadowCallerPreparationRejectsMismatchedSourceAndPropagatesCancellation()
+    public async Task ShadowCallerPreparationRejectsMismatchedSourceAndPropagatesCancellation()
     {
         var first = GetCompilation([("Subject.cs", "public static class Subject { public static int Root() => 1; }")]);
         var second = GetCompilation([("Subject.cs", "public static class Subject { public static int Root() => 2; }")]);
@@ -131,7 +131,7 @@ public sealed class ClaimManifestBuilderTests
         Assert.That(batch.Callers, Is.Empty);
         Assert.That(batch.Gaps.Single().Reason, Is.EqualTo("SourceSnapshotMismatch"));
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
         Assert.Throws<OperationCanceledException>(new Action(() =>
             CompilerTotalCallableLowerer.PrepareShadowCallers(first, WorkerFeatureSet.All,
                 trees.ToImmutableArray(), null, authority, cancellation.Token)));
@@ -738,12 +738,12 @@ public sealed class ClaimManifestBuilderTests
     }
 
     [Test]
-    public void CancellationStopsCompanionDiscovery()
+    public async Task CancellationStopsCompanionDiscovery()
     {
         var compilation = GetCompilation([(
             "Subject.cs", "internal sealed class Subject { }")]);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
 
         Action action = () => _ = new ClaimManifestBuilder(
             compilation, WorkerFeatureSet.All, cancellation.Token);
@@ -751,14 +751,14 @@ public sealed class ClaimManifestBuilderTests
     }
 
     [Test]
-    public void CancellationStopsMethodDiscovery()
+    public async Task CancellationStopsMethodDiscovery()
     {
         var compilation = GetCompilation([(
             "Subject.cs", "internal sealed class Subject { }")]);
         using var cancellation = new CancellationTokenSource();
         var builder = new ClaimManifestBuilder(
             compilation, WorkerFeatureSet.All, cancellation.Token);
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
 
         Action action = () => builder.Build();
         Assert.That(action, Throws.InstanceOf<OperationCanceledException>());

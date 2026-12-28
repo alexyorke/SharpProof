@@ -30,7 +30,7 @@ internal sealed class PackagedProductFeed
         MainPackageId,
         VerifierPackageId
     ];
-    private static readonly Lazy<PackagedProductFeed> s_shared = new(Create);
+    private static readonly Lazy<Task<PackagedProductFeed>> s_shared = new(CreateAsync);
 
     private PackagedProductFeed(
         string source,
@@ -61,7 +61,7 @@ internal sealed class PackagedProductFeed
 
     internal static Task<PackagedProductFeed> GetAsync()
     {
-        return Task.FromResult(s_shared.Value);
+        return s_shared.Value.WaitAsync(TestContext.CurrentContext.CancellationToken);
     }
 
     internal PackagedPackage GetPackage(string id)
@@ -84,7 +84,7 @@ internal sealed class PackagedProductFeed
             string.Equals(package.Id, id, StringComparison.Ordinal)).Path;
     }
 
-    private static PackagedProductFeed Create()
+    private static async Task<PackagedProductFeed> CreateAsync()
     {
         var suppliedSource = Environment.GetEnvironmentVariable(PackageSourceEnvironmentVariable);
         if (string.IsNullOrWhiteSpace(suppliedSource))
@@ -93,8 +93,8 @@ internal sealed class PackagedProductFeed
         }
 
         var source = Path.GetFullPath(suppliedSource);
-        var packages = ReadPackages(source, ".nupkg");
-        var symbolPackages = ReadPackages(source, ".snupkg");
+        var packages = await ReadPackagesAsync(source, ".nupkg");
+        var symbolPackages = await ReadPackagesAsync(source, ".snupkg");
         ValidatePackages(packages, "package", s_expectedPackageIds);
         ValidatePackages(symbolPackages, "symbol package", [AttributesPackageId, VerifierPackageId]);
         if (!string.Equals(
@@ -113,24 +113,21 @@ internal sealed class PackagedProductFeed
             symbolPackages);
     }
 
-    private static ImmutableArray<PackagedPackage> ReadPackages(
+    private static async Task<ImmutableArray<PackagedPackage>> ReadPackagesAsync(
         string source,
         string extension)
     {
         System.ArgumentNullException.ThrowIfNull(extension);
         System.ArgumentNullException.ThrowIfNull(source);
-        return [
-            .. Directory.EnumerateFiles(
-                source,
-                "*",
-                SearchOption.TopDirectoryOnly)
-            .Where(path => string.Equals(
-                Path.GetExtension(path),
-                extension,
-                StringComparison.OrdinalIgnoreCase))
-            .Select(ReadPackage)
-            .OrderBy(package => s_expectedPackageIds.IndexOf(package.Id))
-        ];
+        var packages = ImmutableArray.CreateBuilder<PackagedPackage>();
+        foreach (var path in Directory.EnumerateFiles(source))
+        {
+            if (string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase))
+            {
+                packages.Add(await ReadPackageAsync(path));
+            }
+        }
+        return [.. packages.OrderBy(package => s_expectedPackageIds.IndexOf(package.Id))];
     }
 
     private static void ValidatePackages(
@@ -161,10 +158,11 @@ internal sealed class PackagedProductFeed
         }
     }
 
-    private static PackagedPackage ReadPackage(string path)
+    private static async Task<PackagedPackage> ReadPackageAsync(string path)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        var document = PackageNuspecReader.Read(path);
+        // A single canceled test must not cancel the feed shared by the rest of the suite.
+        var document = await PackageNuspecReader.ReadAsync(path, CancellationToken.None);
         var metadata = document.Root?.Elements()
             .Single(element =>
                 element.Name.LocalName == "metadata") ??
@@ -190,15 +188,15 @@ internal sealed record PackagedPackage(
 
 internal static class PackageNuspecReader
 {
-    internal static XDocument Read(string packagePath)
+    internal static async Task<XDocument> ReadAsync(string packagePath, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(packagePath);
-        using var archive = ZipFile.OpenRead(packagePath);
+        await using var archive = await ZipFile.OpenReadAsync(packagePath, cancellationToken);
         var nuspec = archive.Entries.Single(entry =>
             entry.FullName.EndsWith(
                 ".nuspec",
                 StringComparison.OrdinalIgnoreCase));
-        using var stream = nuspec.Open();
-        return XDocument.Load(stream);
+        await using var stream = await nuspec.OpenAsync(cancellationToken);
+        return await XDocument.LoadAsync(stream, LoadOptions.None, cancellationToken);
     }
 }

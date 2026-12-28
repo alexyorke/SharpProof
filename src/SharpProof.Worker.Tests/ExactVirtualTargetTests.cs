@@ -48,14 +48,14 @@ internal sealed class ExactVirtualTargetTests
     // The compiler binds c.F to the inherited override; asked about the
     // declaration it overrides, the receiver's chain still ends at B's.
     [Test]
-    public void AnOverriddenDeclarationResolvesToTheReceiversOverride()
+    public async Task AnOverriddenDeclarationResolvesToTheReceiversOverride()
     {
         var tree = CSharpSyntaxTree.ParseText(Types + "public static class T { public static object Target(C c) => c; }",
             cancellationToken: TestContext.CurrentContext.CancellationToken);
         var compilation = CSharpCompilation.Create("ExactChain", [tree], TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var receiver = compilation.GetSemanticModel(tree).GetOperation(
-            tree.GetRoot(TestContext.CurrentContext.CancellationToken).DescendantNodes().OfType<IdentifierNameSyntax>()
+            (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<IdentifierNameSyntax>()
                 .Last(static name => name.Identifier.Text == "c"),
             TestContext.CurrentContext.CancellationToken);
         var declared = compilation.GetTypeByMetadataName("A")!.GetMembers("F").OfType<IMethodSymbol>().Single();

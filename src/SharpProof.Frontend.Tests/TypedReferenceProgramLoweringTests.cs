@@ -260,7 +260,7 @@ public sealed class TypedReferenceProgramLoweringTests
     [TestCase("long", true)]
     [TestCase("ulong", false)]
     [TestCase("ulong", true)]
-    public void NativeWidthIndexConversionsRemainClosed(string type, bool isNull)
+    public async Task NativeWidthIndexConversionsRemainClosed(string type, bool isNull)
     {
         System.ArgumentNullException.ThrowIfNull(type);
         using var subject = TypedProgramSubject.Create($"int Target(int[] x, {type} index) => x[index];");
@@ -268,7 +268,7 @@ public sealed class TypedReferenceProgramLoweringTests
         var actual = subject.Invoke([isNull ? null! : new int[1], index]);
         Assert.That(actual, Is.TypeOf(type == "ulong" ? typeof(OverflowException) : isNull ? typeof(NullReferenceException) : typeof(IndexOutOfRangeException)));
         var tree = subject.Compilation.SyntaxTrees.Single();
-        var indexer = tree.GetRoot().DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
+        var indexer = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(indexer)!;
         var clause = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
         Assert.That(clause.Classification.IsExact, Is.False);

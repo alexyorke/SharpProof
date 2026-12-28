@@ -72,13 +72,13 @@ public sealed partial class DotnetApiInventoryTests
     }
 
     [Test]
-    public void HashSetInterfaceCountClausesRequireProvenReceiverIdentity()
+    public async Task HashSetInterfaceCountClausesRequireProvenReceiverIdentity()
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target(System.Collections.Generic.ICollection<int> data) => data.Count; }");
         var compilation = CSharpCompilation.Create("HashSetInterfaceClause", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = model.GetDeclaredSymbol(syntax)!;
         var operation = model.GetOperation(syntax.ExpressionBody!.Expression)!;
         var factory = new IrFactory();

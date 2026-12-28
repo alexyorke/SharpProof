@@ -93,11 +93,11 @@ public sealed class CaptureAndStructBoundaryTests
     [TestCase("private readonly System.Func<int> _f = int.TryParse(\"1\", out var y) ? () => y : null; public void M() { }", false, "(int seed)")]
     // A delegate over a constructor's own object would publish it unseen.
     [TestCase("private int _f; public C() { System.Func<int> f = () => _f; } public void M() { }", false)]
-    public void ACaptureBelongsToTheFrameThatDeclaresIt(string members, bool admitted, string parameters = "")
+    public async Task ACaptureBelongsToTheFrameThatDeclaresIt(string members, bool admitted, string parameters = "")
     {
         var (compilation, _) = Compile(members, parameters);
         var tree = compilation.SyntaxTrees.Single();
-        var lambda = tree.GetRoot().DescendantNodes().OfType<LambdaExpressionSyntax>().First();
+        var lambda = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LambdaExpressionSyntax>().First();
         var operation = compilation.GetSemanticModel(tree).GetOperation(lambda)!;
         var creation = (IDelegateCreationOperation)operation.Parent!;
 

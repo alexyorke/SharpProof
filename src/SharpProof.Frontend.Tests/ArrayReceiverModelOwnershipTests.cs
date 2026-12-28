@@ -81,14 +81,14 @@ public sealed class ArrayReceiverModelOwnershipTests
 
     [TestCase("++((System.Collections.Generic.IList<int>)values)[0]", 6)]
     [TestCase("((System.Collections.Generic.IList<int>)values)[0] += 3", 8)]
-    public void ApproximateArrayInterfaceUpdatesRetainTheirMutation(string expression, int expected)
+    public async Task ApproximateArrayInterfaceUpdatesRetainTheirMutation(string expression, int expected)
     {
         ArgumentNullException.ThrowIfNull(expression);
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target(int[] values) { return " + expression + "; } }");
         var compilation = CSharpCompilation.Create("ApproximateInterfaceUpdate", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var lowered = RoslynProgramLowering.LowerCandidate(
@@ -109,7 +109,7 @@ public sealed class ArrayReceiverModelOwnershipTests
     }
     [TestCase(false)]
     [TestCase(true)]
-    public void ArraySpecializationRequiresAnUnambiguousSourceModel(bool shared)
+    public async Task ArraySpecializationRequiresAnUnambiguousSourceModel(bool shared)
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target(int[] values) => Helper(values); " + "public static int Helper(System.Collections.Generic.IList<int> values) => values.Count; }");
         var compilation = CSharpCompilation.Create("ArrayReceiverOwner", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -120,7 +120,7 @@ public sealed class ArrayReceiverModelOwnershipTests
 
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = CompilationModelProvider.GetRootSemanticModel(compilation, tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var target = model.GetDeclaredSymbol(syntax)!;
         var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
         var factory = new IrFactory();
@@ -144,14 +144,14 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("System.Func<int> read = () => values.Count; return read();")]
     [TestCase("int Read() => values.Count; return Read();")]
     [TestCase("(values == null ? ref values : ref values) = new System.Collections.Generic.List<int>(); return values.Count;")]
-    public void CapturedParameterReadersKeepOpaqueInterfaceBindings(string body)
+    public async Task CapturedParameterReadersKeepOpaqueInterfaceBindings(string body)
     {
         global::System.ArgumentNullException.ThrowIfNull(body);
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target(int[] values) => Helper(values); " + "public static int Helper(System.Collections.Generic.IList<int> values) { " + body + " } }");
         var compilation = CSharpCompilation.Create("CapturedReceiver", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
@@ -162,14 +162,14 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("return comparer.Compare(1, 2);", true)]
     [TestCase("ref var alias = ref comparer; return comparer.Compare(1, 2);", false)]
     [TestCase("(comparer == null ? ref comparer : ref comparer) = null; return comparer.Compare(1, 2);", false)]
-    public void DefaultComparerSpecializationRejectsRefAliasedParameterStorage(string body, bool expected)
+    public async Task DefaultComparerSpecializationRejectsRefAliasedParameterStorage(string body, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target() => Helper(System.Collections.Generic.Comparer<int>.Default); public static int Helper(System.Collections.Generic.Comparer<int> comparer) { " + body + " } }");
         var compilation = CSharpCompilation.Create("ComparerReceiverOwner", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+        var methods = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
         var invocation = (IInvocationOperation)model.GetOperation(methods[0].ExpressionBody!.Expression)!;
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(methods[0])!);
@@ -182,7 +182,7 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase(true, false)]
     [TestCase(false, true)]
     [TestCase(true, true)]
-    public void GenericCollectionHelpersPreserveConcreteParameterRepresentation(bool local, bool cfg)
+    public async Task GenericCollectionHelpersPreserveConcreteParameterRepresentation(bool local, bool cfg)
     {
         const string helper = "static int Read<T>(System.Collections.Generic.IList<T> list) => list.Count == 0 ? 0 : 17;";
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target(int[] values) { return Read<int>(values); " +
@@ -191,7 +191,7 @@ public sealed class ArrayReceiverModelOwnershipTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
             method.Identifier.ValueText == "Target");
         var rootGraph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model)!;
         var invocation = cfg ? rootGraph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? [] : ImmutableArray.Create(block.BranchValue)))
@@ -227,7 +227,7 @@ public sealed class ArrayReceiverModelOwnershipTests
             Is.True, "Inlining the prepared helper must preserve its exact array receiver model.");
     }
     [Test]
-    public void LocalReceiverElementSpecializationRequiresTheSameDeclaredParameterAndAssembly()
+    public async Task LocalReceiverElementSpecializationRequiresTheSameDeclaredParameterAndAssembly()
     {
         const string source = "public static class Subject { public static void Target() { " +
             "static int Read<T, U>(System.Collections.Generic.IList<T> list) => list.Count; " +
@@ -236,7 +236,7 @@ public sealed class ArrayReceiverModelOwnershipTests
         var compilation = CSharpCompilation.Create("LocalElementOwner", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var locals = tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>().ToImmutableArray();
+        var locals = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<LocalFunctionStatementSyntax>().ToImmutableArray();
         var read = (IMethodSymbol)model.GetDeclaredSymbol(locals[0])!;
         var other = (IMethodSymbol)model.GetDeclaredSymbol(locals[1])!;
         var factory = new IrFactory();
@@ -259,7 +259,7 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase(true, false)]
     [TestCase(false, true)]
     [TestCase(true, true)]
-    public void GenericArrayReturnStorageRequiresMatchingParameterRepresentation(bool local, bool directArray)
+    public async Task GenericArrayReturnStorageRequiresMatchingParameterRepresentation(bool local, bool directArray)
     {
         var helper = "static T Read<T>(" + (directArray ? "T[]" : "System.Collections.Generic.IList<T>") + " list) => list[0];";
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target(int[] values) { return Read<int>(values); " +
@@ -267,7 +267,7 @@ public sealed class ArrayReceiverModelOwnershipTests
         var compilation = CSharpCompilation.Create("ArrayReturnOwner", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
             method.Identifier.ValueText == "Target");
         var invocation = (IInvocationOperation)model.GetOperation(syntax.Body!.Statements.OfType<ReturnStatementSyntax>().Single().Expression!)!;
         var factory = new IrFactory();
@@ -278,14 +278,14 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(RoslynProgramLowering.LowerCandidate(graph!, frame).IsExact, Is.True);
     }
     [Test]
-    public void UnboundGenericArrayParametersDoNotAcquireScalarEvidence()
+    public async Task UnboundGenericArrayParametersDoNotAcquireScalarEvidence()
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static T Target<T>(T[] values) => Read<T>(values); " +
             "static T Read<T>(T[] list) => list[0]; }");
         var compilation = CSharpCompilation.Create("UnboundArrayOwner", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
             method.Identifier.ValueText == "Target");
         var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
         var factory = new IrFactory();
@@ -296,13 +296,13 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(graph, Is.Null);
     }
     [Test]
-    public void ScalarParameterFactsDoNotMakeUnknownTypesPrimitive()
+    public async Task ScalarParameterFactsDoNotMakeUnknownTypesPrimitive()
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static T Target<T>(T value) => Read<T>(value); static U Read<U>(U input) => input; }");
         var compilation = CSharpCompilation.Create("ScalarParameterOwner", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
+        var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
             method.Identifier.ValueText == "Target");
         var target = model.GetDeclaredSymbol(syntax)!;
         var factory = new IrFactory();

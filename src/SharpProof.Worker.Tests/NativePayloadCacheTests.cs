@@ -102,7 +102,7 @@ public sealed class NativePayloadCacheTests
         var digest = Convert.ToHexStringLower(SHA256.HashData(payloadBytes));
         var nativePath = Path.Combine(directory.FullName, "pkg", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(nativePath)!);
-        WriteBrotli(nativePath + NativePayloadCache.CompressedExtension, payloadBytes);
+        await WriteBrotliAsync(nativePath + NativePayloadCache.CompressedExtension, payloadBytes);
         var cacheRoot = Path.Combine(directory.FullName, "cache");
         var tempRoot = Path.Combine(directory.FullName, "temp");
 
@@ -120,7 +120,7 @@ public sealed class NativePayloadCacheTests
             cachedPath = first.Name;
             Assert.That(cachedPath, Is.EqualTo(Path.Combine(cacheRoot, digest, "libz3.so")));
             var readBack = new byte[payloadBytes.Length];
-            first.ReadExactly(readBack);
+            await first.ReadExactlyAsync(readBack, TestContext.CurrentContext.CancellationToken);
             Assert.That(readBack, Is.EqualTo(payloadBytes));
             Assert.That(File.GetUnixFileMode(cachedPath), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserExecute));
         }
@@ -218,7 +218,7 @@ public sealed class NativePayloadCacheTests
         // Oversized Brotli stream (exceeds expectedBytes) is aborted during bounded read.
         var oversizedPath = Path.Combine(directory.FullName, "oversized", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(oversizedPath)!);
-        WriteBrotli(oversizedPath + ".br", [.. payloadBytes, 1, 2, 3]);
+        await WriteBrotliAsync(oversizedPath + ".br", [.. payloadBytes, 1, 2, 3]);
         Assert.Throws<InvalidDataException>((Action)(() =>
             NativePayloadCache.OpenVerifiedNativeLibrary(oversizedPath, payloadBytes.Length, digest, "missing", "mismatch",
                 name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null, () => tempRoot, isWindows: false)));
@@ -227,7 +227,7 @@ public sealed class NativePayloadCacheTests
         // Truncated Brotli output (fewer bytes than expectedBytes) is rejected.
         var truncatedPath = Path.Combine(directory.FullName, "truncated", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(truncatedPath)!);
-        WriteBrotli(truncatedPath + ".br", payloadBytes[..5]);
+        await WriteBrotliAsync(truncatedPath + ".br", payloadBytes[..5]);
         Assert.Throws<InvalidDataException>((Action)(() =>
             NativePayloadCache.OpenVerifiedNativeLibrary(truncatedPath, payloadBytes.Length, digest, "missing", "mismatch",
                 name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null, () => tempRoot, isWindows: false)));
@@ -237,7 +237,7 @@ public sealed class NativePayloadCacheTests
         Directory.CreateDirectory(Path.GetDirectoryName(wrongDigestPath)!);
         var altered = (byte[])payloadBytes.Clone();
         altered[0] ^= 1;
-        WriteBrotli(wrongDigestPath + ".br", altered);
+        await WriteBrotliAsync(wrongDigestPath + ".br", altered);
         Assert.Throws<InvalidDataException>((Action)(() =>
             NativePayloadCache.OpenVerifiedNativeLibrary(wrongDigestPath, payloadBytes.Length, digest, "missing", "mismatch",
                 name => name == HostEnvironmentVariables.NativeCacheDir ? cacheRoot : null, () => tempRoot, isWindows: false)));
@@ -259,19 +259,20 @@ public sealed class NativePayloadCacheTests
         var digest = Convert.ToHexStringLower(SHA256.HashData(payloadBytes));
         var nativePath = Path.Combine(directory.FullName, "pkg", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(nativePath)!);
-        WriteBrotli(nativePath + ".br", payloadBytes);
+        await WriteBrotliAsync(nativePath + ".br", payloadBytes);
 
         // Parallel extractions converge cleanly.
         var parallelCache = Path.Combine(directory.FullName, "parallel-cache");
         var parallelTemp = Path.Combine(directory.FullName, "parallel-temp");
-        var tasks = Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tasks = Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
         {
             using var stream = NativePayloadCache.OpenVerifiedNativeLibrary(
                 nativePath, payloadBytes.Length, digest, "missing", "mismatch",
                 name => name == HostEnvironmentVariables.NativeCacheDir ? parallelCache : null,
                 () => parallelTemp, isWindows: false);
             var actual = new byte[payloadBytes.Length];
-            stream.ReadExactly(actual);
+            await stream.ReadExactlyAsync(actual, token);
             return actual;
         })).ToArray();
         var results = await Task.WhenAll(tasks);
@@ -367,7 +368,7 @@ public sealed class NativePayloadCacheTests
         {
             var nativeDir = Path.Combine(tools, "native", rid);
             Directory.CreateDirectory(nativeDir);
-            WriteBrotli(Path.Combine(nativeDir, fileName + ".br"), nativeBytes);
+            await WriteBrotliAsync(Path.Combine(nativeDir, fileName + ".br"), nativeBytes);
         }
 
         var pin = new { libraryBytes = nativeBytes.Length, librarySha256 = nativeSha };
@@ -482,11 +483,11 @@ public sealed class NativePayloadCacheTests
         }
     }
 
-    private static void WriteBrotli(string path, byte[] raw)
+    private static async Task WriteBrotliAsync(string path, byte[] raw)
     {
-        using var output = File.Create(path);
-        using var brotli = new BrotliStream(output, CompressionLevel.Fastest, leaveOpen: false);
-        brotli.Write(raw, 0, raw.Length);
+        await using var output = File.Create(path);
+        await using var brotli = new BrotliStream(output, CompressionLevel.Fastest, leaveOpen: false);
+        await brotli.WriteAsync(raw, TestContext.CurrentContext.CancellationToken);
     }
 
     private sealed class CollectibleContext() : AssemblyLoadContext(isCollectible: true)
