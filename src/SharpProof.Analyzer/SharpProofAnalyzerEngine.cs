@@ -514,10 +514,14 @@ internal sealed partial class SharpProofAnalyzerEngine
     {
         return s_moduleClosedPreconditions.GetValue(reader, static current =>
         {
+            // The constructor identifies the attribute type within this module.
+            // Its arguments and the parameter it annotates do not affect admission.
+            HashSet<EntityHandle>? constructors = null;
             foreach (var handle in current.CustomAttributes)
             {
                 var attribute = current.GetCustomAttribute(handle);
                 if (attribute.Parent.Kind == HandleKind.Parameter &&
+                    (constructors ??= new HashSet<EntityHandle>()).Add(attribute.Constructor) &&
                     IsClosedContractAttribute(current, attribute))
                 {
                     return new(true);
