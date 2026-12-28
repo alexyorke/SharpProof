@@ -93,6 +93,7 @@ public sealed class AsyncLoweringTests
     }
 
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => ((dynamic)value).Read();")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic command = value; await Commands.Execute(command); return null; } static class Commands { public static System.Threading.Tasks.Task Execute(object input) => System.Threading.Tasks.Task.CompletedTask; }")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return x + 1; }")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return (string)x; }")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value;")]
@@ -341,6 +342,32 @@ public sealed class AsyncLoweringTests
         var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: opaque);
         Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
+        if (lowering.IsExact)
+        { Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-dispatch").And.Contain("await")); }
+    }
+
+    [TestCase("dynamic command = value; await Commands.Execute(command);", true, true)]
+    [TestCase("dynamic command = value; await Commands.Execute(command);", false, false)]
+    [TestCase("dynamic command = value; await Commands.Execute(command);", true, false, "public static int Execute(string item) => 0;")]
+    [TestCase("dynamic command = value; await Commands.Execute(command);", true, false, "public static System.Threading.Tasks.Task Execute(ref string item) => System.Threading.Tasks.Task.CompletedTask;")]
+    [TestCase("dynamic command = value; await Commands.Execute(command).ConfigureAwait(false);", true, false)]
+    [TestCase("dynamic command = value; await command.Execute();", true, false)]
+    [TestCase("dynamic command = value; await Commands.Execute((string)command);", true, false)]
+    public void AnAwaitedStaticCommandUsesDynamicObjectStorage(string body, bool opaque, bool exact, string additionalMember = "")
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        System.ArgumentNullException.ThrowIfNull(additionalMember);
+        var source = """
+            public interface ICommand<T> { }
+            public static class Commands
+            {
+                public static async System.Threading.Tasks.Task Execute(object input) { }
+                public static async System.Threading.Tasks.Task<T> Execute<T>(ICommand<T> input) => default;
+            """ + additionalMember + "}";
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task Target(object value) { " + body + " }", source, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: opaque);
+        Assert.That(lowering.IsExact, Is.EqualTo(exact), string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
         if (lowering.IsExact)
         { Assert.That(OpaqueMembers(subject, lowering), Does.Contain("dynamic-dispatch").And.Contain("await")); }
     }

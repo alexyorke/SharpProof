@@ -30,7 +30,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (ShadowCallSkeleton || !_context.Target.IsAsync || operation.Type == null)
         { return null; }
         if (operation.Type.TypeKind == TypeKind.Dynamic)
-        { return LowerDynamicDispatchAwait(operation, block, depth); }
+        { return LowerDynamicDispatchAwait(operation, block, depth) ?? LowerDynamicCommandAwait(operation, block, depth); }
         if (operation.Type.SpecialType != SpecialType.System_Void && !CSharpOperationSemantics.IsValueDomain(operation.Type) &&
             !_context.IsAsyncJaggedResult(operation.Type))
         { return null; }
@@ -94,6 +94,51 @@ internal sealed partial class RoslynTotalExpressionLowerer
             }
         }
         var dispatched = EmitUnknownRuntimeCall(call, input!, compilation.ObjectType, block, "dynamic-dispatch", receiver);
+        return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
+    }
+
+    // A static dispatcher may select an overload from the runtime type of a
+    // deserialized command. No task result is consumed by this statement.
+    private TotalBodyValue? LowerDynamicCommandAwait(IAwaitOperation operation, IrBlockId block, int depth)
+    {
+        if (!AllowOpaqueCalls || !_context.AdmitsDynamicCommand || _context.Compilation is not { } compilation ||
+            operation.Parent is not IExpressionStatementOperation ||
+            operation.Operation is not IDynamicInvocationOperation
+            {
+                Operation: IDynamicMemberReferenceOperation
+                {
+                    Instance: null, TypeArguments.IsEmpty: true,
+                    ContainingType: INamedTypeSymbol { TypeKind: TypeKind.Class, IsStatic: true, IsGenericType: false } owner
+                } member,
+                Arguments.Length: 1,
+                Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax
+                {
+                    Expression: Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax
+                    {
+                        Expression: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax,
+                        Name: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax
+                    }
+                } syntax
+            } call || syntax.ArgumentList.Arguments.Count != 1 || syntax.ArgumentList.Arguments[0].RefKindKeyword.RawKind != 0 ||
+            call.Arguments[0] is not ILocalReferenceOperation { Local: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } argument ||
+            owner.GetMembers(member.MemberName) is not { IsEmpty: false } candidates ||
+            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, TotalParameterState.Current, out var input))
+        { return null; }
+        foreach (var candidate in candidates)
+        {
+            if (candidate is not IMethodSymbol
+                {
+                    IsStatic: true, IsExtern: false, MethodKind: MethodKind.Ordinary,
+                    DeclaringSyntaxReferences.Length: 1, Parameters.Length: 1,
+                    ReturnType: INamedTypeSymbol { Name: "Task" } task
+                } method || !TotalLoweringContext.IsTaskType(task) ||
+                method.Parameters[0] is not { RefKind: RefKind.None, IsParams: false, Type.IsReferenceType: true } ||
+                method.IsGenericMethod && (method.Arity != 1 || task.Arity != 1 ||
+                    !SymbolEqualityComparer.Default.Equals(method.TypeParameters[0], task.TypeArguments[0])) ||
+                HasNoPreconditions?.Invoke(method, _context) != true)
+            { return null; }
+        }
+        var dispatched = EmitUnknownRuntimeCall(call, input!, compilation.ObjectType, block, "dynamic-dispatch");
         return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
     }
 
