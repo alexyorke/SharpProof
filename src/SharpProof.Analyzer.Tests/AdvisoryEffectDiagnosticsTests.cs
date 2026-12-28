@@ -105,6 +105,18 @@ public sealed class AdvisoryEffectDiagnosticsTests
         AnalyzerTestHost.AssertIds(diagnostics, admitted ? [] : ["SP0047"]);
     }
 
+    [TestCase("public struct C { static int F; [ZeroAllocations] public static ref readonly int Target() => ref F; }", true)]
+    [TestCase("public sealed class C<T> { T F; [ZeroAllocations] public ref readonly T Target() => ref F; }", true)]
+    [TestCase("public struct C { static int F; static C() { System.Console.WriteLine(); } [ZeroAllocations] public static ref readonly int Target() => ref F; }", false)]
+    [TestCase("public sealed class C<T> { static T F; static C() { System.Console.WriteLine(); } [ZeroAllocations] public static ref readonly T Target() => ref F; }", false)]
+    public async Task StructStaticAndGenericTypeFieldAddressesKeepEntryInitialization(string type, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; " + type, "effects", ["SP0045", "SP0047"]);
+        AnalyzerTestHost.AssertIds(diagnostics, admitted ? [] : ["SP0047"]);
+    }
+
     [Test]
     public async Task ABodyTheIrCannotLowerIsReportedIncomplete()
     {
