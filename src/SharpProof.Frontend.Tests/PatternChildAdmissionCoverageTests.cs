@@ -41,12 +41,45 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("bool Target(int[] a) => a is [1 and var first, ..] && first == 1;")]
     [TestCase("bool Target(int[] a) => a is [var first, ..] and [1, ..] && first == 1;")]
     [TestCase("bool Target(int[] a) => a is [1, .. var rest] && rest.Length == 1;")]
-    [TestCase("bool Target(int[] a) => a is [1, ..] matched && matched.Length > 0;")]
+    [TestCase("bool Target(int[] a) => a is [1, .. var rest] matched && matched.Length > 0 && rest.Length == 1;")]
     public void IntegerListBindingsKeepTheirRefusal(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("[var first, ..]")]
+    [TestCase("[1, ..]")]
+    [TestCase("[1, .., 3]")]
+    [TestCase("[1, 3]")]
+    [TestCase("[]")]
+    public void IntegerListDesignationReturnsOriginalArrayOnlyOnMatch(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        using var subject = TypedProgramSubject.Create($"int[] Target(int[] a) => a is {pattern} matched ? matched : null;");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(entry).Type;
+        var inputs = new int[]?[] { null, [], [1], [3], [1, 3], [1, 2, 3], [0, 1, 2, 3], [1, 2, 3, 4] };
+        foreach (var input in inputs)
+        {
+            var value = input == null ? subject.Factory.CreateNullValue(type)
+                : subject.Factory.CreateSequenceValue(type, input.Select(n => subject.Factory.CreateIntegerValue(n)));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            var expected = subject.Invoke([input!]);
+            if (expected == null)
+            { Assert.That(replay.ReturnValue!.Kind, Is.EqualTo(IrValueKind.Null)); }
+            else
+            {
+                Assert.That(expected, Is.SameAs(input));
+                Assert.That(replay.ReturnValue, Is.SameAs(value));
+            }
+        }
     }
 
     [TestCase("[var first, ..]", "first")]
@@ -219,6 +252,7 @@ public sealed class PatternChildAdmissionCoverageTests
     }
 
     [TestCase("['a', ..]")]
+    [TestCase("['a', ..] matched && matched.Length > 0")]
     [TestCase("['a', .., 'z']")]
     [TestCase("['a', _, 'z']")]
     [TestCase("[>= 'a' and <= 'z', ..]")]
