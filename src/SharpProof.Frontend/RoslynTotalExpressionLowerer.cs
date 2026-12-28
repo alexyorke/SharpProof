@@ -62,14 +62,31 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
             RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
             upcast.Operand is IArrayCreationOperation creation &&
-            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation) &&
             (enumerator
                 ? upcast.Type?.SpecialType == SpecialType.System_Collections_IEnumerable &&
                     creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ForEachStatementSyntax &&
-                    creation.Type is IArrayTypeSymbol array && CSharpOperationSemantics.IsScalar(array.ElementType)
-                : upcast.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } &&
-                    creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
-                        Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax);
+                    creation.Type is IArrayTypeSymbol array && CSharpOperationSemantics.IsScalar(array.ElementType) &&
+                    CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation)
+                : upcast.Type is INamedTypeSymbol target && IsDirectArrayReturn(creation, target));
+    }
+
+    // The array itself is the returned object. Preserve its identity and
+    // ordered writes for direct enumerable and read-only list returns.
+    private static bool IsDirectArrayReturn(IArrayCreationOperation creation, INamedTypeSymbol target)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        if (creation.Syntax.Parent is not (Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
+            Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax))
+        { return false; }
+        if (target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation))
+        { return true; }
+        return target.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T or
+                SpecialType.System_Collections_Generic_IReadOnlyList_T &&
+            target.TypeArguments[0].SpecialType == SpecialType.System_String &&
+            creation.Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String } &&
+            CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(creation);
     }
 
     // Whether an array of reference elements is lowered. Only the body being
@@ -813,6 +830,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IArrayElementReferenceOperation arrayRange &&
             ArrayRangeSlice(arrayRange, block, depth) is { } arraySliced)
         { return arraySliced; }
+        if (depth < 256 && operation is IArrayElementReferenceOperation remainder && IsBoundedRemainderRead(remainder))
+        { return ElementAccess(remainder, null, block, depth, narrowIndex: true); }
         if (depth < 256 && operation is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) &&
             (ApproximateElementReads || element.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } single ||
                 !CSharpOperationSemantics.IsScalar(single.ElementType)))
@@ -2243,7 +2262,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
-        bool addressOnly = false)
+        bool addressOnly = false, bool narrowIndex = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var array = LowerBodyValue(access.ArrayReference, block, depth + 1);
@@ -2274,7 +2293,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(mutation ?? access, lowered.Continuation, lowered.Classification.Abstention); }
             if (managedReceiver || appends)
             { lowered = Pin(index, lowered); }
-            indices.Add(lowered.Value);
+            indices.Add(narrowIndex ? _factory.Cast(_factory.IntegerType, lowered.Value) : lowered.Value);
             block = lowered.Continuation;
         }
         var site = _context.Site(mutation ?? access);

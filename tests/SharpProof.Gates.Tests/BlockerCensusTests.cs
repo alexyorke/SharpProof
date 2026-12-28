@@ -128,6 +128,7 @@ public sealed class BlockerCensusTests
     [TestCase("static async System.Collections.Generic.IAsyncEnumerator<T> Values<T>(T n) { yield return n; } public static System.Collections.Generic.IAsyncEnumerator<int> M() => Values(1);", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
     [TestCase("public sealed class Client { private static readonly System.DateTimeOffset Epoch = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.Zero); public async System.Threading.Tasks.Task ConnectAsync() { } } public static async System.Threading.Tasks.Task M(Client client) { await client.ConnectAsync(); }", "(lowers exactly)")]
+    [TestCase("[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] public static async System.Threading.Tasks.ValueTask M() { await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<dynamic> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int[][][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
@@ -205,6 +206,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M(object[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
     [TestCase("public class Box { public int[] Values; } public static void M(Box box, int size) { System.Array.Resize(ref box.Values, size); }", "(lowers exactly)")]
     [TestCase("public class Box { private object[] values; public void M(int count) { System.Array.Resize(ref values, count == 0 ? 4 : count * 2); } }", "(lowers exactly)")]
+    [TestCase("public class Box<T> { private T[] values; public void M(int count) { System.Array.Resize(ref values, count * 2); } }", "(lowers exactly)")]
+    [TestCase("public static int M<T>(T[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
     [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "UnsupportedOperationKind: call System.Array static ref/out generic")]
     [TestCase("static T Get<T>() => default!; public static int? M() => Get<int?>();", "(lowers exactly)")]
     [TestCase("static System.ReadOnlySpan<T> Read<T>(T x) => default; public static System.ReadOnlySpan<int> M() => Read(1);", "(lowers exactly)")]
@@ -349,6 +352,7 @@ public sealed class BlockerCensusTests
     // Roslyn's graph holds a `lock` on a Lock only without nullable analysis, so it is built without it.
     [TestCase("public static int M(System.Threading.Lock g) { lock (g) { return 1; } }", "(lowers exactly)")]
     [TestCase("public static int M(System.Threading.Lock g) { lock (g) { static int F() => 1; return F(); } }", "(lowers exactly)")]
+    [TestCase("public static string M(string[] labels, uint n) => labels[n % labels.Length];", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -834,6 +838,37 @@ public sealed class BlockerCensusTests
                 public static implicit operator double(Reply value) =>
                     value.number ?? throw new System.InvalidCastException();
                 public static double[] Convert(Reply[] entries) => entries.Select(d => (double)d).ToArray();
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [TestCase("s => new[] { \"--set\", s.Title }")]
+    [TestCase("s => new[] { s.Display?.Title, s.Display?.Description, s.ScopeDisplay?.Title, s.ScopeDisplay?.Description }")]
+    public void SelectManyLambdaReturnsItsFreshStringArrayAsAnEnumerable(string lambdaSource)
+    {
+        ArgumentNullException.ThrowIfNull(lambdaSource);
+        var source = $$"""
+            using System.Linq;
+            public class Display
+            {
+                public string Title { get; set; }
+                public string Description { get; set; }
+            }
+            public class Policy
+            {
+                public string Title { get; set; }
+                public Display Display { get; set; }
+                public Display ScopeDisplay { get; set; }
+            }
+            public static class C
+            {
+                public static string[] M(Policy[] data) => data.SelectMany({{lambdaSource}}).ToArray();
             }
             """;
         var (compilation, declaration) = Compile(source);
