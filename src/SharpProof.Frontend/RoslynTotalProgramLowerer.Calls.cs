@@ -1336,13 +1336,16 @@ internal sealed partial class RoslynTotalProgramLowerer
                 opaqueParams = true;
                 continue;
             }
-            // An explicitly supplied string array is a normal argument even
-            // when the parameter is declared with params. Only expanded calls
-            // need the compiler-generated array handling above.
+            // Normal-form params calls supply the array directly. For object[]
+            // keep the new path to references and nulls that need no boxing.
             var explicitStringArray = method.MethodKind == MethodKind.Ordinary &&
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
-            var value = (callee.SourceCallPreconditions.IsEmpty && (graph == null && !parameter.IsParams || explicitStringArray)
+            var explicitObjectArray = method.MethodKind == MethodKind.Ordinary && parameter.IsParams &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Object } &&
+                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation { Initializer: { } initializer } } &&
+                initializer.ElementValues.All(static element => element is not IConversionOperation || element.ConstantValue is { HasValue: true, Value: null });
+            var value = (callee.SourceCallPreconditions.IsEmpty && (graph == null && !parameter.IsParams || explicitStringArray || explicitObjectArray)
                 ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1)
                 : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
             block = value.Continuation;
