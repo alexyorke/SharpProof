@@ -50,14 +50,14 @@ public sealed class OpenSourceCorpusImporterTests
                 source.AppendLine("public int Conditional() {\n#if DEBUG\nreturn 1;\n#else\nreturn 2;\n#endif\n}");
             }
             source.AppendLine("}");
-            await File.WriteAllTextAsync(path, source.ToString());
+            await File.WriteAllTextAsync(path, source.ToString(), TestContext.CurrentContext.CancellationToken);
         }
         await GitAsync(upstream.FullName, ["add", "."]);
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "fixture"]);
         var commit = await GitAsync(upstream.FullName, ["rev-parse", "HEAD"]);
 
         var changedPath = Path.Combine(upstream.FullName, "Algorithms", "F00.cs");
-        await File.AppendAllTextAsync(changedPath, "public class Uncommitted { public int Leak() => 1; }\n");
+        await File.AppendAllTextAsync(changedPath, "public class Uncommitted { public int Leak() => 1; }\n", TestContext.CurrentContext.CancellationToken);
         var (files, candidates) = await OpenSourceCorpusImporter.DiscoverSourcesAsync(
             upstream.FullName,
             TestSource(commit, "https://github.com/aalhour/C-Sharp-Algorithms", "license\n"),
@@ -248,10 +248,10 @@ public sealed class OpenSourceCorpusImporterTests
     {
         using var upstream = new TempDirectory("SharpProof-importer-");
         await InitializeRepositoryAsync(upstream.FullName);
-        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "committed\n");
+        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "committed\n", TestContext.CurrentContext.CancellationToken);
         await GitAsync(upstream.FullName, ["add", "."]);
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "fixture"]);
-        await File.AppendAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "dirty\n");
+        await File.AppendAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "dirty\n", TestContext.CurrentContext.CancellationToken);
 
         await Assert.ThatAsync(
             async () =>
@@ -269,7 +269,7 @@ public sealed class OpenSourceCorpusImporterTests
     {
         using var upstream = new TempDirectory("SharpProof-importer-");
         await InitializeRepositoryAsync(upstream.FullName);
-        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "committed\n");
+        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "committed\n", TestContext.CurrentContext.CancellationToken);
         await GitAsync(upstream.FullName, ["add", "."]);
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "fixture"]);
         await GitAsync(upstream.FullName, ["remote", "add", "origin", "https://example.com/untrusted-repository.git"]);
@@ -299,7 +299,7 @@ public sealed class OpenSourceCorpusImporterTests
     {
         using var upstream = new TempDirectory("SharpProof-importer-");
         await InitializeRepositoryAsync(upstream.FullName);
-        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "committed\n");
+        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "committed\n", TestContext.CurrentContext.CancellationToken);
         await GitAsync(upstream.FullName, ["add", "."]);
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "fixture"]);
         await GitAsync(upstream.FullName, ["remote", "add", "origin", "https://github.com/aalhour/C-Sharp-Algorithms.git"]);
@@ -328,8 +328,8 @@ public sealed class OpenSourceCorpusImporterTests
         using var approved = new TempDirectory("SharpProof-importer-approved-");
         await InitializeRepositoryAsync(upstream.FullName);
         await InitializeRepositoryAsync(approved.FullName);
-        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "untrusted\n");
-        await File.WriteAllTextAsync(Path.Combine(approved.FullName, "fixture.txt"), "trusted\n");
+        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "fixture.txt"), "untrusted\n", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(approved.FullName, "fixture.txt"), "trusted\n", TestContext.CurrentContext.CancellationToken);
         foreach (var repository in ImmutableArray.Create(upstream.FullName, approved.FullName))
         {
             await GitAsync(repository, ["add", "."]);
@@ -345,7 +345,7 @@ public sealed class OpenSourceCorpusImporterTests
 
         var configPath = Path.Combine(approved.FullName, "local-gitconfig");
         var approvedUrl = new Uri(Path.GetFullPath(approved.FullName) + Path.DirectorySeparatorChar).AbsoluteUri;
-        await File.WriteAllTextAsync(configPath, $"[url \"{approvedUrl}\"]\n\tinsteadOf = https://github.com/aalhour/C-Sharp-Algorithms\n");
+        await File.WriteAllTextAsync(configPath, $"[url \"{approvedUrl}\"]\n\tinsteadOf = https://github.com/aalhour/C-Sharp-Algorithms\n", TestContext.CurrentContext.CancellationToken);
         var previousConfig = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
         try
         {
@@ -399,7 +399,7 @@ public sealed class OpenSourceCorpusImporterTests
             System.Text.Json.JsonSerializer.Serialize(
                 new OpenSourceCorpusSourcesDocument(OpenSourceCorpusImporter.SourcesSchemaVersion, [source])
             )
-        );
+, TestContext.CurrentContext.CancellationToken        );
     }
 
     private static async Task InitializeRepositoryAsync(string path)

@@ -52,7 +52,7 @@ public sealed class ActualLauncherResultFileAdmissionTests
         var resultPath = Path.Combine(project.Snapshot.CompilerManifest.Compilation.ProjectDirectory, "actual-completed-result.json");
         var absentPath = Path.Combine(project.Snapshot.CompilerManifest.Compilation.ProjectDirectory, "absent-result.json");
         var bytes = Encoding.UTF8.GetBytes(WorkerProtocolJson.SerializeCanonicalResponse(response)).ToImmutableArray();
-        await File.WriteAllBytesAsync(resultPath, bytes.AsMemory());
+        await File.WriteAllBytesAsync(resultPath, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var expectedInputHash = project.Bind().InputHash;
         var versions = await Launcher.Program.ExpectedVersionsAsync();
         await Launcher.Program.PromotePreManifestProjectTimeoutAsync(
@@ -64,7 +64,7 @@ public sealed class ActualLauncherResultFileAdmissionTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.That(await File.ReadAllBytesAsync(resultPath), Is.EqualTo(bytes));
+        Assert.That(await File.ReadAllBytesAsync(resultPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(bytes));
         Assert.That(File.Exists(absentPath), Is.False);
         await Launcher.Program.PromotePreManifestProjectTimeoutAsync(
             absentPath,
@@ -76,7 +76,7 @@ public sealed class ActualLauncherResultFileAdmissionTests
         );
 
         Assert.That(File.Exists(absentPath), Is.False);
-        Assert.That(await File.ReadAllBytesAsync(resultPath), Is.EqualTo(bytes));
+        Assert.That(await File.ReadAllBytesAsync(resultPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(bytes));
         Assert.That(
             WorkerProtocolJson.Validate(WorkerProtocolJson.DeserializeResponse(Encoding.UTF8.GetString(bytes.AsSpan()))!).IsValid,
             Is.True

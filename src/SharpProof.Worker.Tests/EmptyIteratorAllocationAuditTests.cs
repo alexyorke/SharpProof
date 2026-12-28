@@ -78,7 +78,7 @@ public sealed class EmptyIteratorAllocationAuditTests
         );
         Directory.CreateDirectory(evidence);
         var sourcePath = Path.Combine(evidence, "Subject.cs");
-        await File.WriteAllTextAsync(sourcePath, subject.Source, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(sourcePath, subject.Source, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         var sourceHash = Hash(Encoding.UTF8.GetBytes(subject.Source));
         var parseOptions = new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: []);
         var tree = CSharpSyntaxTree.ParseText(subject.Source, parseOptions, sourcePath, Encoding.UTF8);
@@ -127,7 +127,7 @@ public sealed class EmptyIteratorAllocationAuditTests
             Assert.That(warnings, Is.Empty);
         }
         var bytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "Subject.dll"), bytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "Subject.dll"), bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
 
         var syntax = (await tree.GetRootAsync()).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
@@ -244,7 +244,7 @@ public sealed class EmptyIteratorAllocationAuditTests
         Assert.That(outputExists, Is.True, "A fresh public artifact must retain the selected allocation claim.");
 
         var artifact = CompilerManifestArtifactJson.Deserialize(
-            await File.ReadAllTextAsync(manifestPath),
+            await File.ReadAllTextAsync(manifestPath, TestContext.CurrentContext.CancellationToken),
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
         using var project = await ShadowTestProject.CreateAsync(artifact, cacheEnabled: false);
@@ -257,8 +257,8 @@ public sealed class EmptyIteratorAllocationAuditTests
                 )
             )
             .ToImmutableArray();
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "worker-compiler-artifact.json"), artifactBytes.AsMemory());
-        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-request.json"), WorkerProtocolJson.SerializeRequest(project.Request));
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "worker-compiler-artifact.json"), artifactBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-request.json"), WorkerProtocolJson.SerializeRequest(project.Request), TestContext.CurrentContext.CancellationToken);
         var preparation = project.Snapshot.Callables.Single(item => item.Entry.CallableId == callableId);
         var native = await NativeEffectSiteVerifier.VerifyAsync(
             preparation,
@@ -267,7 +267,7 @@ public sealed class EmptyIteratorAllocationAuditTests
         );
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
         var validation = WorkerProtocolJson.ValidateForRequest(
             response,
             WorkerProtocolJson.ComputeRequestHash(project.Request),
@@ -710,7 +710,7 @@ public sealed class EmptyIteratorAllocationAuditTests
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
-        await File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value));
+        await File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value), TestContext.CurrentContext.CancellationToken);
     }
 
     private static async Task SaveOptionsAsync(string directory, ImmutableArray<(string Key, string Value)> entries)
@@ -730,7 +730,7 @@ public sealed class EmptyIteratorAllocationAuditTests
             }
             writer.WriteEndObject();
         }
-        await File.WriteAllBytesAsync(Path.Combine(directory, "collector-options.json"), stream.ToArray());
+        await File.WriteAllBytesAsync(Path.Combine(directory, "collector-options.json"), stream.ToArray(), TestContext.CurrentContext.CancellationToken);
     }
 
     private sealed class OptionsProvider(ImmutableDictionary<string, string> values) : AnalyzerConfigOptionsProvider

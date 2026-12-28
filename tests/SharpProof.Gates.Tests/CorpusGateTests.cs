@@ -200,9 +200,9 @@ public sealed class CorpusGateTests
         await SharpProof.Host.ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         var root = RepositoryLayout.FindRoot();
         var snapshotPath = Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot");
-        var snapshotBefore = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(snapshotPath)));
+        var snapshotBefore = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken)));
         var frozen = ImmutableDictionaryCapture.Create(
-            (await File.ReadAllLinesAsync(snapshotPath)).Where(static line =>
+            (await File.ReadAllLinesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken)).Where(static line =>
                 line.StartsWith('C') && line.Contains('|', StringComparison.Ordinal)
             ),
             static line => line.Split('|')[0],
@@ -322,7 +322,7 @@ public sealed class CorpusGateTests
         Assert.That(rows.Count(static row => row.Outcome == "Proven"), Is.EqualTo(30));
         Assert.That(rows.Count(static row => row.Outcome == "Refuted"), Is.EqualTo(70));
 
-        var snapshotAfter = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(snapshotPath)));
+        var snapshotAfter = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken)));
 
         Assert.That(snapshotAfter, Is.EqualTo(snapshotBefore));
     }
@@ -649,8 +649,8 @@ public sealed class CorpusGateTests
         var root = temporary.FullName;
         var first = Path.Combine(root, "first.txt");
         var second = Path.Combine(root, "second.txt");
-        await File.WriteAllTextAsync(first, "old-first\n");
-        await File.WriteAllTextAsync(second, "old-second\n");
+        await File.WriteAllTextAsync(first, "old-first\n", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(second, "old-second\n", TestContext.CurrentContext.CancellationToken);
         Func<Task> write = () =>
             CorpusFileTransaction.WriteAllAsync(
                 root,
@@ -668,8 +668,8 @@ public sealed class CorpusGateTests
         await Assert.ThatAsync(write, Throws.TypeOf<IOException>());
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await File.ReadAllTextAsync(first), Is.EqualTo("old-first\n"));
-            Assert.That(await File.ReadAllTextAsync(second), Is.EqualTo("old-second\n"));
+            Assert.That(await File.ReadAllTextAsync(first, TestContext.CurrentContext.CancellationToken), Is.EqualTo("old-first\n"));
+            Assert.That(await File.ReadAllTextAsync(second, TestContext.CurrentContext.CancellationToken), Is.EqualTo("old-second\n"));
             Assert.That(File.Exists(Path.Combine(root, ".sharpproof-corpus-transaction.json")), Is.False);
         }
     }
@@ -686,11 +686,11 @@ public sealed class CorpusGateTests
         var firstBackup = Path.Combine(root, "first.old");
         var secondBackup = Path.Combine(root, "second.old");
         var marker = Path.Combine(root, ".sharpproof-corpus-transaction.json");
-        await File.WriteAllTextAsync(first, "new-first\n");
-        await File.WriteAllTextAsync(second, "old-second\n");
-        await File.WriteAllTextAsync(secondStage, "new-second\n");
-        await File.WriteAllTextAsync(firstBackup, "old-first\n");
-        await File.WriteAllTextAsync(secondBackup, "old-second\n");
+        await File.WriteAllTextAsync(first, "new-first\n", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(second, "old-second\n", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(secondStage, "new-second\n", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(firstBackup, "old-first\n", TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(secondBackup, "old-second\n", TestContext.CurrentContext.CancellationToken);
         await File.WriteAllTextAsync(
             marker,
             JsonSerializer.Serialize(
@@ -715,13 +715,13 @@ public sealed class CorpusGateTests
                     ),
                 }
             )
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await CorpusFileTransaction.RecoverAsync(root, TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await File.ReadAllTextAsync(first), Is.EqualTo("old-first\n"));
-            Assert.That(await File.ReadAllTextAsync(second), Is.EqualTo("old-second\n"));
+            Assert.That(await File.ReadAllTextAsync(first, TestContext.CurrentContext.CancellationToken), Is.EqualTo("old-first\n"));
+            Assert.That(await File.ReadAllTextAsync(second, TestContext.CurrentContext.CancellationToken), Is.EqualTo("old-second\n"));
             Assert.That(File.Exists(marker), Is.False);
             Assert.That(File.Exists(secondStage), Is.False);
             Assert.That(File.Exists(firstBackup), Is.False);
@@ -851,7 +851,7 @@ public sealed class CorpusGateTests
         var root = temporary.FullName;
         var executable = Path.Combine(root, "git-probe.sh");
         var pidPath = Path.Combine(root, "child.pid");
-        await File.WriteAllTextAsync(executable, "#!/bin/sh\nprintf '%s\\n' \"$$\" > child.pid\n" + "while :; do sleep 1; done\n");
+        await File.WriteAllTextAsync(executable, "#!/bin/sh\nprintf '%s\\n' \"$$\" > child.pid\n" + "while :; do sleep 1; done\n", TestContext.CurrentContext.CancellationToken);
         File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var processId = -1;
         try
@@ -860,10 +860,10 @@ public sealed class CorpusGateTests
             var read = OpenSourceCorpusImporter.ReadGitAsync(root, ["status", "--porcelain"], cancellation.Token, executable);
             for (var attempt = 0; attempt < 100 && !File.Exists(pidPath); attempt++)
             {
-                await Task.Delay(10);
+                await Task.Delay(10, TestContext.CurrentContext.CancellationToken);
             }
             Assert.That(File.Exists(pidPath), Is.True);
-            processId = int.Parse(await File.ReadAllTextAsync(pidPath), System.Globalization.CultureInfo.InvariantCulture);
+            processId = int.Parse(await File.ReadAllTextAsync(pidPath, TestContext.CurrentContext.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
 
             await cancellation.CancelAsync();
             var canceled = false;
@@ -878,7 +878,7 @@ public sealed class CorpusGateTests
 
             for (var attempt = 0; attempt < 100 && ProcessExists(processId); attempt++)
             {
-                await Task.Delay(10);
+                await Task.Delay(10, TestContext.CurrentContext.CancellationToken);
             }
             using (Assert.EnterMultipleScope())
             {
@@ -892,7 +892,7 @@ public sealed class CorpusGateTests
             {
                 using var process = System.Diagnostics.Process.GetProcessById(processId);
                 process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
+                await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
             }
         }
     }
@@ -1452,7 +1452,7 @@ public sealed class IndependentPinnedRequiresCensusTests
         Assert.That(obligations, Is.EqualTo(100));
 
         var snapshot = (
-            await File.ReadAllLinesAsync(Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot"))
+            await File.ReadAllLinesAsync(Path.Combine(root, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot"), TestContext.CurrentContext.CancellationToken)
         ).ToImmutableArray();
         var pinnedContractIds = snapshot
             .Where(static line => line.StartsWith('C') && line.Contains('|', StringComparison.Ordinal))

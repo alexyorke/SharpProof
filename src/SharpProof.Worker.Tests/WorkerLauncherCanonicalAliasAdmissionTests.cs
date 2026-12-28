@@ -29,7 +29,7 @@ internal sealed partial class WorkerTests
             var aliasRequest = Path.Combine(aliasDirectory, "request.json");
             var publishedResult = Path.Combine(project.DirectoryPath, "published-result.json");
             var publishedManifest = Path.Combine(project.DirectoryPath, "published-manifest.json");
-            var originalManifest = (await File.ReadAllBytesAsync(sourceRequest.CompilerManifest.Path)).ToImmutableArray();
+            var originalManifest = (await File.ReadAllBytesAsync(sourceRequest.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
             Assert.That(Path.GetFullPath(aliasRequest), Is.Not.EqualTo(Path.GetFullPath(privateRequest)));
             Assert.That(PublicationLease.CanonicalMember(aliasRequest), Is.EqualTo(PublicationLease.CanonicalMember(privateRequest)));
             var originalError = Console.Error;
@@ -73,7 +73,7 @@ internal sealed partial class WorkerTests
             }
             Assert.That(exitCode, Is.EqualTo(2));
             Assert.That(diagnostic.ToString(), Does.Contain("SharpProof I/O paths must be distinct."));
-            Assert.That(await File.ReadAllBytesAsync(sourceRequest.CompilerManifest.Path), Is.EqualTo(originalManifest));
+            Assert.That(await File.ReadAllBytesAsync(sourceRequest.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(originalManifest));
             Assert.That(File.Exists(privateRequest), Is.False);
             Assert.That(File.Exists(privateResult), Is.False);
             Assert.That(File.Exists(publishedResult), Is.False);

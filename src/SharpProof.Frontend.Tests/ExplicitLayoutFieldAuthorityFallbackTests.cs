@@ -44,8 +44,8 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
 
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllTextAsync(Path.Combine(directory, "producer-source.cs"), OrdinarySource);
-        await File.WriteAllBytesAsync(Path.Combine(directory, "emitted-producer.dll"), imageBytes.ToArray());
+        await File.WriteAllTextAsync(Path.Combine(directory, "producer-source.cs"), OrdinarySource, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(directory, "emitted-producer.dll"), imageBytes.ToArray(), TestContext.CurrentContext.CancellationToken);
 
         using var ownedModule = ModuleMetadata.CreateFromImage(imageBytes);
         using var ownedAssembly = AssemblyMetadata.Create(ownedModule);
@@ -261,7 +261,7 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
 
         var actualRead = CSharpOperationSemantics.IsSupportedFieldRead(field);
         var actualWrite = CSharpOperationSemantics.IsSupportedFieldWrite(field, compilation.Assembly);
-        await File.WriteAllTextAsync(Path.Combine(directory, "producer-source.cs"), UnresolvedAttributeSource);
+        await File.WriteAllTextAsync(Path.Combine(directory, "producer-source.cs"), UnresolvedAttributeSource, TestContext.CurrentContext.CancellationToken);
         await SaveAsync(
             directory,
             "admission-observation.json",
@@ -342,6 +342,6 @@ public sealed class ExplicitLayoutFieldAuthorityFallbackTests
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
-        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value));
+        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value), TestContext.CurrentContext.CancellationToken);
     }
 }

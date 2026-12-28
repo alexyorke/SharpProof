@@ -125,7 +125,7 @@ public sealed class CallPreconditionPilotTests
                     Findings = findings,
                 }
             )
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         Assert.That(totals["compiled"], Is.EqualTo(16));
         Assert.That(findings, Is.Empty, string.Join("\n\n", findings));

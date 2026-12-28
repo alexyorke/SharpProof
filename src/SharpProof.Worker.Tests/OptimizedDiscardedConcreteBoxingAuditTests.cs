@@ -91,8 +91,8 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
             shape + "-" + Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(evidence);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "Subject.cs"), source);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "Boundary.cs"), BoundarySource);
+        await File.WriteAllTextAsync(Path.Combine(evidence, "Subject.cs"), source, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(evidence, "Boundary.cs"), BoundarySource, TestContext.CurrentContext.CancellationToken);
 
         var external = TestCompilation.CreateExact("OptimizedDiscardBoundary_" + shape, [("Boundary.cs", BoundarySource)]);
         external = external.WithOptions(external.Options.WithOptimizationLevel(OptimizationLevel.Release));
@@ -102,8 +102,8 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
 
         Assert.That(externalEmission.Success, Is.True, string.Join("\n", externalEmission.Diagnostics));
 
-        var boundaryBytes = (await File.ReadAllBytesAsync(boundaryPath)).ToImmutableArray();
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "boundary.dll"), boundaryBytes.AsMemory());
+        var boundaryBytes = (await File.ReadAllBytesAsync(boundaryPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "boundary.dll"), boundaryBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var tree = CSharpSyntaxTree.ParseText(source, (CSharpParseOptions)external.SyntaxTrees.Single().Options, "Subject.cs");
         var compilation = CSharpCompilation.Create(
             "OptimizedDiscardCaller_" + shape,
@@ -149,7 +149,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
                 + $"operand={cast.Operand.Type}; target={cast.Type}; explicit={!cast.IsImplicit}; "
                 + $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(source)).ToImmutableArray())}; "
                 + $"boundarySourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(BoundarySource)).ToImmutableArray())}\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
@@ -157,7 +157,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
 
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         image.Position = 0;
         var observationsBuilder = ImmutableArray.CreateBuilder<RuntimeObservation>();
         var runtime = new AssemblyLoadContext("OptimizedDiscardOracle_" + shape, isCollectible: true);
@@ -179,7 +179,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
             await File.WriteAllTextAsync(
                 Path.Combine(evidence, "decoded-il.json"),
                 JsonSerializer.Serialize(il, WorkerProtocolJson.SharedOptions)
-            );
+, TestContext.CurrentContext.CancellationToken            );
             var target = targetMethod.CreateDelegate<Func<decimal, object, int>>();
             var control = controlMethod.CreateDelegate<Func<decimal, object, int>>();
             var sentinel = new object();
@@ -218,7 +218,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "clr-measurements.json"),
             JsonSerializer.Serialize(observations, WorkerProtocolJson.SharedOptions)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "compilation-identity.txt"),
             $"assembly={compilation.Assembly.Identity}; PE_SHA256={Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(imageBytes.AsSpan()))}; "
@@ -228,7 +228,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
                 + $"architecture={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}; "
                 + $"DOTNET_TieredCompilation={Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") ?? "<unset>"}; "
                 + $"COMPlus_TieredCompilation={Environment.GetEnvironmentVariable("COMPlus_TieredCompilation") ?? "<unset>"}\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
@@ -255,7 +255,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
         );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
@@ -277,7 +277,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
             + $"capturedTotal={captured.Total != null}; bodyAbstraction={captured.Total?.IsBodyAbstraction}; "
             + $"candidateAllocationSites={reachedCandidateSites}; anyPositiveBytes={observedAllocation}; allSubjectZero={allSubjectZero}; "
             + $"zeroByteRefutedNeedsWitnessReview={allSubjectZero && claim.Outcome == WorkerClaimOutcome.Refuted}; evidence={evidence}";
-        await File.WriteAllTextAsync(Path.Combine(evidence, "observation.txt"), observation + "\n");
+        await File.WriteAllTextAsync(Path.Combine(evidence, "observation.txt"), observation + "\n", TestContext.CurrentContext.CancellationToken);
         TestContext.Out.WriteLine(observation);
 
         Assert.That(

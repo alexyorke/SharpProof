@@ -79,7 +79,7 @@ public sealed class DivisionRemainderLongFuzzPilotTests
             + " "
             + string.Join(" ", counts.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value));
         await TestContext.Out.WriteLineAsync(summary);
-        await File.WriteAllTextAsync(Path.Combine(TestRepository.FindRoot(), "artifacts", "divrem-pilot.stats.txt"), summary + "\n");
+        await File.WriteAllTextAsync(Path.Combine(TestRepository.FindRoot(), "artifacts", "divrem-pilot.stats.txt"), summary + "\n", TestContext.CurrentContext.CancellationToken);
 
         Assert.That(cases, Is.GreaterThan(0));
     }

@@ -111,7 +111,7 @@ public sealed class ProtocolExpandedManifestAuthorityTests
         }
         using var directory = new TempDirectory("bound-expanded-manifest-");
         var path = Path.Combine(directory.FullName, "response.json");
-        await File.WriteAllTextAsync(path, json);
+        await File.WriteAllTextAsync(path, json, TestContext.CurrentContext.CancellationToken);
         var (exitCode, accepted, validatedResponse) = await LauncherProgram.ValidateAndReportAsync(
             path,
             request,

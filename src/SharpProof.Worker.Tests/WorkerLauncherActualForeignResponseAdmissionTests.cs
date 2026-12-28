@@ -28,7 +28,7 @@ internal sealed partial class WorkerTests
         var otherRequest = await other.CreateRequestAsync(cacheEnabled: false);
         var originalRequestJson = WorkerProtocolJson.SerializeRequest(request);
         var originalManifestPath = request.CompilerManifest.Path;
-        var artifactBytes = (await File.ReadAllBytesAsync(originalManifestPath)).ToImmutableArray();
+        var artifactBytes = (await File.ReadAllBytesAsync(originalManifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
             await WorkerCacheIdentity.GetCurrentAsync(),
@@ -52,9 +52,9 @@ internal sealed partial class WorkerTests
 
         var privateRequest = Path.Combine(first.DirectoryPath, "private-request.json");
         var privateResult = Path.Combine(first.DirectoryPath, "private-result.json");
-        await File.WriteAllTextAsync(privateRequest, originalRequestJson, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(privateRequest, originalRequestJson, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         var privateResultBytes = Encoding.UTF8.GetBytes(WorkerProtocolJson.SerializeCanonicalResponse(actual)).ToImmutableArray();
-        await File.WriteAllBytesAsync(privateResult, privateResultBytes.AsMemory());
+        await File.WriteAllBytesAsync(privateResult, privateResultBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var versions = await Launcher.Program.ExpectedVersionsAsync();
         var positive = Arguments("accepted");
         await Launcher.Program.PublishOutputsAsync(
@@ -68,11 +68,11 @@ internal sealed partial class WorkerTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.That(await File.ReadAllBytesAsync(positive.PublishCompilerManifestPath!), Is.EqualTo(artifactBytes));
+        Assert.That(await File.ReadAllBytesAsync(positive.PublishCompilerManifestPath!, TestContext.CurrentContext.CancellationToken), Is.EqualTo(artifactBytes));
 
-        var published = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(positive.PublishResultPath!))
+        var published = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(positive.PublishResultPath!, TestContext.CurrentContext.CancellationToken))
             ?? throw new AssertionException("Matching actual response was not published.");
-        var publishedRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(positive.PublishRequestPath!))
+        var publishedRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(positive.PublishRequestPath!, TestContext.CurrentContext.CancellationToken))
             ?? throw new AssertionException("Matching actual request was not published.");
 
         Assert.That(WorkerProtocolJson.SerializeRequest(request), Is.EqualTo(originalRequestJson));
@@ -153,9 +153,9 @@ internal sealed partial class WorkerTests
         Assert.That(File.Exists(negative.PublishRequestPath!), Is.False);
         Assert.That(File.Exists(negative.PublishResultPath!), Is.False);
         Assert.That(File.Exists(negative.PublishCompilerManifestPath!), Is.False);
-        Assert.That(await File.ReadAllBytesAsync(originalManifestPath), Is.EqualTo(artifactBytes));
-        Assert.That(await File.ReadAllTextAsync(privateRequest), Is.EqualTo(originalRequestJson));
-        Assert.That(await File.ReadAllBytesAsync(privateResult), Is.EqualTo(privateResultBytes));
+        Assert.That(await File.ReadAllBytesAsync(originalManifestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(artifactBytes));
+        Assert.That(await File.ReadAllTextAsync(privateRequest, TestContext.CurrentContext.CancellationToken), Is.EqualTo(originalRequestJson));
+        Assert.That(await File.ReadAllBytesAsync(privateResult, TestContext.CurrentContext.CancellationToken), Is.EqualTo(privateResultBytes));
 
         Launcher.LauncherArguments Arguments(string prefix)
         {

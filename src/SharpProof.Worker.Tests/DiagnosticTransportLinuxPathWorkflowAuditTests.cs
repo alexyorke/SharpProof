@@ -49,8 +49,8 @@ public sealed class DiagnosticTransportLinuxPathWorkflowAuditTests
         );
         Directory.CreateDirectory(evidenceDirectory);
         Directory.CreateDirectory(ProjectDirectory);
-        await File.WriteAllTextAsync(sourcePath, Source);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject.cs"), Source);
+        await File.WriteAllTextAsync(sourcePath, Source, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject.cs"), Source, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(File.Exists(sourcePath), Is.True, "The original physical source must exist.");
         Assert.That(expectedUri.LocalPath, Is.EqualTo(sourcePath), "Independent encoded file URI oracle.");
@@ -83,7 +83,7 @@ public sealed class DiagnosticTransportLinuxPathWorkflowAuditTests
         await File.WriteAllBytesAsync(
             Path.Combine(evidenceDirectory, "subject.dll"),
             assemblyImage.GetBuffer().AsMemory(0, checked((int)assemblyImage.Length))
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
@@ -109,7 +109,7 @@ public sealed class DiagnosticTransportLinuxPathWorkflowAuditTests
             )
             .ToImmutableArray();
         var artifactPath = Path.Combine(evidenceDirectory, "input-manifest.json");
-        await File.WriteAllBytesAsync(artifactPath, artifactBytes.AsMemory());
+        await File.WriteAllBytesAsync(artifactPath, artifactBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var publishedRequestPath = Path.Combine(evidenceDirectory, "published-request.json");
         var publishedResultPath = Path.Combine(evidenceDirectory, "published-result.json");
         var publishedManifestPath = Path.Combine(evidenceDirectory, "published-manifest.json");
@@ -143,7 +143,7 @@ public sealed class DiagnosticTransportLinuxPathWorkflowAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidenceDirectory, "launcher-arguments.json"),
             JsonSerializer.Serialize(arguments, WorkerProtocolJson.SharedOptions)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var errors = new StringWriter(CultureInfo.InvariantCulture);
         var previousOutput = Console.Out;
@@ -164,15 +164,15 @@ public sealed class DiagnosticTransportLinuxPathWorkflowAuditTests
         {
             Console.SetOut(previousOutput);
             Console.SetError(previousError);
-            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "launcher-stdout.txt"), output.ToString());
-            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "launcher-stderr.txt"), errors.ToString());
+            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "launcher-stdout.txt"), output.ToString(), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "launcher-stderr.txt"), errors.ToString(), TestContext.CurrentContext.CancellationToken);
         }
 
         Assert.That(exitCode, Is.EqualTo(5), errors.ToString());
 
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(publishedRequestPath))!;
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(publishedResultPath))!;
-        var publishedBytes = (await File.ReadAllBytesAsync(publishedManifestPath)).ToImmutableArray();
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(publishedRequestPath, TestContext.CurrentContext.CancellationToken))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(publishedResultPath, TestContext.CurrentContext.CancellationToken))!;
+        var publishedBytes = (await File.ReadAllBytesAsync(publishedManifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var publishedArtifact = CompilerManifestArtifactJson.Deserialize(
             Encoding.UTF8.GetString(publishedBytes.AsSpan()),
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -212,7 +212,7 @@ public sealed class DiagnosticTransportLinuxPathWorkflowAuditTests
         Assert.That(VerifierDiagnosticTransport.TryDeserialize(diagnosticLines.Single().TrimEnd('\r'), out var diagnostic), Is.True);
         Assert.That(diagnostic.Code, Is.EqualTo("SP0051"));
 
-        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(sarifPath));
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(sarifPath, TestContext.CurrentContext.CancellationToken));
         var run = sarif.RootElement.GetProperty("runs")[0];
         var results = run.GetProperty("results");
 
@@ -257,7 +257,7 @@ public sealed class DiagnosticTransportLinuxPathWorkflowAuditTests
                 },
                 WorkerProtocolJson.SharedOptions
             )
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         using (Assert.EnterMultipleScope())
         {

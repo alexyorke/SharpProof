@@ -90,14 +90,15 @@ internal static class ToolProcess
         }
     }
 
-    internal static async Task TerminateAndJoinAsync(Process process)
+    internal static async Task TerminateAndJoinAsync(Process process, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(process);
         if (!process.HasExited)
         {
             process.Kill(entireProcessTree: true);
         }
-        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cleanup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cleanup.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
             await process.WaitForExitAsync(cleanup.Token).ConfigureAwait(false);

@@ -91,7 +91,7 @@ public sealed class CacheNullEvidenceBoundaryTests
         Assert.That(await cache.TryWriteAsync(response, inputHash, manifest, TestContext.CurrentContext.CancellationToken), Is.True);
 
         var path = Path.Combine(directory.FullName, inputHash + VerificationCache.CacheFileSuffix);
-        var envelope = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
+        var envelope = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken))!;
         switch (shape)
         {
             case "callableElement":
@@ -120,7 +120,7 @@ public sealed class CacheNullEvidenceBoundaryTests
         }
 
         Assert.That(VerificationCache.IsCacheable(response, inputHash, manifest), Is.EqualTo(shape is "valid" or "inputHash"));
-        await File.WriteAllTextAsync(path, envelope.ToJsonString());
+        await File.WriteAllTextAsync(path, envelope.ToJsonString(), TestContext.CurrentContext.CancellationToken);
         var cached = await cache.TryReadAsync(inputHash, manifest, budgets, TestContext.CurrentContext.CancellationToken);
         if (shape == "valid")
         {

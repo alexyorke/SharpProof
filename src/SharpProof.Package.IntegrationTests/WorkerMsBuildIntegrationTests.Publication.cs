@@ -144,8 +144,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(File.Exists(effectiveSarifPath), Is.True, second.Output);
         }
 
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(requestPath))!;
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(requestPath, TestContext.CurrentContext.CancellationToken))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken))!;
         await AssertPublicationBindingAsync(request, response);
     }
 
@@ -159,9 +159,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         Assert.That(File.Exists(project.CompilerManifestPath), Is.True);
 
-        var manifest = await File.ReadAllTextAsync(project.CompilerManifestPath);
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var manifest = await File.ReadAllTextAsync(project.CompilerManifestPath, TestContext.CurrentContext.CancellationToken);
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
         await AssertPublicationBindingAsync(request, response);
 
         using (Assert.EnterMultipleScope())
@@ -202,13 +202,13 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
         var request = WorkerProtocolJson.DeserializeRequest(
-            await File.ReadAllTextAsync(project.VerifyOutputPath("netstandard2.0", "request.json"))
+            await File.ReadAllTextAsync(project.VerifyOutputPath("netstandard2.0", "request.json"), TestContext.CurrentContext.CancellationToken)
         )!;
         var response = WorkerProtocolJson.DeserializeResponse(
-            await File.ReadAllTextAsync(project.VerifyOutputPath("netstandard2.0", "result.json"))
+            await File.ReadAllTextAsync(project.VerifyOutputPath("netstandard2.0", "result.json"), TestContext.CurrentContext.CancellationToken)
         )!;
         await AssertPublicationBindingAsync(request, response);
-        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(request.CompilerManifest.Path));
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken));
 
         using (Assert.EnterMultipleScope())
         {
@@ -227,7 +227,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var build = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifyCacheDirectory", " ")]));
 
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
 
         Assert.That(request.Cache.Directory, Is.EqualTo(Path.Combine(Path.GetDirectoryName(project.RequestPath)!, "cache")));
     }
@@ -242,10 +242,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
         foreach (var framework in ImmutableArray.Create("net8.0", "net9.0"))
         {
             var request = WorkerProtocolJson.DeserializeRequest(
-                await File.ReadAllTextAsync(project.VerifyOutputPath(framework, "request.json"))
+                await File.ReadAllTextAsync(project.VerifyOutputPath(framework, "request.json"), TestContext.CurrentContext.CancellationToken)
             )!;
             var response = WorkerProtocolJson.DeserializeResponse(
-                await File.ReadAllTextAsync(project.VerifyOutputPath(framework, "result.json"))
+                await File.ReadAllTextAsync(project.VerifyOutputPath(framework, "result.json"), TestContext.CurrentContext.CancellationToken)
             )!;
             _ = await AssertPublicationBindingAsync(request, response);
             using (Assert.EnterMultipleScope())
@@ -279,8 +279,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
             var requestPath = Path.Combine(directory, "request.json");
             var resultPath = Path.Combine(directory, "result.json");
             var manifestPath = Path.Combine(directory, "compiler-manifest.json");
-            var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(requestPath))!;
-            var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))!;
+            var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(requestPath, TestContext.CurrentContext.CancellationToken))!;
+            var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken))!;
             _ = await AssertPublicationBindingAsync(request, response);
             using (Assert.EnterMultipleScope())
             {
@@ -381,7 +381,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var sarifPath = project.VerifyOutputPath("net8.0", "stale-result.sarif");
         var baseline = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifySarifFile", sarifPath)]));
-        var stableResult = (await File.ReadAllBytesAsync(project.ResultPath)).ToImmutableArray();
+        var stableResult = (await File.ReadAllBytesAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
 
         await AssertInvalidatedAsync([("_SharpProofCompilerManifestPath", project.CompilerManifestPath + ".missing")]);
         await AssertInvalidatedAsync([
@@ -407,8 +407,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
             }
-            await File.WriteAllBytesAsync(project.ResultPath, stableResult.AsMemory());
-            await File.WriteAllTextAsync(sarifPath, "stale");
+            await File.WriteAllBytesAsync(project.ResultPath, stableResult.AsMemory(), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllTextAsync(sarifPath, "stale", TestContext.CurrentContext.CancellationToken);
 
             var propertyBuilder = properties.ToBuilder();
             propertyBuilder.Add(("SharpProofVerifySarifFile", sarifPath));
@@ -457,12 +457,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
         using var incremental = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(incremental.BuildAsync(verify: true, []));
         var targetPath = incremental.CompilerOutputPath("target");
-        var targetBytes = (await File.ReadAllBytesAsync(targetPath)).ToImmutableArray();
+        var targetBytes = (await File.ReadAllBytesAsync(targetPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
 
         var rejected = await incremental.BuildAsync(verify: true, [("SharpProofVerifyResultFile", targetPath)]);
 
         Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
-        Assert.That(await File.ReadAllBytesAsync(targetPath), Is.EqualTo(targetBytes));
+        Assert.That(await File.ReadAllBytesAsync(targetPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(targetBytes));
     }
 
     [TestCase("intermediate-apphost")]

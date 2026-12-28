@@ -132,7 +132,7 @@ public sealed class WorkerVcDivisionPrecisionTests
             await File.WriteAllTextAsync(
                 Path.Combine(directory, $"phase2-division-{capture}-{kind}.json"),
                 JsonSerializer.Serialize(evidence, EvidenceOptions)
-            );
+, TestContext.CurrentContext.CancellationToken            );
         }
     }
 

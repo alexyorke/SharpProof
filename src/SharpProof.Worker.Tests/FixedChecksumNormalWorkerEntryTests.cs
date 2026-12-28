@@ -619,8 +619,8 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             await File.WriteAllBytesAsync(
                 Path.Combine(output, "owned-image.dll"),
                 image.GetBuffer().AsMemory(0, checked((int)image.Length))
-            );
-            await File.WriteAllTextAsync(Path.Combine(output, "source.cs"), Source, new UTF8Encoding(false));
+, TestContext.CurrentContext.CancellationToken            );
+            await File.WriteAllTextAsync(Path.Combine(output, "source.cs"), Source, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
             evidence["compilationEnvironment"] =
                 "Owned TestProject filtered references and temp document paths, not the original full-TPA artifact identity";
             var request = await project.CreateRequestAsync(
@@ -637,13 +637,13 @@ public sealed class FixedChecksumNormalWorkerEntryTests
                 Path.Combine(output, "request.json"),
                 WorkerProtocolJson.SerializeRequest(request),
                 new UTF8Encoding(false)
-            );
+, TestContext.CurrentContext.CancellationToken            );
             var artifactBytes = (
                 await File.ReadAllBytesAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken)
             ).ToImmutableArray();
             Assert.That(WorkerProtocolJson.ComputeSha256(artifactBytes), Is.EqualTo(request.CompilerManifest.Sha256));
             evidence["ownedArtifactSha256"] = Hash(artifactBytes);
-            await File.WriteAllBytesAsync(Path.Combine(output, "compiler-artifact.json"), artifactBytes.AsMemory());
+            await File.WriteAllBytesAsync(Path.Combine(output, "compiler-artifact.json"), artifactBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
             var snapshot = await WorkerInputSnapshot.LoadAsync(
                 request,
                 await WorkerCacheIdentity.GetCurrentAsync(),

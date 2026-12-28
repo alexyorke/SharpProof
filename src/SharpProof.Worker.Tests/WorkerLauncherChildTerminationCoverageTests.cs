@@ -52,9 +52,9 @@ internal sealed partial class WorkerTests
                     var stopped = await child;
                     Assert.Fail("Child exited before registering the handler: " + stopped.CombinedOutput);
                 }
-                await Task.Delay(10);
+                await Task.Delay(10, TestContext.CurrentContext.CancellationToken);
             }
-            var handshake = (await File.ReadAllLinesAsync(ready)).ToImmutableArray();
+            var handshake = (await File.ReadAllLinesAsync(ready, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
             Assert.That(handshake, Has.Length.EqualTo(2));
             Assert.That(handshake[0], Is.EqualTo(identity));
             var childPid = int.Parse(handshake[1], CultureInfo.InvariantCulture);
@@ -77,7 +77,7 @@ internal sealed partial class WorkerTests
             {
                 Assert.That(completed.ExitCode, Is.Zero, completed.CombinedOutput);
 
-                Assert.That(await File.ReadAllTextAsync(ready + ".completed"), Is.EqualTo(identity));
+                Assert.That(await File.ReadAllTextAsync(ready + ".completed", TestContext.CurrentContext.CancellationToken), Is.EqualTo(identity));
             }
         }
         finally
@@ -148,7 +148,7 @@ internal sealed partial class WorkerTests
         {
             Console.SetError(previousError);
         }
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken))
             ?? throw new AssertionException("Termination did not produce a private response.");
         using (Assert.EnterMultipleScope())
         {

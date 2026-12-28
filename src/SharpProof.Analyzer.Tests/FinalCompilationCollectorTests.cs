@@ -122,7 +122,7 @@ public sealed class FinalCompilationCollectorTests
         var originalImage = EmitImage(dependencySource, "KindDependency", originalKind);
         var replacementImage = EmitImage(dependencySource, "KindDependency", replacementKind);
         var path = Path.Combine(workspace.Path, originalAssembly ? "KindDependency.dll" : "KindDependency.netmodule");
-        await File.WriteAllBytesAsync(path, (originalImage).ToArray());
+        await File.WriteAllBytesAsync(path, (originalImage).ToArray(), TestContext.CurrentContext.CancellationToken);
         var properties = new MetadataReferenceProperties(originalAssembly ? MetadataImageKind.Assembly : MetadataImageKind.Module);
         var reference = MetadataReference.CreateFromImage(originalImage, properties, filePath: path);
         var compilation = CreateCompilation("internal static class Subject { internal static int Root() => Dependency.Value; }")
@@ -147,7 +147,7 @@ public sealed class FinalCompilationCollectorTests
             Assert.That(originalCapture.Modules[0].Mvid, Is.EqualTo(ReadMvid(path)));
             Assert.That(originalCapture.Modules[0].SizeBytes, Is.EqualTo(originalImage.Length));
         }
-        await File.WriteAllBytesAsync(path, (replacementImage).ToArray());
+        await File.WriteAllBytesAsync(path, (replacementImage).ToArray(), TestContext.CurrentContext.CancellationToken);
 
         var exception = Assert.Throws<InvalidDataException>(
             (Action)(
@@ -247,7 +247,7 @@ public sealed class FinalCompilationCollectorTests
 
         var image = AnalyzerTestHost.EmitImage(dependency);
         var dependencyPath = Path.Combine(workspace.Path, "dependency.dll");
-        await File.WriteAllBytesAsync(dependencyPath, (image).ToArray());
+        await File.WriteAllBytesAsync(dependencyPath, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
         RuntimeAssemblyTestHost.WithRuntimeAssembly("MetadataEffectLocationControl", image, assembly =>
         {
             ArgumentNullException.ThrowIfNull(assembly);
@@ -287,7 +287,7 @@ public sealed class FinalCompilationCollectorTests
         var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("metadata-effect-location"), captureRawArtifact: true);
         var attributeClaim = artifact.Manifest.Claims.Single(static claim => claim.Evidence == WorkerClaimEvidence.ReturnAttribute);
         var effectClaim = artifact.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Effect);
-        var unchangedImage = (await File.ReadAllBytesAsync(dependencyPath)).ToImmutableArray();
+        var unchangedImage = (await File.ReadAllBytesAsync(dependencyPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
@@ -330,7 +330,7 @@ public sealed class FinalCompilationCollectorTests
 
         var image = AnalyzerTestHost.EmitImage(dependency);
         var dependencyPath = Path.Combine(workspace.Path, "dependency.dll");
-        await File.WriteAllBytesAsync(dependencyPath, (image).ToArray());
+        await File.WriteAllBytesAsync(dependencyPath, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
         RuntimeAssemblyTestHost.WithRuntimeAssembly("MetadataRejectedCompanionLocationControl", image, assembly =>
         {
             ArgumentNullException.ThrowIfNull(assembly);
@@ -444,7 +444,7 @@ public sealed class FinalCompilationCollectorTests
             await Assert.ThatAsync(capture, Throws.TypeOf<System.Text.Json.JsonException>());
         }
 
-        Assert.That(await File.ReadAllBytesAsync(dependencyPath), Is.EqualTo(image));
+        Assert.That(await File.ReadAllBytesAsync(dependencyPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(image));
     }
 
     [Test]
@@ -467,7 +467,7 @@ public sealed class FinalCompilationCollectorTests
 
         var image = AnalyzerTestHost.EmitImage(dependency);
         var dependencyPath = Path.Combine(workspace.Path, "dependency.dll");
-        await File.WriteAllBytesAsync(dependencyPath, (image).ToArray());
+        await File.WriteAllBytesAsync(dependencyPath, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
         RuntimeAssemblyTestHost.WithRuntimeAssembly("MetadataBodylessEffectLocationControl", image, assembly =>
         {
             ArgumentNullException.ThrowIfNull(assembly);
@@ -515,7 +515,7 @@ public sealed class FinalCompilationCollectorTests
         var artifact = await EmitArtifactAsync(compilation, workspace.SealPath("metadata-bodyless-effect-location"), captureRawArtifact: true);
         var attributeClaim = artifact.Manifest.Claims.Single(static claim => claim.Evidence == WorkerClaimEvidence.ReturnAttribute);
         var effectClaim = artifact.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Effect);
-        var unchangedImage = (await File.ReadAllBytesAsync(dependencyPath)).ToImmutableArray();
+        var unchangedImage = (await File.ReadAllBytesAsync(dependencyPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
@@ -558,7 +558,7 @@ public sealed class FinalCompilationCollectorTests
 
         var image = AnalyzerTestHost.EmitImage(dependency);
         var dependencyPath = Path.Combine(workspace.Path, "dependency.dll");
-        await File.WriteAllBytesAsync(dependencyPath, (image).ToArray());
+        await File.WriteAllBytesAsync(dependencyPath, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
         RuntimeAssemblyTestHost.WithRuntimeAssembly("MetadataBodylessEffectOnlyLocationControl", image, assembly =>
         {
             ArgumentNullException.ThrowIfNull(assembly);
@@ -609,7 +609,7 @@ public sealed class FinalCompilationCollectorTests
             captureRawArtifact: true
         );
         var effectClaim = artifact.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Effect);
-        var unchangedImage = (await File.ReadAllBytesAsync(dependencyPath)).ToImmutableArray();
+        var unchangedImage = (await File.ReadAllBytesAsync(dependencyPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
@@ -728,7 +728,7 @@ public sealed class FinalCompilationCollectorTests
             )
             .WithAssemblyName("MetadataReturnAttributeDependency");
         var dependencyPath = Path.Combine(workspace.Path, "dependency.dll");
-        await File.WriteAllBytesAsync(dependencyPath, (AnalyzerTestHost.EmitImage(dependency)).ToArray());
+        await File.WriteAllBytesAsync(dependencyPath, (AnalyzerTestHost.EmitImage(dependency)).ToArray(), TestContext.CurrentContext.CancellationToken);
         var compilation = CreateCompilation(
                 """
                 using SharpProof.Attributes;
@@ -995,7 +995,7 @@ public sealed class FinalCompilationCollectorTests
 
         var diagnostics = await AnalyzeCollectorAsync(compilation, Options(path));
         var artifact = CompilerManifestArtifactJson.Deserialize(
-            await File.ReadAllTextAsync(path),
+            await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken),
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
@@ -1188,9 +1188,9 @@ public sealed class FinalCompilationCollectorTests
         var path = workspace.SealPath("canonical");
 
         var firstDiagnostics = await AnalyzeCollectorAsync(compilation, Options(path), additional);
-        var first = (await File.ReadAllBytesAsync(path)).ToImmutableArray();
+        var first = (await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var secondDiagnostics = await AnalyzeCollectorAsync(compilation, Options(path), additional);
-        var second = (await File.ReadAllBytesAsync(path)).ToImmutableArray();
+        var second = (await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var artifact = CompilerManifestArtifactJson.Deserialize(
             Encoding.UTF8.GetString(first.AsSpan()),
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -1520,7 +1520,7 @@ public sealed class FinalCompilationCollectorTests
 
             Assert.That(diagnostics, Is.Empty);
             var artifact = CompilerManifestArtifactJson.Deserialize(
-                await File.ReadAllTextAsync(path),
+                await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken),
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             );
             using (Assert.EnterMultipleScope())
@@ -1537,7 +1537,7 @@ public sealed class FinalCompilationCollectorTests
         using var workspace = new CollectorWorkspace();
         var compilation = CreateCompilation();
         var reference = compilation.References.OfType<PortableExecutableReference>().First();
-        var image = (await File.ReadAllBytesAsync(reference.FilePath!)).ToImmutableArray();
+        var image = (await File.ReadAllBytesAsync(reference.FilePath!, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var inMemory = MetadataReference.CreateFromImage(image);
 
         var diagnostics = await AnalyzeCollectorAsync(
@@ -1555,7 +1555,7 @@ public sealed class FinalCompilationCollectorTests
         var imageA = EmitImage("internal static class VersionA { const int Value = 1; }", "TwinReference");
         var imageB = EmitImage("internal static class VersionB { const int Value = 2; }", "TwinReference");
         var backingPath = Path.Combine(workspace.Path, "TwinReference.dll");
-        await File.WriteAllBytesAsync(backingPath, (imageB).ToArray());
+        await File.WriteAllBytesAsync(backingPath, (imageB).ToArray(), TestContext.CurrentContext.CancellationToken);
         var mismatched = MetadataReference.CreateFromImage(imageA, filePath: backingPath);
         var artifactPath = workspace.SealPath("reference-mismatch");
 
@@ -1575,7 +1575,7 @@ public sealed class FinalCompilationCollectorTests
         var image = EmitImage("internal static class OriginalMarker { const int Value = 1; }", "PatchedReference");
         var patched = PatchAscii(image, "OriginalMarker", "XriginalMarker");
         var backingPath = Path.Combine(workspace.Path, "PatchedReference.dll");
-        await File.WriteAllBytesAsync(backingPath, patched.ToArray());
+        await File.WriteAllBytesAsync(backingPath, patched.ToArray(), TestContext.CurrentContext.CancellationToken);
         var mismatched = MetadataReference.CreateFromImage(image, filePath: backingPath);
         var artifactPath = workspace.SealPath("patched-reference-mismatch");
 
@@ -1594,7 +1594,7 @@ public sealed class FinalCompilationCollectorTests
         using var workspace = new CollectorWorkspace();
         var image = EmitImage("internal static class OriginalMarker { const int Value = 1; }", "PatchedReference");
         var path = Path.Combine(workspace.Path, "PatchedReference.dll");
-        await File.WriteAllBytesAsync(path, image.ToArray());
+        await File.WriteAllBytesAsync(path, image.ToArray(), TestContext.CurrentContext.CancellationToken);
         var written = File.GetLastWriteTimeUtc(path);
         ImmutableArray<MetadataReference> references = [MetadataReference.CreateFromImage(image, filePath: path)];
         var first = CompilerCompilationCapture
@@ -1619,7 +1619,7 @@ public sealed class FinalCompilationCollectorTests
             Assert.That(repeated.Identity, Is.EqualTo(first.Identity));
         }
 
-        await File.WriteAllBytesAsync(path, PatchAscii(image, "OriginalMarker", "XriginalMarker").ToArray());
+        await File.WriteAllBytesAsync(path, PatchAscii(image, "OriginalMarker", "XriginalMarker").ToArray(), TestContext.CurrentContext.CancellationToken);
         File.SetLastWriteTimeUtc(path, written);
 
         var exception = Assert.Throws<InvalidDataException>(
@@ -1644,7 +1644,7 @@ public sealed class FinalCompilationCollectorTests
         var modulePath = Path.Combine(workspace.Path, "A.netmodule");
         var manifestPath = Path.Combine(workspace.Path, "Linked.dll");
         var moduleImage = EmitImage("public static class A { public static int Value => 1; }", "A", OutputKind.NetModule);
-        await File.WriteAllBytesAsync(modulePath, moduleImage.ToArray());
+        await File.WriteAllBytesAsync(modulePath, moduleImage.ToArray(), TestContext.CurrentContext.CancellationToken);
         var manifestImage = AnalyzerTestHost.EmitImage(
             CreateCompilation("public static class Linked { public static int Value => A.Value; }")
                 .WithAssemblyName("Linked")
@@ -1656,7 +1656,7 @@ public sealed class FinalCompilationCollectorTests
                     )
                 )
         );
-        await File.WriteAllBytesAsync(manifestPath, manifestImage.ToArray());
+        await File.WriteAllBytesAsync(manifestPath, manifestImage.ToArray(), TestContext.CurrentContext.CancellationToken);
         using var module = ModuleMetadata.CreateFromImage(moduleImage);
         using var assembly = AssemblyMetadata.Create(ModuleMetadata.CreateFromImage(manifestImage), module);
 
@@ -1692,8 +1692,8 @@ public sealed class FinalCompilationCollectorTests
         var manifestPath = Path.Combine(workspace.Path, "Linked.dll");
         var firstImage = EmitImage("public static class A { public static int Value => 1; }", "A", OutputKind.NetModule);
         var secondImage = EmitImage("public static class B { public static int Value => 2; }", "B", OutputKind.NetModule);
-        await File.WriteAllBytesAsync(firstPath, (firstImage).ToArray());
-        await File.WriteAllBytesAsync(secondPath, (secondImage).ToArray());
+        await File.WriteAllBytesAsync(firstPath, (firstImage).ToArray(), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(secondPath, (secondImage).ToArray(), TestContext.CurrentContext.CancellationToken);
         var moduleProperties = new MetadataReferenceProperties(MetadataImageKind.Module);
         var firstReference = MetadataReference.CreateFromImage(firstImage, moduleProperties, filePath: firstPath);
         var secondReference = MetadataReference.CreateFromImage(secondImage, moduleProperties, filePath: secondPath);
@@ -1701,7 +1701,7 @@ public sealed class FinalCompilationCollectorTests
             .WithAssemblyName("Linked")
             .AddReferences(firstReference, secondReference);
         var manifestImage = AnalyzerTestHost.EmitImage(manifest);
-        await File.WriteAllBytesAsync(manifestPath, (manifestImage).ToArray());
+        await File.WriteAllBytesAsync(manifestPath, (manifestImage).ToArray(), TestContext.CurrentContext.CancellationToken);
         using var assemblyMetadata = AssemblyMetadata.Create(
             ModuleMetadata.CreateFromImage(manifestImage),
             ModuleMetadata.CreateFromImage(firstImage),
@@ -1749,7 +1749,7 @@ public sealed class FinalCompilationCollectorTests
         using var workspace = new CollectorWorkspace();
         var referencePath = Path.Combine(workspace.Path, "RecursiveAlias.dll");
         var image = EmitImage("internal static class RecursiveAlias {}", "RecursiveAlias");
-        await File.WriteAllBytesAsync(referencePath, (image).ToArray());
+        await File.WriteAllBytesAsync(referencePath, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
         var withRecursiveAliases = typeof(MetadataReferenceProperties).GetMethod(
             "WithRecursiveAliases",
             BindingFlags.Instance | BindingFlags.NonPublic
@@ -1775,8 +1775,8 @@ public sealed class FinalCompilationCollectorTests
         var secondImage = EmitImage("internal static class Second {}", "SecondLimit");
         var firstPath = Path.Combine(workspace.Path, "FirstLimit.dll");
         var secondPath = Path.Combine(workspace.Path, "SecondLimit.dll");
-        await File.WriteAllBytesAsync(firstPath, (firstImage).ToArray());
-        await File.WriteAllBytesAsync(secondPath, (secondImage).ToArray());
+        await File.WriteAllBytesAsync(firstPath, (firstImage).ToArray(), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(secondPath, (secondImage).ToArray(), TestContext.CurrentContext.CancellationToken);
         ImmutableArray<MetadataReference> references =
         [
             MetadataReference.CreateFromImage(firstImage, filePath: firstPath),
@@ -1837,7 +1837,7 @@ public sealed class FinalCompilationCollectorTests
         var modulePath = Path.Combine(workspace.Path, "LinkedPart.netmodule");
         var manifestPath = Path.Combine(workspace.Path, "StaleLinked.dll");
         var moduleImage = EmitImage("public static class LinkedPart { public static int Value => 1; }", "LinkedPart", OutputKind.NetModule);
-        await File.WriteAllBytesAsync(modulePath, (moduleImage).ToArray());
+        await File.WriteAllBytesAsync(modulePath, (moduleImage).ToArray(), TestContext.CurrentContext.CancellationToken);
         var moduleReference = MetadataReference.CreateFromImage(
             moduleImage,
             new MetadataReferenceProperties(MetadataImageKind.Module),
@@ -1847,7 +1847,7 @@ public sealed class FinalCompilationCollectorTests
             .WithAssemblyName("StaleLinked")
             .AddReferences(moduleReference);
         var manifestImage = AnalyzerTestHost.EmitImage(manifest);
-        await File.WriteAllBytesAsync(manifestPath, (manifestImage).ToArray());
+        await File.WriteAllBytesAsync(manifestPath, (manifestImage).ToArray(), TestContext.CurrentContext.CancellationToken);
         using var assemblyMetadata = AssemblyMetadata.Create(
             ModuleMetadata.CreateFromImage(manifestImage),
             ModuleMetadata.CreateFromImage(moduleImage)
@@ -1859,7 +1859,7 @@ public sealed class FinalCompilationCollectorTests
         await File.WriteAllBytesAsync(
             modulePath,
             (EmitImage("public static class LinkedPart { public static int Value => 2; }", "LinkedPart", OutputKind.NetModule)).ToArray()
-        );
+, TestContext.CurrentContext.CancellationToken        );
         var artifactPath = workspace.SealPath("stale-linked-module");
 
         var diagnostics = await AnalyzeCollectorAsync(subject, Options(artifactPath));
@@ -1938,7 +1938,7 @@ public sealed class FinalCompilationCollectorTests
         Assert.That(File.Exists(path), Is.True);
 
         var artifact = CompilerManifestArtifactJson.Deserialize(
-            await File.ReadAllTextAsync(path),
+            await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken),
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
@@ -2011,7 +2011,7 @@ public sealed class FinalCompilationCollectorTests
         ArgumentNullException.ThrowIfNull(path);
         var diagnostics = await AnalyzeCollectorAsync(compilation, Options(path), allowCompilationErrors: allowCompilationErrors);
         Assert.That(diagnostics, Is.Empty);
-        var rawArtifact = await File.ReadAllTextAsync(path);
+        var rawArtifact = await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken);
         if (captureRawArtifact)
         {
             const int maximumCapturedCharacters = 131072;

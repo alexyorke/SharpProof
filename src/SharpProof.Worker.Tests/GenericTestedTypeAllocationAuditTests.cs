@@ -50,7 +50,7 @@ public sealed class GenericTestedTypeAllocationAuditTests
 
         var evidenceDirectory = Path.Combine(repositoryRoot!, "artifacts", "correctness", "generic-type-values-audit");
         Directory.CreateDirectory(evidenceDirectory);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), Source);
+        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), Source, TestContext.CurrentContext.CancellationToken);
         var compilation = TestCompilation.CreateExact("GenericTestedTypeAllocationOracle", [("Subject.cs", Source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
         CompilationAssert.NoErrors(compilation);
@@ -228,7 +228,7 @@ public sealed class GenericTestedTypeAllocationAuditTests
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
-        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
+        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
     private sealed record CaseObservation(

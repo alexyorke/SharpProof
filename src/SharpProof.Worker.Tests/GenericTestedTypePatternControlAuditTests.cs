@@ -78,7 +78,7 @@ public sealed class GenericTestedTypePatternControlAuditTests
         var source = SourceFor(form);
         var sourceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
         Assert.That(sourceHash, Does.Match("^[0-9A-F]{64}$"), "Pattern source hash must be a 64-hex SHA-256 digest.");
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, form + "-subject.cs"), source);
+        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, form + "-subject.cs"), source, TestContext.CurrentContext.CancellationToken);
         var compilation = TestCompilation.CreateExact("GenericTestedTypePattern_" + form, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
         CompilationAssert.NoErrors(compilation);
@@ -392,7 +392,7 @@ public sealed class GenericTestedTypePatternControlAuditTests
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
-        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
+        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
     private sealed record CaseObservation(

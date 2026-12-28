@@ -347,7 +347,7 @@ internal sealed class ApiSpecValidationTests
         );
         var validation = Task.Run(() => Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([declaration])));
 
-        var exception = await validation.WaitAsync(TimeSpan.FromSeconds(2));
+        var exception = await validation.WaitAsync(TimeSpan.FromSeconds(2), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(exception!.Message, Does.Contain("Invalid binary spec expression types"));
     }

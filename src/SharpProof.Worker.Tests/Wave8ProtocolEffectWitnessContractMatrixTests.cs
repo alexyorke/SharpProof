@@ -87,7 +87,7 @@ internal sealed class Wave8ProtocolEffectWitnessContractMatrixTests
         {
             using var directory = new TempDirectory("wave8-witness-contract-");
             var path = Path.Combine(directory.FullName, "response.json");
-            await File.WriteAllTextAsync(path, json);
+            await File.WriteAllTextAsync(path, json, TestContext.CurrentContext.CancellationToken);
             var (exitCode, accepted, validated) = await LauncherProgram.ValidateAndReportAsync(
                 path,
                 request,
@@ -155,7 +155,7 @@ internal sealed class Wave8ProtocolEffectWitnessContractMatrixTests
 
         using var directory = new TempDirectory("wave8-native-contract-");
         var path = Path.Combine(directory.FullName, "response.json");
-        await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
         var (_, accepted, validated) = await LauncherProgram.ValidateAndReportAsync(
             path,
             project.Request,

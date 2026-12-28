@@ -1357,7 +1357,7 @@ public sealed class NUnitExportCoverageTests
             foreach (var path in paths)
             {
                 ArgumentException.ThrowIfNullOrEmpty(path);
-                var bytes = await File.ReadAllBytesAsync(path);
+                var bytes = await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken);
                 references.Add(
                     new CompilerReferenceSnapshot
                     {

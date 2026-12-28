@@ -230,8 +230,8 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
             Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(directory);
-        await File.WriteAllTextAsync(Path.Combine(directory, "Producer.cs"), settings.Producer);
-        await File.WriteAllTextAsync(Path.Combine(directory, "Subject.cs"), settings.Source);
+        await File.WriteAllTextAsync(Path.Combine(directory, "Producer.cs"), settings.Producer, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(directory, "Subject.cs"), settings.Source, TestContext.CurrentContext.CancellationToken);
         var producer = CreateCompilation("BoundaryProducer", settings.Producer, [], TestMetadataReferences.Platform);
         var producerBytes = await EmitAsync(directory, "producer", producer);
         var shadow = MetadataReference.CreateFromFile(
@@ -245,7 +245,7 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
         if (settings.Imported)
         {
             var priorSource = settings.Mixed ? MixedOneArgumentCaller : OneArgumentCaller;
-            await File.WriteAllTextAsync(Path.Combine(directory, "Prior.cs"), priorSource);
+            await File.WriteAllTextAsync(Path.Combine(directory, "Prior.cs"), priorSource, TestContext.CurrentContext.CancellationToken);
             var prior = CreateCompilation("BoundaryPrior", priorSource, settings.Symbols, referenceBuilder.ToImmutable());
             priorBytes = await EmitAsync(directory, "prior", prior);
             originalSourceLog = prior.GetTypeByMetadataName("Fixture")!.GetMembers("Log").OfType<IMethodSymbol>().Single();
@@ -570,7 +570,7 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
         Assert.That(result.Success, Is.True);
         Assert.That(result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var bytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(directory, name + ".dll"), bytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(directory, name + ".dll"), bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         await SaveAsync(directory, name + "-pe.json", DescribePe(bytes));
         return bytes;
     }
@@ -932,7 +932,7 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
-        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value, JsonOptions) + "\n");
+        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value, JsonOptions) + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
     private static string Hash(ReadOnlySpan<byte> bytes)

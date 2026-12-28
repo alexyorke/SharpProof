@@ -38,8 +38,8 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
         var expectedUri = new Uri(input.ExpectedUri);
         var evidenceDirectory = EvidenceDirectory(caseName);
         Directory.CreateDirectory(input.ProjectDirectory);
-        await File.WriteAllTextAsync(input.SourcePath, source);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject.cs"), source);
+        await File.WriteAllTextAsync(input.SourcePath, source, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject.cs"), source, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(File.Exists(input.SourcePath), Is.True);
         if (input.NativeMappedTarget)
@@ -47,11 +47,11 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
             if (input.ExpectedPath != input.SourcePath)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(input.ExpectedPath)!);
-                await File.WriteAllTextAsync(input.ExpectedPath, Header + new string('\n', 69) + Tail);
+                await File.WriteAllTextAsync(input.ExpectedPath, Header + new string('\n', 69) + Tail, TestContext.CurrentContext.CancellationToken);
             }
             Assert.That(expectedUri.LocalPath, Is.EqualTo(input.ExpectedPath), "Independent literal file URI oracle.");
             Assert.That(File.Exists(expectedUri.LocalPath), Is.True, "The expected diagnostic target exists.");
-            var targetLines = (await File.ReadAllLinesAsync(expectedUri.LocalPath)).ToImmutableArray();
+            var targetLines = (await File.ReadAllLinesAsync(expectedUri.LocalPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
             Assert.That(targetLines[expectedLine - 1], Is.EqualTo("    [return: Positive]"));
         }
 
@@ -86,7 +86,7 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
         await File.WriteAllBytesAsync(
             Path.Combine(evidenceDirectory, "subject.dll"),
             image.GetBuffer().AsMemory(0, checked((int)image.Length))
-        );
+, TestContext.CurrentContext.CancellationToken        );
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             input.ProjectDirectory,
@@ -110,7 +110,7 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
             )
             .ToImmutableArray();
         var artifactPath = Path.Combine(evidenceDirectory, "input-manifest.json");
-        await File.WriteAllBytesAsync(artifactPath, artifactBytes.AsMemory());
+        await File.WriteAllBytesAsync(artifactPath, artifactBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var requestPath = Path.Combine(evidenceDirectory, "published-request.json");
         var resultPath = Path.Combine(evidenceDirectory, "published-result.json");
         var manifestPath = Path.Combine(evidenceDirectory, "published-manifest.json");
@@ -144,7 +144,7 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidenceDirectory, "launcher-arguments.json"),
             JsonSerializer.Serialize(arguments, WorkerProtocolJson.SharedOptions)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var errors = new StringWriter(CultureInfo.InvariantCulture);
         var previousOutput = Console.Out;
@@ -165,15 +165,15 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
         {
             Console.SetOut(previousOutput);
             Console.SetError(previousError);
-            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "launcher-stdout.txt"), output.ToString());
-            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "launcher-stderr.txt"), errors.ToString());
+            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "launcher-stdout.txt"), output.ToString(), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "launcher-stderr.txt"), errors.ToString(), TestContext.CurrentContext.CancellationToken);
         }
 
         Assert.That(exitCode, Is.EqualTo(5), errors.ToString());
 
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(requestPath))!;
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))!;
-        var publishedBytes = (await File.ReadAllBytesAsync(manifestPath)).ToImmutableArray();
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(requestPath, TestContext.CurrentContext.CancellationToken))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken))!;
+        var publishedBytes = (await File.ReadAllBytesAsync(manifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var publishedArtifact = CompilerManifestArtifactJson.Deserialize(
             Encoding.UTF8.GetString(publishedBytes.AsSpan()),
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -212,7 +212,7 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
         Assert.That(VerifierDiagnosticTransport.TryDeserialize(diagnosticLines.Single().TrimEnd('\r'), out var diagnostic), Is.True);
         Assert.That(diagnostic.Code, Is.EqualTo("SP0051"));
 
-        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(sarifPath));
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(sarifPath, TestContext.CurrentContext.CancellationToken));
         var run = sarif.RootElement.GetProperty("runs")[0];
 
         Assert.That(run.GetProperty("results").GetArrayLength(), Is.EqualTo(1));
@@ -255,7 +255,7 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
                 },
                 WorkerProtocolJson.SharedOptions
             )
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -333,7 +333,7 @@ public sealed class DiagnosticTransportPathMappingControlsAuditTests
         };
         var json = SarifProjection.Serialize(new WorkerVerifyRequest(), response, Root + "/relative-fallback");
         var evidenceDirectory = EvidenceDirectory("relative-fallback");
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "published.sarif"), json);
+        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "published.sarif"), json, TestContext.CurrentContext.CancellationToken);
         using var document = JsonDocument.Parse(json);
         var run = document.RootElement.GetProperty("runs")[0];
         var artifactLocation = run.GetProperty("results")[0]

@@ -57,7 +57,7 @@ public sealed class NativeManifestDiagnosticHashTests
             .ToImmutableArray();
         var hash = ComputeSha256(bytes.AsSpan());
         var path = Path.Combine(temporary.FullName, "compiler-manifest.json");
-        await File.WriteAllBytesAsync(path, bytes.AsMemory());
+        await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference { Path = path, Sha256 = hash },
@@ -87,7 +87,7 @@ public sealed class NativeManifestDiagnosticHashTests
             );
             Assert.That(request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
             Assert.That(request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
-            Assert.That(ComputeSha256(await File.ReadAllBytesAsync(path)), Is.EqualTo(hash));
+            Assert.That(ComputeSha256(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken)), Is.EqualTo(hash));
         }
     }
 

@@ -26,7 +26,7 @@ public sealed class CompilerCaptureFreshnessRegressionTests
 
         Assert.That(firstResult.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
 
-        var firstManifest = (await File.ReadAllBytesAsync(consumer.CompilerManifestPath)).ToImmutableArray();
+        var firstManifest = (await File.ReadAllBytesAsync(consumer.CompilerManifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         string Digest(ImmutableArray<byte> bytes)
         {
             if (bytes.IsDefault)
@@ -37,21 +37,21 @@ public sealed class CompilerCaptureFreshnessRegressionTests
         }
         await TestContext.Out.WriteLineAsync(
             "First source SHA256: "
-                + Digest((await File.ReadAllBytesAsync(consumer.SourcePath)).ToImmutableArray())
+                + Digest((await File.ReadAllBytesAsync(consumer.SourcePath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray())
         );
         await TestContext.Out.WriteLineAsync("First manifest SHA256: " + Digest(firstManifest));
         await TestContext.Out.WriteLineAsync(
-            "First result SHA256: " + Digest((await File.ReadAllBytesAsync(consumer.ResultPath)).ToImmutableArray())
+            "First result SHA256: " + Digest((await File.ReadAllBytesAsync(consumer.ResultPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray())
         );
         await TestContext.Out.WriteLineAsync(
             "First assembly SHA256: "
                 + Digest(
                     (
-                        await File.ReadAllBytesAsync(consumer.CompilerOutputPath("target"))
+                        await File.ReadAllBytesAsync(consumer.CompilerOutputPath("target"), TestContext.CurrentContext.CancellationToken)
                     ).ToImmutableArray()
                 )
         );
-        await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource, new System.Text.UTF8Encoding(false));
+        await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource, new System.Text.UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         var second = await consumer.BuildWithAnalyzersAsync([("RunAnalyzersDuringBuild", "false")]);
         await TestContext.Out.WriteLineAsync("SECOND BUILD\n" + second.Output);
         var assemblyPath = consumer.CompilerOutputPath("intermediate");
@@ -72,28 +72,28 @@ public sealed class CompilerCaptureFreshnessRegressionTests
             runtime.Unload();
         }
         var secondResult = File.Exists(consumer.ResultPath)
-            ? WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(consumer.ResultPath))
+            ? WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(consumer.ResultPath, TestContext.CurrentContext.CancellationToken))
             : null;
         await TestContext.Out.WriteLineAsync(
             "Manifest unchanged: "
-                + firstManifest.SequenceEqual((await File.ReadAllBytesAsync(consumer.CompilerManifestPath)).ToImmutableArray())
+                + firstManifest.SequenceEqual((await File.ReadAllBytesAsync(consumer.CompilerManifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray())
         );
         await TestContext.Out.WriteLineAsync("Second outcome: " + secondResult?.ClaimResults.Single().Outcome);
         await TestContext.Out.WriteLineAsync(
             "Second source SHA256: "
-                + Digest((await File.ReadAllBytesAsync(consumer.SourcePath)).ToImmutableArray())
+                + Digest((await File.ReadAllBytesAsync(consumer.SourcePath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray())
         );
         await TestContext.Out.WriteLineAsync(
-            "Second manifest SHA256: " + Digest((await File.ReadAllBytesAsync(consumer.CompilerManifestPath)).ToImmutableArray())
+            "Second manifest SHA256: " + Digest((await File.ReadAllBytesAsync(consumer.CompilerManifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray())
         );
         if (secondResult != null)
         {
             await TestContext.Out.WriteLineAsync(
-                "Second result SHA256: " + Digest((await File.ReadAllBytesAsync(consumer.ResultPath)).ToImmutableArray())
+                "Second result SHA256: " + Digest((await File.ReadAllBytesAsync(consumer.ResultPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray())
             );
         }
         await TestContext.Out.WriteLineAsync(
-            "Second assembly SHA256: " + Digest((await File.ReadAllBytesAsync(assemblyPath)).ToImmutableArray())
+            "Second assembly SHA256: " + Digest((await File.ReadAllBytesAsync(assemblyPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray())
         );
 
         using (Assert.EnterMultipleScope())

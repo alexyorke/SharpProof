@@ -123,7 +123,7 @@ public sealed class RuntimeEnvironmentIsolationTests
         startInfo.ArgumentList.Add(script);
         TrustedChildEnvironment.Apply(startInfo, validatedDotNetHostPath: null, name => inheritedEnvironment.GetValueOrDefault(name));
         using var process = System.Diagnostics.Process.Start(startInfo)!;
-        await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5));
+        await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(process.ExitCode, Is.Zero);
     }

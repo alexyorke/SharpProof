@@ -250,13 +250,13 @@ internal sealed partial class WorkerTests
         using var project = await TestProject.CreateAsync(TautologySource);
         var request = await project.CreateRequestAsync(cacheEnabled: true);
         var authoritative = CompilerManifestArtifactJson.Deserialize(
-            await File.ReadAllTextAsync(request.CompilerManifest.Path),
+            await File.ReadAllTextAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken),
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
         await File.WriteAllTextAsync(
             project.SourcePaths.Single(),
             TautologySource.Replace("return value;", "return 00000;", StringComparison.Ordinal)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         using var backend = new CountingNativeBackend();
         var factoryCalls = 0;
         using var worker = new SharpProofWorker(() =>
@@ -1230,7 +1230,7 @@ internal sealed partial class WorkerTests
         using var project = await TestProject.CreateAsync(TautologySource + "\nMissingType invalid;\n");
         var request = await project.CreateRequestAsync(cacheEnabled: true);
         var authoritative = CompilerManifestArtifactJson.Deserialize(
-            await File.ReadAllTextAsync(request.CompilerManifest.Path),
+            await File.ReadAllTextAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken),
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
         var factoryCalls = 0;
@@ -1268,7 +1268,7 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(TautologySource);
         var request = await project.CreateRequestAsync(cacheEnabled: true);
-        await File.AppendAllTextAsync(request.CompilerManifest.Path, " ");
+        await File.AppendAllTextAsync(request.CompilerManifest.Path, " ", TestContext.CurrentContext.CancellationToken);
         var factoryCalls = 0;
         using var worker = new SharpProofWorker(() =>
         {
@@ -1296,7 +1296,7 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(TautologySource);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
-        var json = await File.ReadAllTextAsync(request.CompilerManifest.Path);
+        var json = await File.ReadAllTextAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken);
         var root = JsonNode.Parse(json)!.AsObject();
         var loweredCallables = root["callables"]!.AsArray();
 
@@ -1304,7 +1304,7 @@ internal sealed partial class WorkerTests
         loweredCallables[0]!.AsObject()["callableId"] = callableId;
         json = root.ToJsonString(WorkerProtocolJson.Options) + "\n";
         var bytes = System.Text.Encoding.UTF8.GetBytes(json).ToImmutableArray();
-        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes.AsMemory());
+        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         {
             request = request with
             {
@@ -1394,14 +1394,14 @@ internal sealed partial class WorkerTests
                 throw new AssertionException("Unknown diagnostic binding field: " + binding);
         }
 
-        var json = await File.ReadAllTextAsync(request.CompilerManifest.Path);
+        var json = await File.ReadAllTextAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken);
         json = json.Replace(
             "\"compilerDiagnostics\":[]",
             "\"compilerDiagnostics\":" + JsonSerializer.Serialize(ImmutableArray.Create(diagnostic), WorkerProtocolJson.Options),
             StringComparison.Ordinal
         );
         var bytes = System.Text.Encoding.UTF8.GetBytes(json).ToImmutableArray();
-        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes.AsMemory());
+        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         {
             request = request with
             {
@@ -1451,7 +1451,7 @@ internal sealed partial class WorkerTests
         using var project = await TestProject.CreateAsync(TautologySource);
         var request = await project.CreateRequestAsync(cacheEnabled: true);
         var artifact = CompilerManifestArtifactJson.Deserialize(
-            await File.ReadAllTextAsync(request.CompilerManifest.Path),
+            await File.ReadAllTextAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken),
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
         artifact = artifact with { Compilation = artifact.Compilation with { CompilerVersion = "0.0.0.0" } };
@@ -1460,7 +1460,7 @@ internal sealed partial class WorkerTests
                 CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)
             )
             .ToImmutableArray();
-        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes.AsMemory());
+        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         {
             request = request with
             {
@@ -1632,7 +1632,7 @@ internal sealed partial class WorkerTests
         var binary = await WorkerInputSnapshot.LoadAsync(request, changedBinary, TestContext.CurrentContext.CancellationToken);
         var specs = await WorkerInputSnapshot.LoadAsync(request, changedSpecs, TestContext.CurrentContext.CancellationToken);
         var specContent = await WorkerInputSnapshot.LoadAsync(request, changedSpecContent, TestContext.CurrentContext.CancellationToken);
-        var artifactBytes = (await File.ReadAllBytesAsync(request.CompilerManifest.Path)).ToImmutableArray();
+        var artifactBytes = (await File.ReadAllBytesAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var sharedHash = CompilerArtifactInputHash.Compute(
             request,
             ArtifactDigest.Compute(artifactBytes),
@@ -2695,10 +2695,10 @@ internal sealed partial class WorkerTests
         );
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         var artifact = CompilerManifestArtifactJson.Deserialize(
-            await File.ReadAllTextAsync(request.CompilerManifest.Path),
+            await File.ReadAllTextAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken),
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
-        var manifestJson = await File.ReadAllTextAsync(request.CompilerManifest.Path);
+        var manifestJson = await File.ReadAllTextAsync(request.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken);
         var canonicalJson = CompilerManifestArtifactJson.Serialize(
             artifact,
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -3212,7 +3212,7 @@ internal sealed partial class WorkerTests
 
         var withRequest = await project.CreateRequestAsync(cacheEnabled: false, specificationPacks: ["dotnet.scalar"]);
         var withArtifact = CompilerManifestArtifactJson.Deserialize(
-            await File.ReadAllTextAsync(withRequest.CompilerManifest.Path),
+            await File.ReadAllTextAsync(withRequest.CompilerManifest.Path, TestContext.CurrentContext.CancellationToken),
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
         var totalArtifact = withArtifact.Callables.Single().Total;
@@ -4552,7 +4552,7 @@ internal sealed partial class WorkerTests
         Assert.That(firstQueries, Is.GreaterThan(0));
         AssertClaimVerdict(first, WorkerClaimOutcome.Refuted);
         var cacheFile = Directory.GetFiles(project.CacheDirectory, "*.sharp-proof-cache.json").Single();
-        await File.WriteAllTextAsync(cacheFile, "{corrupt");
+        await File.WriteAllTextAsync(cacheFile, "{corrupt", TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
         Assert.That(backend.CallCount, Is.EqualTo(firstQueries * 2));
@@ -4574,10 +4574,10 @@ internal sealed partial class WorkerTests
         var cacheFile = Directory.GetFiles(project.CacheDirectory, "*.sharp-proof-cache.json").Single();
         var current = "\"schemaVersion\":" + WorkerCacheVersions.Current.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var stale = "\"schemaVersion\":" + (WorkerCacheVersions.Current - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var envelope = await File.ReadAllTextAsync(cacheFile);
+        var envelope = await File.ReadAllTextAsync(cacheFile, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(envelope, Does.Contain(current));
-        await File.WriteAllTextAsync(cacheFile, envelope.Replace(current, stale, StringComparison.Ordinal));
+        await File.WriteAllTextAsync(cacheFile, envelope.Replace(current, stale, StringComparison.Ordinal), TestContext.CurrentContext.CancellationToken);
 
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
@@ -4617,7 +4617,7 @@ internal sealed partial class WorkerTests
         using var project = await TestProject.CreateAsync(RefutationSource);
         Directory.CreateDirectory(project.CacheDirectory);
         var unrelatedPath = Path.Combine(project.CacheDirectory, "unrelated.json");
-        await File.WriteAllTextAsync(unrelatedPath, "not a cache entry");
+        await File.WriteAllTextAsync(unrelatedPath, "not a cache entry", TestContext.CurrentContext.CancellationToken);
 
         var request = await project.CreateRequestAsync(cacheEnabled: true);
         {
@@ -4636,7 +4636,7 @@ internal sealed partial class WorkerTests
         Directory.CreateDirectory(project.CacheDirectory);
         var legacyPath = Path.Combine(project.CacheDirectory, new string('a', 64) + ".json");
         const string legacyContents = "legacy cache entry";
-        await File.WriteAllTextAsync(legacyPath, legacyContents);
+        await File.WriteAllTextAsync(legacyPath, legacyContents, TestContext.CurrentContext.CancellationToken);
 
         var request = await project.CreateRequestAsync(cacheEnabled: true);
         {
@@ -4648,7 +4648,7 @@ internal sealed partial class WorkerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(File.Exists(legacyPath), Is.True);
-            Assert.That(await File.ReadAllTextAsync(legacyPath), Is.EqualTo(legacyContents));
+            Assert.That(await File.ReadAllTextAsync(legacyPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(legacyContents));
             Assert.That(Directory.GetFiles(project.CacheDirectory, "*.sharp-proof-cache.json"), Is.Empty);
         }
     }

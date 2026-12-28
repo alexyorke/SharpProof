@@ -34,7 +34,7 @@ public sealed class CompilerMetadataAliasWorkflowTests
                 .WithAssemblyName("MetadataSizeDependency");
             var originalImage = AnalyzerTestHost.EmitImage(dependency);
             var replacementImage = (
-                await File.ReadAllBytesAsync(typeof(SharpProof.Attributes.PositiveAttribute).Assembly.Location)
+                await File.ReadAllBytesAsync(typeof(SharpProof.Attributes.PositiveAttribute).Assembly.Location, TestContext.CurrentContext.CancellationToken)
             ).ToImmutableArray();
             using (Assert.EnterMultipleScope())
             {
@@ -46,7 +46,7 @@ public sealed class CompilerMetadataAliasWorkflowTests
                 $"actual dependency assembly bytes={originalImage.Length}; actual replacement SDK attributes assembly bytes={replacementImage.Length}"
             );
             var dependencyPath = Path.Combine(directory, "dependency.dll");
-            await File.WriteAllBytesAsync(dependencyPath, (originalImage).ToArray());
+            await File.WriteAllBytesAsync(dependencyPath, (originalImage).ToArray(), TestContext.CurrentContext.CancellationToken);
             var reference = MetadataReference.CreateFromImage(originalImage, filePath: dependencyPath);
             var compilation = AnalyzerTestHost.CreateCompilation(
                 "internal static class Subject { internal static int Identity(int value) => Dependency.Identity(value); }",
@@ -65,7 +65,7 @@ public sealed class CompilerMetadataAliasWorkflowTests
                 .References.SelectMany(item => item.Modules)
                 .Single(module => Path.GetFullPath(module.Path) == Path.GetFullPath(dependencyPath));
             Assert.That(authority.SizeBytes, Is.EqualTo(originalImage.Length));
-            await File.WriteAllBytesAsync(dependencyPath, (replaceBackingFile ? replacementImage : originalImage).ToArray());
+            await File.WriteAllBytesAsync(dependencyPath, (replaceBackingFile ? replacementImage : originalImage).ToArray(), TestContext.CurrentContext.CancellationToken);
             var prepared = CompilerTotalCallableLowerer.PrepareShadowCallers(
                 compilation,
                 WorkerFeatureSet.All,
@@ -140,7 +140,7 @@ public sealed class CompilerMetadataAliasWorkflowTests
                 .WithAssemblyName("MetadataLocalDependency");
             dependency = dependency.WithOptions(dependency.Options.WithOptimizationLevel(OptimizationLevel.Debug));
             var dependencyPath = Path.Combine(directory, "dependency.dll");
-            await File.WriteAllBytesAsync(dependencyPath, (AnalyzerTestHost.EmitImage(dependency)).ToArray());
+            await File.WriteAllBytesAsync(dependencyPath, (AnalyzerTestHost.EmitImage(dependency)).ToArray(), TestContext.CurrentContext.CancellationToken);
             var compilation = AnalyzerTestHost.CreateCompilation(
                 "internal static class Subject { internal static int Identity(int value) => Dependency.Identity(value); }",
                 [],
@@ -215,8 +215,8 @@ public sealed class CompilerMetadataAliasWorkflowTests
             var image = AnalyzerTestHost.EmitImage(dependency);
             var firstPath = Path.Combine(directory, "A.dll");
             var secondPath = Path.Combine(directory, "B.dll");
-            await File.WriteAllBytesAsync(firstPath, (image).ToArray());
-            await File.WriteAllBytesAsync(secondPath, (image).ToArray());
+            await File.WriteAllBytesAsync(firstPath, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllBytesAsync(secondPath, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
             var first = MetadataReference.CreateFromFile(firstPath);
             var second = MetadataReference.CreateFromFile(secondPath).WithAliases(AlternateAlias);
             ImmutableArray<MetadataReference> references = includeAlias ? [first, second] : [first];
@@ -275,8 +275,8 @@ public sealed class CompilerMetadataAliasWorkflowTests
             var image = AnalyzerTestHost.EmitImage(dependency);
             var firstPath = Path.Combine(directory, "A.dll");
             var secondPath = Path.Combine(directory, "B.dll");
-            await File.WriteAllBytesAsync(firstPath, (image).ToArray());
-            await File.WriteAllBytesAsync(secondPath, (image).ToArray());
+            await File.WriteAllBytesAsync(firstPath, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
+            await File.WriteAllBytesAsync(secondPath, (image).ToArray(), TestContext.CurrentContext.CancellationToken);
             var first = MetadataReference.CreateFromFile(firstPath);
             var second = MetadataReference.CreateFromFile(secondPath).WithAliases(AlternateAlias);
 
@@ -357,6 +357,6 @@ public sealed class CompilerMetadataAliasWorkflowTests
             analyzer: new FinalCompilationCollectorAnalyzer()
         );
         Assert.That(diagnostics, Is.Empty);
-        return await File.ReadAllTextAsync(path);
+        return await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken);
     }
 }

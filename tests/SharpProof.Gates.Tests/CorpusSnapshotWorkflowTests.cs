@@ -21,7 +21,7 @@ public sealed class CorpusSnapshotWorkflowTests
         using var temporary = new TempDirectory("SharpProof-silent-unknown-");
         var corpusDirectory = CopyCorpus(temporary.FullName);
         var manifestPath = Path.Combine(corpusDirectory, "oss-methods.json");
-        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!;
+        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath, TestContext.CurrentContext.CancellationToken))!;
         var method = manifest["methods"]!.AsArray().Single(static item => item!["id"]!.GetValue<string>() == "OSS0307")!;
         var file = manifest["files"]!
             .AsArray()
@@ -41,7 +41,7 @@ public sealed class CorpusSnapshotWorkflowTests
         );
         file["content"] = changed;
         file["contentSha256"] = OpenSourceCorpusCatalog.ComputeNormalizedSha256(changed);
-        await File.WriteAllTextAsync(manifestPath, manifest.ToJsonString());
+        await File.WriteAllTextAsync(manifestPath, manifest.ToJsonString(), TestContext.CurrentContext.CancellationToken);
 
         var result = await CorpusGate.RunAsync(temporary.FullName, TestContext.CurrentContext.CancellationToken);
 
@@ -63,7 +63,7 @@ public sealed class CorpusSnapshotWorkflowTests
         using var temporary = new TempDirectory("SharpProof-snapshot-update-");
         var corpusDirectory = CopyCorpus(temporary.FullName);
         var snapshotPath = Path.Combine(corpusDirectory, "expected.canonical.snapshot");
-        var before = (await File.ReadAllBytesAsync(snapshotPath)).ToImmutableArray();
+        var before = (await File.ReadAllBytesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var previousSource = Environment.GetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable);
         try
         {
@@ -75,7 +75,7 @@ public sealed class CorpusSnapshotWorkflowTests
             Environment.SetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable, previousSource);
         }
 
-        Assert.That(await File.ReadAllBytesAsync(snapshotPath), Is.EqualTo(before));
+        Assert.That(await File.ReadAllBytesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(before));
         Assert.That(await CorpusSnapshotFormat.ReadDataLinesAsync(snapshotPath, TestContext.CurrentContext.CancellationToken), Has.Length.EqualTo(762));
         Assert.That(File.Exists(Path.Combine(corpusDirectory, OpenSourceReasonTable.FileName)), Is.False);
         Assert.That(File.Exists(Path.Combine(temporary.FullName, "artifacts", "corpus", OpenSourceReasonTable.FileName)), Is.True);
@@ -108,22 +108,22 @@ public sealed class CorpusSnapshotWorkflowTests
         rows.Add("obsolete-case-a|Proven|Proven|");
         rows.Add("obsolete-case-b|Proven|Proven|");
         var changedSnapshot = CorpusSnapshotFormat.Render(rows.ToImmutable().OrderBy(static row => row, StringComparer.Ordinal));
-        await File.WriteAllTextAsync(snapshotPath, changedSnapshot);
+        await File.WriteAllTextAsync(snapshotPath, changedSnapshot, TestContext.CurrentContext.CancellationToken);
         var allowancePath = Path.Combine(corpusDirectory, "proven-to-unknown.json");
         const string allowance = """
             {"schemaVersion":1,"allowances":[{"caseId":"obsolete-allowance","reason":"reviewed historical case"},{"caseId":"OSS0003.baseline","reason":"temporary policy fixture for actual unsupported Bellman-Ford source"}]}
             """;
-        await File.WriteAllTextAsync(allowancePath, allowance);
+        await File.WriteAllTextAsync(allowancePath, allowance, TestContext.CurrentContext.CancellationToken);
 
         var manifestPath = Path.Combine(corpusDirectory, "oss-methods.json");
-        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!;
+        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath, TestContext.CurrentContext.CancellationToken))!;
         var misclassified = manifest["methods"]!.AsArray().Single(static method => method!["id"]!.GetValue<string>() == "OSS0003")!;
 
         Assert.That(misclassified["support"]!.GetValue<string>(), Is.EqualTo("IntentionallyUnsupported"));
         Assert.That(misclassified["expectedVerdict"]!.GetValue<string>(), Is.EqualTo("Unknown"));
         misclassified["support"] = "Supported";
         var changedManifest = manifest.ToJsonString();
-        await File.WriteAllTextAsync(manifestPath, changedManifest);
+        await File.WriteAllTextAsync(manifestPath, changedManifest, TestContext.CurrentContext.CancellationToken);
 
         CorpusGateResult result;
         try
@@ -146,8 +146,8 @@ public sealed class CorpusSnapshotWorkflowTests
             Assert.That(result.Failures, Does.Contain("Stale snapshot entry: obsolete-case-a."));
             Assert.That(result.Failures, Does.Contain("Stale snapshot entry: obsolete-case-b."));
             Assert.That(result.Failures, Does.Contain("Stale or unnecessary Proven->Unknown allowance: obsolete-allowance."));
-            Assert.That(await File.ReadAllTextAsync(snapshotPath), Is.EqualTo(changedSnapshot));
-            Assert.That(await File.ReadAllTextAsync(allowancePath), Is.EqualTo(allowance));
+            Assert.That(await File.ReadAllTextAsync(snapshotPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(changedSnapshot));
+            Assert.That(await File.ReadAllTextAsync(allowancePath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(allowance));
             Assert.That(
                 result.AllowedDegradations,
                 Does.Contain("OSS0003.baseline: temporary policy fixture for actual unsupported Bellman-Ford source")
@@ -160,7 +160,7 @@ public sealed class CorpusSnapshotWorkflowTests
                     "1 supported corpus cases produced Unknown; supported cases " + "must have an accountable Proven or Refuted result."
                 )
             );
-            Assert.That(await File.ReadAllTextAsync(manifestPath), Is.EqualTo(changedManifest));
+            Assert.That(await File.ReadAllTextAsync(manifestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(changedManifest));
         }
     }
 

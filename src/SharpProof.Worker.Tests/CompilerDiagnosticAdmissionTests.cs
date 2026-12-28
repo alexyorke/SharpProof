@@ -35,7 +35,7 @@ public sealed class CompilerDiagnosticAdmissionTests
         using var directory = new TempDirectory("SharpProof.DiagnosticAdmission-");
         var path = Path.Combine(directory.FullName, "manifest.json");
         var bytes = Encoding.UTF8.GetBytes(MalformedArtifact(diagnostics)).ToImmutableArray();
-        await File.WriteAllBytesAsync(path, bytes.AsMemory());
+        await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference { Path = path, Sha256 = WorkerProtocolJson.ComputeSha256(bytes) },

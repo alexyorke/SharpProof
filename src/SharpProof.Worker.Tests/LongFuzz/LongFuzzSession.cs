@@ -160,7 +160,7 @@ internal sealed class LongFuzzSession
             hit.Source,
             DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
         );
-        await File.AppendAllTextAsync(Path.Combine(Output, "hits.jsonl"), JsonSerializer.Serialize(record) + "\n");
+        await File.AppendAllTextAsync(Path.Combine(Output, "hits.jsonl"), JsonSerializer.Serialize(record) + "\n", TestContext.CurrentContext.CancellationToken);
         await ProgressAsync(
             "::"
                 + hit.Severity
@@ -204,7 +204,7 @@ internal sealed class LongFuzzSession
             _hitKinds.ToImmutableSortedDictionary(StringComparer.Ordinal),
             _counts.ToImmutableSortedDictionary(StringComparer.Ordinal)
         );
-        await File.WriteAllTextAsync(Path.Combine(Output, "stats-" + Harness + ".json"), JsonSerializer.Serialize(stats) + "\n");
+        await File.WriteAllTextAsync(Path.Combine(Output, "stats-" + Harness + ".json"), JsonSerializer.Serialize(stats) + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
     internal async Task<string> FinishAsync()
@@ -234,7 +234,7 @@ internal sealed class LongFuzzSession
     {
         ArgumentNullException.ThrowIfNull(line);
         await TestContext.Out.WriteLineAsync(line);
-        await File.AppendAllTextAsync(Path.Combine(Output, "events.log"), line + "\n");
+        await File.AppendAllTextAsync(Path.Combine(Output, "events.log"), line + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
     private static string OneLine(string text)

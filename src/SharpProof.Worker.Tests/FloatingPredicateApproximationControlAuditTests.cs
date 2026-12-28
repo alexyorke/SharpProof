@@ -79,14 +79,14 @@ public sealed class FloatingPredicateApproximationControlAuditTests
             ?? throw new AssertionException("Canonical container repository root is missing.");
         var evidence = Path.Combine(repository, "artifacts", "correctness", "floating-predicates-audit", "approximation-controls");
         Directory.CreateDirectory(evidence);
-        await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".observed.cs"), source);
+        await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".observed.cs"), source, TestContext.CurrentContext.CancellationToken);
         var compilation = TestCompilation.CreateExact("FloatingPredicateApproximationControl_" + scenario, [("Subject.cs", source)]);
         CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidence, scenario + ".oracle.dll"), imageBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidence, scenario + ".oracle.dll"), imageBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("FloatingPredicateApproximationControl_" + scenario, isCollectible: true);
         string runtimeObservation;
@@ -100,7 +100,7 @@ public sealed class FloatingPredicateApproximationControlAuditTests
                 + $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(source)).ToImmutableArray())}; "
                 + $"PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}";
             TestContext.Out.WriteLine(runtimeObservation);
-            await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".clr.txt"), runtimeObservation + "\n");
+            await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".clr.txt"), runtimeObservation + "\n", TestContext.CurrentContext.CancellationToken);
             Assert.That(actual, Is.True, runtimeObservation);
         }
         finally
@@ -135,14 +135,14 @@ public sealed class FloatingPredicateApproximationControlAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, scenario + ".worker-response.json"),
             WorkerProtocolJson.SerializeResponse(response)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
         var claim = response.ClaimResults.Single();
         var observation =
             runtimeObservation + $"; capturedTotal={hasTotal}; native={claim.Outcome}; reason={claim.Reason}; vacuity={claim.Vacuity}";
         TestContext.Out.WriteLine(observation);
-        await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".observation.txt"), observation + "\n");
+        await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".observation.txt"), observation + "\n", TestContext.CurrentContext.CancellationToken);
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), observation);
         Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None), observation);
     }

@@ -533,7 +533,7 @@ public sealed class CallableSolverSessionTests
             var queued = session.CheckAsync(Query(factory, [], factory.Boolean(false)), cancellation.Token);
             await cancellation.CancelAsync();
             await Assert.ThatAsync(
-                async () => await queued.WaitAsync(TimeSpan.FromSeconds(5)),
+                async () => await queued.WaitAsync(TimeSpan.FromSeconds(5), NUnit.Framework.TestContext.CurrentContext.CancellationToken),
                 Throws.InstanceOf<OperationCanceledException>()
             );
         }

@@ -82,7 +82,7 @@ public sealed partial class PackageLayoutSmokeTests
         var restore = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
 
         var assetsPath = Path.Combine(workspace.ConsumerDirectory, "obj", "project.assets.json");
-        using (var assets = JsonDocument.Parse(await File.ReadAllTextAsync(assetsPath)))
+        using (var assets = JsonDocument.Parse(await File.ReadAllTextAsync(assetsPath, TestContext.CurrentContext.CancellationToken)))
         {
             foreach (var target in assets.RootElement.GetProperty("targets").EnumerateObject())
             {
@@ -117,7 +117,7 @@ public sealed partial class PackageLayoutSmokeTests
         );
 
         Assert.That(
-            await File.ReadAllTextAsync(Path.Combine(workspace.ConsumerDirectory, "obj", "runtime-assets.txt")),
+            await File.ReadAllTextAsync(Path.Combine(workspace.ConsumerDirectory, "obj", "runtime-assets.txt"), TestContext.CurrentContext.CancellationToken),
             Does.Not.Contain("libz3.so")
         );
 
@@ -331,8 +331,8 @@ public sealed partial class PackageLayoutSmokeTests
         Assert.That(explicitVerification.ExitCode, Is.Not.Zero, explicitVerification.Output);
         Assert.That(explicitVerification.Output, Does.Contain("SP0051"));
         Assert.That(File.Exists(workspace.ResultPath), Is.True, explicitVerification.Output);
-        using (var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.CompilerManifestPath)))
-        using (var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath)))
+        using (var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.CompilerManifestPath, TestContext.CurrentContext.CancellationToken)))
+        using (var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken)))
         {
             string? allocationClaimId = null;
             foreach (var callable in manifest.RootElement.GetProperty("callables").EnumerateArray())

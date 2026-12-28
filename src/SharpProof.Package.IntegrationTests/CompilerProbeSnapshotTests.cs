@@ -69,7 +69,7 @@ public sealed class CompilerProbeSnapshotTests
     [Test]
     public async Task ImageBackedPortableReferenceCarriesConsumedImageHash()
     {
-        var image = (await File.ReadAllBytesAsync(typeof(object).Assembly.Location)).ToImmutableArray();
+        var image = (await File.ReadAllBytesAsync(typeof(object).Assembly.Location, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var compilation = CSharpCompilation.Create(
             "ProbeConsumer",
             [CSharpSyntaxTree.ParseText("class Consumer {}")],
@@ -175,6 +175,6 @@ public sealed class CompilerProbeSnapshotTests
 
         var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync();
         Assert.That(diagnostics, Is.Empty);
-        return await File.ReadAllTextAsync(outputPath);
+        return await File.ReadAllTextAsync(outputPath, TestContext.CurrentContext.CancellationToken);
     }
 }

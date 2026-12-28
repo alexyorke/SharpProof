@@ -29,10 +29,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
             sharpproof_features = effects
             """,
             new System.Text.UTF8Encoding(false)
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         var build = await BuildOkAsync(project.BuildAsync(verify: null, [("SharpProofProfile", "strict")]));
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
         var artifact = await CompilerManifestArtifact.ReadAsync(request.CompilerManifest.Path);
 
         using (Assert.EnterMultipleScope())
@@ -85,8 +85,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
         Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
         Assert.That(build.Output, Does.Contain("error SP0051"), build.Output);
 
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {
@@ -173,7 +173,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         );
 
         var build = await project.BuildAsync(verify: true, []);
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
         var claim = response.ClaimResults.Single();
 
         using (Assert.EnterMultipleScope())
@@ -210,7 +210,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         );
 
         var build = await project.BuildAsync(verify: true, []);
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
         var claim = response.ClaimResults.Single();
 
         using (Assert.EnterMultipleScope())
@@ -231,7 +231,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         );
 
         var strictBuild = await BuildOkAsync(strict.BuildAsync(verify: null, []));
-        var strictRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(strict.RequestPath))!;
+        var strictRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(strict.RequestPath, TestContext.CurrentContext.CancellationToken))!;
         var strictArtifact = await CompilerManifestArtifact.ReadAsync(strictRequest.CompilerManifest.Path);
 
         using (Assert.EnterMultipleScope())
@@ -306,10 +306,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
         const string source = "using SharpProof.Attributes;\n" + "Contract.Ensures(true);\n" + "return;\n" + "// trailing comment\n";
         using var project = await ConsumerProject.CreateConfiguredAsync(source, [("OutputType", "Exe")]);
 
-        Assert.That(await File.ReadAllTextAsync(Path.Combine(project.Root, "Subject.cs")), Is.EqualTo(source));
+        Assert.That(await File.ReadAllTextAsync(Path.Combine(project.Root, "Subject.cs"), TestContext.CurrentContext.CancellationToken), Is.EqualTo(source));
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofVerifyPolicy", "advisory")]));
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
         var callable = response.Manifest.Callables.Single();
         var claimEntry = response.Manifest.Claims.Single();
         var claim = response.ClaimResults.Single();
@@ -344,7 +344,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var build = await BuildOkAsync(
             project.BuildAsync(verify: true, [("SharpProofVerifyPolicy", " Advisory "), ("SharpProofAssumptionPolicy", " Allow ")])
         );
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {

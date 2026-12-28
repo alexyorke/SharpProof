@@ -63,7 +63,7 @@ public sealed class CompilerRuntimeSymbolArtifactTests
         ArgumentNullException.ThrowIfNull(json);
         ArgumentNullException.ThrowIfNull(path);
         var bytes = Encoding.UTF8.GetBytes(json).ToImmutableArray();
-        await File.WriteAllBytesAsync(path, bytes.AsMemory());
+        await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         return new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference { Path = path, Sha256 = WorkerProtocolJson.ComputeSha256(bytes) },

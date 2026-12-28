@@ -164,7 +164,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
             try
             {
                 var artifact = CompilerManifestArtifactJson.Deserialize(
-                    await File.ReadAllTextAsync(manifestPath),
+                    await File.ReadAllTextAsync(manifestPath, TestContext.CurrentContext.CancellationToken),
                     cancellationToken: TestContext.CurrentContext.CancellationToken
                 );
                 using var project = await ShadowTestProject.CreateAsync(artifact);

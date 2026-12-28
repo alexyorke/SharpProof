@@ -95,14 +95,14 @@ public sealed class FloatingEqualityEvaluationOrderAuditTests
             valueType + "-" + Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(evidence);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "Subject.cs"), source);
+        await File.WriteAllTextAsync(Path.Combine(evidence, "Subject.cs"), source, TestContext.CurrentContext.CancellationToken);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
 
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
 
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("FloatingEqualityEvaluationOrder_" + valueType, isCollectible: true);
         try
@@ -124,7 +124,7 @@ public sealed class FloatingEqualityEvaluationOrderAuditTests
                 Assert.That(result, Is.EqualTo(1234), observation);
             }
             var observations = observationBuilder.ToImmutable();
-            await File.WriteAllTextAsync(Path.Combine(evidence, "clr.txt"), string.Join("\n", observations) + "\n");
+            await File.WriteAllTextAsync(Path.Combine(evidence, "clr.txt"), string.Join("\n", observations) + "\n", TestContext.CurrentContext.CancellationToken);
         }
         finally
         {
@@ -161,7 +161,7 @@ public sealed class FloatingEqualityEvaluationOrderAuditTests
         );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
@@ -170,7 +170,7 @@ public sealed class FloatingEqualityEvaluationOrderAuditTests
         var nativeObservation =
             $"type={valueType}; integerPostcondition=1234; native={claim.Outcome}; reason={claim.Reason}; "
             + $"vacuity={claim.Vacuity}; evidence={evidence}";
-        await File.WriteAllTextAsync(Path.Combine(evidence, "observation.txt"), nativeObservation + "\n");
+        await File.WriteAllTextAsync(Path.Combine(evidence, "observation.txt"), nativeObservation + "\n", TestContext.CurrentContext.CancellationToken);
         TestContext.Out.WriteLine(nativeObservation);
 
         Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));

@@ -28,10 +28,10 @@ public sealed class CorpusTransactionWorkflowTests
     {
         using var temporary = new TempDirectory("SharpProof-corpus-empty-update-");
         var path = Path.Combine(temporary.FullName, "snapshot.txt");
-        await File.WriteAllTextAsync(path, "reviewed snapshot\n");
+        await File.WriteAllTextAsync(path, "reviewed snapshot\n", TestContext.CurrentContext.CancellationToken);
         await CorpusFileTransaction.WriteAllAsync(temporary.FullName, [], TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("reviewed snapshot\n"));
+        Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("reviewed snapshot\n"));
         Assert.That(Directory.EnumerateFiles(temporary.FullName).Select(Path.GetFileName), Is.EquivalentTo(ExpectedFiles));
     }
 

@@ -67,7 +67,7 @@ public sealed class PreconditionPostconditionPilotTests
                     Findings = findings,
                 }
             )
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         Assert.That(totals["compiled"], Is.EqualTo(32));
         Assert.That(findings, Is.Empty, string.Join("\n\n", findings));

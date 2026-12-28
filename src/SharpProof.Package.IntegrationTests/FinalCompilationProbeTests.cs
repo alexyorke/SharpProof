@@ -84,7 +84,7 @@ public sealed class FinalCompilationProbeTests
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = ProbeWorkspace.Create();
         await workspace.WritePackedConsumerAsync(feed.Version);
-        var handwrittenSource = (await File.ReadAllBytesAsync(workspace.SubjectPath)).ToImmutableArray();
+        var handwrittenSource = (await File.ReadAllBytesAsync(workspace.SubjectPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
 
         var restore = await workspace.RestoreAsync(feed.Source);
 
@@ -98,7 +98,7 @@ public sealed class FinalCompilationProbeTests
             Encoding.UTF8.GetString(firstManifest.Bytes.AsSpan()),
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
-        var firstResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath))
+        var firstResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath, TestContext.CurrentContext.CancellationToken))
             ?? throw new InvalidOperationException("The first worker response was not published.");
 
         Assert.That(firstOracle.SyntaxTreePaths, Has.Some.EndsWith(CompilerProbeContract.GlobalUsingsHintName));
@@ -111,13 +111,13 @@ public sealed class FinalCompilationProbeTests
         var noOp = await workspace.RebuildAsync();
         AssertPackedBuildOutcome(noOp);
 
-        Assert.That(await File.ReadAllBytesAsync(workspace.CompilerManifestPath), Is.EqualTo(firstManifest.Bytes));
+        Assert.That(await File.ReadAllBytesAsync(workspace.CompilerManifestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(firstManifest.Bytes));
 
         var noOpOracle = await ProbeArtifact.ReadAsync(workspace.PackedProbeArtifactPath);
 
         Assert.That(noOpOracle.GetTreeChecksum(CompilerProbeContract.ContractHintName), Is.EqualTo(firstGeneratedChecksum));
 
-        var noOpResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath))!;
+        var noOpResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {
@@ -140,7 +140,7 @@ public sealed class FinalCompilationProbeTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await File.ReadAllBytesAsync(workspace.SubjectPath), Is.EqualTo(handwrittenSource));
+            Assert.That(await File.ReadAllBytesAsync(workspace.SubjectPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(handwrittenSource));
             Assert.That(changedOracle.GetTreeChecksum("Subject.cs"), Is.EqualTo(firstHandwrittenChecksum));
             Assert.That(changedOracle.GetTreeChecksum(CompilerProbeContract.ContractHintName), Is.Not.EqualTo(firstGeneratedChecksum));
             Assert.That(changedManifest.ClaimPaths, Has.Some.EndsWith(CompilerProbeContract.ContractHintName));
@@ -171,7 +171,7 @@ public sealed class FinalCompilationProbeTests
             );
         }
 
-        var changedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath))!;
+        var changedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {
@@ -191,13 +191,13 @@ public sealed class FinalCompilationProbeTests
         }
 
         var verification = await workspace.VerifyPackedArtifactAsync();
-        var replayResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath))!;
+        var replayResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(verification.ExitCode, Is.Zero, verification.Output);
             Assert.That(verification.Output, Does.Contain("SharpProof Proven"));
-            Assert.That(await File.ReadAllBytesAsync(workspace.CompilerManifestPath), Is.EqualTo(changedManifest.Bytes));
+            Assert.That(await File.ReadAllBytesAsync(workspace.CompilerManifestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(changedManifest.Bytes));
             Assert.That(replayResponse.InputHash, Is.EqualTo(changedResponse.InputHash));
             Assert.That(replayResponse.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
             Assert.That(replayResponse.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
@@ -242,7 +242,7 @@ public sealed class FinalCompilationProbeTests
 
         Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
 
-        var firstResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath))!;
+        var firstResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {
@@ -257,7 +257,7 @@ public sealed class FinalCompilationProbeTests
 
         Assert.That(second.ExitCode, Is.Not.Zero, second.Output);
 
-        var secondResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath))!;
+        var secondResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(workspace.VerifyResultPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {
@@ -355,7 +355,7 @@ public sealed class FinalCompilationProbeTests
 
         internal static async Task<ProbeArtifact> ReadAsync(string path)
         {
-            var text = await File.ReadAllTextAsync(path);
+            var text = await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken);
             Assert.That(text, Does.Not.Contain('\r'), path);
             using var document = JsonDocument.Parse(text);
             var root = document.RootElement;
@@ -481,7 +481,7 @@ public sealed class FinalCompilationProbeTests
         {
             ArgumentNullException.ThrowIfNull(path);
             Assert.That(File.Exists(path), Is.True, path);
-            var bytes = (await File.ReadAllBytesAsync(path)).ToImmutableArray();
+            var bytes = (await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
             var text = Encoding.UTF8.GetString(bytes.AsSpan());
             Assert.That(text, Does.Not.Contain('\r'), path);
             using var document = JsonDocument.Parse(bytes.AsMemory());

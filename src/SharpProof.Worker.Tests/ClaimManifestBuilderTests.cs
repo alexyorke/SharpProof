@@ -2660,7 +2660,7 @@ public sealed class ClaimManifestBuilderTests
 
         Assert.That(mixed.Targets.Values.Single().Method.Name, Is.EqualTo("Target"));
         Assert.That(mixed.Manifest.Claims.Single().EffectContractKind, Is.EqualTo(WorkerEffectContractKind.ZeroAllocations));
-        await File.WriteAllTextAsync(Environment.GetEnvironmentVariable(markerVariable)!, "complete");
+        await File.WriteAllTextAsync(Environment.GetEnvironmentVariable(markerVariable)!, "complete", TestContext.CurrentContext.CancellationToken);
     }
 
     private static ClaimManifestBuildResult Build(ImmutableArray<(string FileName, string Source)> sources)

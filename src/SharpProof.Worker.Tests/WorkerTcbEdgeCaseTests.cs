@@ -663,7 +663,7 @@ internal sealed class WorkerTcbEdgeCaseTests
         var directory = temporaryDirectory.FullName;
         var inputHash = new string('d', 64);
         var path = Path.Combine(directory, inputHash + CacheFileSuffix);
-        await File.WriteAllBytesAsync(path, new byte[WorkerProtocolJson.MaximumJsonBytes + 1]);
+        await File.WriteAllBytesAsync(path, new byte[WorkerProtocolJson.MaximumJsonBytes + 1], TestContext.CurrentContext.CancellationToken);
         var cache = new VerificationCache(directory, WorkerProtocolJson.MaximumJsonBytes * 2L);
         var manifest = new WorkerClaimManifest();
         WorkerProtocolJson.SealManifest(manifest);
@@ -727,7 +727,7 @@ internal sealed class WorkerTcbEdgeCaseTests
             },
             WorkerProtocolJson.Options
         );
-        return File.WriteAllTextAsync(Path.Combine(directory, inputHash + CacheFileSuffix), entry);
+        return File.WriteAllTextAsync(Path.Combine(directory, inputHash + CacheFileSuffix), entry, TestContext.CurrentContext.CancellationToken);
     }
 
     private const string NativeTrivialSource = """

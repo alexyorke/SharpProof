@@ -119,14 +119,14 @@ public sealed class GatesCommandWorkflowTests : IDisposable
     public async Task CorpusUpdateCommandReproducesTheReviewedSnapshot()
     {
         var snapshot = Path.Combine(repository!.FullName, "tests/SharpProof.Gates", "Corpus", "expected.canonical.snapshot");
-        var before = (await File.ReadAllBytesAsync(snapshot)).ToImmutableArray();
+        var before = (await File.ReadAllBytesAsync(snapshot, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
 
         var result = await RunAsync(["corpus-update"]);
 
         Assert.That(result.ExitCode, Is.Zero, result.Error);
         Assert.That(result.Error, Is.Empty);
         Assert.That(result.Output, Is.EqualTo("Updated the canonical corpus snapshot." + Environment.NewLine));
-        Assert.That(await File.ReadAllBytesAsync(snapshot), Is.EqualTo(before));
+        Assert.That(await File.ReadAllBytesAsync(snapshot, TestContext.CurrentContext.CancellationToken), Is.EqualTo(before));
     }
 
     private Task<GateProcessResult> RunAsync(ImmutableArray<string> arguments)

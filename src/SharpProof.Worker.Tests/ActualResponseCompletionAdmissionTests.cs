@@ -160,7 +160,7 @@ public sealed class ActualResponseCompletionAdmissionTests
         Assert.That(projectBoundary.IsCancellationRequested, Is.False);
         while (Stopwatch.GetElapsedTime(started).TotalMilliseconds < profile.ProjectWallTimeMilliseconds + 1)
         {
-            await Task.Delay(1);
+            await Task.Delay(1, TestContext.CurrentContext.CancellationToken);
         }
 
         Assert.That(Stopwatch.GetElapsedTime(started).TotalMilliseconds, Is.GreaterThanOrEqualTo(profile.ProjectWallTimeMilliseconds + 1));

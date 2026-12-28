@@ -49,7 +49,7 @@ public sealed class LauncherAndHelperRegressionTests
         finally
         {
             release.Set();
-            await (disposal is null ? cancel : Task.WhenAll(cancel, disposal)).WaitAsync(TimeSpan.FromSeconds(10));
+            await (disposal is null ? cancel : Task.WhenAll(cancel, disposal)).WaitAsync(TimeSpan.FromSeconds(10), TestContext.CurrentContext.CancellationToken);
         }
 
         Assert.Throws<ObjectDisposedException>(
@@ -122,7 +122,7 @@ public sealed class LauncherAndHelperRegressionTests
         Directory.CreateSymbolicLink(alias, real);
         var manifest = Path.Combine(real, "compiler.json");
         const string original = "original compiler input";
-        await File.WriteAllTextAsync(manifest, original);
+        await File.WriteAllTextAsync(manifest, original, TestContext.CurrentContext.CancellationToken);
         var aliased = Path.Combine(alias, "compiler.json");
         var request = requestAliasesInput ? aliased : Path.Combine(directory.FullName, "request.json");
         var result = requestAliasesInput ? Path.Combine(directory.FullName, "result.json") : aliased;
@@ -146,7 +146,7 @@ public sealed class LauncherAndHelperRegressionTests
             async () => await parsed.CreateRequestAsync(TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<ArgumentException>().With.Message.Contains("I/O paths must be distinct")
         );
-        Assert.That(await File.ReadAllTextAsync(manifest), Is.EqualTo(original));
+        Assert.That(await File.ReadAllTextAsync(manifest, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
         Assert.That(File.Exists(requestAliasesInput ? result : request), Is.False);
     }
 
@@ -211,7 +211,7 @@ public sealed class LauncherAndHelperRegressionTests
         json["errors"] = new JsonArray((JsonNode?)null);
         var text = json.ToJsonString();
         var path = Path.Combine(project.Artifact.Compilation.ProjectDirectory, "null-timeout.json");
-        await File.WriteAllTextAsync(path, text);
+        await File.WriteAllTextAsync(path, text, TestContext.CurrentContext.CancellationToken);
         await Launcher.Program.PromotePreManifestProjectTimeoutAsync(
             path,
             project.Request,
@@ -221,7 +221,7 @@ public sealed class LauncherAndHelperRegressionTests
             TestContext.CurrentContext.CancellationToken
         );
 
-        Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo(text));
+        Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(text));
         Assert.That(WorkerProtocolJson.Validate(WorkerProtocolJson.DeserializeResponse(text)!).IsValid, Is.False);
     }
 }

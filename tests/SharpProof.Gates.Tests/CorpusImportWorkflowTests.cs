@@ -49,7 +49,7 @@ public sealed class CorpusImportWorkflowTests
         await File.WriteAllTextAsync(
             Path.Combine(upstream.FullName, "ordinary.cs"),
             "public static class C { public static int Value() => 1; }\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await GitAsync(upstream.FullName, ["add", "."]);
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "ordinary source fixture"]);
         var commit = await GitAsync(upstream.FullName, ["rev-parse", "HEAD"]);
@@ -79,7 +79,7 @@ public sealed class CorpusImportWorkflowTests
         await File.WriteAllTextAsync(
             Path.Combine(algorithms, "ordinary.cs"),
             "public static class C { public static int Value() => 1; }\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await GitAsync(upstream.FullName, ["add", "."]);
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "ordinary source fixture"]);
         var commit = await GitAsync(upstream.FullName, ["rev-parse", "HEAD"]);
@@ -114,8 +114,8 @@ public sealed class CorpusImportWorkflowTests
         var pinnedSource = pinned.Sources[0];
         var license = await File.ReadAllTextAsync(
             Path.Combine(RepositoryLayout.FindRoot(), "tests/SharpProof.Gates", "Corpus", pinnedSource.LicenseFile)
-        );
-        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "LICENSE"), license);
+, TestContext.CurrentContext.CancellationToken        );
+        await File.WriteAllTextAsync(Path.Combine(upstream.FullName, "LICENSE"), license, TestContext.CurrentContext.CancellationToken);
         for (var file = 0; file < 25; file++)
         {
             var directory = file < 13 ? "Algorithms" : "DataStructures";
@@ -127,7 +127,7 @@ public sealed class CorpusImportWorkflowTests
                 source.AppendLine(CultureInfo.InvariantCulture, $"public static int M{method:D2}() => {file * 8 + method};");
             }
             source.AppendLine("}");
-            await File.WriteAllTextAsync(path, source.ToString());
+            await File.WriteAllTextAsync(path, source.ToString(), TestContext.CurrentContext.CancellationToken);
         }
         await GitAsync(upstream.FullName, ["add", "."]);
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "ordinary source fixture"]);
@@ -159,16 +159,16 @@ public sealed class CorpusImportWorkflowTests
                     )
                     .ToImmutableArray()
             );
-            await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document, JsonOptions));
+            await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(document, JsonOptions), TestContext.CurrentContext.CancellationToken);
         }
         else if (review == "empty-manifest")
         {
-            await File.WriteAllTextAsync(manifestPath, "null");
+            await File.WriteAllTextAsync(manifestPath, "null", TestContext.CurrentContext.CancellationToken);
         }
-        var existingManifest = File.Exists(manifestPath) ? await File.ReadAllTextAsync(manifestPath) : null;
+        var existingManifest = File.Exists(manifestPath) ? await File.ReadAllTextAsync(manifestPath, TestContext.CurrentContext.CancellationToken) : null;
         var configPath = Path.Combine(configuration.FullName, "gitconfig");
         var localRepository = new Uri(Path.GetFullPath(upstream.FullName) + Path.DirectorySeparatorChar).AbsoluteUri;
-        await File.WriteAllTextAsync(configPath, $"[url \"{localRepository}\"]\n\tinsteadOf = {ApprovedRepository}\n");
+        await File.WriteAllTextAsync(configPath, $"[url \"{localRepository}\"]\n\tinsteadOf = {ApprovedRepository}\n", TestContext.CurrentContext.CancellationToken);
         var previousConfig = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
         var previousSource = Environment.GetEnvironmentVariable(OpenSourceCorpusImporter.SourceEnvironmentVariable);
         try
@@ -218,12 +218,12 @@ public sealed class CorpusImportWorkflowTests
                 Assert.That(File.Exists(manifestPath), Is.EqualTo(existingManifest is not null));
                 if (existingManifest is not null)
                 {
-                    Assert.That(await File.ReadAllTextAsync(manifestPath), Is.EqualTo(existingManifest));
+                    Assert.That(await File.ReadAllTextAsync(manifestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(existingManifest));
                 }
                 if (review == "empty-manifest")
                 {
                     const string missingMethodsManifest = "{\"schemaVersion\":2}";
-                    await File.WriteAllTextAsync(manifestPath, missingMethodsManifest);
+                    await File.WriteAllTextAsync(manifestPath, missingMethodsManifest, TestContext.CurrentContext.CancellationToken);
                     await Assert.ThatAsync(
                         async () =>
                             await OpenSourceCorpusImporter.PrepareIfRequestedAsync(
@@ -232,7 +232,7 @@ public sealed class CorpusImportWorkflowTests
                             ),
                         Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("The existing OSS corpus manifest has no methods array.")
                     );
-                    Assert.That(await File.ReadAllTextAsync(manifestPath), Is.EqualTo(missingMethodsManifest));
+                    Assert.That(await File.ReadAllTextAsync(manifestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(missingMethodsManifest));
                     Assert.That(await GitAsync(upstream.FullName, ["status", "--porcelain"]), Is.Empty);
                 }
                 return;
@@ -242,7 +242,7 @@ public sealed class CorpusImportWorkflowTests
                 TestContext.CurrentContext.CancellationToken
             );
             Assert.That(plan, Is.Not.Null);
-            Assert.That(await File.ReadAllTextAsync(manifestPath), Is.EqualTo(existingManifest));
+            Assert.That(await File.ReadAllTextAsync(manifestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(existingManifest));
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(plan!.Document.Methods, Has.Length.EqualTo(200));
@@ -256,7 +256,7 @@ public sealed class CorpusImportWorkflowTests
             var imported = await OpenSourceCorpusCatalog.LoadAsync(target.FullName, TestContext.CurrentContext.CancellationToken);
             Assert.That(imported.Methods, Is.EqualTo(plan.Document.Methods));
             Assert.That(imported.Files, Is.EqualTo(plan.Document.Files));
-            Assert.That(await File.ReadAllTextAsync(Path.Combine(corpusDirectory, pinnedSource.LicenseFile)), Is.EqualTo(license));
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(corpusDirectory, pinnedSource.LicenseFile), TestContext.CurrentContext.CancellationToken), Is.EqualTo(license));
             Assert.That(await GitAsync(upstream.FullName, ["status", "--porcelain"]), Is.Empty);
         }
         finally

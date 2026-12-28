@@ -81,9 +81,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         Assert.That(build.Output, Does.Contain("info SP0048"));
 
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
         var artifact = await CompilerManifestArtifact.ReadAsync(request.CompilerManifest.Path);
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
         var claim = response.ClaimResults.Single();
         var callable = response.CallableResults.Single();
 
@@ -129,11 +129,11 @@ public sealed partial class WorkerMsBuildIntegrationTests
         await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var first = await BuildOkAsync(project.BuildAsync(verify: true, []));
-        var firstJson = await File.ReadAllTextAsync(project.ResultPath);
+        var firstJson = await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken);
         var firstWrite = File.GetLastWriteTimeUtc(project.ResultPath);
 
         var second = await BuildOkAsync(project.BuildAsync(verify: true, []));
-        var secondJson = await File.ReadAllTextAsync(project.ResultPath);
+        var secondJson = await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken);
         var secondWrite = File.GetLastWriteTimeUtc(project.ResultPath);
         var firstResponse = WorkerProtocolJson.DeserializeResponse(firstJson)!;
         var secondResponse = WorkerProtocolJson.DeserializeResponse(secondJson)!;
@@ -156,8 +156,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 [("SharpProofVerifyMethodRlimit", changedMethodRlimit.ToString(System.Globalization.CultureInfo.InvariantCulture))]
             )
         );
-        var changedRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
-        var changedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var changedRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
+        var changedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
 
         Assert.That(changedRequest.Budgets.MethodRlimit, Is.EqualTo(changedMethodRlimit));
         Assert.That(changedResponse.InputHash, Is.Not.EqualTo(firstResponse.InputHash));
@@ -170,8 +170,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
         await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         _ = await BuildOkAsync(project.BuildAsync(verify: true, []));
-        var firstRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
-        var firstResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var firstRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
+        var firstResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
         var firstArtifact = await AssertPublicationBindingAsync(firstRequest, firstResponse);
         var firstCompilation = CompilerManifestArtifactJson.Deserialize(
             System.Text.Encoding.UTF8.GetString(firstArtifact.Bytes.AsSpan()),
@@ -193,8 +193,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 ]
             )
         );
-        var changedRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
-        var changedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var changedRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
+        var changedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
         var changedArtifact = await AssertPublicationBindingAsync(changedRequest, changedResponse);
         var changedCompilation = CompilerManifestArtifactJson.Deserialize(
             System.Text.Encoding.UTF8.GetString(changedArtifact.Bytes.AsSpan()),
@@ -247,8 +247,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 ("_SharpProofCompilerManifestPath", await project.CopyCompilerManifestForInvocationAsync()),
             ])
         );
-        var replayRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
-        var replayResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var replayRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
+        var replayResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
         var replayArtifact = await AssertPublicationBindingAsync(replayRequest, replayResponse);
 
         using (Assert.EnterMultipleScope())
@@ -622,12 +622,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
             useSpaces: true
         );
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
         var artifact = await CompilerManifestArtifact.ReadAsync(request.CompilerManifest.Path);
 
         Assert.That(artifact.ClaimPaths, Has.Some.Contains("consumer project"));
 
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
         await AssertPublicationBindingAsync(request, response);
 
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));

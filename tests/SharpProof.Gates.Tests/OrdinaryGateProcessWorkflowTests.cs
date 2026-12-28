@@ -36,9 +36,9 @@ public sealed class OrdinaryGateProcessWorkflowTests
         var start = GateProcess.CreateCaptured("dotnet", RepositoryLayout.FindRoot());
         start.ArgumentList.Add("--version");
         using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        var output = process.StandardOutput.ReadToEndAsync(TestContext.CurrentContext.CancellationToken);
+        var error = process.StandardError.ReadToEndAsync(TestContext.CurrentContext.CancellationToken);
+        await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
 
         GateProcess.KillTree(process);
 

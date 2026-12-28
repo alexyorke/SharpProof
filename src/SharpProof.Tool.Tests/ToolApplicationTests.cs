@@ -48,7 +48,7 @@ public sealed class ToolApplicationTests
         finally
         {
             release.Set();
-            await (disposal is null ? cancel : Task.WhenAll(cancel, disposal)).WaitAsync(TimeSpan.FromSeconds(10));
+            await (disposal is null ? cancel : Task.WhenAll(cancel, disposal)).WaitAsync(TimeSpan.FromSeconds(10), TestContext.CurrentContext.CancellationToken);
         }
 
         Assert.Throws<ObjectDisposedException>(
@@ -283,7 +283,7 @@ public sealed class ToolApplicationTests
         var path = Path.Combine(Directory.CreateTempSubdirectory("sharpproof-explain-").FullName, "result.json");
         try
         {
-            await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(CreateResponse()));
+            await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(CreateResponse()), TestContext.CurrentContext.CancellationToken);
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
             Assert.That(
@@ -320,7 +320,7 @@ public sealed class ToolApplicationTests
         var path = Path.Combine(Directory.CreateTempSubdirectory("sharpproof-explain-").FullName, "result.json");
         try
         {
-            await File.WriteAllTextAsync(path, content);
+            await File.WriteAllTextAsync(path, content, TestContext.CurrentContext.CancellationToken);
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
             Assert.That(
@@ -385,7 +385,7 @@ public sealed class ToolApplicationTests
         var path = Path.Combine(Directory.CreateTempSubdirectory("sharpproof-explain-").FullName, "result.json");
         try
         {
-            await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response));
+            await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
             Assert.That(

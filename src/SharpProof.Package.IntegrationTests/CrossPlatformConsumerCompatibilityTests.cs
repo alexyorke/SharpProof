@@ -39,7 +39,7 @@ public sealed class CrossPlatformConsumerCompatibilityTests
             </Project>
             """,
             new UTF8Encoding(false)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await File.WriteAllTextAsync(
             Path.Combine(directory.FullName, "Sample.vb"),
             """
@@ -56,7 +56,7 @@ public sealed class CrossPlatformConsumerCompatibilityTests
             End Class
             """,
             new UTF8Encoding(false)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await WriteNuGetConfigAsync(directory.FullName, feed.Source);
 
         var restore = await RunDotNetAsync(directory.FullName, ["restore", vbProject, "--packages", s_packageCache.FullName, "--nologo"]);
@@ -91,7 +91,7 @@ public sealed class CrossPlatformConsumerCompatibilityTests
             </Project>
             """,
             new UTF8Encoding(false)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await File.WriteAllTextAsync(
             Path.Combine(directory.FullName, "Subject.cs"),
             """
@@ -106,7 +106,7 @@ public sealed class CrossPlatformConsumerCompatibilityTests
             }
             """,
             new UTF8Encoding(false)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await WriteNuGetConfigAsync(directory.FullName, feed.Source);
 
         var restore = await RunDotNetAsync(directory.FullName, ["restore", csProject, "--packages", s_packageCache.FullName, "--nologo"]);
@@ -152,7 +152,7 @@ public sealed class CrossPlatformConsumerCompatibilityTests
             </configuration>
             """,
             new UTF8Encoding(false)
-        );
+, TestContext.CurrentContext.CancellationToken        );
     }
 
     private static Task<ProcessRunnerResult> RunDotNetAsync(string root, ImmutableArray<string> arguments)

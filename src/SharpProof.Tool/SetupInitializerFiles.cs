@@ -14,24 +14,24 @@ internal sealed class SetupInitializerFiles
     internal SetupInitializerFiles(CancellationToken cancellationToken)
     { _cancellationToken = cancellationToken; }
 
-    internal async Task<string?> ReadAsync(string path)
+    internal async Task<string?> ReadAsync(string path, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         path = Path.GetFullPath(path);
         if (!_observed.TryGetValue(path, out var original))
         {
-            original = await ReadCurrentAsync(path, _cancellationToken).ConfigureAwait(false);
+            original = await ReadCurrentAsync(path, cancellationToken == default ? _cancellationToken : cancellationToken).ConfigureAwait(false);
             _observed.Add(path, original);
         }
         return original;
     }
 
-    internal async Task AddAsync(string path, string content)
+    internal async Task AddAsync(string path, string content, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(content);
         path = Path.GetFullPath(path);
-        var original = await ReadAsync(path).ConfigureAwait(false);
+        var original = await ReadAsync(path, cancellationToken).ConfigureAwait(false);
         if (original?.StartsWith('\uFEFF') == true && !content.StartsWith('\uFEFF'))
         { content = "\uFEFF" + content; }
         if (original?.Contains("\r\n", StringComparison.Ordinal) == true)
@@ -67,7 +67,7 @@ internal sealed class SetupInitializerFiles
         ArgumentNullException.ThrowIfNull(stagedCallback);
         ArgumentNullException.ThrowIfNull(committedCallback);
         cancellationToken.ThrowIfCancellationRequested();
-        await VerifyObservedAsync().ConfigureAwait(false);
+        await VerifyObservedAsync(cancellationToken).ConfigureAwait(false);
         var staged = new List<(string Temporary, string Target, string? Backup)>();
         var committed = new List<(string Target, string? Backup)>();
         var retainedBackups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -95,11 +95,11 @@ internal sealed class SetupInitializerFiles
             }
             await stagedCallback(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            await VerifyObservedAsync().ConfigureAwait(false);
+            await VerifyObservedAsync(cancellationToken).ConfigureAwait(false);
             foreach (var file in staged)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await VerifyAsync(file.Target).ConfigureAwait(false);
+                await VerifyAsync(file.Target, cancellationToken).ConfigureAwait(false);
                 if (_observed[file.Target] == null)
                 {
                     File.Move(file.Temporary, file.Target, overwrite: false);
@@ -185,16 +185,17 @@ internal sealed class SetupInitializerFiles
             : new FileStream(temporary, options);
     }
 
-    private async Task VerifyObservedAsync()
+    private async Task VerifyObservedAsync(CancellationToken cancellationToken = default)
     {
         foreach (var path in _observed.Keys)
-        { await VerifyAsync(path).ConfigureAwait(false); }
+        { await VerifyAsync(path, cancellationToken).ConfigureAwait(false); }
     }
 
-    private async Task VerifyAsync(string path)
+    private async Task VerifyAsync(string path, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        if (!string.Equals(_observed[path], await ReadCurrentAsync(path, _cancellationToken).ConfigureAwait(false), StringComparison.Ordinal))
+        var ct = cancellationToken == default ? _cancellationToken : cancellationToken;
+        if (!string.Equals(_observed[path], await ReadCurrentAsync(path, ct).ConfigureAwait(false), StringComparison.Ordinal))
         { throw new IOException("Setup configuration changed after inspection; preview again before applying."); }
     }
     private static async Task<string?> ReadCurrentAsync(string path, CancellationToken cancellationToken)

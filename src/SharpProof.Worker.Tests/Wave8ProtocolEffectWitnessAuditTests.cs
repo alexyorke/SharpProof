@@ -55,7 +55,7 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
         {
             using var directory = new TempDirectory("wave8-witness-");
             var path = Path.Combine(directory.FullName, "response.json");
-            await File.WriteAllTextAsync(path, json);
+            await File.WriteAllTextAsync(path, json, TestContext.CurrentContext.CancellationToken);
             var (exitCode, accepted, validated) = await LauncherProgram.ValidateAndReportAsync(
                 path,
                 request,
@@ -118,7 +118,7 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
         var json = WorkerProtocolJson.SerializeResponse(response);
         using var directory = new TempDirectory("wave8-native-witness-");
         var path = Path.Combine(directory.FullName, "response.json");
-        await File.WriteAllTextAsync(path, json);
+        await File.WriteAllTextAsync(path, json, TestContext.CurrentContext.CancellationToken);
         var (exitCode, accepted, validated) = await LauncherProgram.ValidateAndReportAsync(
             path,
             project.Request,

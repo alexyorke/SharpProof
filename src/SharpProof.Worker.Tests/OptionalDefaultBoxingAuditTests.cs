@@ -88,7 +88,7 @@ public sealed class OptionalDefaultBoxingAuditTests
         var runtime = new AssemblyLoadContext("OptionalBoxingOracle", isCollectible: true);
         try
         {
-            using var boundaryImage = new MemoryStream(await File.ReadAllBytesAsync(path));
+            using var boundaryImage = new MemoryStream(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken));
             var boundaryType = runtime.LoadFromStream(boundaryImage).GetType("Boundary")!;
             var echoMethod = boundaryType.GetMethod("Echo")!;
             var echo = echoMethod.CreateDelegate<Func<object, object>>();

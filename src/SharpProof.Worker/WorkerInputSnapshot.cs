@@ -52,16 +52,18 @@ internal sealed class WorkerCacheIdentity(
     string apiSpecIdentity, string apiSpecVersion, string apiSpecContentSha256)
 {
     internal const string CurrentToolIdentity = "SharpProof.Worker";
-    private static readonly Lazy<Task<WorkerCacheIdentity>> Current = new(CreateCurrentAsync);
+    private static readonly Lazy<Task<WorkerCacheIdentity>> Current = new(() => CreateCurrentAsync(CancellationToken.None));
 
-    internal static Task<WorkerCacheIdentity> GetCurrentAsync() => Current.Value;
+    internal static Task<WorkerCacheIdentity> GetCurrentAsync(CancellationToken cancellationToken = default) =>
+        Current.Value.WaitAsync(cancellationToken);
 
-    private static async Task<WorkerCacheIdentity> CreateCurrentAsync()
+    private static async Task<WorkerCacheIdentity> CreateCurrentAsync(CancellationToken cancellationToken = default)
     {
-        var z3Sha256 = await ContainerContract.GetZ3LibrarySha256RequiredAsync().ConfigureAwait(false);
+        var z3Sha256 = await ContainerContract.GetZ3LibrarySha256RequiredAsync(cancellationToken).ConfigureAwait(false);
         var digest = await WorkerBinaryIdentity.ComputeSha256Async(
             typeof(SharpProofWorker).Assembly.Location,
-            z3Sha256).ConfigureAwait(false);
+            z3Sha256,
+            cancellationToken).ConfigureAwait(false);
         return new WorkerCacheIdentity(CurrentToolIdentity, ReadToolVersion(), digest,
             ApiSpecTable.DefaultTableIdentity, ApiSpecTable.DefaultTableVersion, ApiSpecTable.Default.ContentSha256);
     }

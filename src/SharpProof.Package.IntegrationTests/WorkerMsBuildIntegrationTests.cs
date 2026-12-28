@@ -165,7 +165,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             sharpproof_profile = strict
             """,
             new System.Text.UTF8Encoding(false)
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         var build = await project.BuildAsync(verify: null, [("SharpProofRunAnalyzersForPackageTests", "true")]);
 
@@ -295,20 +295,20 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var result = ImmutableArray.Create<byte>(4, 5, 6);
         var manifest = ImmutableArray.Create<byte>(7, 8, 9);
         var sarif = ImmutableArray.Create<byte>(10, 11, 12);
-        await File.WriteAllBytesAsync(project.RequestPath, request.AsMemory());
-        await File.WriteAllBytesAsync(project.ResultPath, result.AsMemory());
-        await File.WriteAllBytesAsync(project.CompilerManifestPath, manifest.AsMemory());
-        await File.WriteAllBytesAsync(sarifPath, sarif.AsMemory());
+        await File.WriteAllBytesAsync(project.RequestPath, request.AsMemory(), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(project.ResultPath, result.AsMemory(), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(project.CompilerManifestPath, manifest.AsMemory(), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(sarifPath, sarif.AsMemory(), TestContext.CurrentContext.CancellationToken);
 
         var evaluation = await project.RunNonBuildingInitializationAsync(sarifPath);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(evaluation.ExitCode, Is.Zero, evaluation.Output);
-            Assert.That(await File.ReadAllBytesAsync(project.RequestPath), Is.EqualTo(request));
-            Assert.That(await File.ReadAllBytesAsync(project.ResultPath), Is.EqualTo(result));
-            Assert.That(await File.ReadAllBytesAsync(project.CompilerManifestPath), Is.EqualTo(manifest));
-            Assert.That(await File.ReadAllBytesAsync(sarifPath), Is.EqualTo(sarif));
+            Assert.That(await File.ReadAllBytesAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(request));
+            Assert.That(await File.ReadAllBytesAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(result));
+            Assert.That(await File.ReadAllBytesAsync(project.CompilerManifestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(manifest));
+            Assert.That(await File.ReadAllBytesAsync(sarifPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(sarif));
         }
     }
 
@@ -324,7 +324,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         Assert.That(File.Exists(project.RequestPath), Is.True);
         Assert.That(File.Exists(project.ResultPath), Is.True);
         Assert.That(File.Exists(sarifPath), Is.True);
-        using (var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(sarifPath)))
+        using (var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(sarifPath, TestContext.CurrentContext.CancellationToken)))
         {
             var run = sarif.RootElement.GetProperty("runs")[0];
             var result = run.GetProperty("results")[0];
@@ -337,7 +337,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
         var artifact = await CompilerManifestArtifact.ReadAsync(request.CompilerManifest.Path);
 
         Assert.That(artifact.ClaimPaths, Is.Not.Empty);
@@ -358,9 +358,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(request.CompilerManifest.Sha256, Does.Match("^[0-9a-f]{64}$"));
         }
 
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
         await AssertPublicationBindingAsync(request, response);
-        var manifestBytes = (await File.ReadAllBytesAsync(project.CompilerManifestPath)).ToImmutableArray();
+        var manifestBytes = (await File.ReadAllBytesAsync(project.CompilerManifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         using var manifestDocument = JsonDocument.Parse(manifestBytes.AsMemory());
 
         Assert.That(response.Errors, Is.Empty);
@@ -397,7 +397,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Environment.SetEnvironmentVariable("TMPDIR", originalTemporaryDirectory);
         }
 
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {
@@ -427,10 +427,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
         );
 
         var disabledBuild = await BuildOkAsync(project.BuildAsync(verify: true, []));
-        var disabled = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var disabled = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
 
         var enabledBuild = await BuildOkAsync(project.BuildAsync(verify: true, [("SharpProofSpecificationPacks", "dotnet.scalar")]));
-        var enabled = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+        var enabled = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {

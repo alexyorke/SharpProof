@@ -115,7 +115,7 @@ public sealed class CompilerCaptureFreshnessControlTests
 
         Assert.That(first.ExitCode, Is.Zero, first.Output);
         Assert.That((await consumer.ReadResultAsync()).ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
-        await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource);
+        await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource, TestContext.CurrentContext.CancellationToken);
         var rejected = await consumer.BuildWithAnalyzersAsync([(disabledProperty, "false")]);
 
         Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
@@ -138,21 +138,21 @@ public sealed class CompilerCaptureFreshnessControlTests
 
         Assert.That(first.ExitCode, Is.Zero, first.Output);
 
-        var firstCompletion = await File.ReadAllTextAsync(consumer.CompletionPath);
-        var firstCapture = (await File.ReadAllBytesAsync(consumer.StagingPath)).ToImmutableArray();
+        var firstCompletion = await File.ReadAllTextAsync(consumer.CompletionPath, TestContext.CurrentContext.CancellationToken);
+        var firstCapture = (await File.ReadAllBytesAsync(consumer.StagingPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
 
         var unchanged = await consumer.BuildWithAnalyzersAsync([]);
 
         Assert.That(unchanged.ExitCode, Is.Zero, unchanged.Output);
-        Assert.That(await File.ReadAllTextAsync(consumer.CompletionPath), Is.EqualTo(firstCompletion));
-        Assert.That(await File.ReadAllBytesAsync(consumer.StagingPath), Is.EqualTo(firstCapture));
+        Assert.That(await File.ReadAllTextAsync(consumer.CompletionPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(firstCompletion));
+        Assert.That(await File.ReadAllBytesAsync(consumer.StagingPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(firstCapture));
         Assert.That((await consumer.ReadResultAsync()).Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
 
-        await File.WriteAllTextAsync(consumer.SourcePath, PureSource.Replace("=> 0", "=> 1", StringComparison.Ordinal));
+        await File.WriteAllTextAsync(consumer.SourcePath, PureSource.Replace("=> 0", "=> 1", StringComparison.Ordinal), TestContext.CurrentContext.CancellationToken);
         var changed = await consumer.BuildWithAnalyzersAsync([]);
 
         Assert.That(changed.ExitCode, Is.Zero, changed.Output);
-        Assert.That(await File.ReadAllTextAsync(consumer.CompletionPath), Is.Not.EqualTo(firstCompletion));
+        Assert.That(await File.ReadAllTextAsync(consumer.CompletionPath, TestContext.CurrentContext.CancellationToken), Is.Not.EqualTo(firstCompletion));
         Assert.That((await consumer.ReadResultAsync()).ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
@@ -169,19 +169,19 @@ public sealed class CompilerCaptureFreshnessControlTests
         Assert.That(first.ExitCode, Is.Zero, first.Output);
 
         var sidecar = Path.Combine(Path.GetDirectoryName(consumer.ResultPath)!, fileName);
-        var original = (await File.ReadAllBytesAsync(sidecar)).ToImmutableArray();
+        var original = (await File.ReadAllBytesAsync(sidecar, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var rejected = await consumer.BuildWithAnalyzersAsync([(property, sidecar)]);
 
         Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
         Assert.That(rejected.Output, Does.Contain("compiler-owned outputs"));
-        Assert.That(await File.ReadAllBytesAsync(sidecar), Is.EqualTo(original));
+        Assert.That(await File.ReadAllBytesAsync(sidecar, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original));
     }
 
     [Test]
     public async Task FixedPublicationInvocationCannotReuseStaleCaptureAndPreservesCallerHook()
     {
         using var consumer = await ConsumerProject.CreateAsync(PureSource);
-        var project = await File.ReadAllTextAsync(consumer.ProjectPath);
+        var project = await File.ReadAllTextAsync(consumer.ProjectPath, TestContext.CurrentContext.CancellationToken);
         project = project.Replace(
             "</Project>",
             """
@@ -192,7 +192,7 @@ public sealed class CompilerCaptureFreshnessControlTests
             """,
             StringComparison.Ordinal
         );
-        await File.WriteAllTextAsync(consumer.ProjectPath, project);
+        await File.WriteAllTextAsync(consumer.ProjectPath, project, TestContext.CurrentContext.CancellationToken);
         ImmutableArray<(string Name, string Value)> properties =
         [
             ("_SharpProofInvocationId", "0123456789abcdef0123456789abcdef"),
@@ -205,7 +205,7 @@ public sealed class CompilerCaptureFreshnessControlTests
         Assert.That(first.ExitCode, Is.Zero, first.Output);
         Assert.That(File.Exists(Path.Combine(consumer.Root, "caller-hook.txt")), Is.True);
         Assert.That(File.Exists(Path.Combine(consumer.Root, "redirected-request")), Is.False);
-        await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource);
+        await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource, TestContext.CurrentContext.CancellationToken);
         var rejected = await consumer.BuildWithAnalyzersAsync([.. properties, ("RunAnalyzersDuringBuild", "false")]);
 
         Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
@@ -222,7 +222,7 @@ public sealed class CompilerCaptureFreshnessControlTests
 
         Assert.That(first.ExitCode, Is.Zero, first.Output);
 
-        var project = await File.ReadAllTextAsync(consumer.ProjectPath);
+        var project = await File.ReadAllTextAsync(consumer.ProjectPath, TestContext.CurrentContext.CancellationToken);
         project = project.Replace(
             "</Project>",
             """
@@ -233,8 +233,8 @@ public sealed class CompilerCaptureFreshnessControlTests
             """,
             StringComparison.Ordinal
         );
-        await File.WriteAllTextAsync(consumer.ProjectPath, project);
-        await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource);
+        await File.WriteAllTextAsync(consumer.ProjectPath, project, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(consumer.SourcePath, ImpureSource, TestContext.CurrentContext.CancellationToken);
         var rejected = await consumer.BuildWithAnalyzersAsync([]);
 
         Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
@@ -259,8 +259,8 @@ public sealed class CompilerCaptureFreshnessControlTests
 
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
 
-        var expected = (await File.ReadAllBytesAsync(dependencyPath)).ToImmutableArray();
-        var project = await File.ReadAllTextAsync(consumer.ProjectPath);
+        var expected = (await File.ReadAllBytesAsync(dependencyPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        var project = await File.ReadAllTextAsync(consumer.ProjectPath, TestContext.CurrentContext.CancellationToken);
         project = project.Replace(
             "</Project>",
             """
@@ -271,7 +271,7 @@ public sealed class CompilerCaptureFreshnessControlTests
             """,
             StringComparison.Ordinal
         );
-        await File.WriteAllTextAsync(consumer.ProjectPath, project);
+        await File.WriteAllTextAsync(consumer.ProjectPath, project, TestContext.CurrentContext.CancellationToken);
         var baseline = await consumer.BuildWithAnalyzersAsync([]);
 
         Assert.That(baseline.ExitCode, Is.Zero, baseline.Output);
@@ -280,6 +280,6 @@ public sealed class CompilerCaptureFreshnessControlTests
 
         Assert.That(rejected.ExitCode, Is.Not.Zero, rejected.Output);
         Assert.That(rejected.Output, Does.Contain("must not alias compiler inputs"));
-        Assert.That(await File.ReadAllBytesAsync(dependencyPath), Is.EqualTo(expected));
+        Assert.That(await File.ReadAllBytesAsync(dependencyPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(expected));
     }
 }

@@ -6,14 +6,14 @@ internal static class SetupInitializerProject
 {
     private static readonly string[] PackageOperations = ["Include", "Update", "Remove"];
 
-    internal static async Task PlanAsync(SetupInitializerFiles files, string projectPath, string verification, string version)
+    internal static async Task PlanAsync(SetupInitializerFiles files, string projectPath, string verification, string version, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
         ArgumentException.ThrowIfNullOrEmpty(verification);
         ArgumentException.ThrowIfNullOrEmpty(version);
         var directory = Path.GetDirectoryName(projectPath)!;
-        var project = SetupInitializerFiles.Xml(await files.ReadAsync(projectPath).ConfigureAwait(false), "Project");
+        var project = SetupInitializerFiles.Xml(await files.ReadAsync(projectPath, cancellationToken).ConfigureAwait(false), "Project");
         var root = project.Root!;
         var sdk = (string?)root.Attribute("Sdk");
         if (sdk == null || !sdk.StartsWith("Microsoft.NET.Sdk", StringComparison.Ordinal) || sdk.Contains('$', StringComparison.Ordinal) || sdk.Contains(';', StringComparison.Ordinal))
@@ -24,7 +24,7 @@ internal static class SetupInitializerProject
             var inherited = SetupInitializerFiles.AncestorFile(directory, name);
             if (inherited == null)
             { continue; }
-            var inheritedRoot = SetupInitializerFiles.Xml(await files.ReadAsync(inherited).ConfigureAwait(false), "Project").Root!;
+            var inheritedRoot = SetupInitializerFiles.Xml(await files.ReadAsync(inherited, cancellationToken).ConfigureAwait(false), "Project").Root!;
             RequireNoImports(inheritedRoot);
             if (inheritedRoot.Descendants().Any(static element =>
             {
@@ -39,7 +39,7 @@ internal static class SetupInitializerProject
             { throw new InvalidOperationException("Inherited SharpProof configuration is ambiguous; initialize that configuration manually."); }
         }
         var centralPath = SetupInitializerFiles.AncestorFile(directory, "Directory.Packages.props");
-        var central = centralPath == null ? null : SetupInitializerFiles.Xml(await files.ReadAsync(centralPath).ConfigureAwait(false), "Project");
+        var central = centralPath == null ? null : SetupInitializerFiles.Xml(await files.ReadAsync(centralPath, cancellationToken).ConfigureAwait(false), "Project");
         if (central != null)
         { RequireNoImports(central.Root!); }
         var projectManaged = ReadProperty(root, "ManagePackageVersionsCentrally");
@@ -113,9 +113,9 @@ internal static class SetupInitializerProject
             if (name == "SharpProof.CodeFixes")
             { SetMetadata(reference, "PrivateAssets", "all"); }
         }
-        await files.AddAsync(projectPath, SetupInitializerFiles.Serialize(project)).ConfigureAwait(false);
+        await files.AddAsync(projectPath, SetupInitializerFiles.Serialize(project), cancellationToken).ConfigureAwait(false);
         if (managed)
-        { await files.AddAsync(centralPath!, SetupInitializerFiles.Serialize(central!)).ConfigureAwait(false); }
+        { await files.AddAsync(centralPath!, SetupInitializerFiles.Serialize(central!), cancellationToken).ConfigureAwait(false); }
     }
 
     internal static void RequireNoImports(XElement root)

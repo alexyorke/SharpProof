@@ -640,7 +640,7 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
         };
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(output, "source.cs"), Source, new UTF8Encoding(false));
+            await File.WriteAllTextAsync(Path.Combine(output, "source.cs"), Source, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
             var compilation = TestCompilation.CreateExact("FixedChecksumAnchorConstruction", [("Subject.cs", Source)]);
             CompilationAssert.NoErrors(compilation);
             using var image = new MemoryStream();
@@ -650,7 +650,7 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
             await File.WriteAllBytesAsync(
                 Path.Combine(output, "compiler-image.dll"),
                 image.GetBuffer().AsMemory(0, checked((int)image.Length))
-            );
+, TestContext.CurrentContext.CancellationToken            );
             var runtimeTrees = compilation.SyntaxTrees.Select(tree =>
                 CSharpSyntaxTree.ParseText(
                     tree.GetText(),
@@ -724,7 +724,7 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             );
             observation["artifactSha256"] = Hash(Encoding.UTF8.GetBytes(artifactJson));
-            await File.WriteAllTextAsync(Path.Combine(output, "artifact.json"), artifactJson, new UTF8Encoding(false));
+            await File.WriteAllTextAsync(Path.Combine(output, "artifact.json"), artifactJson, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
             CompilerManifestArtifactJson.DeserializePrepared(
                 artifactJson,
                 out var preparations,

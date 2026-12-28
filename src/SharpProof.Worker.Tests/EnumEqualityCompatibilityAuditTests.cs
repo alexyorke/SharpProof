@@ -41,7 +41,7 @@ public sealed class EnumEqualityCompatibilityAuditTests
             ?? throw new AssertionException("Canonical container repository root is missing.");
         var evidence = Path.Combine(repository, "artifacts", "correctness", "numeric-abstraction-policy-audit", "enum-compatibility");
         Directory.CreateDirectory(evidence);
-        await File.WriteAllTextAsync(Path.Combine(evidence, caseName + ".observed.cs"), source);
+        await File.WriteAllTextAsync(Path.Combine(evidence, caseName + ".observed.cs"), source, TestContext.CurrentContext.CancellationToken);
         var compilation = TestCompilation.CreateExact("EnumEqualityCompatibility_" + caseName, [("Subject.cs", source)]);
         CompilationAssert.NoErrors(compilation);
         var warnings = compilation
@@ -57,7 +57,7 @@ public sealed class EnumEqualityCompatibilityAuditTests
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
 
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidence, caseName + ".oracle.dll"), imageBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidence, caseName + ".oracle.dll"), imageBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("EnumEqualityCompatibility_" + caseName, isCollectible: true);
         string runtimeObservation;
@@ -73,7 +73,7 @@ public sealed class EnumEqualityCompatibilityAuditTests
                 + $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(source)).ToImmutableArray())}; "
                 + $"PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}";
             TestContext.Out.WriteLine(runtimeObservation);
-            await File.WriteAllTextAsync(Path.Combine(evidence, caseName + ".clr.txt"), runtimeObservation + "\n");
+            await File.WriteAllTextAsync(Path.Combine(evidence, caseName + ".clr.txt"), runtimeObservation + "\n", TestContext.CurrentContext.CancellationToken);
             Assert.That(actual, Is.EqualTo(expectedRuntime), runtimeObservation);
         }
         finally
@@ -127,7 +127,7 @@ public sealed class EnumEqualityCompatibilityAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, caseName + ".worker-response.json"),
             WorkerProtocolJson.SerializeResponse(response)
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
@@ -139,7 +139,7 @@ public sealed class EnumEqualityCompatibilityAuditTests
         var observation =
             runtimeObservation + $"; capturedTotal=True; native={claim.Outcome}; " + $"reason={claim.Reason}; vacuity={claim.Vacuity}";
         TestContext.Out.WriteLine(observation);
-        await File.WriteAllTextAsync(Path.Combine(evidence, caseName + ".observation.txt"), observation + "\n");
+        await File.WriteAllTextAsync(Path.Combine(evidence, caseName + ".observation.txt"), observation + "\n", TestContext.CurrentContext.CancellationToken);
 
         Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), observation);

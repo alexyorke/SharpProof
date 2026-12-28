@@ -75,7 +75,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
             scenario + "-" + Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(evidenceDirectory);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source);
+        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source, TestContext.CurrentContext.CancellationToken);
         var compilation = TestCompilation.CreateExact("ExplicitLayoutFieldAlias_" + scenario, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
         CompilationAssert.NoErrors(compilation);
@@ -97,7 +97,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
 
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         var imageHash = Hash(imageBytes);
-        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-subject.dll"), imageBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-subject.dll"), imageBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         image.Position = 0;
         var runtime = new AssemblyLoadContext("ExplicitLayoutFieldAlias_" + Guid.NewGuid().ToString("N"), isCollectible: true);
         int actualReturn;
@@ -393,11 +393,11 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
                 )
             )
             .ToImmutableArray();
-        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "compiler-manifest.json"), manifestBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "compiler-manifest.json"), manifestBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         await File.WriteAllTextAsync(
             Path.Combine(evidenceDirectory, "worker-request.json"),
             WorkerProtocolJson.SerializeRequest(project.Request) + "\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         Assert.That(Hash(manifestBytes), Is.EqualTo(project.Request.CompilerManifest.Sha256));
 
@@ -406,7 +406,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidenceDirectory, "worker-response.json"),
             WorkerProtocolJson.SerializeResponse(response) + "\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
         var validation = WorkerProtocolJson.ValidateForRequest(
             response,
             WorkerProtocolJson.ComputeRequestHash(project.Request),
@@ -557,7 +557,7 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(fileName);
         ArgumentNullException.ThrowIfNull(value);
-        await File.WriteAllTextAsync(Path.Combine(directory, fileName), JsonSerializer.Serialize(value) + "\n");
+        await File.WriteAllTextAsync(Path.Combine(directory, fileName), JsonSerializer.Serialize(value) + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
     private sealed record CaseSettings(

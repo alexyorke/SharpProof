@@ -65,7 +65,7 @@ internal sealed class NativeOpaqueCallTests
 
         Assert.That(external.Emit(path).Success, Is.True);
 
-        var runtime = System.Reflection.Assembly.Load(await File.ReadAllBytesAsync(path));
+        var runtime = System.Reflection.Assembly.Load(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken));
         var boxType = runtime.GetType("Box")!;
         var actual = array ? (object)new[] { 3, 3 } : Activator.CreateInstance(boxType)!;
         if (!array)

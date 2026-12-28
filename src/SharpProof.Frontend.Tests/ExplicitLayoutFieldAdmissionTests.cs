@@ -137,7 +137,7 @@ public sealed class ExplicitLayoutFieldAdmissionTests
             scenario + "-" + Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(evidenceDirectory);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "producer-source.cs"), source);
+        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "producer-source.cs"), source, TestContext.CurrentContext.CancellationToken);
         var references =
             scenario == "source-nested-attribute"
                 ? TestMetadataReferences.Platform.Select(static reference => reference.WithAliases(BclAliases)).ToImmutableArray()
@@ -162,7 +162,7 @@ public sealed class ExplicitLayoutFieldAdmissionTests
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
 
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-producer.dll"), imageBytes.ToArray());
+        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-producer.dll"), imageBytes.ToArray(), TestContext.CurrentContext.CancellationToken);
         var constructed = scenario == "metadata-constructed-auto";
         var typeName = constructed ? "GenericCell\u00601" : "Cell";
         var sourceOwner = producer.GetTypeByMetadataName(typeName);
@@ -465,6 +465,6 @@ public sealed class ExplicitLayoutFieldAdmissionTests
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
-        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value));
+        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value), TestContext.CurrentContext.CancellationToken);
     }
 }

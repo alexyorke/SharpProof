@@ -232,9 +232,9 @@ internal sealed class LauncherArgumentTests
         var manifest = Path.Combine(directory, "compiler-manifest.json");
         const string requestSentinel = "request sentinel";
         const string resultSentinel = "result sentinel";
-        await File.WriteAllTextAsync(request, requestSentinel);
-        await File.WriteAllTextAsync(result, resultSentinel);
-        await File.WriteAllTextAsync(manifest, "{ malformed manifest");
+        await File.WriteAllTextAsync(request, requestSentinel, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(result, resultSentinel, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(manifest, "{ malformed manifest", TestContext.CurrentContext.CancellationToken);
 
         var exitCode = await Program.RunMain(
             ProjectionArguments(worker, request, result, manifest),
@@ -246,8 +246,8 @@ internal sealed class LauncherArgumentTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(2));
-            Assert.That(await File.ReadAllTextAsync(request), Is.EqualTo(requestSentinel));
-            Assert.That(await File.ReadAllTextAsync(result), Is.EqualTo(resultSentinel));
+            Assert.That(await File.ReadAllTextAsync(request, TestContext.CurrentContext.CancellationToken), Is.EqualTo(requestSentinel));
+            Assert.That(await File.ReadAllTextAsync(result, TestContext.CurrentContext.CancellationToken), Is.EqualTo(resultSentinel));
         }
     }
 
@@ -417,7 +417,7 @@ internal sealed class LauncherArgumentTests
         {
             try
             {
-                await validation.WaitAsync(TimeSpan.FromMilliseconds(500));
+                await validation.WaitAsync(TimeSpan.FromMilliseconds(500), TestContext.CurrentContext.CancellationToken);
                 completedBeforeTimeout = true;
             }
             catch (TimeoutException)
@@ -426,7 +426,7 @@ internal sealed class LauncherArgumentTests
                 {
                     writer.WriteByte((byte)'{');
                 }
-                await validation.WaitAsync(TimeSpan.FromSeconds(5));
+                await validation.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
             }
         }
         finally

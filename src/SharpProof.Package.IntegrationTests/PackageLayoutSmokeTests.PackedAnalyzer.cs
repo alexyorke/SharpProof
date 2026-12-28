@@ -160,21 +160,21 @@ public sealed partial class PackageLayoutSmokeTests
 
         Assert.That(File.Exists(workspace.ProbeOutputPath), Is.True, first.Output);
 
-        var firstBytes = (await File.ReadAllBytesAsync(workspace.ProbeOutputPath)).ToImmutableArray();
+        var firstBytes = (await File.ReadAllBytesAsync(workspace.ProbeOutputPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         VerifyProbeSnapshot(firstBytes, "first-input", "first-global", "first-metadata");
         var noOp = await BuildOkAsync(RebuildProbeAsync(workspace, "first-global", "first-metadata"));
 
-        Assert.That((await File.ReadAllBytesAsync(workspace.ProbeOutputPath)).ToImmutableArray(), Is.EqualTo(firstBytes));
+        Assert.That((await File.ReadAllBytesAsync(workspace.ProbeOutputPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray(), Is.EqualTo(firstBytes));
 
         await workspace.WriteProbeInputAsync("second-input");
         var changedInput = await BuildOkAsync(RebuildProbeAsync(workspace, "first-global", "first-metadata"));
-        var inputBytes = (await File.ReadAllBytesAsync(workspace.ProbeOutputPath)).ToImmutableArray();
+        var inputBytes = (await File.ReadAllBytesAsync(workspace.ProbeOutputPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         VerifyProbeSnapshot(inputBytes, "second-input", "first-global", "first-metadata");
 
         Assert.That(inputBytes, Is.Not.EqualTo(firstBytes));
 
         var changedConfiguration = await BuildOkAsync(RebuildProbeAsync(workspace, "second-global", "second-metadata"));
-        var configuredBytes = (await File.ReadAllBytesAsync(workspace.ProbeOutputPath)).ToImmutableArray();
+        var configuredBytes = (await File.ReadAllBytesAsync(workspace.ProbeOutputPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         VerifyProbeSnapshot(configuredBytes, "second-input", "second-global", "second-metadata");
 
         Assert.That(configuredBytes, Is.Not.EqualTo(inputBytes));

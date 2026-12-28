@@ -49,7 +49,7 @@ public sealed class IteratorRootAdmissionControlTests
         );
         Directory.CreateDirectory(evidence);
         var sourcePath = Path.Combine(evidence, "Subject.cs");
-        await File.WriteAllTextAsync(sourcePath, source, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(sourcePath, source, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         var tree = CSharpSyntaxTree.ParseText(
             source,
             new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: []),
@@ -78,7 +78,7 @@ public sealed class IteratorRootAdmissionControlTests
         Assert.That(emission.Success, Is.True);
 
         var bytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "Subject.dll"), bytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "Subject.dll"), bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var context = new AssemblyLoadContext("IteratorRootControl_" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
@@ -203,7 +203,7 @@ public sealed class IteratorRootAdmissionControlTests
                         NativeAllocationWitness = native.AllocationWitness?.ToString(),
                     }
                 )
-            );
+, TestContext.CurrentContext.CancellationToken            );
             Assert.That(canonicalAttribute, Is.True);
             Assert.That(artifact.Manifest.Callables.Single().CallableId, Is.EqualTo(callableId));
             Assert.That(preparation.Entry.CallableId, Is.EqualTo(callableId));

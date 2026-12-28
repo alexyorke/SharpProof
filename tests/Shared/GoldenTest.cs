@@ -21,18 +21,19 @@ internal static class GoldenTest
         return sources.Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal).Select(name => name!);
     }
 
-    internal static async Task<GoldenCase> LoadAsync(string stage, string name, string? repositoryRoot = null)
+    internal static async Task<GoldenCase> LoadAsync(string stage, string name, string? repositoryRoot = null, CancellationToken cancellationToken = default)
     {
         System.ArgumentNullException.ThrowIfNull(stage);
         if (string.IsNullOrWhiteSpace(name) || name != Path.GetFileName(name) || name is "." or "..")
         {
             throw new ArgumentException("A golden case must be a file name.", nameof(name));
         }
+        var ct = cancellationToken == default ? TestContext.CurrentContext.CancellationToken : cancellationToken;
         var root = Path.GetFullPath(repositoryRoot ?? TestRepository.FindRoot());
         var directory = StageDirectory(root, stage);
         var relative = Path.GetRelativePath(root, Path.Combine(directory, name + ".cs"));
-        var source = await ReadPlainFileAsync(root, relative);
-        var expected = await ReadExpectationAsync(root, Path.ChangeExtension(relative, ".expected"));
+        var source = await ReadPlainFileAsync(root, relative, ct);
+        var expected = await ReadExpectationAsync(root, Path.ChangeExtension(relative, ".expected"), ct);
         if (expected is null && Environment.GetEnvironmentVariable("SHARPPROOF_UPDATE_GOLDEN") != "1")
         {
             throw new InvalidDataException("Missing paired golden expectation: " + relative.Replace('\\', '/'));
@@ -40,7 +41,7 @@ internal static class GoldenTest
         return new GoldenCase(root, relative, source, expected, Decode(source), expected is null ? "" : Decode(expected.Value));
     }
 
-    internal static async Task CompareAsync(GoldenCase fixture, string actual)
+    internal static async Task CompareAsync(GoldenCase fixture, string actual, CancellationToken cancellationToken = default)
     {
         actual = actual.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n') + "\n";
         if (actual.Contains('\r', StringComparison.Ordinal))
@@ -56,10 +57,11 @@ internal static class GoldenTest
             Assert.That(actual, Is.EqualTo(fixture.Expected), fixture.RelativePath.Replace('\\', '/'));
             return;
         }
-        await UpdateAsync(fixture, Utf8.GetBytes(actual).ToImmutableArray());
+        var ct = cancellationToken == default ? TestContext.CurrentContext.CancellationToken : cancellationToken;
+        await UpdateAsync(fixture, Utf8.GetBytes(actual).ToImmutableArray(), ct);
     }
 
-    private static async Task UpdateAsync(GoldenCase fixture, ImmutableArray<byte> actual)
+    private static async Task UpdateAsync(GoldenCase fixture, ImmutableArray<byte> actual, CancellationToken cancellationToken = default)
     {
         if (actual.IsDefault)
         {
@@ -73,19 +75,19 @@ internal static class GoldenTest
         sourceRoot = Path.GetFullPath(sourceRoot);
         RequireRepository(sourceRoot);
         var expectedRelative = Path.ChangeExtension(fixture.RelativePath, ".expected");
-        RequireSame(await ReadPlainFileAsync(fixture.Root, fixture.RelativePath), fixture.SourceBytes, "Private golden source changed.");
+        RequireSame(await ReadPlainFileAsync(fixture.Root, fixture.RelativePath, cancellationToken), fixture.SourceBytes, "Private golden source changed.");
         RequireSame(
-            await ReadExpectationAsync(fixture.Root, expectedRelative),
+            await ReadExpectationAsync(fixture.Root, expectedRelative, cancellationToken),
             fixture.ExpectedBytes,
             "Private golden expectation changed."
         );
         RequireSame(
-            await ReadPlainFileAsync(sourceRoot, fixture.RelativePath),
+            await ReadPlainFileAsync(sourceRoot, fixture.RelativePath, cancellationToken),
             fixture.SourceBytes,
             "Original golden source differs from the tested copy."
         );
         RequireSame(
-            await ReadExpectationAsync(sourceRoot, expectedRelative),
+            await ReadExpectationAsync(sourceRoot, expectedRelative, cancellationToken),
             fixture.ExpectedBytes,
             "Original golden expectation differs from the tested copy."
         );
@@ -97,27 +99,27 @@ internal static class GoldenTest
                 var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous)
             )
             {
-                await stream.WriteAsync(actual.AsMemory(), TestContext.CurrentContext.CancellationToken);
+                await stream.WriteAsync(actual.AsMemory(), cancellationToken);
                 stream.Flush(flushToDisk: true);
             }
             RequireSame(
-                await ReadPlainFileAsync(sourceRoot, fixture.RelativePath),
+                await ReadPlainFileAsync(sourceRoot, fixture.RelativePath, cancellationToken),
                 fixture.SourceBytes,
                 "Original golden source changed during update."
             );
             RequireSame(
-                await ReadExpectationAsync(sourceRoot, expectedRelative),
+                await ReadExpectationAsync(sourceRoot, expectedRelative, cancellationToken),
                 fixture.ExpectedBytes,
                 "Original golden expectation changed during update."
             );
             File.Move(temporary, expectedPath, overwrite: true);
             RequireSame(
-                await ReadPlainFileAsync(sourceRoot, fixture.RelativePath),
+                await ReadPlainFileAsync(sourceRoot, fixture.RelativePath, cancellationToken),
                 fixture.SourceBytes,
                 "Original golden source changed during update."
             );
             RequireSame(
-                await ReadPlainFileAsync(sourceRoot, expectedRelative),
+                await ReadPlainFileAsync(sourceRoot, expectedRelative, cancellationToken),
                 actual,
                 "Golden expectation did not persist at the original source root."
             );
@@ -157,14 +159,14 @@ internal static class GoldenTest
         }
     }
 
-    private static async Task<ImmutableArray<byte>> ReadPlainFileAsync(string root, string relative)
+    private static async Task<ImmutableArray<byte>> ReadPlainFileAsync(string root, string relative, CancellationToken cancellationToken = default)
     {
         System.ArgumentNullException.ThrowIfNull(relative);
         System.ArgumentNullException.ThrowIfNull(root);
-        return (await File.ReadAllBytesAsync(PlainPath(root, relative), TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        return (await File.ReadAllBytesAsync(PlainPath(root, relative), cancellationToken)).ToImmutableArray();
     }
 
-    private static async Task<ImmutableArray<byte>?> ReadExpectationAsync(string root, string relative)
+    private static async Task<ImmutableArray<byte>?> ReadExpectationAsync(string root, string relative, CancellationToken cancellationToken = default)
     {
         System.ArgumentNullException.ThrowIfNull(relative);
         System.ArgumentNullException.ThrowIfNull(root);
@@ -174,7 +176,7 @@ internal static class GoldenTest
             throw new InvalidDataException("Golden expectation is a directory.");
         }
         return File.Exists(path)
-            ? (await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray()
+            ? (await File.ReadAllBytesAsync(path, cancellationToken)).ToImmutableArray()
             : null;
     }
 

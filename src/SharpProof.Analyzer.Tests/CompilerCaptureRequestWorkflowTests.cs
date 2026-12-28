@@ -21,7 +21,7 @@ public sealed class CompilerCaptureRequestWorkflowTests
         {
             var path = Path.Combine(directory, "manifest.json");
             var request = Path.Combine(directory, "request");
-            await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff");
+            await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff", TestContext.CurrentContext.CancellationToken);
             using var cancellation = new CancellationTokenSource();
             await Assert.ThatAsync(
                 () =>
@@ -54,7 +54,7 @@ public sealed class CompilerCaptureRequestWorkflowTests
         {
             var path = Path.Combine(directory, "manifest.json");
             var request = Path.Combine(directory, "request");
-            await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff");
+            await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff", TestContext.CurrentContext.CancellationToken);
             var diagnostics = await AnalyzeAsync(path, request, additionalFiles: [new FailingAdditionalInput()]);
             using (Assert.EnterMultipleScope())
             {
@@ -82,7 +82,7 @@ public sealed class CompilerCaptureRequestWorkflowTests
         {
             var path = Path.Combine(directory, "manifest.json");
             var request = Path.Combine(directory, "request");
-            await File.WriteAllTextAsync(request, invocation);
+            await File.WriteAllTextAsync(request, invocation, TestContext.CurrentContext.CancellationToken);
             var diagnostics = await AnalyzeAsync(path, request);
 
             using (Assert.EnterMultipleScope())
@@ -108,18 +108,18 @@ public sealed class CompilerCaptureRequestWorkflowTests
             var path = Path.Combine(directory, "manifest.json");
             var request = Path.Combine(directory, "request");
             const string invocation = "00112233445566778899aabbccddeeff";
-            await File.WriteAllTextAsync(request, " \n" + invocation + "\n ");
+            await File.WriteAllTextAsync(request, " \n" + invocation + "\n ", TestContext.CurrentContext.CancellationToken);
 
             var diagnostics = await AnalyzeAsync(path, request);
             Assert.That(diagnostics, Is.Empty);
             var artifact = CompilerManifestArtifactJson.Deserialize(
-                await File.ReadAllTextAsync(path),
+                await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken),
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(artifact.Compilation.ProjectDirectory, Is.EqualTo(Path.GetDirectoryName(path)));
-                Assert.That(await File.ReadAllTextAsync(request + ".completed"), Is.EqualTo(invocation));
+                Assert.That(await File.ReadAllTextAsync(request + ".completed", TestContext.CurrentContext.CancellationToken), Is.EqualTo(invocation));
             }
         }
         finally
@@ -136,17 +136,17 @@ public sealed class CompilerCaptureRequestWorkflowTests
         {
             var path = Path.Combine(directory, "manifest.json");
             var request = Path.Combine(directory, "request");
-            await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff");
+            await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff", TestContext.CurrentContext.CancellationToken);
             var diagnostics = await AnalyzeAsync(path, request, " dotnet.scalar ");
             Assert.That(diagnostics, Is.Empty);
             var artifact = CompilerManifestArtifactJson.Deserialize(
-                await File.ReadAllTextAsync(path),
+                await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken),
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(artifact.SpecificationPackIds, Is.EqualTo(SelectedPackIds));
-                Assert.That(await File.ReadAllTextAsync(request + ".completed"), Is.EqualTo("00112233445566778899aabbccddeeff"));
+                Assert.That(await File.ReadAllTextAsync(request + ".completed", TestContext.CurrentContext.CancellationToken), Is.EqualTo("00112233445566778899aabbccddeeff"));
             }
         }
         finally
@@ -166,7 +166,7 @@ public sealed class CompilerCaptureRequestWorkflowTests
             {
                 var path = Path.Combine(directory, "manifest-" + identitiesBuilder.Count + ".json");
                 var request = path + ".request";
-                await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff");
+                await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff", TestContext.CurrentContext.CancellationToken);
                 var diagnostics = await AnalyzeAsync(
                     path,
                     request,
@@ -185,7 +185,7 @@ public sealed class CompilerCaptureRequestWorkflowTests
                 );
                 Assert.That(diagnostics, Is.Empty);
                 var artifact = CompilerManifestArtifactJson.Deserialize(
-                    await File.ReadAllTextAsync(path),
+                    await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken),
                     cancellationToken: TestContext.CurrentContext.CancellationToken
                 );
                 Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
@@ -212,7 +212,7 @@ public sealed class CompilerCaptureRequestWorkflowTests
         {
             var path = Path.Combine(directory, "manifest.json");
             var request = Path.Combine(directory, "request");
-            await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff");
+            await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff", TestContext.CurrentContext.CancellationToken);
             var diagnostics = await AnalyzeAsync(
                 path,
                 request,
@@ -235,14 +235,14 @@ public sealed class CompilerCaptureRequestWorkflowTests
             );
             Assert.That(diagnostics, Is.Empty);
             var artifact = CompilerManifestArtifactJson.Deserialize(
-                await File.ReadAllTextAsync(path),
+                await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken),
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             );
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(2));
                 Assert.That(artifact.Manifest.Claims.Select(claim => claim.ClaimId).Distinct().Count(), Is.EqualTo(2));
-                Assert.That(await File.ReadAllTextAsync(request + ".completed"), Is.EqualTo("00112233445566778899aabbccddeeff"));
+                Assert.That(await File.ReadAllTextAsync(request + ".completed", TestContext.CurrentContext.CancellationToken), Is.EqualTo("00112233445566778899aabbccddeeff"));
             }
         }
         finally
@@ -259,7 +259,7 @@ public sealed class CompilerCaptureRequestWorkflowTests
         {
             var path = Path.Combine(directory, "manifest.json");
             var request = Path.Combine(directory, "request");
-            await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff");
+            await File.WriteAllTextAsync(request, "00112233445566778899aabbccddeeff", TestContext.CurrentContext.CancellationToken);
             var diagnostics = await AnalyzeAsync(path, request, "dotnet.scalar; dotnet.scalar");
             using (Assert.EnterMultipleScope())
             {

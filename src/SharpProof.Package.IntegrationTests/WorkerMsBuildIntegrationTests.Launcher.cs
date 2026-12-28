@@ -45,8 +45,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(File.Exists(manifest), Is.True);
             Assert.That(File.Exists(sarif), Is.True);
         }
-        var publishedRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(request))!;
-        var publishedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(result))!;
+        var publishedRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(request, TestContext.CurrentContext.CancellationToken))!;
+        var publishedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(result, TestContext.CurrentContext.CancellationToken))!;
         await AssertPublicationBindingAsync(publishedRequest, publishedResponse);
     }
 
@@ -80,7 +80,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {
@@ -122,7 +122,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         Assert.That(File.Exists(resultPath), Is.True);
 
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken))!;
 
         using (Assert.EnterMultipleScope())
         {
@@ -195,7 +195,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
         var launchFailureId = Guid.NewGuid().ToString("N");
         var launchFailureRoot = await project.CreateInvocationRunRootAsync(launchFailureId);
-        await File.WriteAllTextAsync(Path.Combine(launchFailureRoot, "compiler-manifest.json"), "{}");
+        await File.WriteAllTextAsync(Path.Combine(launchFailureRoot, "compiler-manifest.json"), "{}", TestContext.CurrentContext.CancellationToken);
         var launchFailure = await project.RunVerificationTargetWithInvocationIdAsync(
             launchFailureId,
             [
@@ -225,7 +225,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var sentinelDirectory = Path.Combine(project.Root, "invocation-escape-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(sentinelDirectory);
         var sentinel = Path.Combine(sentinelDirectory, "harmless-sentinel.txt");
-        await File.WriteAllTextAsync(sentinel, "preserve");
+        await File.WriteAllTextAsync(sentinel, "preserve", TestContext.CurrentContext.CancellationToken);
         var traversalId = Path.GetRelativePath(project.InvocationRunsDirectory, sentinelDirectory)
             .Replace(Path.DirectorySeparatorChar, '/');
 
@@ -358,7 +358,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 [("SharpProofCompilerManifestFile", failedManifestPath), ("SharpProofVerifySarifFile", sarifPath)]
             )
         );
-        var request = await File.ReadAllTextAsync(project.RequestPath);
+        var request = await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken);
         var failedInvocationManifest = project.CompilerManifestPath + ".failed-invocation";
         File.Copy(failedManifestPath, failedInvocationManifest);
         File.Delete(project.ResultPath);
@@ -390,7 +390,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         Assert.That(failed.ExitCode, Is.Not.Zero);
         Assert.That(failed.Output, Does.Contain("could not be published"));
         Assert.That(failed.Output, Does.Contain("SharpProof verifier failed with exit code 3."));
-        Assert.That(await File.ReadAllTextAsync(project.RequestPath), Is.EqualTo(request));
+        Assert.That(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(request));
         Assert.That(File.Exists(project.ResultPath), Is.False);
         Assert.That(File.Exists(sarifPath), Is.False);
         Assert.That(File.Exists(failedManifestPath), Is.True);
@@ -412,7 +412,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         foreach (var path in stableMembers)
         {
             ArgumentNullException.ThrowIfNull(path);
-            var bytes = (await File.ReadAllBytesAsync(path)).ToImmutableArray();
+            var bytes = (await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
             if (originalBuilder.ContainsKey(path))
             {
                 throw new ArgumentException("An item with the same key has already been added. Key: " + path);
@@ -506,15 +506,15 @@ public sealed partial class WorkerMsBuildIntegrationTests
             var executing = task.ExecuteAsync();
             try
             {
-                await engine.WorkerReported.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                Assert.That(await Task.WhenAny(executing, Task.Delay(100)), Is.Not.SameAs(executing));
+                await engine.WorkerReported.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CurrentContext.CancellationToken);
+                Assert.That(await Task.WhenAny(executing, Task.Delay(100, TestContext.CurrentContext.CancellationToken)), Is.Not.SameAs(executing));
                 task.Cancel();
-                completed = await executing.WaitAsync(TimeSpan.FromSeconds(10));
+                completed = await executing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CurrentContext.CancellationToken);
             }
             finally
             {
                 task.Cancel();
-                await executing.WaitAsync(TimeSpan.FromSeconds(10));
+                await executing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CurrentContext.CancellationToken);
             }
         }
         else
@@ -543,10 +543,10 @@ public sealed partial class WorkerMsBuildIntegrationTests
         }
         if (scenario == "success")
         {
-            var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath))!;
-            var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath))!;
+            var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken))!;
+            var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken))!;
             _ = await AssertPublicationBindingAsync(request, response);
-            var privateResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(privateResult))!;
+            var privateResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(privateResult, TestContext.CurrentContext.CancellationToken))!;
             Assert.That(response.InputHash, Is.EqualTo(privateResponse.InputHash));
             Assert.That(response.RequestHash, Is.Not.EqualTo(privateResponse.RequestHash));
         }
@@ -554,7 +554,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             foreach (var member in stableMembers)
             {
-                Assert.That(await File.ReadAllBytesAsync(member), Is.EqualTo(original[member]));
+                Assert.That(await File.ReadAllBytesAsync(member, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original[member]));
             }
             if (scenario == "invalid-input")
             {
@@ -575,7 +575,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        Assert.That(await File.ReadAllBytesAsync(invocationManifest), Is.EqualTo(original[project.CompilerManifestPath]));
+        Assert.That(await File.ReadAllBytesAsync(invocationManifest, TestContext.CurrentContext.CancellationToken), Is.EqualTo(original[project.CompilerManifestPath]));
     }
 
     [Test]
@@ -584,8 +584,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
         await RequireContainerWorkerAsync();
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
-        var request = await File.ReadAllTextAsync(project.RequestPath);
-        var result = await File.ReadAllTextAsync(project.ResultPath);
+        var request = await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken);
+        var result = await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken);
 
         var failed = await project.RunVerificationTargetAsync([
             ("_SharpProofCompilerManifestPath", project.CompilerManifestPath),
@@ -596,8 +596,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             Assert.That(failed.ExitCode, Is.Not.Zero);
             Assert.That(failed.Output, Does.Contain("SharpProof output paths must not alias input paths."));
-            Assert.That(await File.ReadAllTextAsync(project.RequestPath), Is.EqualTo(request));
-            Assert.That(await File.ReadAllTextAsync(project.ResultPath), Is.EqualTo(result));
+            Assert.That(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(request));
+            Assert.That(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(result));
         }
 
         failed = await project.RunVerificationTargetAsync([
@@ -609,8 +609,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             Assert.That(failed.ExitCode, Is.Not.Zero);
             Assert.That(failed.Output, Does.Contain("SharpProof output paths must not alias input paths."));
-            Assert.That(await File.ReadAllTextAsync(project.RequestPath), Is.EqualTo(request));
-            Assert.That(await File.ReadAllTextAsync(project.ResultPath), Is.EqualTo(result));
+            Assert.That(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(request));
+            Assert.That(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(result));
         }
 
         failed = await project.RunVerificationTargetAsync([
@@ -622,8 +622,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             Assert.That(failed.ExitCode, Is.Not.Zero);
             Assert.That(failed.Output, Does.Contain("SharpProof output paths must be distinct."));
-            Assert.That(await File.ReadAllTextAsync(project.RequestPath), Is.EqualTo(request));
-            Assert.That(await File.ReadAllTextAsync(project.ResultPath), Is.EqualTo(result));
+            Assert.That(await File.ReadAllTextAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(request));
+            Assert.That(await File.ReadAllTextAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(result));
         }
     }
 
@@ -634,8 +634,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var collisionWorker = project.CollisionWorkerPath;
         var collisionCompanion = await StageCollisionWorkerAsync(project);
-        var workerBytes = (await File.ReadAllBytesAsync(collisionWorker)).ToImmutableArray();
-        var companionBytes = (await File.ReadAllBytesAsync(collisionCompanion)).ToImmutableArray();
+        var workerBytes = (await File.ReadAllBytesAsync(collisionWorker, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        var companionBytes = (await File.ReadAllBytesAsync(collisionCompanion, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var privateManifest = await project.CopyCompilerManifestForInvocationAsync();
         var failed = await project.RunVerificationTargetAsync([
             ("_SharpProofCompilerManifestPath", privateManifest),
@@ -656,8 +656,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(File.Exists(collisionWorker), Is.True);
             Assert.That(File.Exists(collisionCompanion), Is.True);
             Assert.That(failed.Output, Does.Contain("SharpProof verifier failed with exit code 2."));
-            Assert.That(await File.ReadAllBytesAsync(collisionWorker), Is.EqualTo(workerBytes));
-            Assert.That(await File.ReadAllBytesAsync(collisionCompanion), Is.EqualTo(companionBytes));
+            Assert.That(await File.ReadAllBytesAsync(collisionWorker, TestContext.CurrentContext.CancellationToken), Is.EqualTo(workerBytes));
+            Assert.That(await File.ReadAllBytesAsync(collisionCompanion, TestContext.CurrentContext.CancellationToken), Is.EqualTo(companionBytes));
         }
     }
 
@@ -669,8 +669,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var collisionWorker = project.CollisionWorkerPath;
         var collisionCompanion = await StageCollisionWorkerAsync(project);
-        var expectedWorkerBytes = (await File.ReadAllBytesAsync(collisionWorker)).ToImmutableArray();
-        var expectedBytes = (await File.ReadAllBytesAsync(collisionCompanion)).ToImmutableArray();
+        var expectedWorkerBytes = (await File.ReadAllBytesAsync(collisionWorker, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        var expectedBytes = (await File.ReadAllBytesAsync(collisionCompanion, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var symbolicAlias = Path.Combine(Path.GetDirectoryName(project.ResultPath)!, "symlinked-result.json");
         File.CreateSymbolicLink(symbolicAlias, collisionCompanion);
         var declaredWorker = collisionWorker;
@@ -695,8 +695,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(failed.Output, Does.Contain("SharpProof launcher input is invalid: ArgumentException"));
             Assert.That(failed.Output, Does.Contain("SharpProof verifier failed with exit code 2."));
             Assert.That(File.Exists(collisionCompanion), Is.True);
-            Assert.That(await File.ReadAllBytesAsync(collisionWorker), Is.EqualTo(expectedWorkerBytes));
-            Assert.That(await File.ReadAllBytesAsync(collisionCompanion), Is.EqualTo(expectedBytes));
+            Assert.That(await File.ReadAllBytesAsync(collisionWorker, TestContext.CurrentContext.CancellationToken), Is.EqualTo(expectedWorkerBytes));
+            Assert.That(await File.ReadAllBytesAsync(collisionCompanion, TestContext.CurrentContext.CancellationToken), Is.EqualTo(expectedBytes));
         }
     }
 
@@ -724,9 +724,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
         using var project = await ConsumerProject.CreateAsync(IdentitySource);
         var baseline = await BuildOkAsync(project.BuildAsync(verify: true, []));
 
-        var stableRequest = (await File.ReadAllBytesAsync(project.RequestPath)).ToImmutableArray();
-        var stableResult = (await File.ReadAllBytesAsync(project.ResultPath)).ToImmutableArray();
-        var stableManifest = (await File.ReadAllBytesAsync(project.CompilerManifestPath)).ToImmutableArray();
+        var stableRequest = (await File.ReadAllBytesAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        var stableResult = (await File.ReadAllBytesAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        var stableManifest = (await File.ReadAllBytesAsync(project.CompilerManifestPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         foreach (
             var cachePath in ImmutableArray.Create(
                 project.ResultPath,
@@ -748,9 +748,9 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 Assert.That(File.Exists(project.RequestPath), Is.True, cachePath);
                 Assert.That(File.Exists(project.ResultPath), Is.True, cachePath);
                 Assert.That(File.Exists(project.CompilerManifestPath), Is.True, cachePath);
-                Assert.That(await File.ReadAllBytesAsync(project.RequestPath), Is.EqualTo(stableRequest), cachePath);
-                Assert.That(await File.ReadAllBytesAsync(project.ResultPath), Is.EqualTo(stableResult), cachePath);
-                Assert.That(await File.ReadAllBytesAsync(project.CompilerManifestPath), Is.EqualTo(stableManifest), cachePath);
+                Assert.That(await File.ReadAllBytesAsync(project.RequestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(stableRequest), cachePath);
+                Assert.That(await File.ReadAllBytesAsync(project.ResultPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(stableResult), cachePath);
+                Assert.That(await File.ReadAllBytesAsync(project.CompilerManifestPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(stableManifest), cachePath);
             }
         }
     }

@@ -134,7 +134,7 @@ public sealed class CountUpHoudiniResourceBoundaryTests
             Path.Combine(output, "observation.json"),
             "{\"captureComplete\":false,\"stage\":\"setup\",\"coverageClaim\":false}",
             new UTF8Encoding(false)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         var compilation = TestCompilation.CreateExact("CountUpNativeResourceObservation", [("Subject.cs", Source)]);
         CompilationAssert.NoErrors(compilation);
         using var image = new MemoryStream();
@@ -201,9 +201,9 @@ public sealed class CountUpHoudiniResourceBoundaryTests
         Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
         Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
         Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
-        await File.WriteAllTextAsync(Path.Combine(output, "source.cs.txt"), Source, new UTF8Encoding(false));
-        await File.WriteAllTextAsync(Path.Combine(output, "artifact.json"), artifactJson, new UTF8Encoding(false));
-        await File.WriteAllBytesAsync(Path.Combine(output, "native-image.dll"), imageBytes.AsMemory());
+        await File.WriteAllTextAsync(Path.Combine(output, "source.cs.txt"), Source, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(output, "artifact.json"), artifactJson, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(output, "native-image.dll"), imageBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var checks = ImmutableArray.CreateBuilder<TotalCallableClaimCheck>();
         var reads = ImmutableArray.CreateBuilder<long>();
         var budgetReads = ImmutableArray.CreateBuilder<BudgetRead>();
@@ -401,7 +401,7 @@ public sealed class CountUpHoudiniResourceBoundaryTests
                 Path.Combine(output, "observation.json"),
                 JsonSerializer.Serialize(payload, JsonOptions),
                 new UTF8Encoding(false)
-            );
+, TestContext.CurrentContext.CancellationToken            );
         }
         var final = checkSnapshot.Last(check => check.ClaimId == ownedClaim);
 

@@ -57,7 +57,7 @@ public sealed class MetadataSourceNativeProducerControls
             );
             libraryImage = EmitActual(library);
             var imagePath = Path.Combine(directory.FullName, "MetadataLibrary.dll");
-            await File.WriteAllBytesAsync(imagePath, libraryImage.ToArray());
+            await File.WriteAllBytesAsync(imagePath, libraryImage.ToArray(), TestContext.CurrentContext.CancellationToken);
             runtime.LoadFromStream(libraryImage);
             var source = "using SharpProof.Attributes; public static class MetadataSubject { " + subject + " }";
             var compilation = CSharpCompilation.Create(

@@ -17,7 +17,7 @@ public sealed class AnalyzerCorePublicDriverAliasBoundaryTests
     [TestCase(true)]
     public async Task GenuineAttributesReferenceRetainsPublicAliasRefusal(bool aliasOnly)
     {
-        var payload = ImmutableArray.CreateRange(await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location).ConfigureAwait(false));
+        var payload = ImmutableArray.CreateRange(await File.ReadAllBytesAsync(typeof(Contract).Assembly.Location, TestContext.CurrentContext.CancellationToken).ConfigureAwait(false));
         var globalReference = MetadataReference.CreateFromImage(payload);
         var aliasReference = globalReference.WithAliases(["contracts"]);
         var globalMetadata = (AssemblyMetadata)globalReference.GetMetadata();

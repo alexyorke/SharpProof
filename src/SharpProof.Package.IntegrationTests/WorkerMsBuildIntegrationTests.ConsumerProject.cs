@@ -28,7 +28,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         {
             ArgumentNullException.ThrowIfNull(path);
             Assert.That(File.Exists(path), Is.True, path);
-            var bytes = (await File.ReadAllBytesAsync(path)).ToImmutableArray();
+            var bytes = (await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
             using var document = JsonDocument.Parse(bytes.AsMemory());
             var root = document.RootElement;
             var manifest = root.GetProperty("manifest");
@@ -676,7 +676,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
             ArgumentException.ThrowIfNullOrEmpty(repository);
             ArgumentException.ThrowIfNullOrEmpty(configuration);
             var packageDirectory = Path.Combine(repository, "src", "SharpProof.Verifier");
-            var manifest = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(packageDirectory, "SharpProof.Verifier.nuspec")));
+            var manifest = XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(packageDirectory, "SharpProof.Verifier.nuspec"), TestContext.CurrentContext.CancellationToken));
             var payload = TempDirectory.CreateOwned(
                 "SharpProof.Compiler.Payload.Test",
                 string.Empty,

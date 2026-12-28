@@ -32,7 +32,7 @@ internal sealed partial class WorkerTests
                 await Assert.ThatAsync(
                     async () =>
                     {
-                        await File.ReadAllTextAsync(cacheFile);
+                        await File.ReadAllTextAsync(cacheFile, TestContext.CurrentContext.CancellationToken);
                     },
                     Throws.TypeOf<IOException>()
                 );

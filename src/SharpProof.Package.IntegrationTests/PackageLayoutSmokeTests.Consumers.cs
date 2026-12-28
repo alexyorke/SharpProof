@@ -328,7 +328,7 @@ public sealed partial class PackageLayoutSmokeTests
         Assert.That(File.Exists(workspace.ResultPath), Is.True, verification.Output);
         Assert.That(File.Exists(workspace.CompilerManifestPath), Is.True, verification.Output);
 
-        using (var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.CompilerManifestPath)))
+        using (var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.CompilerManifestPath, TestContext.CurrentContext.CancellationToken)))
         {
             JsonAssert.Equal(manifest.RootElement, "schemaVersion", CompilerManifestArtifactVersions.Current);
             var effectClaims = manifest
@@ -363,7 +363,7 @@ public sealed partial class PackageLayoutSmokeTests
             Assert.That(effectClaims.Select(static item => item.Claim.GetProperty("claimId").GetString()), Is.Unique.And.All.Not.Empty);
         }
 
-        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
+        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         JsonAssert.Equal(result.RootElement, "runStatus", "Complete");
         JsonAssert.Equal(result.RootElement, "summary.cacheStatus", "Written");
         var claims = result.RootElement.GetProperty("claimResults").EnumerateArray().ToImmutableArray();
@@ -438,7 +438,7 @@ public sealed partial class PackageLayoutSmokeTests
         var expectedMappedPath = Path.GetFullPath(
             Path.Combine(Path.GetDirectoryName(workspace.LinkedSourcePath)!, "mapped", "contracts", "Identity.cs")
         );
-        using (var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.CompilerManifestPath)))
+        using (var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.CompilerManifestPath, TestContext.CurrentContext.CancellationToken)))
         {
             var claims = manifest.RootElement.GetProperty("manifest").GetProperty("claims").EnumerateArray().ToImmutableArray();
             Assert.That(claims, Has.Length.EqualTo(1));
@@ -447,7 +447,7 @@ public sealed partial class PackageLayoutSmokeTests
             JsonAssert.Equal(location, "line", 73);
         }
 
-        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath));
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath, TestContext.CurrentContext.CancellationToken));
         var refuted = sarif
             .RootElement.GetProperty("runs")[0]
             .GetProperty("results")

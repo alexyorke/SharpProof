@@ -53,7 +53,7 @@ internal sealed partial class WorkerTests
             )
             .ToImmutableArray();
         var path = Path.Combine(project.DirectoryPath, "different-compiler-options.json");
-        await File.WriteAllBytesAsync(path, bytes.AsMemory());
+        await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         {
             request = request with
             {

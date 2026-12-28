@@ -151,7 +151,7 @@ internal sealed class LauncherWorkflowTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
         var response = WorkerProtocolJson.DeserializeResponse(
-            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.json"))
+            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.json"), TestContext.CurrentContext.CancellationToken)
         )!;
 
         using (Assert.EnterMultipleScope())
@@ -211,7 +211,7 @@ internal sealed class LauncherWorkflowTests
         );
 
         var response = WorkerProtocolJson.DeserializeResponse(
-            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.json"))
+            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.json"), TestContext.CurrentContext.CancellationToken)
         )!;
 
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
@@ -259,7 +259,7 @@ internal sealed class LauncherWorkflowTests
             "--publish-sarif",
             sarif,
         ];
-        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "result.json"), "stale result");
+        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "result.json"), "stale result", TestContext.CurrentContext.CancellationToken);
 
         using var output = new StringWriter();
         var originalOutput = Console.Out;
@@ -288,9 +288,9 @@ internal sealed class LauncherWorkflowTests
         Assert.That(output.ToString(), Does.Contain("; result=" + publishedResult));
         Assert.That(output.ToString(), Does.Contain("; SARIF=" + sarif));
 
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(publishedRequest))!;
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(publishedResult))!;
-        var manifestBytes = (await File.ReadAllBytesAsync(publishedManifest)).ToImmutableArray();
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(publishedRequest, TestContext.CurrentContext.CancellationToken))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(publishedResult, TestContext.CurrentContext.CancellationToken))!;
+        var manifestBytes = (await File.ReadAllBytesAsync(publishedManifest, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var artifact = CompilerManifestArtifactJson.Deserialize(
             Encoding.UTF8.GetString(manifestBytes.AsSpan()),
             cancellationToken: TestContext.CurrentContext.CancellationToken
@@ -317,7 +317,7 @@ internal sealed class LauncherWorkflowTests
             Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Disabled));
         }
 
-        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(sarif));
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(sarif, TestContext.CurrentContext.CancellationToken));
 
         Assert.That(
             document.RootElement.GetProperty("runs")[0].GetProperty("invocations")[0].GetProperty("executionSuccessful").GetBoolean(),
@@ -337,7 +337,7 @@ internal sealed class LauncherWorkflowTests
         using var directory = new TempDirectory("sharpproof-direct-failure-");
         var arguments = await ArgumentsAsync(directory.FullName);
         var resultPath = Path.Combine(directory.FullName, "result.json");
-        await File.WriteAllTextAsync(resultPath, "stale result");
+        await File.WriteAllTextAsync(resultPath, "stale result", TestContext.CurrentContext.CancellationToken);
         var exit = await Program.RunMain(
             arguments,
             (_, _) =>
@@ -352,9 +352,9 @@ internal sealed class LauncherWorkflowTests
             validatePreflight: null,
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "request.json")))!;
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))!;
-        var bytes = (await File.ReadAllBytesAsync(Path.Combine(directory.FullName, "manifest.json"))).ToImmutableArray();
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "request.json"), TestContext.CurrentContext.CancellationToken))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken))!;
+        var bytes = (await File.ReadAllBytesAsync(Path.Combine(directory.FullName, "manifest.json"), TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var artifact = CompilerManifestArtifactJson.Deserialize(
             Encoding.UTF8.GetString(bytes.AsSpan()),
             cancellationToken: TestContext.CurrentContext.CancellationToken

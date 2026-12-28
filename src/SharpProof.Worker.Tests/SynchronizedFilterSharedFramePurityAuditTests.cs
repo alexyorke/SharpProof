@@ -67,7 +67,7 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
             caseName + "-" + Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(evidenceDirectory);
-        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source);
+        await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "subject-source.cs"), source, TestContext.CurrentContext.CancellationToken);
 
         var compilation = TestCompilation.CreateExact("SynchronizedFilterSharedFramePurity_" + caseName, [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
@@ -89,7 +89,7 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
 
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-subject.dll"), imageBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "emitted-subject.dll"), imageBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         image.Position = 0;
         var loadContext = new AssemblyLoadContext(
             "SynchronizedFilterSharedFramePurity_" + Guid.NewGuid().ToString("N"),
@@ -207,11 +207,11 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
                 )
             )
             .ToImmutableArray();
-        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "compiler-manifest.json"), manifestBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidenceDirectory, "compiler-manifest.json"), manifestBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         await File.WriteAllTextAsync(
             Path.Combine(evidenceDirectory, "worker-request.json"),
             WorkerProtocolJson.SerializeRequest(project.Request) + "\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         Assert.That(Hash(manifestBytes), Is.EqualTo(project.Request.CompilerManifest.Sha256));
 
@@ -220,7 +220,7 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidenceDirectory, "worker-response.json"),
             WorkerProtocolJson.SerializeResponse(response) + "\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
         var validation = WorkerProtocolJson.ValidateForRequest(
             response,
             WorkerProtocolJson.ComputeRequestHash(project.Request),
@@ -417,7 +417,7 @@ public sealed class SynchronizedFilterSharedFramePurityAuditTests
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
-        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n");
+        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value) + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
     private sealed record MethodObservation(

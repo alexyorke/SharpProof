@@ -191,7 +191,7 @@ public sealed class IrFactoryInvariantRegressionTests
         finally
         {
             await stop.CancelAsync();
-            await mutator.WaitAsync(TimeSpan.FromSeconds(5));
+            await mutator.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
         }
 
         using (Assert.EnterMultipleScope())

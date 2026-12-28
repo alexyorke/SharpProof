@@ -43,7 +43,7 @@ internal sealed class StringStateTrustedBoundaryTests
 
         Assert.That(external.Emit(path).Success, Is.True);
 
-        var runtime = System.Reflection.Assembly.Load(await File.ReadAllBytesAsync(path));
+        var runtime = System.Reflection.Assembly.Load(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken));
         var text = new string(['a', 'b', 'c']);
 
         Assert.That(text == "abc", Is.True);

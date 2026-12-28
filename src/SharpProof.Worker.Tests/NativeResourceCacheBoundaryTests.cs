@@ -61,7 +61,7 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(await cache.TryWriteAsync(response, inputHash, artifact.Manifest, cancellation), Is.True);
 
         var path = Path.Combine(directory.FullName, inputHash + VerificationCache.CacheFileSuffix);
-        var envelope = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
+        var envelope = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken))!;
         if (nullAssumptionId)
         {
             var assumptions = response.ClaimResults[0].Assumptions;
@@ -72,7 +72,7 @@ internal sealed partial class NativeResourceContractTests
         {
             envelope["claimResults"]![0]!["effectWitness"]!["exactExceptionTypeHierarchy"] = null;
         }
-        await File.WriteAllTextAsync(path, envelope.ToJsonString());
+        await File.WriteAllTextAsync(path, envelope.ToJsonString(), TestContext.CurrentContext.CancellationToken);
 
         var cached = await cache.TryReadAsync(inputHash, artifact.Manifest, budgets, cancellation);
 

@@ -1469,7 +1469,7 @@ public sealed class GoldenWorkerTests
             )
             .ToImmutableArray();
         var path = Path.Combine(directory.FullName, "artifact.json");
-        await File.WriteAllBytesAsync(path, bytes.AsMemory());
+        await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference { Path = path, Sha256 = WorkerProtocolJson.ComputeSha256(bytes) },
@@ -1534,8 +1534,8 @@ public sealed class GoldenWorkerTests
             var waited = false;
             try
             {
-                await verified.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                waited = await Task.WhenAny(publishing, Task.Delay(100)) != publishing;
+                await verified.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CurrentContext.CancellationToken);
+                waited = await Task.WhenAny(publishing, Task.Delay(100, TestContext.CurrentContext.CancellationToken)) != publishing;
             }
             finally
             {
@@ -1544,8 +1544,8 @@ public sealed class GoldenWorkerTests
             var timeoutExit = await publishing;
             Assert.That(waited, Is.True, "Publication must retain its own bounded reserve after the analysis budget expires.");
             Assert.That(timeoutExit, Is.Zero);
-            var timeoutRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(stableRequest))!;
-            var timeoutResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(stableResult))!;
+            var timeoutRequest = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(stableRequest, TestContext.CurrentContext.CancellationToken))!;
+            var timeoutResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(stableResult, TestContext.CurrentContext.CancellationToken))!;
             var inputHash = await Program.ComputeExpectedInputHashAsync(timeoutRequest, bytes);
             var timeoutBinding = WorkerProtocolJson.ValidateForRequest(
                 timeoutResponse,
@@ -1558,7 +1558,7 @@ public sealed class GoldenWorkerTests
             Assert.That(timeoutBinding.IsValid, Is.True);
             Assert.That(timeoutResponse.RunStatus, Is.EqualTo(WorkerRunStatus.TimedOut));
             Assert.That(timeoutResponse.FailureReason, Is.EqualTo(WorkerRunFailureReason.None));
-            Assert.That(await File.ReadAllBytesAsync(stableManifest), Is.EqualTo(bytes));
+            Assert.That(await File.ReadAllBytesAsync(stableManifest, TestContext.CurrentContext.CancellationToken), Is.EqualTo(bytes));
             return "analysis-budget-ms: 1\npublication-waited: True\nexit: 0\nrun: TimedOut/None\nrequest-bound: True\ninput-preserved: True\n";
         }
         if (scenario == "publication-runtime")
@@ -1568,18 +1568,18 @@ public sealed class GoldenWorkerTests
             var workerPath = Path.Combine(runtime, "SharpProof.Worker.dll");
             File.Copy(typeof(SharpProofWorker).Assembly.Location, workerPath);
             var companionPath = Path.ChangeExtension(workerPath, ".deps.json");
-            await File.WriteAllTextAsync(companionPath, "Preserved declared runtime companion.");
-            var workerBytes = (await File.ReadAllBytesAsync(workerPath)).ToImmutableArray();
-            var companionBytes = (await File.ReadAllBytesAsync(companionPath)).ToImmutableArray();
+            await File.WriteAllTextAsync(companionPath, "Preserved declared runtime companion.", TestContext.CurrentContext.CancellationToken);
+            var workerBytes = (await File.ReadAllBytesAsync(workerPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+            var companionBytes = (await File.ReadAllBytesAsync(companionPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
             var runtimeOutput = new StringBuilder();
             foreach (var name in ImmutableArray.Create("direct", "leaf", "worker-leaf", "executing"))
             {
                 var protectedWorker = name == "executing" ? typeof(Program).Assembly.Location : workerPath;
                 var protectedCompanion = name == "executing" ? Path.ChangeExtension(protectedWorker, ".deps.json") : companionPath;
                 var protectedWorkerBytes =
-                    name == "executing" ? (await File.ReadAllBytesAsync(protectedWorker)).ToImmutableArray() : workerBytes;
+                    name == "executing" ? (await File.ReadAllBytesAsync(protectedWorker, TestContext.CurrentContext.CancellationToken)).ToImmutableArray() : workerBytes;
                 var protectedCompanionBytes =
-                    name == "executing" ? (await File.ReadAllBytesAsync(protectedCompanion)).ToImmutableArray() : companionBytes;
+                    name == "executing" ? (await File.ReadAllBytesAsync(protectedCompanion, TestContext.CurrentContext.CancellationToken)).ToImmutableArray() : companionBytes;
                 var declaredWorker = workerPath;
                 var destination = protectedCompanion;
                 if (name == "leaf")
@@ -1650,8 +1650,8 @@ public sealed class GoldenWorkerTests
                 Assert.That(runtimeExit, Is.EqualTo(2));
                 Assert.That(errors.ToString(), Does.Contain("SharpProof launcher input is invalid: ArgumentException"));
                 Assert.That(entered, Is.False);
-                Assert.That(await File.ReadAllBytesAsync(protectedWorker), Is.EqualTo(protectedWorkerBytes));
-                Assert.That(await File.ReadAllBytesAsync(protectedCompanion), Is.EqualTo(protectedCompanionBytes));
+                Assert.That(await File.ReadAllBytesAsync(protectedWorker, TestContext.CurrentContext.CancellationToken), Is.EqualTo(protectedWorkerBytes));
+                Assert.That(await File.ReadAllBytesAsync(protectedCompanion, TestContext.CurrentContext.CancellationToken), Is.EqualTo(protectedCompanionBytes));
                 runtimeOutput.AppendLine("alias: " + name);
                 runtimeOutput.AppendLine("exit: " + runtimeExit);
                 runtimeOutput.AppendLine("worker-executed: " + entered);
@@ -1722,7 +1722,7 @@ public sealed class GoldenWorkerTests
                 Assert.That(phaseExit, Is.EqualTo(invalidInput ? 2 : 3));
                 Assert.That(errors.ToString(), Does.Contain(message));
                 Assert.That(File.Exists(stableResult), Is.False);
-                Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(bytes));
+                Assert.That(await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(bytes));
                 phaseOutput.AppendLine("phase: " + (invalidInput ? "input" : "publication"));
                 phaseOutput.AppendLine("exit: " + phaseExit);
                 phaseOutput.AppendLine("message: " + message);
@@ -1785,7 +1785,7 @@ public sealed class GoldenWorkerTests
             var first = Publish("first", verified);
             try
             {
-                await verified.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await verified.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CurrentContext.CancellationToken);
                 leaseBlocked = !first.IsCompleted && !File.Exists(stableResult);
             }
             finally
@@ -1796,10 +1796,10 @@ public sealed class GoldenWorkerTests
             var secondExit = await Publish("second", null);
             bothPublicationsValid = firstExit == 0 && secondExit == 0;
             exit = secondExit;
-            request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(stableRequest))!;
-            response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(stableResult))!;
+            request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(stableRequest, TestContext.CurrentContext.CancellationToken))!;
+            response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(stableResult, TestContext.CurrentContext.CancellationToken))!;
             Assert.That(request.CompilerManifest.Path, Is.EqualTo(stableManifest));
-            Assert.That(await File.ReadAllBytesAsync(stableManifest), Is.EqualTo(bytes));
+            Assert.That(await File.ReadAllBytesAsync(stableManifest, TestContext.CurrentContext.CancellationToken), Is.EqualTo(bytes));
 
             Task<int> Publish(string name, TaskCompletionSource? signal)
             {
@@ -1918,8 +1918,8 @@ public sealed class GoldenWorkerTests
                 validatePreflight: null,
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             );
-            request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(requestPath))!;
-            response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath))!;
+            request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(requestPath, TestContext.CurrentContext.CancellationToken))!;
+            response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken))!;
         }
         var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,

@@ -93,7 +93,7 @@ internal static class Program
             {
                 await arguments.ValidatePreflightAsync(cancellationToken).ConfigureAwait(false);
             }
-            expectedVersions = await ExpectedVersionsAsync().ConfigureAwait(false);
+            expectedVersions = await ExpectedVersionsAsync(cancellationToken).ConfigureAwait(false);
             (request, artifact, artifactBytes, preparedInput) = await arguments.CreateRequestAsync(cancellationToken).ConfigureAwait(false);
             expectedInputHash = preparedInput.InputHash;
             var validation = WorkerProtocolJson.Validate(request);
@@ -161,7 +161,7 @@ internal static class Program
                 promotionPublication.Token)
             .ConfigureAwait(false);
         var (resultExitCode, validResponse, validatedResponse) = await ValidateAndReportAsync(
-            arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions).ConfigureAwait(false);
+            arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions, cancellation.Token).ConfigureAwait(false);
         if (!validResponse)
         {
             using var malformedPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
@@ -170,7 +170,7 @@ internal static class Program
                 WorkerRunFailureReason.MalformedResult, "worker.malformed_result",
                 "The worker result was unavailable or malformed.", malformedPublication.Token).ConfigureAwait(false);
             (resultExitCode, validResponse, validatedResponse) = await ValidateAndReportAsync(
-                arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions).ConfigureAwait(false);
+                arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions, cancellation.Token).ConfigureAwait(false);
         }
         if (validResponse)
         {
@@ -230,33 +230,36 @@ internal static class Program
 
     internal static async Task<string> ComputeExpectedInputHashAsync(
         WorkerVerifyRequest request,
-        ImmutableArray<byte> artifactBytes)
+        ImmutableArray<byte> artifactBytes,
+        CancellationToken cancellationToken = default)
     {
         RepositoryParameterGuard.ThrowIfMissing(artifactBytes.IsDefault, nameof(artifactBytes));
         System.ArgumentNullException.ThrowIfNull(request);
-        var identity = await WorkerCacheIdentity.GetCurrentAsync().ConfigureAwait(false);
+        var identity = await WorkerCacheIdentity.GetCurrentAsync(cancellationToken).ConfigureAwait(false);
         return CompilerArtifactInputHash.Compute(
             request, ArtifactDigest.Compute(artifactBytes), identity.ToolIdentity, identity.ToolVersion,
             identity.WorkerBinarySha256, identity.ApiSpecIdentity,
             identity.ApiSpecVersion, identity.ApiSpecContentSha256);
     }
 
-    internal static async Task<WorkerVersionSummary> ExpectedVersionsAsync()
+    internal static async Task<WorkerVersionSummary> ExpectedVersionsAsync(CancellationToken cancellationToken = default)
     {
-        var identity = await WorkerCacheIdentity.GetCurrentAsync().ConfigureAwait(false);
+        var identity = await WorkerCacheIdentity.GetCurrentAsync(cancellationToken).ConfigureAwait(false);
         return identity.Versions();
     }
 
     internal static async Task<(int ExitCode, bool Valid, WorkerVerifyResponse? Response)> ValidateAndReportAsync(
         string resultPath, WorkerVerifyRequest request,
         string? expectedInputHash, WorkerClaimManifest? expectedManifest,
-        WorkerVersionSummary? expectedVersions)
+        WorkerVersionSummary? expectedVersions,
+        CancellationToken cancellationToken = default)
     {
         System.ArgumentNullException.ThrowIfNull(resultPath);
         WorkerVerifyResponse? response;
         try
         {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
             response = WorkerProtocolJson.DeserializeResponse(
                 await WorkerProtocolJson.ReadUtf8FileAsync(resultPath, deadline.Token).ConfigureAwait(false));
             ArgumentNullException.ThrowIfNull(response);

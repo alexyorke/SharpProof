@@ -267,7 +267,7 @@ public sealed class ProjectDoctorTests
         );
 
         var processId = int.Parse(
-            await File.ReadAllTextAsync(Path.Combine(fixture.DirectoryPath, "process.pid")),
+            await File.ReadAllTextAsync(Path.Combine(fixture.DirectoryPath, "process.pid"), TestContext.CurrentContext.CancellationToken),
             CultureInfo.InvariantCulture
         );
         var alive = false;

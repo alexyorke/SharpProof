@@ -36,7 +36,7 @@ public sealed class ProtocolExpandedManifestAuditTests
         {
             using var directory = new TempDirectory("expanded-manifest-");
             var path = Path.Combine(directory.FullName, "response.json");
-            await File.WriteAllTextAsync(path, json);
+            await File.WriteAllTextAsync(path, json, TestContext.CurrentContext.CancellationToken);
             var (exitCode, accepted, validatedResponse) = await LauncherProgram.ValidateAndReportAsync(
                 path,
                 CreateRequest(),
@@ -84,7 +84,7 @@ public sealed class ProtocolExpandedManifestAuditTests
         }
         using var directory = new TempDirectory("small-expanded-manifest-");
         var path = Path.Combine(directory.FullName, "response.json");
-        await File.WriteAllTextAsync(path, json);
+        await File.WriteAllTextAsync(path, json, TestContext.CurrentContext.CancellationToken);
         var (exitCode, accepted, validatedResponse) = await LauncherProgram.ValidateAndReportAsync(path, CreateRequest(), null, null, null);
 
         using (Assert.EnterMultipleScope())

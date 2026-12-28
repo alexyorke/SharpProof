@@ -1128,7 +1128,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         Assert.That(build.ExitCode, Is.Zero, build.Output);
 
-        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
+        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claims = result.RootElement.GetProperty("claimResults").EnumerateArray().ToArray();
 
         Assert.That(claims, Has.Length.EqualTo(3));
@@ -1148,7 +1148,7 @@ public sealed partial class PackageLayoutSmokeTests
             Is.EquivalentTo(s_nativeResourceMetricNames)
         );
 
-        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath));
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath, TestContext.CurrentContext.CancellationToken));
 
         Assert.That(
             sarif
@@ -1197,7 +1197,7 @@ public sealed partial class PackageLayoutSmokeTests
         Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
         Assert.That(build.Output, Does.Contain("SharpProof Refuted"));
 
-        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
+        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claims = result.RootElement.GetProperty("claimResults").EnumerateArray().ToArray();
 
         Assert.That(claims, Has.Length.EqualTo(2));
@@ -1211,7 +1211,7 @@ public sealed partial class PackageLayoutSmokeTests
             Assert.That(evidence.GetProperty("inferredUpperBound").ValueKind, Is.EqualTo(JsonValueKind.Null));
             JsonAssert.Equal(claim.GetProperty("effectWitness"), "kind", "resource-bound-exceeded");
         }
-        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath));
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath, TestContext.CurrentContext.CancellationToken));
 
         Assert.That(
             sarif
@@ -1259,7 +1259,7 @@ public sealed partial class PackageLayoutSmokeTests
         Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
         Assert.That(build.Output, Does.Contain("SharpProof Refuted"));
 
-        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
+        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
         JsonAssert.Equal(claim, "outcome", "Refuted");
         var evidence = claim.GetProperty("resourceBound");
@@ -1267,7 +1267,7 @@ public sealed partial class PackageLayoutSmokeTests
         JsonAssert.Equal(evidence, "observedLowerBound", "3");
         JsonAssert.Equal(evidence, "evaluatedUpperBound", "2");
         JsonAssert.Equal(claim.GetProperty("effectWitness"), "effects", "None");
-        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath));
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath, TestContext.CurrentContext.CancellationToken));
         var row = sarif
             .RootElement.GetProperty("runs")[0]
             .GetProperty("results")
@@ -1335,7 +1335,7 @@ public sealed partial class PackageLayoutSmokeTests
         Assert.That(advisory.ExitCode, Is.Zero, advisory.Output);
         Assert.That(advisory.Output, Does.Contain("Proven=3"));
 
-        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
+        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claims = result.RootElement.GetProperty("claimResults").EnumerateArray().ToArray();
 
         Assert.That(claims, Has.Length.EqualTo(3));
@@ -1359,7 +1359,7 @@ public sealed partial class PackageLayoutSmokeTests
                 Is.True
             );
         }
-        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath));
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath, TestContext.CurrentContext.CancellationToken));
 
         Assert.That(
             sarif
@@ -1428,7 +1428,7 @@ public sealed partial class PackageLayoutSmokeTests
         {
             Assert.That(build.ExitCode, Is.Zero, build.Output);
         }
-        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
+        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claims = result.RootElement.GetProperty("claimResults").EnumerateArray().ToArray();
 
         Assert.That(claims, Has.Length.EqualTo(3));
@@ -1448,7 +1448,7 @@ public sealed partial class PackageLayoutSmokeTests
                 JsonAssert.Equal(evidence, "inferredUpperBound", cost);
             }
         }
-        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath));
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath, TestContext.CurrentContext.CancellationToken));
         int resourceResults = 0;
         foreach (var row in sarif.RootElement.GetProperty("runs")[0].GetProperty("results").EnumerateArray())
         {
@@ -1711,7 +1711,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         Assert.That(advisory.Output, Does.Contain(expected + "=1"));
 
-        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
+        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
         JsonAssert.Equal(claim, "outcome", expected);
         var bound = claim.GetProperty("resourceBound");
@@ -1749,7 +1749,7 @@ public sealed partial class PackageLayoutSmokeTests
             Is.True
         );
 
-        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath));
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.SarifPath, TestContext.CurrentContext.CancellationToken));
         var row = sarif
             .RootElement.GetProperty("runs")[0]
             .GetProperty("results")
@@ -1776,7 +1776,7 @@ public sealed partial class PackageLayoutSmokeTests
 
         Assert.That(incompatible.ExitCode, Is.Zero, incompatible.Output);
 
-        using var unknown = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
+        using var unknown = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var rejected = unknown.RootElement.GetProperty("claimResults").EnumerateArray().Single();
         JsonAssert.Equal(rejected, "outcome", "Unknown");
         JsonAssert.Equal(rejected.GetProperty("resourceBound"), "unknownReason", "ResourceLayoutAssumptionsNotBound");

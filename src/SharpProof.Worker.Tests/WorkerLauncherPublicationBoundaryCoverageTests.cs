@@ -16,7 +16,7 @@ internal sealed partial class WorkerTests
         var privateRequest = Path.Combine(project.DirectoryPath, "private-request.json");
         var privateResult = Path.Combine(project.DirectoryPath, "private-result.json");
         var privateManifest = sourceRequest.CompilerManifest.Path;
-        var originalManifest = (await File.ReadAllBytesAsync(privateManifest)).ToImmutableArray();
+        var originalManifest = (await File.ReadAllBytesAsync(privateManifest, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var publishedRequest = alias switch
         {
             "request" => privateRequest,
@@ -66,25 +66,25 @@ internal sealed partial class WorkerTests
             Console.SetError(originalError);
         }
 
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(privateResult))
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(privateResult, TestContext.CurrentContext.CancellationToken))
             ?? throw new AssertionException("The launcher did not produce a private response.");
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
-            Assert.That(await File.ReadAllBytesAsync(privateManifest), Is.EqualTo(originalManifest));
+            Assert.That(await File.ReadAllBytesAsync(privateManifest, TestContext.CurrentContext.CancellationToken), Is.EqualTo(originalManifest));
             Assert.That(exitCode, Is.EqualTo(alias == "none" ? 0 : 3), diagnostic.ToString());
         }
 
         if (alias == "none")
         {
-            var published = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(publishedResult))
+            var published = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(publishedResult, TestContext.CurrentContext.CancellationToken))
                 ?? throw new AssertionException("The launcher did not produce a published response.");
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(File.Exists(publishedRequest), Is.True);
-                Assert.That(await File.ReadAllBytesAsync(publishedManifest), Is.EqualTo(originalManifest));
+                Assert.That(await File.ReadAllBytesAsync(publishedManifest, TestContext.CurrentContext.CancellationToken), Is.EqualTo(originalManifest));
                 Assert.That(published.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
                 Assert.That(WorkerProtocolJson.Validate(published).IsValid, Is.True);
             }

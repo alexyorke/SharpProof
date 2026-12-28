@@ -51,14 +51,14 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
         var declaring = _assembly!.GetType(MetadataName(method.ContainingType), throwOnError: true)!;
         var callable = declaring.GetMethod(method.MetadataName, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
             binder: null, typeBuilder.ToImmutable().ToArray(), modifiers: null) ?? throw new InvalidDataException("A source witness has no matching emitted method.");
-        var actual = await ObserveInvocationExceptionAsync(callable, valueBuilder.ToImmutable().ToArray()).ConfigureAwait(false);
+        var actual = await ObserveInvocationExceptionAsync(callable, valueBuilder.ToImmutable().ToArray(), cancellationToken).ConfigureAwait(false);
         var confirmed = actual != null && (expected.Kind == IrExceptionKind.Explicit && expected.Site is { } site
             ? MatchesExplicitException(preparation.Program.Factory, site, actual)
             : IrExceptionKindFacts.FromException(actual) == expected.Kind);
         return confirmed ? "Confirmed" : "Contradiction";
     }
 
-    internal static async Task<Exception?> ObserveInvocationExceptionAsync(MethodInfo callable, object?[] values)
+    internal static async Task<Exception?> ObserveInvocationExceptionAsync(MethodInfo callable, object?[] values, CancellationToken cancellationToken = default)
     {
         System.ArgumentNullException.ThrowIfNull(values, nameof(values));
         System.ArgumentNullException.ThrowIfNull(callable);
@@ -84,7 +84,7 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
         { return null; }
         try
         {
-            await task.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            await task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
             return null;
         }
         catch (TimeoutException exception) when (!task.IsFaulted)

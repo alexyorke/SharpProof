@@ -568,7 +568,7 @@ internal sealed class ProtocolJsonTests
         using (var reader = OpenReader())
         {
             AppendByte();
-            Func<Task> readAsync = async () => await reader.ReadToEndAsync();
+            Func<Task> readAsync = async () => await reader.ReadToEndAsync(TestContext.CurrentContext.CancellationToken);
             await Assert.ThatAsync(readAsync, Throws.TypeOf<InvalidDataException>());
         }
 
@@ -627,7 +627,7 @@ internal sealed class ProtocolJsonTests
         {
             try
             {
-                await read.WaitAsync(TimeSpan.FromMilliseconds(500));
+                await read.WaitAsync(TimeSpan.FromMilliseconds(500), TestContext.CurrentContext.CancellationToken);
                 completedBeforeTimeout = true;
             }
             catch (TimeoutException)
@@ -644,7 +644,7 @@ internal sealed class ProtocolJsonTests
                     {
                         writer.WriteByte((byte)'{');
                     }
-                    await read.WaitAsync(TimeSpan.FromSeconds(5));
+                    await read.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
                 }
             }
             finally
@@ -3567,16 +3567,16 @@ internal sealed class ProtocolJsonTests
         );
 
         var path = Path.Combine(directory.FullName, response.InputHash + VerificationCache.CacheFileSuffix);
-        var entry = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
+        var entry = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken))!;
         entry["claimResults"]![0]!["reason"] = "ProjectTimeout";
-        await File.WriteAllTextAsync(path, entry.ToJsonString());
+        await File.WriteAllTextAsync(path, entry.ToJsonString(), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
             await cache.TryReadAsync(response.InputHash, manifest, response.Summary.Budgets, TestContext.CurrentContext.CancellationToken),
             Is.Null
         );
         Assert.That(File.Exists(path), Is.False, "A complete cache envelope cannot admit interrupted claim evidence.");
-        await File.WriteAllBytesAsync(path, [0xff]);
+        await File.WriteAllBytesAsync(path, [0xff], TestContext.CurrentContext.CancellationToken);
 
         Assert.That(
             await cache.TryReadAsync(response.InputHash, manifest, response.Summary.Budgets, TestContext.CurrentContext.CancellationToken),
@@ -3649,7 +3649,7 @@ internal sealed class ProtocolJsonTests
         File.SetLastWriteTimeUtc(firstPath, DateTime.UtcNow.AddDays(-1));
         var maximumBytes = new FileInfo(firstPath).Length + 1;
         var unrelated = Path.Combine(directory.FullName, "unrelated.json");
-        await File.WriteAllTextAsync(unrelated, "preserve");
+        await File.WriteAllTextAsync(unrelated, "preserve", TestContext.CurrentContext.CancellationToken);
         cache = new VerificationCache(directory.FullName, maximumBytes);
 
         Assert.That(await cache.TryWriteAsync(response, secondHash, manifest, TestContext.CurrentContext.CancellationToken), Is.True);
@@ -3657,7 +3657,7 @@ internal sealed class ProtocolJsonTests
         {
             Assert.That(File.Exists(firstPath), Is.False);
             Assert.That(File.Exists(Path.Combine(directory.FullName, secondHash + VerificationCache.CacheFileSuffix)), Is.True);
-            Assert.That(await File.ReadAllTextAsync(unrelated), Is.EqualTo("preserve"));
+            Assert.That(await File.ReadAllTextAsync(unrelated, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserve"));
             Assert.That(
                 Directory
                     .GetFiles(directory.FullName, "*" + VerificationCache.CacheFileSuffix)
@@ -3751,7 +3751,7 @@ internal sealed class ProtocolJsonTests
         var first = Path.Combine(directory.FullName, firstHash + VerificationCache.CacheFileSuffix);
         var capacity = new FileInfo(first).Length;
         var foreign = Path.Combine(directory.FullName, "manifest" + VerificationCache.CacheFileSuffix);
-        await File.WriteAllTextAsync(foreign, "preserved input manifest");
+        await File.WriteAllTextAsync(foreign, "preserved input manifest", TestContext.CurrentContext.CancellationToken);
         File.SetLastWriteTimeUtc(foreign, DateTime.UtcNow.AddDays(-2));
         File.SetLastWriteTimeUtc(first, DateTime.UtcNow.AddDays(-1));
         cache = new VerificationCache(directory.FullName, capacity);
@@ -3759,7 +3759,7 @@ internal sealed class ProtocolJsonTests
         Assert.That(await cache.TryWriteAsync(response, secondHash, manifest, TestContext.CurrentContext.CancellationToken), Is.True);
 
         Assert.That(File.Exists(first), Is.False);
-        Assert.That(await File.ReadAllTextAsync(foreign), Is.EqualTo("preserved input manifest"));
+        Assert.That(await File.ReadAllTextAsync(foreign, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved input manifest"));
     }
 
     [Test]

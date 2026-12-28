@@ -80,8 +80,8 @@ public sealed class CallerBoxingInterfaceAuditTests
             Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(evidence);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "Subject.cs"), SubjectSource);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "Boundary.cs"), BoundarySource);
+        await File.WriteAllTextAsync(Path.Combine(evidence, "Subject.cs"), SubjectSource, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(evidence, "Boundary.cs"), BoundarySource, TestContext.CurrentContext.CancellationToken);
 
         var external = TestCompilation.CreateExact("CallerBoxingInterfaceBoundary", [("Boundary.cs", BoundarySource)]);
         external = external.WithOptions(external.Options.WithOptimizationLevel(OptimizationLevel.Release));
@@ -91,12 +91,12 @@ public sealed class CallerBoxingInterfaceAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "boundary-emit-diagnostics.txt"),
             string.Join("\n", boundaryEmission.Diagnostics) + "\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         Assert.That(boundaryEmission.Success, Is.True, string.Join("\n", boundaryEmission.Diagnostics));
 
-        var boundaryBytes = (await File.ReadAllBytesAsync(boundaryPath)).ToImmutableArray();
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "boundary.dll"), boundaryBytes.AsMemory());
+        var boundaryBytes = (await File.ReadAllBytesAsync(boundaryPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "boundary.dll"), boundaryBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var tree = CSharpSyntaxTree.ParseText(SubjectSource, (CSharpParseOptions)external.SyntaxTrees.Single().Options, "Subject.cs");
         var compilation = CSharpCompilation.Create(
             "CallerBoxingInterfaceSubject",
@@ -109,7 +109,7 @@ public sealed class CallerBoxingInterfaceAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "caller-compiler-diagnostics.txt"),
             string.Join("\n", compilation.GetDiagnostics()) + "\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
         CompilationAssert.NoErrors(compilation);
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
@@ -200,16 +200,16 @@ public sealed class CallerBoxingInterfaceAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "compiler-binding.json"),
             JsonSerializer.Serialize(bindings, WorkerProtocolJson.SharedOptions)
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "caller-emit-diagnostics.txt"), string.Join("\n", emission.Diagnostics) + "\n");
+        await File.WriteAllTextAsync(Path.Combine(evidence, "caller-emit-diagnostics.txt"), string.Join("\n", emission.Diagnostics) + "\n", TestContext.CurrentContext.CancellationToken);
 
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
 
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         image.Position = 0;
         var probeBuilder = ImmutableArray.CreateBuilder<ProbeObservation>();
         var observationBuilder = ImmutableArray.CreateBuilder<RuntimeObservation>();
@@ -228,7 +228,7 @@ public sealed class CallerBoxingInterfaceAuditTests
             await File.WriteAllTextAsync(
                 Path.Combine(evidence, "decoded-il.json"),
                 JsonSerializer.Serialize(methods.Select(DescribeIl).ToImmutableArray(), WorkerProtocolJson.SharedOptions)
-            );
+, TestContext.CurrentContext.CancellationToken            );
             foreach (var method in methods)
             {
                 AssertNoInliningOnly(method);
@@ -302,15 +302,15 @@ public sealed class CallerBoxingInterfaceAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "clr-probes.json"),
             JsonSerializer.Serialize(probes, WorkerProtocolJson.SharedOptions)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "clr-measurements.json"),
             JsonSerializer.Serialize(observations, WorkerProtocolJson.SharedOptions)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "identity-control-measurements.json"),
             JsonSerializer.Serialize(identityControls, WorkerProtocolJson.SharedOptions)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "compilation-identity.txt"),
             $"assembly={compilation.Assembly.Identity}; PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}; "
@@ -323,7 +323,7 @@ public sealed class CallerBoxingInterfaceAuditTests
                 + $"architecture={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}; "
                 + $"DOTNET_TieredCompilation={Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") ?? "<unset>"}; "
                 + $"COMPlus_TieredCompilation={Environment.GetEnvironmentVariable("COMPlus_TieredCompilation") ?? "<unset>"}\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
@@ -348,7 +348,7 @@ public sealed class CallerBoxingInterfaceAuditTests
         );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
@@ -387,7 +387,7 @@ public sealed class CallerBoxingInterfaceAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "grouped-native-observations.json"),
             JsonSerializer.Serialize(nativeObservations, WorkerProtocolJson.SharedOptions)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         foreach (var native in nativeObservations)
         {
             TestContext.Out.WriteLine(

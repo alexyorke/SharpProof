@@ -171,8 +171,8 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
             Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(directory);
-        await File.WriteAllTextAsync(Path.Combine(directory, "Producer.cs"), producerSource);
-        await File.WriteAllTextAsync(Path.Combine(directory, "Subject.cs"), source);
+        await File.WriteAllTextAsync(Path.Combine(directory, "Producer.cs"), producerSource, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(directory, "Subject.cs"), source, TestContext.CurrentContext.CancellationToken);
         var producer = TestCompilation.Create("ConditionalProducer", producerSource, includeSharpProofReference: false);
         producer = producer.WithOptions(producer.Options.WithOptimizationLevel(OptimizationLevel.Release));
         await SaveAsync(directory, "producer-diagnostics.json", Diagnostics(producer.GetDiagnostics()));
@@ -182,9 +182,9 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
             var emitted = producer.Emit(image);
             await SaveAsync(directory, "producer-emit-diagnostics.json", Diagnostics(emitted.Diagnostics));
             Assert.That(emitted.Success, Is.True);
-            await File.WriteAllBytesAsync(producerPath, image.GetBuffer().AsMemory(0, checked((int)image.Length)));
+            await File.WriteAllBytesAsync(producerPath, image.GetBuffer().AsMemory(0, checked((int)image.Length)), TestContext.CurrentContext.CancellationToken);
         }
-        var producerBytes = (await File.ReadAllBytesAsync(producerPath)).ToImmutableArray();
+        var producerBytes = (await File.ReadAllBytesAsync(producerPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var producerPe = DescribePe(producerBytes);
         await SaveAsync(directory, "producer-pe.json", producerPe);
         var shadow = MetadataReference.CreateFromFile(producerPath, MetadataReferenceProperties.Assembly.WithAliases(ShadowAliases));
@@ -236,7 +236,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
             Assert.That(emitted.Success, Is.True);
             callerBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         }
-        await File.WriteAllBytesAsync(Path.Combine(directory, "caller.dll"), callerBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(directory, "caller.dll"), callerBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var callerPe = DescribePe(callerBytes);
         await SaveAsync(directory, "caller-pe.json", callerPe);
         await ObserveClrAsync(directory, producerBytes, callerBytes, producerPe, callerPe, settings, retained, throws, inputs);
@@ -461,8 +461,8 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
         var artifactBytes = Encoding.UTF8.GetBytes(artifactJson).ToImmutableArray();
-        await File.WriteAllTextAsync(Path.Combine(directory, "compiler-artifact.json"), artifactJson);
-        await File.WriteAllTextAsync(Path.Combine(directory, "worker-request.json"), WorkerProtocolJson.SerializeRequest(project.Request));
+        await File.WriteAllTextAsync(Path.Combine(directory, "compiler-artifact.json"), artifactJson, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(directory, "worker-request.json"), WorkerProtocolJson.SerializeRequest(project.Request), TestContext.CurrentContext.CancellationToken);
         var preparation = project.Snapshot.Callables.Single();
         var captured = artifact.Callables.Single();
         var manifestClaim = artifact.Manifest.Claims.Single();
@@ -530,7 +530,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         }
         using var worker = SharpProofWorker.CreateNative(budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(directory, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(Path.Combine(directory, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
         var requestHash = WorkerProtocolJson.ComputeRequestHash(project.Request);
         var validation = WorkerProtocolJson.ValidateForRequest(
             response,
@@ -961,7 +961,7 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
         return File.WriteAllTextAsync(
             Path.Combine(directory, name),
             JsonSerializer.Serialize(value, WorkerProtocolJson.SharedOptions) + "\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
     }
 
     private static string Hash(ReadOnlySpan<byte> bytes)

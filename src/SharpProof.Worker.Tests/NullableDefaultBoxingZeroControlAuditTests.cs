@@ -74,8 +74,8 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
             Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(evidence);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "Subject.cs"), SubjectSource);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "Boundary.cs"), BoundarySource);
+        await File.WriteAllTextAsync(Path.Combine(evidence, "Subject.cs"), SubjectSource, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(evidence, "Boundary.cs"), BoundarySource, TestContext.CurrentContext.CancellationToken);
         var external = TestCompilation.CreateExact("NullableDefaultBoxingBoundary", [("Boundary.cs", BoundarySource)]);
         external = external.WithOptions(external.Options.WithOptimizationLevel(OptimizationLevel.Release));
         using var directory = new TempDirectory("sharpproof-nullable-default-boxing");
@@ -84,12 +84,12 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "boundary-emit-diagnostics.txt"),
             string.Join("\n", boundaryEmission.Diagnostics) + "\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
 
         Assert.That(boundaryEmission.Success, Is.True, string.Join("\n", boundaryEmission.Diagnostics));
 
-        var boundaryBytes = (await File.ReadAllBytesAsync(boundaryPath)).ToImmutableArray();
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "boundary.dll"), boundaryBytes.AsMemory());
+        var boundaryBytes = (await File.ReadAllBytesAsync(boundaryPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "boundary.dll"), boundaryBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var tree = CSharpSyntaxTree.ParseText(SubjectSource, (CSharpParseOptions)external.SyntaxTrees.Single().Options, "Subject.cs");
         var compilation = CSharpCompilation.Create(
             "NullableDefaultBoxingSubject",
@@ -100,7 +100,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "caller-compiler-diagnostics.txt"),
             string.Join("\n", compilation.GetDiagnostics()) + "\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
         CompilationAssert.NoErrors(compilation);
 
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
@@ -141,7 +141,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
                 },
                 WorkerProtocolJson.SharedOptions
             )
-        );
+, TestContext.CurrentContext.CancellationToken        );
         var comparable = compilation.GetTypeByMetadataName("System.IComparable")!;
 
         Assert.That(invocation.TargetMethod.ContainingAssembly.Identity.Name, Is.EqualTo(external.AssemblyName));
@@ -196,12 +196,12 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
 
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "caller-emit-diagnostics.txt"), string.Join("\n", emission.Diagnostics) + "\n");
+        await File.WriteAllTextAsync(Path.Combine(evidence, "caller-emit-diagnostics.txt"), string.Join("\n", emission.Diagnostics) + "\n", TestContext.CurrentContext.CancellationToken);
 
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
 
         var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         image.Position = 0;
         var rowsBuilder = ImmutableArray.CreateBuilder<MeasurementObservation>();
         var runtime = new AssemblyLoadContext("NullableDefaultBoxingOracle", isCollectible: true);
@@ -219,7 +219,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
             await File.WriteAllTextAsync(
                 Path.Combine(evidence, "decoded-il.json"),
                 JsonSerializer.Serialize(methods.Select(DescribeIl).ToImmutableArray(), WorkerProtocolJson.SharedOptions)
-            );
+, TestContext.CurrentContext.CancellationToken            );
             foreach (var method in methods)
             {
                 var flags = method.GetMethodImplementationFlags();
@@ -258,7 +258,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
                     },
                     WorkerProtocolJson.SharedOptions
                 )
-            );
+, TestContext.CurrentContext.CancellationToken            );
             for (var round = 0; round < MeasurementRounds; round++)
             {
                 var before = Measure(control);
@@ -291,7 +291,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "clr-measurements.json"),
             JsonSerializer.Serialize(rows, WorkerProtocolJson.SharedOptions)
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await File.WriteAllTextAsync(
             Path.Combine(evidence, "compilation-identity.txt"),
             $"assembly={compilation.Assembly.Identity}; PE_SHA256={Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(imageBytes.AsSpan()))}; "
@@ -304,7 +304,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
                 + $"architecture={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}; "
                 + $"DOTNET_TieredCompilation={Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") ?? "<unset>"}; "
                 + $"COMPlus_TieredCompilation={Environment.GetEnvironmentVariable("COMPlus_TieredCompilation") ?? "<unset>"}\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -328,7 +328,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         );
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response));
+        await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
@@ -356,7 +356,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
                 },
                 WorkerProtocolJson.SharedOptions
             )
-        );
+, TestContext.CurrentContext.CancellationToken        );
         TestContext.Out.WriteLine(
             $"nullable-default-null; native={claim.Outcome}; reason={claim.Reason}; "
                 + $"subjectBytes={string.Join(",", rows.Select(row => row.SubjectBytes))}; evidence={evidence}"

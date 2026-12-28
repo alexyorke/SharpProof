@@ -226,7 +226,7 @@ public sealed class BuildTaskTests
             await System.Threading.Tasks.Task.Delay(100, deadline.Token);
             Assert.That(competing.IsCompleted, Is.False, "A competing operation must wait until the first invocation validates.");
             Assert.That(
-                WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(result))!.InputHash,
+                WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(result, TestContext.CurrentContext.CancellationToken))!.InputHash,
                 Is.EqualTo(new string('a', 64))
             );
         }
@@ -250,7 +250,7 @@ public sealed class BuildTaskTests
                 deadline.Token
             );
             Assert.That(
-                WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(result))!.InputHash,
+                WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(result, TestContext.CurrentContext.CancellationToken))!.InputHash,
                 Is.EqualTo(new string('b', 64))
             );
         }
@@ -940,7 +940,7 @@ public sealed class BuildTaskTests
         ];
         foreach (var path in stable)
         {
-            await File.WriteAllTextAsync(path, "preserved publication");
+            await File.WriteAllTextAsync(path, "preserved publication", TestContext.CurrentContext.CancellationToken);
         }
         var engine = new RecordingBuildEngine();
         using var task = CreateVerifier(directory, helper, 1, 1, engine);
@@ -968,7 +968,7 @@ public sealed class BuildTaskTests
         {
             while (!File.Exists(marker) && elapsed.Elapsed < TimeSpan.FromSeconds(5) && !execution.IsCompleted)
             {
-                await System.Threading.Tasks.Task.Delay(10);
+                await System.Threading.Tasks.Task.Delay(10, TestContext.CurrentContext.CancellationToken);
             }
             Assert.That(
                 File.Exists(marker),
@@ -978,23 +978,23 @@ public sealed class BuildTaskTests
                     + "; messages="
                     + string.Join(";", engine.Messages.Select(message => message.Message))
             );
-            var processId = int.Parse(await File.ReadAllTextAsync(marker), CultureInfo.InvariantCulture);
+            var processId = int.Parse(await File.ReadAllTextAsync(marker, TestContext.CurrentContext.CancellationToken), CultureInfo.InvariantCulture);
             Assert.That(processId, Is.GreaterThan(0));
             Assert.That(await IsProcessRunningAsync(processId), Is.True);
             Assert.That(execution.IsCompleted, Is.False);
             var childDeadline = elapsed.Elapsed + TimeSpan.FromMilliseconds(expectedTimeout + 10_000);
             while (await IsProcessRunningAsync(processId) && elapsed.Elapsed < childDeadline && !execution.IsCompleted)
             {
-                await System.Threading.Tasks.Task.Delay(10);
+                await System.Threading.Tasks.Task.Delay(10, TestContext.CurrentContext.CancellationToken);
             }
             var settled = elapsed.Elapsed + TimeSpan.FromSeconds(5);
             while (await IsProcessRunningAsync(processId) && elapsed.Elapsed < settled)
             {
-                await System.Threading.Tasks.Task.Delay(10);
+                await System.Threading.Tasks.Task.Delay(10, TestContext.CurrentContext.CancellationToken);
             }
             Assert.That(await IsProcessRunningAsync(processId), Is.False, "The ready verifier child must stop by its process deadline.");
             Assert.That(
-                await execution.WaitAsync(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds + 5_000)),
+                await execution.WaitAsync(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds + 5_000), TestContext.CurrentContext.CancellationToken),
                 Is.True
             );
             Assert.That(elapsed.ElapsedMilliseconds, Is.GreaterThanOrEqualTo(expectedTimeout));
@@ -1006,7 +1006,7 @@ public sealed class BuildTaskTests
                 Assert.That(await IsProcessRunningAsync(processId), Is.False);
                 foreach (var path in stable)
                 {
-                    Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("preserved publication"));
+                    Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved publication"));
                 }
             }
             await TestContext.Out.WriteLineAsync(
@@ -1029,7 +1029,7 @@ public sealed class BuildTaskTests
         finally
         {
             task.Cancel();
-            await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            await execution.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
         }
     }
 
@@ -1041,7 +1041,7 @@ public sealed class BuildTaskTests
         var fixture = await GoldenTest.LoadAsync("build-task", "active-cancel-readiness");
         if (heldPartialPublication)
         {
-            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "hold-partial"), string.Empty);
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "hold-partial"), string.Empty, TestContext.CurrentContext.CancellationToken);
         }
         var helper = await CreateTimedProcessAssemblyAsync(directory.FullName, fixture.Source);
         var marker = Path.Combine(directory.FullName, "ready.pid");
@@ -1057,24 +1057,24 @@ public sealed class BuildTaskTests
                 var partial = Path.Combine(directory.FullName, "partial.ready");
                 while (!File.Exists(partial) && deadline.Elapsed < TimeSpan.FromSeconds(5) && !execution.IsCompleted)
                 {
-                    await System.Threading.Tasks.Task.Delay(10);
+                    await System.Threading.Tasks.Task.Delay(10, TestContext.CurrentContext.CancellationToken);
                 }
                 Assert.That(File.Exists(partial), Is.True, "The helper must hold an empty temporary before publication.");
-                heldEmptyTemporary = (await File.ReadAllTextAsync(Path.Combine(directory.FullName, "ready.pid.tmp"))).Length == 0;
+                heldEmptyTemporary = (await File.ReadAllTextAsync(Path.Combine(directory.FullName, "ready.pid.tmp"), TestContext.CurrentContext.CancellationToken)).Length == 0;
                 publicReadyBeforeRelease = File.Exists(marker);
                 Assert.That(heldEmptyTemporary, Is.True);
                 Assert.That(publicReadyBeforeRelease, Is.False, "An incomplete PID must remain private.");
-                await File.WriteAllTextAsync(Path.Combine(directory.FullName, "publish.release"), "release");
+                await File.WriteAllTextAsync(Path.Combine(directory.FullName, "publish.release"), "release", TestContext.CurrentContext.CancellationToken);
             }
             while (!File.Exists(marker) && deadline.Elapsed < TimeSpan.FromSeconds(5) && !execution.IsCompleted)
             {
-                await System.Threading.Tasks.Task.Delay(10);
+                await System.Threading.Tasks.Task.Delay(10, TestContext.CurrentContext.CancellationToken);
             }
             Assert.That(File.Exists(marker), Is.True, "The process must start before active cancellation.");
-            var processId = int.Parse(await File.ReadAllTextAsync(marker), CultureInfo.InvariantCulture);
+            var processId = int.Parse(await File.ReadAllTextAsync(marker, TestContext.CurrentContext.CancellationToken), CultureInfo.InvariantCulture);
             Assert.That(processId, Is.GreaterThan(0));
             task.Cancel();
-            Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken), Is.True);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(task.ExitCode, Is.EqualTo(-1));
@@ -1104,7 +1104,7 @@ public sealed class BuildTaskTests
         finally
         {
             task.Cancel();
-            await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            await execution.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
         }
     }
 
@@ -1561,7 +1561,7 @@ public sealed class BuildTaskTests
         var manifest = Path.Combine(directory.FullName, "z-manifest.json");
         foreach (var path in ImmutableArray.Create<string>(request, result, manifest))
         {
-            await File.WriteAllTextAsync(path, "preserved publication");
+            await File.WriteAllTextAsync(path, "preserved publication", TestContext.CurrentContext.CancellationToken);
         }
         await using var owner = await PublicationLease.AcquireAsync([manifest], TestContext.CurrentContext.CancellationToken);
         var engine = new RecordingBuildEngine();
@@ -1584,23 +1584,23 @@ public sealed class BuildTaskTests
             var deadline = Stopwatch.StartNew();
             while (!IsLocked(sidecar) && deadline.Elapsed < TimeSpan.FromSeconds(5) && !execution.IsCompleted)
             {
-                await System.Threading.Tasks.Task.Delay(10);
+                await System.Threading.Tasks.Task.Delay(10, TestContext.CurrentContext.CancellationToken);
             }
             Assert.That(IsLocked(sidecar), Is.True, "Reset must enter its lease acquisition before cancellation.");
             task.Cancel();
 
-            Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(5)), Is.False);
+            Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken), Is.False);
             Assert.That(engine.Errors, Is.Empty);
             foreach (var path in ImmutableArray.Create<string>(request, result, manifest))
             {
-                Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("preserved publication"));
+                Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved publication"));
             }
             await using var released = await PublicationLease.AcquireAsync([request, result], TestContext.CurrentContext.CancellationToken);
         }
         finally
         {
             task.Cancel();
-            await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            await execution.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
         }
 
         static bool IsLocked(string path)
@@ -1735,11 +1735,11 @@ public sealed class BuildTaskTests
         var (_, fixtureArguments) = await PreparePublicationAsync(directory.FullName, "private", 'a', stable);
         foreach (var path in stable)
         {
-            await File.WriteAllTextAsync(path, "preserved publication");
+            await File.WriteAllTextAsync(path, "preserved publication", TestContext.CurrentContext.CancellationToken);
         }
         var runtime = Path.Combine(directory.FullName, "runtime");
         Directory.CreateDirectory(runtime);
-        var preparedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(fixtureArguments[8]))!;
+        var preparedResponse = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(fixtureArguments[8], TestContext.CurrentContext.CancellationToken))!;
         var helper = await CreateTimedProcessAssemblyAsync(
             runtime,
             $$"""
@@ -1809,7 +1809,7 @@ public sealed class BuildTaskTests
                 }
                 if (!publishing)
                 {
-                    await System.Threading.Tasks.Task.Delay(10);
+                    await System.Threading.Tasks.Task.Delay(10, TestContext.CurrentContext.CancellationToken);
                 }
             }
             Assert.That(
@@ -1820,13 +1820,13 @@ public sealed class BuildTaskTests
             );
             task.Cancel();
 
-            Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken), Is.True);
             Assert.That(task.ExitCode, Is.EqualTo(-1));
             Assert.That(task.HasStructuredError, Is.False);
             Assert.That(engine.Errors, Is.Empty);
             foreach (var path in stable)
             {
-                Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("preserved publication"));
+                Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("preserved publication"));
             }
             await using var released = await PublicationLease.AcquireAsync(
                 [stable[0], stable[1], stable[3]],
@@ -1836,7 +1836,7 @@ public sealed class BuildTaskTests
         finally
         {
             task.Cancel();
-            await execution.WaitAsync(TimeSpan.FromSeconds(5));
+            await execution.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
         }
     }
 
@@ -2260,7 +2260,7 @@ public sealed class BuildTaskTests
         {
             if (OperatingSystem.IsLinux())
             {
-                var stat = await File.ReadAllTextAsync($"/proc/{processId.ToString(CultureInfo.InvariantCulture)}/stat");
+                var stat = await File.ReadAllTextAsync($"/proc/{processId.ToString(CultureInfo.InvariantCulture)}/stat", TestContext.CurrentContext.CancellationToken);
                 var commandEnd = stat.LastIndexOf(')');
                 return commandEnd < 0 || commandEnd + 2 >= stat.Length || stat[commandEnd + 2] != 'Z';
             }

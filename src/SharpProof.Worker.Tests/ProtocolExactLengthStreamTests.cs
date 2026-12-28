@@ -101,7 +101,7 @@ public sealed class ProtocolExactLengthStreamTests
         var bytes = Encoding.UTF8.GetBytes(json).ToImmutableArray();
         try
         {
-            await File.WriteAllBytesAsync(path, bytes.AsMemory());
+            await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
             Assert.That(
                 await WorkerProtocolJson.ReadUtf8FileAsync(path, cancellationToken: TestContext.CurrentContext.CancellationToken),
                 Is.EqualTo(json)

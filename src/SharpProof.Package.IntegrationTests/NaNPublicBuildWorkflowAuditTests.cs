@@ -46,7 +46,7 @@ public sealed class NaNPublicBuildWorkflowAuditTests
 
         var sourceSha256 = WorkerProtocolJson.ComputeSha256(sourceBytes);
         Assert.That(sourceSha256, Does.Match("^[0-9a-f]{64}$"));
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "Subject.cs"), sourceBytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "Subject.cs"), sourceBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
 
         var feed = await PackagedProductFeed.GetAsync();
         using var temporary = TempDirectory.CreateOwned("SharpProof.NaNPublicBuildWorkflow", "consumer-");
@@ -70,11 +70,11 @@ public sealed class NaNPublicBuildWorkflowAuditTests
                   </ItemGroup>
                 </Project>
                 """ + "\n";
-        await File.WriteAllTextAsync(projectPath, project, new UTF8Encoding(false));
-        await File.WriteAllBytesAsync(Path.Combine(consumer, "Subject.cs"), sourceBytes.AsMemory());
+        await File.WriteAllTextAsync(projectPath, project, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(consumer, "Subject.cs"), sourceBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         await File.WriteAllBytesAsync(
             Path.Combine(consumer, "global.json"),
-            await File.ReadAllBytesAsync(Path.Combine(repository, "global.json"))
+            await File.ReadAllBytesAsync(Path.Combine(repository, "global.json"), TestContext.CurrentContext.CancellationToken)
         );
         var nugetConfig = await IsolatedPackageFeedConfiguration.WriteAsync(consumer, feed.Source);
         foreach (var name in ImmutableArray.Create("Consumer.csproj", "global.json", "NuGet.config"))
@@ -120,19 +120,19 @@ public sealed class NaNPublicBuildWorkflowAuditTests
                     Build = buildArguments,
                 }
             )
-        );
+, TestContext.CurrentContext.CancellationToken        );
         var restore = await ProcessRunner.RunCapturedAsync(
             consumer,
             "dotnet",
             restoreArguments,
             TestContext.CurrentContext.CancellationToken
         );
-        await File.WriteAllTextAsync(Path.Combine(evidence, "restore.log"), restore.CombinedOutput);
+        await File.WriteAllTextAsync(Path.Combine(evidence, "restore.log"), restore.CombinedOutput, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(restore.ExitCode, Is.Zero, "Consumer restore setup failed.\n" + restore.CombinedOutput);
 
         var build = await ProcessRunner.RunCapturedAsync(consumer, "dotnet", buildArguments, TestContext.CurrentContext.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(evidence, "build.log"), build.CombinedOutput);
+        await File.WriteAllTextAsync(Path.Combine(evidence, "build.log"), build.CombinedOutput, TestContext.CurrentContext.CancellationToken);
         await TestContext.Out.WriteLineAsync("PUBLIC CONSUMER BUILD\n" + build.CombinedOutput);
 
         var publication = Path.Combine(consumer, "obj", "Release", "net8.0", "SharpProof");
@@ -151,16 +151,16 @@ public sealed class NaNPublicBuildWorkflowAuditTests
         await SaveFileAsync(assemblyPath, Path.Combine(evidence, "Consumer.dll"));
 
         Assert.That(
-            WorkerProtocolJson.ComputeSha256((await File.ReadAllBytesAsync(Path.Combine(consumer, "Subject.cs"))).ToImmutableArray()),
+            WorkerProtocolJson.ComputeSha256((await File.ReadAllBytesAsync(Path.Combine(consumer, "Subject.cs"), TestContext.CurrentContext.CancellationToken)).ToImmutableArray()),
             Is.EqualTo(sourceSha256)
         );
 
-        var manifestBytes = (await File.ReadAllBytesAsync(Path.Combine(publication, "compiler-manifest.json"))).ToImmutableArray();
+        var manifestBytes = (await File.ReadAllBytesAsync(Path.Combine(publication, "compiler-manifest.json"), TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         using var manifestDocument = JsonDocument.Parse(manifestBytes.AsMemory());
         var manifestRoot = manifestDocument.RootElement;
         var manifest = manifestRoot.GetProperty("manifest").Deserialize<WorkerClaimManifest>(WorkerProtocolJson.Options)!;
-        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(Path.Combine(publication, "request.json")))!;
-        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(Path.Combine(publication, "result.json")))!;
+        var request = WorkerProtocolJson.DeserializeRequest(await File.ReadAllTextAsync(Path.Combine(publication, "request.json"), TestContext.CurrentContext.CancellationToken))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(Path.Combine(publication, "result.json"), TestContext.CurrentContext.CancellationToken))!;
         var packageRoot = Path.Combine(packageCache, "sharpproof.verifier", feed.Version);
         var packageWorker = Path.Combine(packageRoot, "tools", "net10", "SharpProof.Worker.dll");
         var packageNative = Path.Combine(packageRoot, "tools", "native", "linux-x64", "libz3.so.br");
@@ -214,7 +214,7 @@ public sealed class NaNPublicBuildWorkflowAuditTests
                 {
                     BuildExitCode = build.ExitCode,
                     SourceSha256 = sourceSha256,
-                    AssemblySha256 = WorkerProtocolJson.ComputeSha256((await File.ReadAllBytesAsync(assemblyPath)).ToImmutableArray()),
+                    AssemblySha256 = WorkerProtocolJson.ComputeSha256((await File.ReadAllBytesAsync(assemblyPath, TestContext.CurrentContext.CancellationToken)).ToImmutableArray()),
                     CompilerManifestSha256 = WorkerProtocolJson.ComputeSha256(manifestBytes),
                     WorkerSha256 = workerSha256,
                     response.RequestHash,
@@ -269,6 +269,6 @@ public sealed class NaNPublicBuildWorkflowAuditTests
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(source);
-        await File.WriteAllBytesAsync(destination, await File.ReadAllBytesAsync(source));
+        await File.WriteAllBytesAsync(destination, await File.ReadAllBytesAsync(source, TestContext.CurrentContext.CancellationToken));
     }
 }

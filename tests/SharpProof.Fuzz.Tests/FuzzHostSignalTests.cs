@@ -121,8 +121,8 @@ public sealed class FuzzHostSignalTests : IDisposable
         );
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
         using var child = Process.Start(start) ?? throw new InvalidOperationException("The fuzz host did not start.");
-        var output = child.StandardOutput.ReadToEndAsync();
-        var error = child.StandardError.ReadToEndAsync();
+        var output = child.StandardOutput.ReadToEndAsync(TestContext.CurrentContext.CancellationToken);
+        var error = child.StandardError.ReadToEndAsync(TestContext.CurrentContext.CancellationToken);
         var completed = false;
         try
         {

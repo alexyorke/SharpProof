@@ -126,13 +126,13 @@ public sealed class ConditionalMetadataRejectionAuditTests
             Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(directory);
-        await File.WriteAllTextAsync(Path.Combine(directory, "Producer.cs"), settings.Producer);
-        await File.WriteAllTextAsync(Path.Combine(directory, "Subject.cs"), CallerSource);
+        await File.WriteAllTextAsync(Path.Combine(directory, "Producer.cs"), settings.Producer, TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(directory, "Subject.cs"), CallerSource, TestContext.CurrentContext.CancellationToken);
         var referenceBuilder = TestMetadataReferences.Platform.ToBuilder();
         ImmutableArray<byte>? markerBytes = null;
         if (settings.External)
         {
-            await File.WriteAllTextAsync(Path.Combine(directory, "Marker.cs"), NestedMarkerSource);
+            await File.WriteAllTextAsync(Path.Combine(directory, "Marker.cs"), NestedMarkerSource, TestContext.CurrentContext.CancellationToken);
             markerBytes = await EmitAsync(
                 directory,
                 "marker",
@@ -555,7 +555,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
         var before = DescribeImage(original, logToken);
         var mutatedImage = ImmutableArray.Create<byte>(mutated.AsSpan());
         var after = DescribeImage(mutatedImage, logToken);
-        await File.WriteAllBytesAsync(Path.Combine(directory, "mutated-producer.dll"), mutatedImage.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(directory, "mutated-producer.dll"), mutatedImage.AsMemory(), TestContext.CurrentContext.CancellationToken);
         await SaveAsync(
             directory,
             "mutation.json",
@@ -614,14 +614,14 @@ public sealed class ConditionalMetadataRejectionAuditTests
         var output = Path.Combine(directory, version);
         Directory.CreateDirectory(output);
         var producerPath = Path.Combine(output, "producer.dll");
-        await File.WriteAllBytesAsync(producerPath, producerBytes.AsMemory());
+        await File.WriteAllBytesAsync(producerPath, producerBytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var prior = MetadataReference.CreateFromFile(producerPath, MetadataReferenceProperties.Assembly.WithAliases(PriorAliases));
         var referenceBuilder = TestMetadataReferences.Platform.ToBuilder();
         referenceBuilder.Add(prior);
         if (markerBytes.HasValue)
         {
             var markerPath = Path.Combine(output, "marker.dll");
-            await File.WriteAllBytesAsync(markerPath, markerBytes.Value.AsMemory());
+            await File.WriteAllBytesAsync(markerPath, markerBytes.Value.AsMemory(), TestContext.CurrentContext.CancellationToken);
             referenceBuilder.Add(
                 MetadataReference.CreateFromFile(markerPath, MetadataReferenceProperties.Assembly.WithAliases(MarkerAliases))
             );
@@ -667,7 +667,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
         Assert.That(prior.Properties.Aliases, Is.EqualTo(PriorAliases));
         Assert.That(prior.FilePath, Is.EqualTo(producerPath));
-        Assert.That(Hash(await File.ReadAllBytesAsync(producerPath)), Is.EqualTo(Hash(producerBytes.AsSpan())));
+        Assert.That(Hash(await File.ReadAllBytesAsync(producerPath, TestContext.CurrentContext.CancellationToken)), Is.EqualTo(Hash(producerBytes.AsSpan())));
         Assert.That(SymbolEqualityComparer.Default.Equals(log.ContainingAssembly, importedAssembly), Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(log.ContainingAssembly, compilation.Assembly), Is.False);
         Assert.That(log.IsConditional, Is.True);
@@ -853,7 +853,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
         Assert.That(result.Success, Is.True);
         Assert.That(result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var bytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
-        await File.WriteAllBytesAsync(Path.Combine(directory, name + ".dll"), bytes.AsMemory());
+        await File.WriteAllBytesAsync(Path.Combine(directory, name + ".dll"), bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         await SaveAsync(directory, name + "-pe.json", DescribePe(bytes));
         return bytes;
     }
@@ -966,7 +966,7 @@ public sealed class ConditionalMetadataRejectionAuditTests
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
-        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value, JsonOptions) + "\n");
+        return File.WriteAllTextAsync(Path.Combine(directory, name), JsonSerializer.Serialize(value, JsonOptions) + "\n", TestContext.CurrentContext.CancellationToken);
     }
 
     private static string Hash(ReadOnlySpan<byte> bytes)

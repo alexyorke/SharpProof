@@ -50,7 +50,7 @@ public sealed class OrdinaryNativeCancellationWorkflowTests
             )
             .ToImmutableArray();
         var path = Path.Combine(temporary.FullName, "compiler-manifest.json");
-        await File.WriteAllBytesAsync(path, bytes.AsMemory());
+        await File.WriteAllBytesAsync(path, bytes.AsMemory(), TestContext.CurrentContext.CancellationToken);
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference { Path = path, Sha256 = ComputeSha256(bytes.AsSpan()) },

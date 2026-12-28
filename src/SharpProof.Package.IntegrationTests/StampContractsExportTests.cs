@@ -199,7 +199,7 @@ public sealed class StampContractsExportTests
     public async System.Threading.Tasks.Task CancellationWhileReadingImagesPublishesNothing()
     {
         using var directory = new TempDirectory("sharpproof-stamp-active-cancel-");
-        var image = await File.ReadAllBytesAsync(EmitLibrary(directory, "source/Stamped.dll", metadataOnly: false));
+        var image = await File.ReadAllBytesAsync(EmitLibrary(directory, "source/Stamped.dll", metadataOnly: false), TestContext.CurrentContext.CancellationToken);
         var pipe = Path.Combine(directory.FullName, "bin", "Stamped.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(pipe)!);
         using (
@@ -213,7 +213,7 @@ public sealed class StampContractsExportTests
             )!
         )
         {
-            await mkfifo.WaitForExitAsync();
+            await mkfifo.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
             Assert.That(mkfifo.ExitCode, Is.Zero);
         }
         var engine = new BuildTaskTests.RecordingBuildEngine();
@@ -223,7 +223,7 @@ public sealed class StampContractsExportTests
         await using (
             var writer = await System
                 .Threading.Tasks.Task.Run(() => new FileStream(pipe, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
-                .WaitAsync(TimeSpan.FromSeconds(30))
+                .WaitAsync(TimeSpan.FromSeconds(30), TestContext.CurrentContext.CancellationToken)
         )
         {
             await writer.WriteAsync(image, TestContext.CurrentContext.CancellationToken);
@@ -231,7 +231,7 @@ public sealed class StampContractsExportTests
             task.Cancel();
         }
 
-        Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(30)), Is.False);
+        Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CurrentContext.CancellationToken), Is.False);
         Assert.That(engine.Errors, Is.Empty);
         Assert.That(File.Exists(OutputPath(directory)), Is.False);
     }

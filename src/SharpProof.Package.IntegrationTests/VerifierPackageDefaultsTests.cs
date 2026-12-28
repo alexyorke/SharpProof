@@ -61,7 +61,7 @@ public sealed class VerifierPackageDefaultsTests
         Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
 
         var resultPath = Path.Combine(directory.FullName, "obj", "Release", framework, "SharpProof", "result.json");
-        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(resultPath));
+        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(resultPath, TestContext.CurrentContext.CancellationToken));
 
         Assert.That(result.RootElement.GetProperty("runStatus").GetString(), Is.EqualTo("Complete"));
         Assert.That(result.RootElement.GetProperty("claimResults").GetArrayLength(), Is.EqualTo(1));
@@ -119,7 +119,7 @@ public sealed class VerifierPackageDefaultsTests
         );
 
         using var result = JsonDocument.Parse(
-            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "obj", "Release", framework, "SharpProof", "result.json"))
+            await File.ReadAllTextAsync(Path.Combine(directory.FullName, "obj", "Release", framework, "SharpProof", "result.json"), TestContext.CurrentContext.CancellationToken)
         );
 
         Assert.That(result.RootElement.GetProperty("claimResults")[0].GetProperty("outcome").GetString(), Is.EqualTo("Refuted"));
@@ -142,7 +142,7 @@ public sealed class VerifierPackageDefaultsTests
                 new XElement("SharpProofVerifyPolicy", "advisory"),
                 new XElement("SharpProofAssumptionPolicy", "allow")
             );
-        await File.WriteAllTextAsync(path, project.ToString(), new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, project.ToString(), new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         await RestoreAsync(directory.FullName);
         var evaluation = await RunDotNetAsync(
             directory.FullName,
@@ -189,7 +189,7 @@ public sealed class VerifierPackageDefaultsTests
         await AssertPropertiesAsync(library, "strict", verify: true, "SharpProof");
         await AssertNoSharpProofBuildAsync(application);
         var libraryResult = Path.Combine(library, "obj", "Release", "net10.0", "SharpProof", "result.json");
-        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(libraryResult));
+        using var result = JsonDocument.Parse(await File.ReadAllTextAsync(libraryResult, TestContext.CurrentContext.CancellationToken));
 
         Assert.That(result.RootElement.GetProperty("claimResults")[0].GetProperty("outcome").GetString(), Is.EqualTo("Proven"));
     }
@@ -228,7 +228,7 @@ public sealed class VerifierPackageDefaultsTests
 
         Assert.That(restore.ExitCode, Is.Zero, restore.CombinedOutput);
 
-        var assets = await File.ReadAllTextAsync(Path.Combine(application, "obj", "project.assets.json"));
+        var assets = await File.ReadAllTextAsync(Path.Combine(application, "obj", "project.assets.json"), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(assets, Does.Contain("\"SharpProof.Attributes/"));
         await AssertNoSharpProofBuildAsync(application);
@@ -244,12 +244,12 @@ public sealed class VerifierPackageDefaultsTests
             new XElement("PropertyGroup", new XElement("TargetFramework", "net10.0"), new XElement("NuGetAudit", "false")),
             new XElement("ItemGroup", reference)
         );
-        await File.WriteAllTextAsync(Path.Combine(root, "Application.csproj"), project.ToString(), new UTF8Encoding(false));
+        await File.WriteAllTextAsync(Path.Combine(root, "Application.csproj"), project.ToString(), new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         await File.WriteAllTextAsync(
             Path.Combine(root, "Program.cs"),
             "public static class Program { public static int Main() => Subject.Identity(1) == 1 ? 0 : 1; }\n",
             new UTF8Encoding(false)
-        );
+, TestContext.CurrentContext.CancellationToken        );
     }
 
     private static async Task WriteLibraryFeedConfigurationAsync(string root, string productSource, string librarySource)
@@ -283,7 +283,7 @@ public sealed class VerifierPackageDefaultsTests
             </configuration>
             """,
             new UTF8Encoding(false)
-        );
+, TestContext.CurrentContext.CancellationToken        );
     }
 
     private static async Task AssertNoSharpProofBuildAsync(string root)
@@ -331,8 +331,8 @@ public sealed class VerifierPackageDefaultsTests
                 new XElement("PackageReference", new XAttribute("Include", packageId), new XAttribute("Version", feed.Version))
             )
         );
-        await File.WriteAllTextAsync(Path.Combine(root, "Consumer.csproj"), project.ToString(), new UTF8Encoding(false));
-        await File.WriteAllTextAsync(Path.Combine(root, "Subject.cs"), source, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(Path.Combine(root, "Consumer.csproj"), project.ToString(), new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(root, "Subject.cs"), source, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
     }
 
     private static async Task RestoreAsync(string root)

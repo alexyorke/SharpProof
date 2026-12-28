@@ -118,7 +118,7 @@ public sealed class GenericAttributeBindingLongFuzzPilotTests
                     Outcomes = outcomes,
                 }
             ) + "\n"
-        );
+, TestContext.CurrentContext.CancellationToken        );
         await TestContext.Out.WriteLineAsync(string.Join("\n", outcomes));
     }
 

@@ -22,7 +22,8 @@ internal static class WorkerBinaryIdentity
 
     internal static async Task<string> ComputeSha256Async(
         string workerPath,
-        string? z3LibrarySha256 = null)
+        string? z3LibrarySha256 = null,
+        CancellationToken cancellationToken = default)
     {
         workerPath = RepositoryParameterGuard.NotNull(workerPath, nameof(workerPath));
         var path = Path.GetFullPath(workerPath);
@@ -52,7 +53,7 @@ internal static class WorkerBinaryIdentity
         using var hash = new CanonicalHashWriter();
         foreach (var entry in filesByName.OrderBy(static item => item.Key, StringComparer.Ordinal))
         {
-            var bytes = await File.ReadAllBytesAsync(entry.Value).ConfigureAwait(false);
+            var bytes = await File.ReadAllBytesAsync(entry.Value, cancellationToken).ConfigureAwait(false);
             hash.Add(entry.Key).Add(bytes.ToImmutableArray());
         }
         return hash.Add("z3.native").Add(z3LibrarySha256 ?? string.Empty).Finish();
