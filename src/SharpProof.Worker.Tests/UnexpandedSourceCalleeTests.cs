@@ -880,6 +880,18 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int keep = 4; Base64.DecodeFromUtf8InPlace(data, out _); return keep == 4;", "Proven")]
+    [TestCase("data[0] = 0; Base64.DecodeFromUtf8InPlace(data, out _); return data[0] == 0;", "Unknown")]
+    [TestCase("int count = 0; try { Base64Url.TryDecodeFromUtf8(data, data, out count); } catch { return count == 0; } return true;", "Unknown")]
+    public async Task Base64InvalidatesBufferAndCount(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("using System.Buffers.Text; public class Box { public bool Target(byte[] data) { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("int n = 0; Item.Read(ref n); return n == 0;", "Unknown")]
     [TestCase("int n = 0; Item.Read(ref n); return false;", "Unknown")]
     [TestCase("int n = 0; int keep = 4; Item.Read(ref n); return keep == 4;", "Proven")]
