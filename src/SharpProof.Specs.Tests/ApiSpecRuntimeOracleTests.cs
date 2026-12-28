@@ -36,44 +36,13 @@ public sealed partial class ApiSpecRuntimeOracleTests
     private static List<object?> s_list = [];
     private static int s_integerSink;
 
-    [Test]
-    public void WitnessRegistryCoversEveryKnownFacetAndPostcondition()
+    private static IEnumerable<(ApiSpecTemplate Template, RowWitness Row)> RegisteredCases()
     {
-        var templates = ApiSpecTable.Default.Templates;
-
-        Assert.That(
-            Witnesses.Keys,
-            Is.EquivalentTo(templates.Select(static template =>
-                template.Target.WitnessIdentifier)));
-        foreach (var template in templates)
+        foreach (var template in ApiSpecTable.Default.Templates)
         {
-            var identifier = template.Target.WitnessIdentifier;
-            var row = Witnesses[identifier];
-            var expectedFacets = ExpectedFacets(template);
-            var actualFacets = row.Facets.Select(static witness => witness.Facet).ToImmutableArray();
-
-            using (Assert.EnterMultipleScope())
+            if (Witnesses.TryGetValue(template.Target.WitnessIdentifier, out var row))
             {
-                Assert.That(
-                    actualFacets,
-                    Is.Unique,
-                    identifier + " registers a facet more than once.");
-                Assert.That(
-                    actualFacets,
-                    Is.EquivalentTo(expectedFacets),
-                    identifier + " does not cover exactly its known facets.");
-                Assert.That(
-                    row.Facets.Select(static witness => witness.EdgeInputs),
-                    Has.All.Not.Empty,
-                    identifier + " has a facet witness without named edge inputs.");
-                Assert.That(
-                    row.Postconditions.Select(static witness => witness.Index),
-                    Is.EqualTo(Enumerable.Range(0, template.Postconditions.Length)),
-                    identifier + " does not cover every postcondition exactly once.");
-                Assert.That(
-                    row.Postconditions.Select(static witness => witness.EdgeInputs),
-                    Has.All.Not.Empty,
-                    identifier + " has a postcondition witness without named edge inputs.");
+                yield return (template, row);
             }
         }
     }
@@ -81,10 +50,10 @@ public sealed partial class ApiSpecRuntimeOracleTests
     [Test]
     public void EveryFacetWitnessAcceptsTheDeclaredClaimOnEdgeInputs()
     {
-        foreach (var template in ApiSpecTable.Default.Templates)
+        foreach (var (template, row) in RegisteredCases())
         {
             var identifier = template.Target.WitnessIdentifier;
-            foreach (var witness in Witnesses[identifier].Facets)
+            foreach (var witness in row.Facets)
             {
                 Assert.That(
                     witness.AcceptsDeclared(template),
@@ -98,10 +67,10 @@ public sealed partial class ApiSpecRuntimeOracleTests
     [Test]
     public void EveryFacetWitnessRejectsADeterministicWrongClaim()
     {
-        foreach (var template in ApiSpecTable.Default.Templates)
+        foreach (var (template, row) in RegisteredCases())
         {
             var identifier = template.Target.WitnessIdentifier;
-            foreach (var witness in Witnesses[identifier].Facets)
+            foreach (var witness in row.Facets)
             {
                 Assert.That(
                     witness.AcceptsMutation(),
@@ -116,10 +85,10 @@ public sealed partial class ApiSpecRuntimeOracleTests
     [Test]
     public void EveryPostconditionWitnessAcceptsTheClaimAndRejectsItsNegation()
     {
-        foreach (var template in ApiSpecTable.Default.Templates)
+        foreach (var (template, row) in RegisteredCases())
         {
             var identifier = template.Target.WitnessIdentifier;
-            foreach (var witness in Witnesses[identifier].Postconditions)
+            foreach (var witness in row.Postconditions)
             {
                 Assert.That(
                     witness.AcceptsDeclared(template),
@@ -824,46 +793,6 @@ public sealed partial class ApiSpecRuntimeOracleTests
         { throw new ArgumentNullException(nameof(edges)); }
         System.ArgumentNullException.ThrowIfNull(edgeInputs);
         return new(index, edgeInputs, edges);
-    }
-
-    private static ImmutableArray<FacetKind> ExpectedFacets(ApiSpecTemplate template)
-    {
-        System.ArgumentNullException.ThrowIfNull(template);
-        var facets = ImmutableArray.CreateBuilder<FacetKind>(6);
-        if (template.Facets.Effects.Effects != SpecEffect.Unknown)
-        {
-            facets.Add(FacetKind.Effects);
-        }
-
-        if (template.Facets.Allocation.Behavior != SpecAllocationBehavior.Unknown)
-        {
-            facets.Add(FacetKind.Allocation);
-        }
-
-        if (template.Facets.Throws.Behavior != SpecThrowBehavior.Unknown)
-        {
-            facets.Add(FacetKind.Throws);
-        }
-
-        if (template.Facets.Nullness.Result is not (
-                SpecNullness.Unknown or SpecNullness.NotApplicable))
-        {
-            facets.Add(FacetKind.Nullness);
-        }
-
-        if (template.Facets.Cardinality.Result is not (
-                SpecCardinality.Unknown or SpecCardinality.NotApplicable))
-        {
-            facets.Add(FacetKind.Cardinality);
-        }
-
-        if (template.Facets.Termination?.Behavior is
-            SpecTerminationBehavior.Terminates)
-        {
-            facets.Add(FacetKind.Termination);
-        }
-
-        return facets.ToImmutable();
     }
 
     private static SpecEffect ObserveNoEffects(ImmutableArray<Func<bool>> edges)

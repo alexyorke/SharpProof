@@ -23,7 +23,6 @@
 
   <ItemGroup>
     <Compile Include="..\..\tests\Shared\ApiSpecTestFacets.cs" />
-    <Compile Include="..\..\tests\Shared\ApiTestEvidence.cs" />
     <Compile Include="..\..\tests\Shared\ContractIntrinsicValidationFixtures.cs" />
     <Compile Include="..\..\tests\Shared\ParameterGuardContractTests.cs" />
     <Compile Include="..\..\tests\Shared\RepositoryRoot.cs" />
