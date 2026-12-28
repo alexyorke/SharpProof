@@ -47,6 +47,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // constructs, which is that class's code and not the body's.
     internal Func<bool>? InConstructionInitializer { get; init; }
 
+    // Whether a constructor declared here may run as an unknown call for `[]`.
+    internal Func<IMethodSymbol, bool>? SourceCollectionConstruction { get; init; }
+
     // Direct anonymous-body analysis checks effects only. Returning a fresh
     // scalar array as IEnumerable<T> preserves its identity and ordered stores.
     private bool CanWidenArray(IConversionOperation upcast)
@@ -310,6 +313,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (depth < 256 && operation is ITranslatedQueryOperation translatedQuery)
         { return LowerBodyValue(translatedQuery.Operation, block, depth + 1); }
+        if (depth < 256 && ElementAliasBody(operation, block, depth) is { } aliased)
+        { return aliased; }
         if (depth < 256 && NullableBody(operation, block, depth) is { } nullableValue)
         { return nullableValue; }
         if (depth < 256 && RuntimeTypeBody(operation, block, depth) is { } runtimeTyped)

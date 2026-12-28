@@ -269,6 +269,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             RootClosure = closure,
             RootClosureFrame = rootClosureFrame,
             RootClosureFields = rootClosureFields,
+            ElementAliasLocals = ElementAliasLocals(graph),
             Spend = SpendRegion,
             Calls = _calls,
             PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
@@ -284,6 +285,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,
             SourceConstruction = InlineSourceConstruction,
+            SourceCollectionConstruction = AdmitsSourceCollectionConstruction,
             SourceSetter = InlineSourceSetter,
             FreshReceiver = freshReceiver,
             AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
@@ -686,6 +688,18 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordPropertyCapture(otherPropertyCapture.Id, otherProperty);
                     return pinned.Continuation;
                 }
+            // An indexer of an object: its receiver and indices are evaluated
+            // here. Only the body being verified is admitted, so a callee that
+            // holds one stays an unknown call.
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: > 0 } indexer } indexerCapture
+                when IsRootBody() && _context.IsStoreTargetCapture(indexerCapture.Id) &&
+                    _expressions.PinIndexerStoreTarget(indexer, block) is { } held:
+                {
+                    if (!held.Classification.IsExact)
+                    { Abstain(new(_context.Site(indexer), held.Classification.Abstention)); }
+                    _context.RecordPropertyCapture(indexerCapture.Id, indexer);
+                    return held.Continuation;
+                }
             case IFlowCaptureOperation
             {
                 Value: IFieldReferenceOperation { Field.IsStatic: false, Instance: { } fieldReceiver } otherField
@@ -782,6 +796,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             PreservedSourceCalls = _preservedSourceCalls == null ? ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Empty : _preservedSourceCalls.ToImmutable(),
             CallPreconditions = _callPreconditions == null ? ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Empty : _callPreconditions.ToImmutable()
         };
+    }
+
+    // An element alias writes like an element store, so it needs the same
+    // lowering that admits those.
+    private ImmutableHashSet<ILocalSymbol> ElementAliasLocals(ControlFlowGraph graph)
+    {
+        return _preserveSourceCall == null && _calls?.OpaqueCalls == true
+            ? RoslynTotalExpressionLowerer.ElementAliasesOf(graph, _context.Target, SpendRegion)
+            : ImmutableHashSet<ILocalSymbol>.Empty.WithComparer(SymbolEqualityComparer.Default);
     }
 
     private bool HasUnsupportedRegion(ControlFlowRegion region)
