@@ -812,6 +812,19 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("System.Threading.Monitor.Enter(gate, ref taken); return !taken;", "Unknown")]
+    [TestCase("try { System.Threading.Monitor.TryEnter(gate, ref taken); } catch { return !taken; } return true;", "Unknown")]
+    [TestCase("int keep = 4; System.Threading.Monitor.TryEnter(gate, ref taken); return keep == 4;", "Proven")]
+    [TestCase("try { System.Threading.Monitor.TryEnter(gate, ref taken); return true; } finally { if (taken) System.Threading.Monitor.Exit(gate); }", "Unknown")]
+    public async Task ExplicitMonitorCallsInvalidateTheirLockFlag(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class Box { public bool Target(object gate) { " +
+            "Contract.Ensures(Contract.Result<bool>()); bool taken = false; " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("N = 0; Change(ref N); return N == 0;", "Unknown")]
     [TestCase("int i = 0; Change(ref N, i++); return i == 1;", "Proven")]
     [TestCase("N = 0; try { Change(ref N); } catch { return N == 0; } return true;", "Unknown")]

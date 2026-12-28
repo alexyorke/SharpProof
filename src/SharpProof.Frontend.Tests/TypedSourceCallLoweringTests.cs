@@ -1307,10 +1307,18 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref cached, ref o, () => new B());", true)]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, ref o, () => new object());", false)]
     [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, () => this);", true)]
+    [TestCase("bool taken = false; System.Threading.Monitor.Enter(other, ref taken);", true)]
+    [TestCase("System.Threading.Monitor.Enter(other.o, ref held);", true)]
+    [TestCase("System.Threading.Monitor.Enter(other.o, ref other.held);", false)]
+    [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, ref taken);", true)]
+    [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, 0, ref taken);", true)]
+    [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, System.TimeSpan.Zero, ref taken);", true)]
+    [TestCase("bool taken = false; try { System.Threading.Monitor.TryEnter(other, ref taken); if (taken) return 2; } finally { if (taken) System.Threading.Monitor.Exit(other); }", true)]
+    [TestCase("bool[] flags = new bool[1]; System.Threading.Monitor.Enter(other, ref flags[0]);", false)]
     public void FrameworkRefCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(statement);
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; " +
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; public bool held; " +
             "public static int shared; public static B cached; public static volatile int flag; [System.ThreadStatic] static int perThread; " +
             "public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } } " +
             "public class Plain { public static int count; } public class Initialized { public static int count; static Initialized() { System.Console.WriteLine(); } } " +
