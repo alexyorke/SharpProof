@@ -229,6 +229,8 @@ Once identity and tuple-element-rename conversions on opaque structs lowered wit
 
 Once an array collection expression with struct, nullable or type-parameter elements lowered as unknown values (SEMANTICS.md, "Heap"), MoreLINQ `Acquire` (OSS0201, `return [.. disposables];`) left SP0047 `Advisory:Lowering:UnsupportedOperationKind` and is Refuted with SP0002: it enumerates the caller's sequence and disposes what it acquired when that throws. It was reviewed against the body and marked Supported. The supported floors rose by one, and the total-Unknown and SP0047 ceilings fell by one.
 
+The edit-distance matrix allocation in `GetMinDistance` (OSS0035) now lowers. The method remains Unknown because the analysis cannot prove observable purity of its matrix updates. The diagnostic moved from SP0047 `Advisory:Lowering:UnsupportedOperationKind` to SP0002. The SP0047 ceiling fell by one and the SP0002 ceiling rose by one. The total-Unknown ceiling and both support floors are unchanged.
+
 ## Contracts on real code
 
 The corpus above checks one purity claim per method. [oss-contracts.json](oss-contracts.json) adds hand-written postconditions and preconditions for 15 of those methods, so contracts are also tested on real code. Each entry is a `[ContractFor]` companion class, compiled beside the unchanged pinned source with no effect attribute (`OpenSourceCorpusRunner.PrepareContracts`). A type has at most one companion, so a second method of the same type names the first entry in `sharedWith`. Each expected verdict was checked against the method's body, and its `review` says why it holds or why it is not decided. Two contracts are deliberately false.
