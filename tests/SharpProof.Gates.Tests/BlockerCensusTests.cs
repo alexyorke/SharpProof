@@ -127,6 +127,7 @@ public sealed class BlockerCensusTests
     [TestCase("static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) { yield return n; } public static object M() => Values(1);", "(lowers exactly)")]
     [TestCase("static async System.Collections.Generic.IAsyncEnumerator<T> Values<T>(T n) { yield return n; } public static System.Collections.Generic.IAsyncEnumerator<int> M() => Values(1);", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
+    [TestCase("[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] public static async System.Threading.Tasks.ValueTask M() { await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<dynamic> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int[][][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
@@ -352,6 +353,7 @@ public sealed class BlockerCensusTests
     // Roslyn's graph holds a `lock` on a Lock only without nullable analysis, so it is built without it.
     [TestCase("public static int M(System.Threading.Lock g) { lock (g) { return 1; } }", "(lowers exactly)")]
     [TestCase("public static int M(System.Threading.Lock g) { lock (g) { static int F() => 1; return F(); } }", "(lowers exactly)")]
+    [TestCase("public static string M(string[] labels, uint n) => labels[n % labels.Length];", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
