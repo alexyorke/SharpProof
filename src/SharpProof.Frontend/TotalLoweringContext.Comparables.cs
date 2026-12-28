@@ -90,7 +90,7 @@ internal sealed partial class TotalLoweringContext
         {
             if (field.IsConst)
             { return false; }
-            return !field.IsReadOnly || Target.MethodKind == MethodKind.Constructor &&
+            return !field.IsReadOnly || (Target.MethodKind == MethodKind.Constructor || Target.IsInitOnly) &&
                 SymbolEqualityComparer.Default.Equals(Target.ContainingType, field.ContainingType) &&
                 (expression is Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax or
                     Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax { Expression: Microsoft.CodeAnalysis.CSharp.Syntax.ThisExpressionSyntax });

@@ -104,12 +104,19 @@ jobs:
         # Keep this JSON array on one line. The plan check verifies it in parallel.
         lane: ["build","worker-a4","worker-b","projects","gates-corpus-b","gates-shards","package-0","package-1","package-2","package-3","self-apply","repository"]
     steps:
-      # Full history cost 10-50 seconds per lane. Only repository needs it: the
-      # package compatibility check reads the API baseline commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ matrix.lane == 'repository' && '0' || '1' }}
           persist-credentials: false
+      # Full history cost 10-50 seconds. The repository lane needs two commits of
+      # it: the API baseline for the package compatibility check, and a pull
+      # request's base to see whether the image scan has anything new to look at.
+      - name: Fetch the commits to compare with
+        if: matrix.lane == 'repository'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "+$(cat eng/lint/api-baseline.txt):refs/tags/api-baseline"
+          if [[ -n "$BASE_SHA" ]]; then git fetch --no-tags --depth=1 origin "$BASE_SHA"; fi
       - uses: ./.github/actions/setup-tooling
         with:
           # One weekly lane proves the Windows Z3 payload still builds from source.
@@ -132,6 +139,8 @@ jobs:
         env:
           LANE: ${{ matrix.lane }}
           GITHUB_TOKEN: ${{ github.token }}
+          # Empty except on pull requests, so every master push scans the image.
+          SHARPPROOF_IMAGE_SCAN_BASE: ${{ github.event.pull_request.base.sha }}
         run: ./ci.sh "$LANE"
       - name: Save the native Z3 Brotli cache
         if: (startsWith(matrix.lane, 'package-') || matrix.lane == 'self-apply') && steps.lane.outcome == 'success' && steps.native-br-cache.outputs.cache-hit != 'true' && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')

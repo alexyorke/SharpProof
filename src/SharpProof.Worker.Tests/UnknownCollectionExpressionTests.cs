@@ -18,6 +18,10 @@ public sealed class UnknownCollectionExpressionTests
     [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; List<int> a = [y++]; return y; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); IList<string> a = [\"a\"]; return 1; }")]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 2); return Use([s, \"b\"]) ? 2 : 2; } static bool Use(string[] a) { return a.Length == 2; }")]
+    [TestCase("public static int M<T>(T t) { Contract.Ensures(Contract.Result<int>() == 1); T[] a = [t, t]; return 1; }")]
+    [TestCase("public static int M(System.Guid g) { Contract.Ensures(Contract.Result<int>() == 1); System.Guid[] a = [g]; return 1; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); int?[] a = [x, null]; return 1; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); (int, int)[] a = [(1, 2)]; return 1; }")]
     public async Task AClaimThatDoesNotDependOnTheCollectionIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -39,6 +43,12 @@ public sealed class UnknownCollectionExpressionTests
     [TestCase("public static int M(IEnumerable<int> s) { Contract.Ensures(Contract.Result<int>() == 0); return Use([7, .. s]); } static int Use(int[] a) { return a.Length == 0 ? 0 : a[0]; }")]
     [TestCase("public static int M(IEnumerable<string> s) { Contract.Ensures(Contract.Result<int>() == 1); string[] a = [.. s]; return a.Length == 0 || a[0] == null ? 1 : 0; }")]
     [TestCase("public static bool M(IEnumerable<int> s) { Contract.Ensures(Contract.Result<bool>()); int[] a = [.. s]; int[] b = [.. s]; return a != b; }")]
+    [TestCase("public static int M<T>(T t) { Contract.Ensures(Contract.Result<int>() == 0); T[] a = [t]; return a.Length; }")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); int?[] a = [x]; return a[0] == null; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; System.Guid[] a = [Globals.Counted() == 1 ? default : default]; return Globals.Count - before; }")]
+    [TestCase("[DoesNotThrow] public static int M<T>(System.Collections.Generic.IEnumerable<T> s) { T[] a = [.. s]; return 1; }")]
+    [TestCase("[EnforcePure] public static int M<T>(T t) { T[] a = [t]; return 1; }")]
+    [TestCase("[ZeroAllocations] public static int M<T>(T t) { T[] a = [t]; return 1; }")]
     public async Task NothingIsProvenAboutWhatItHoldsReadsOrRuns(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -70,6 +80,8 @@ public sealed class UnknownCollectionExpressionTests
     [TestCase("string[]", "[s]")]
     [TestCase("IEnumerable<string>", "[.. new[] { s }]")]
     [TestCase("string[]", "[.. new[] { s }]")]
+    [TestCase("System.Guid[]", "[default(System.Guid)]")]
+    [TestCase("int?[]", "[1, null]")]
     public async Task ACollectionHandedThroughACalleeLeavesTheRunComplete(string type, string expression)
     {
         ArgumentNullException.ThrowIfNull(type);

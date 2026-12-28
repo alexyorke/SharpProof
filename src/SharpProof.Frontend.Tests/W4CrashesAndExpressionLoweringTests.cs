@@ -311,14 +311,18 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(LowerClaim(subject, opaqueCalls: false).IsExact, Is.False);
     }
 
-    // Non-constant `sizeof(T)` in unsafe code lowers under opaque calls and refuses without them.
-    [Test]
-    public void UnsafeNonConstantSizeOfLowersWithOpaqueCalls()
+    // Non-constant sizes in unsafe code lower under opaque calls and refuse without them.
+    [TestCase("T")]
+    [TestCase("nint")]
+    [TestCase("void*")]
+    [TestCase("delegate*<void>")]
+    public void UnsafeNonConstantSizeOfLowersWithOpaqueCalls(string operand)
     {
-        var comp = TestCompilation.Create("UnsafeSizeOf", """
+        ArgumentNullException.ThrowIfNull(operand);
+        var comp = TestCompilation.Create("UnsafeSizeOf", $$"""
             public static class Host
             {
-                public static unsafe int Target<T>() where T : unmanaged => sizeof(T);
+                public static unsafe int Target<T>() where T : unmanaged => sizeof({{operand}});
             }
             """, allowUnsafe: true);
         var tree = comp.SyntaxTrees.Single();
@@ -334,6 +338,34 @@ public sealed class W4CrashesAndExpressionLoweringTests
         var pureContext = new TotalLoweringContext(new IrFactory(), symbol) { Compilation = comp, AdmitsReferenceParameters = true };
         Assert.That(RoslynProgramLowering.LowerCandidate(graph, pureContext, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    [TestCase(SpecialType.System_Boolean, 1)]
+    [TestCase(SpecialType.System_Byte, 1)]
+    [TestCase(SpecialType.System_Char, 2)]
+    [TestCase(SpecialType.System_Int32, 4)]
+    [TestCase(SpecialType.System_UInt64, 8)]
+    [TestCase(SpecialType.System_Single, 4)]
+    [TestCase(SpecialType.System_Double, 8)]
+    [TestCase(SpecialType.System_Decimal, 16)]
+    public void SpecializedSizeOfUsesTheClosedTypeWidth(SpecialType type, int bytes)
+    {
+        var compilation = TestCompilation.Create("SpecializedSizeOf",
+            "public static class Host { public static unsafe int Target<T>() where T : unmanaged => sizeof(T); }",
+            allowUnsafe: true);
+        var tree = compilation.SyntaxTrees.Single();
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var symbol = model.GetDeclaredSymbol(method)!;
+        var context = new TotalLoweringContext(new IrFactory(), symbol) { Compilation = compilation };
+        context.BindRuntimeTypeArgument(symbol.TypeParameters.Single(), compilation.GetSpecialType(type));
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(method, model)!;
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True);
+        var result = new IrProgramInterpreter(context.Factory).Execute(lowering.Program);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(result.ReturnValue!.Integer, Is.EqualTo(bytes));
     }
 
     // Metadata user-defined conversion with an implicit widening before the

@@ -175,6 +175,7 @@ public sealed class RootReferenceParameterTests
     [TestCase("[EnforcePure] public static bool M(System.Collections.Generic.Dictionary<string, int> d, string k, out int v) { return d.TryGetValue(k, out v); }")]
     [TestCase("[EnforcePure] public static void M(ref int x) { System.Threading.Interlocked.Increment(ref x); }")]
     [TestCase("public static int M(ref int x, ref int y) { Contract.Ensures(Contract.Result<int>() == 0); x = 0; System.Threading.Interlocked.Exchange(ref y, 5); return x; }")]
+    [TestCase("static int s; [EnforcePure] public static void M() { System.Threading.Interlocked.Increment(ref s); }")]
     [TestCase("[DoesNotThrow] public static int M(in int x, ref int y, bool b) { if (x != 1) return 0; return 1 / x.CompareTo(b ? (y = 0) : -1); }")]
     public async Task CallerVisibleStoresAreNotProven(string member)
     {

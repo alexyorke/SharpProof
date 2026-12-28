@@ -182,6 +182,12 @@ The verifier [evaluates tuple elements](../SEMANTICS.md) in order and leaves the
 
 The 100-repository audit gained 1,859 methods, 580 lambdas, 534 expression properties, 11 local functions, eight conversions, one constructor and one accessor. No entry lost exactness, appeared or disappeared. The totals are 558,763 of 855,133 methods and 1,388,078 of 1,980,813 entries.
 
+#### Framework tuple literals past seven elements
+
+A literal such as `(a, b, c, d, e, f, g, h)` was refused (`Tuple of struct`) because the compiler nests its eighth and later elements in a `Rest` tuple. It now lowers as shorter literals do: elements run from left to right and the struct is unknown. Every constructed `ValueTuple` level must be the framework's, so a source-defined nested type keeps the refusal. Deconstruction, patterns and field reads of long tuples are unchanged.
+
+A replay of `jellyfin`, `polly`, `reactive` and `quartznet`, one target framework each, from earlier compile dumps found long literals in 36 entries whose sole blocker was `Tuple of struct`, all in `reactive`. With the change, the sole count fell from 37 to 1 and two more entries lowered exactly, none fewer; the rest report a later blocker, mostly a same-type generic call or the work budget. The [gap inventory](../GAPS.md) counts are from the full audit and were not remeasured.
+
 #### Generic and struct arguments passed by reference
 
 At `9d70e558b`, the ranked `source-calls` row contained 9,704 methods. The verifier required a scalar or reference type for a writable argument even on the retry that only binds the contract and forgets the outputs. This blocked calls such as `Get<int>(out var value)` when the parameter was declared as `out T`.
@@ -1071,6 +1077,10 @@ Built-in `float` and `double` arithmetic, ordered comparisons, unary minus, incr
 
 The label "SimpleAssignment of System_Double to indexer" was not a floating-point gap: it is a store to an element of a `Span<double>`, and a store of an `int` was refused the same way, as was a read ("property System.Span"). An element of a `Span<T>` or a `ReadOnlySpan<T>` is now read by an unknown call that may throw, and stored by that call, the right-hand side and then an unknown write. Uses that keep the reference stay refused. Worker tests (`SpanElementAndFloatingArithmeticTests`) check that no claim about an array element or a field survives a span store, and that none is proved from an arithmetic result.
 
+## `stackalloc` spans
+
+A `stackalloc` converted to a span has no public operation kind, so it was refused as "InvalidOperation: None of struct". It now evaluates its length and initializer elements and gives an unknown span; a length that is not a constant may throw. Pointer-typed stack buffers stay refused, and so do pointer dereferences of a struct, which carry the same label. Worker tests (`SpanElementAndFloatingArithmeticTests`) check that the length and initializer effects are kept and that nothing is proved about an element.
+
 ## String concatenation with other operands, and `+=`
 
 A `+` chain lowered only when every operand was a `string`, so `"``" + index` and `url + '/'` stopped their caller, and `s += t` on a string was refused as a compound assignment. An operand that is not a string is now formatted as an interpolation hole of its type is (an unknown call for a reference or a struct, a text of unknown content that may be null) and concatenated, and `+=` on a `string` local or parameter is the concatenation of the old value with the right-hand side. Compilers differ in when the formatting call runs, so one that can run user code or throw is admitted only before operands that read the same value either way. The nullable of a user struct stays refused. An interpolated string passed as `FormattableString` (BTCPayServer's `SendHttpRequest($"api/v1/stores/{storeId}/...")`) was refused too, under a label naming `System_String`: it is now an unknown call over the hole values. A callee's use of any of these binds only in the first lowering of a body (`CalleeExtension.StringBuilding`).
@@ -1205,3 +1215,7 @@ Also done:
 3. Review the separate proposed coverage fixes with their soundness designs and tests. Keep effectful initializers refused until their behavior is modeled.
 4. Admit the remaining entry kinds in G12 as their soundness designs land: constructors of a derived class, which are 75,458 of the 103,043 refused constructors, and lambdas that capture state.
 5. Lower a source callee as an unknown call when its caller would otherwise run out of work, then admit local functions that write an object initializer or read a property pattern's input. That is worth 21 methods and one corpus verdict, and without the fallback it costs `FindProcessStart`.
+
+## The receiver of a generic extension block
+
+[The receiver of an extension block member](#the-receiver-of-an-extension-block-member) was not bound when the block had type parameters of its own, `extension<T>(IEnumerable<T> xs)` or `extension<M, A>(K<M, A> self)`, so a member that read it stayed `ParameterReference of interface`, `of class` or `of type parameter`. Nothing in the binding depends on the block being closed: its type parameters are opaque values, as those of a generic method lowered as a root already are. The receiver is now bound for such a block too. A receiver taken by `ref`, `in` or `ref readonly` and a ref-like receiver stay refused. Worker tests (`ExtensionBlockRootTests`) check that the receiver may be null and that a claim about what a call on it returns is not decided. No corpus audit was run for this change, so the inventory's counts are unchanged.
