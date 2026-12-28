@@ -311,7 +311,7 @@ An iterator, a method whose own body contains `yield`, runs none of that body wh
 
 ### Async methods
 
-An async class instance method may await an unqualified handler call such as `await When((dynamic)input);` as a statement. The argument must be a by-value reference parameter. Every matching method on the class and its bases must be an ordinary nonvirtual source method with one by-value reference parameter, a framework `Task` result and a bound contract without preconditions. The invocation and the await are separate unknown calls. They retain possible exceptions, allocations and writes, and the receiver and argument escape to the invocation.
+An async class instance method may await an unqualified handler call such as `await When((dynamic)input);` as a statement. The argument must be a by-value reference parameter. Every matching method on the class and its bases must be an ordinary non-virtual source method with one by-value reference parameter, a framework `Task` result and a bound contract without preconditions. The invocation and the await are separate unknown calls. They retain possible exceptions, allocations and writes, and the receiver and argument escape to the invocation.
 
 An ordinary async root returning `ValueTask` or `ValueTask<T>` may select the matching framework `PoolingAsyncValueTaskMethodBuilder` on the method. Reusing a state machine box still permits allocation, and the same effect and fault checks apply to the body. Calls to these methods remain outside the inlining rules because the caller can observe and consume the pooled result.
 
