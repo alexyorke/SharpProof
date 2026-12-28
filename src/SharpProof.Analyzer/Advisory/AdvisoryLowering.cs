@@ -92,7 +92,7 @@ internal static class AdvisoryLowering
             // an anonymous function's clauses are not assumed.
             if ((anonymous || context.ProjectsReadOnlyFieldAddress) && !clauses.IsEmpty)
             { return (null, "UnsupportedCallable"); }
-            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken);
+            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, anonymousContext: context);
             lowering = graph == null ? null : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: stopAtFirstAbstention);
         }
         cancellationToken.ThrowIfCancellationRequested();
