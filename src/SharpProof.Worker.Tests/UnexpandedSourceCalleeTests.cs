@@ -11,9 +11,9 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class UnexpandedSourceCalleeTests
 {
-    // Lifted decimal compound assignment does not lower, so a callee holding
+    // Lifted decimal increment does not lower, so a callee holding
     // this is not expanded.
-    private const string Opaque = "decimal? z = 2m; z += 1m; ";
+    private const string Opaque = "decimal? z = 2m; z++; ";
 
     [TestCase("", "public static int N; static void H() { N++; _ }", "int a = N; H(); return N == a;")]
     [TestCase("Box b", "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }", "int a = b.X; H(b); return b.X == a;")]
@@ -850,6 +850,18 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
         var claim = await VerifyAsync("using System.Buffers; public class Box { public bool Target(ReadOnlySequence<byte> source, byte[] data) { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("int keep = 4; JsonSerializer.Deserialize<int>(ref reader); return keep == 4;", "Proven")]
+    [TestCase("long before = reader.BytesConsumed; JsonSerializer.Deserialize<int>(ref reader); return reader.BytesConsumed == before;", "Unknown")]
+    [TestCase("long before = reader.BytesConsumed; try { JsonDocument.ParseValue(ref reader); } catch { return reader.BytesConsumed == before; } return true;", "Unknown")]
+    public async Task JsonReadersForgetPriorStateOnBothExits(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("using System.Text.Json; public class Box { public bool Target(ref Utf8JsonReader reader) { " +
             "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
