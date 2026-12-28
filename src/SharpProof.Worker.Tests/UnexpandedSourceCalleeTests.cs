@@ -825,6 +825,18 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int keep = 4; source.CopyTo(data); return keep == 4;", "Proven")]
+    [TestCase("data[0] = 0; source.CopyTo(data); return data[0] == 0;", "Unknown")]
+    [TestCase("data[0] = 0; try { source.CopyTo(data); } catch { return data[0] == 0; } return true;", "Unknown")]
+    public async Task CopyingAReadOnlySequenceInvalidatesTheDestination(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("using System.Buffers; public class Box { public bool Target(ReadOnlySequence<byte> source, byte[] data) { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("int n = 0; Item.Read(ref n); return n == 0;", "Unknown")]
     [TestCase("int n = 0; Item.Read(ref n); return false;", "Unknown")]
     [TestCase("int n = 0; int keep = 4; Item.Read(ref n); return keep == 4;", "Proven")]
