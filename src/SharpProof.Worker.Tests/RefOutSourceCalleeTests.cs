@@ -103,11 +103,22 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("private static readonly object Gate = new object(); private static int F; [ZeroAllocations] public static ref readonly int M() => ref F;")]
     [TestCase("private static int F; [EnforcePure] public static ref readonly int M(int x) { Contract.Requires(x > 0); return ref F; }")]
     [TestCase("[EnforcePure] public static ref readonly int M(in int x) => ref x;")]
-    [TestCase("public struct S { private static int F; static S() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F; }")]
     public async Task ReturningAReferenceDoesNotEstablishAValueContract(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [Test]
+    public async Task AStructFieldAddressKeepsItsTypeInitializer()
+    {
+        using var project = new ShadowTestProject("using SharpProof.Attributes; public struct S { private static int F; " +
+            "static S() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F; }");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var result = response.ClaimResults.Single();
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
