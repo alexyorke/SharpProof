@@ -31,7 +31,7 @@ param(
     # CI runs the Remaining cohort's Worker remainder shards and its other
     # tasks on separate runners; the cohort gate requires every part.
     [ValidateSet('All', 'Worker', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'ProjectsWithoutFuzz',
-        'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'GatesShardsWithFuzz')]
+        'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'GatesShardsWithFuzz', 'GatesRepositoryCI', 'GatesShardsCI')]
     [string]$TaskGroup = 'All',
 
     [string]$TestResultsDirectory = '',
