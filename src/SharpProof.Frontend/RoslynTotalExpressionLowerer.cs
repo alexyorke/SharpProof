@@ -92,32 +92,34 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(creation);
     }
 
-    // The outer array is only exposed through a direct enumerable return. Its
-    // rows are ordinary byte arrays. Preserve each row's evaluation and write
-    // without admitting general jagged storage or reads.
-    private bool IsByteRowSelector(IConversionOperation upcast)
+    // A fresh outer vector returned as IEnumerable exposes its identity but
+    // does not require nested array reads or a jagged local.
+    private bool IsDirectJaggedReturn(IConversionOperation conversion)
     {
-        upcast = RepositoryParameterGuard.NotNull(upcast, nameof(upcast));
-        return AllowOpaqueCalls && _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
-            RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
-            upcast is
+        return AllowOpaqueCalls && RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
+            conversion is
             {
                 IsTryCast: false, OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true },
-                Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } target,
+                Type: INamedTypeSymbol target,
                 Operand: IArrayCreationOperation
                 {
-                    Type: IArrayTypeSymbol
-                    {
-                        IsSZArray: true, ElementType: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Byte } row
-                    },
-                    DimensionSizes.Length: 1, Initializer: { } initializer
+                    Type: IArrayTypeSymbol array, DimensionSizes.Length: 1,
+                    Initializer: { } initializer
                 } creation
-            } && SymbolEqualityComparer.Default.Equals(target.TypeArguments[0], row) &&
-            creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
-                Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax &&
+            } && CSharpOperationSemantics.IsJaggedVector(array) &&
+            SymbolEqualityComparer.Default.Equals(conversion.Type, _context.Target.ReturnType) &&
+            (AdmitsArrayWidening && target.SpecialType == SpecialType.System_Collections_IEnumerable &&
+                creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax or
+                    Microsoft.CodeAnalysis.CSharp.Syntax.ArrowExpressionClauseSyntax ||
+                _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
+                target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+                array.ElementType is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte } &&
+                SymbolEqualityComparer.Default.Equals(target.TypeArguments[0], array.ElementType) &&
+                creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
+                    Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax) &&
             creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
             length == initializer.ElementValues.Length && initializer.ElementValues.All(element =>
-                SymbolEqualityComparer.Default.Equals(element.Type, row));
+                SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
     }
 
     // Whether an array of reference elements is lowered. Only the body being
@@ -610,7 +612,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             } && _context.OwnsParameter(dynamicArgument.Parameter))
         { return LowerBodyValue(dynamicArgument, block, depth + 1); }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation upcast &&
-            (IsByteRowSelector(upcast) || CSharpOperationSemantics.ReferenceUpcast(upcast) != null &&
+            (IsDirectJaggedReturn(upcast) || CSharpOperationSemantics.ReferenceUpcast(upcast) != null &&
                 (upcast.Operand.Type is not IArrayTypeSymbol || CanWidenArray(upcast))))
         {
             var operand = upcast.Operand is IArrayCreationOperation array && CSharpOperationSemantics.IsJaggedVector(array.Type)
