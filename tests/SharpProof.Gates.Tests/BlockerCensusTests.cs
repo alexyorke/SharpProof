@@ -26,6 +26,9 @@ public sealed class BlockerCensusTests
         "lambda = (lowers exactly)",
         "anonymous method = (lowers exactly)",
         "lambda = (lowers exactly)",
+        "lambda = (lowers exactly)",
+        "anonymous method = (lowers exactly)",
+        "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = (lowers exactly)",
         "lambda = (lowers exactly)",
@@ -227,6 +230,8 @@ public sealed class BlockerCensusTests
     [TestCase("public readonly record struct Range(int Start, int End); public static int M(Range[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
     [TestCase("public class Buffer { private float[] data; public void M(int count) { if (data.Length < count) System.Array.Resize(ref data, count); } }", "(lowers exactly)")]
     [TestCase("public static int M(double[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
+    [TestCase("private static int[] data; public static void M(int size) { System.Array.Resize(ref data, size); }", "(lowers exactly)")]
+    [TestCase("public class Buffer<T> { private static T[] data; public static void M(int n) { System.Array.Resize(ref data, n * 2); } }", "(lowers exactly)")]
     [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "UnsupportedOperationKind: call System.Array static ref/out generic")]
     [TestCase("static T Get<T>() => default!; public static int? M() => Get<int?>();", "(lowers exactly)")]
     [TestCase("static System.ReadOnlySpan<T> Read<T>(T x) => default; public static System.ReadOnlySpan<int> M() => Read(1);", "(lowers exactly)")]
@@ -832,8 +837,8 @@ public sealed class BlockerCensusTests
     }
 
     // Constructors, accessors, auto-properties, expression-bodied properties
-    // and self-contained lambdas are classified as methods are. A capturing
-    // lambda and an interface accessor are named as such. An expression tree
+    // and lambdas with at most a class receiver are classified as methods are.
+    // A shared variable or an interface accessor is refused. An expression tree
     // has an executable conversion in its owner.
     [Test]
     public void NonMethodCallablesAreClassifiedOrNamedAsRefused()
@@ -851,6 +856,9 @@ public sealed class BlockerCensusTests
                 public System.Func<int, int> Free() => y => y + 1;
                 public System.Func<int, int> Anonymous() => delegate (int y) { return y; };
                 public System.Func<int, Box> Initialized() => y => new Box(y) { N = y };
+                public System.Func<int, int> Add() => y => y + N;
+                public System.Action<int> Set() => delegate (int y) { this.N = y; };
+                public System.Func<int, int> Mixed(int k) => y => N + k + y;
                 public System.Func<int, int> Captured(int k) => y => y + k;
                 public System.Linq.Expressions.Expression<System.Func<int, int>> Tree() => y => y + 1;
                 public System.Func<System.Threading.Tasks.Task<int>> Later() => async () => 1;
