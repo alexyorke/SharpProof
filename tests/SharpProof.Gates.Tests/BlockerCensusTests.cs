@@ -291,6 +291,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(System.Text.StringBuilder result, char c) { if (result.Length > 0 && result[^1] is ' ') result[^1] = c; if (result.Length > 1 && result[^2] is ',') { result[^2] = c; result.Length -= 1; } }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> pieces, string element) { pieces[^1] += element; }", "(lowers exactly)")]
     [TestCase("public readonly System.Collections.Generic.List<int> EnvDraws = []; public int EntryDraws; public void M() { if (EnvDraws.Count > 0) EnvDraws[^1]++; else EntryDraws++; }", "(lowers exactly)")]
+    [TestCase("public sealed class Stroke { } public static void M(System.Collections.Generic.List<Stroke> strokes, Stroke stroke) { strokes[^1] = stroke; }", "(lowers exactly)")]
+    [TestCase("public static void M(System.Collections.Generic.List<System.Numerics.Vector3> points, System.Numerics.Vector3 to) { points[^1] = to; }", "(lowers exactly)")]
     [TestCase("public static string[] M(string[] lines, string suffix) { lines[^1] += suffix; return lines; }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> parts) { parts[^1] = parts[^1].TrimEnd(); }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> lines, string text) { lines[^2] = lines[^2].Replace(\",\", \"\") + text; }", "(lowers exactly)")]
