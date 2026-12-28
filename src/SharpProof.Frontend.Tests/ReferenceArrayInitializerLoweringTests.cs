@@ -59,6 +59,22 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(instructions.OfType<IrAllocationInstruction>().Count(static allocation => allocation.Length != null), Is.GreaterThanOrEqualTo(1));
     }
 
+    [TestCase("System.Collections.IEnumerable Target(byte[] bytes) => new[] { bytes };")]
+    [TestCase("System.Collections.IEnumerable Target(object value) { if (value is byte[] bytes) return new[] { bytes }; return new[] { value }; }")]
+    [TestCase("System.Collections.IEnumerable Target(object value) { if (value is byte[] bytes) return new[] { bytes }; return value is string s ? new[] { s } : value as System.Collections.IEnumerable ?? new[] { value }; }")]
+    [TestCase("System.Collections.IEnumerable Target(int[] a, int[] b) { return new[] { a, b }; }")]
+    public void AReturnedJaggedEnumerableStoresEachRow(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerAsVerified(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Any(write => write.Region == IrWriteRegion.Element), Is.True);
+    }
+
+    [TestCase("System.Collections.IEnumerable Target(int[] a) { var rows = new[] { a }; return rows; }")]
+    [TestCase("System.Collections.IEnumerable Target(int[,] a) => new[] { a };")]
+    [TestCase("System.Collections.IEnumerable Target(int[][] a) => new[] { a };")]
     [TestCase("int Target(int a) { var x = new object[][] { new object[1] }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[] { __refvalue(__makeref(a), int) }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[,] { { a, a } }; return x.Length; }")]
