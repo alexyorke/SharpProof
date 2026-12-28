@@ -769,15 +769,21 @@ try {
             -HistoricalMilliseconds $priorPackageLayoutMethodMilliseconds `
             -DefaultMilliseconds $defaultPackageLayoutMethodMilliseconds `
             -BucketCount $packageLayoutBucketCount
+        $coreFixtures = @(
+            'CompilerProbeInputConsistencyTests', 'CompilerProbeSnapshotTests', 'SarifProjectionTests',
+            'CallPreconditionReportingTests', 'VerifierDiagnosticTransportTests', 'LauncherArgumentTests',
+            'LauncherWorkflowTests', 'LauncherResultPresentationTests', 'RefutedContractDiagnosticTests',
+            'RuntimeEnvironmentIsolationTests', 'StampContractsExportTests', 'OutOfProcessTaskBridgeTests',
+            'CrossPlatformConsumerCompatibilityTests', 'BuildTaskLocalizationTests',
+            'VerificationPublicationNullArgumentTests', 'PublicationRuntimeProtectionTests'
+        ) -join '|'
         New-Variable -Name fixtureClasses -Option Constant -Value (
             [System.Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
                     'CompilerCaptureFreshnessControlTests',
                     'CompilerCaptureFreshnessRegressionTests',
-                    'CompilerProbeInputConsistencyTests|CompilerProbeSnapshotTests|SarifProjectionTests|CallPreconditionReportingTests|VerifierDiagnosticTransportTests|LauncherArgumentTests|LauncherWorkflowTests|LauncherResultPresentationTests|RefutedContractDiagnosticTests|RuntimeEnvironmentIsolationTests|StampContractsExportTests|OutOfProcessTaskBridgeTests|CrossPlatformConsumerCompatibilityTests|BuildTaskLocalizationTests',
+                    $coreFixtures,
                     'NaNPublicBuildWorkflowAuditTests',
                     'VerifierPackageDefaultsTests',
-                    'VerificationPublicationNullArgumentTests',
-                    'PublicationRuntimeProtectionTests',
                     'FinalCompilationProbeTests')))
         $plannedFixtureBuilder = [Collections.Immutable.ImmutableHashSet]::CreateBuilder[string](
             [StringComparer]::Ordinal)
@@ -819,6 +825,12 @@ try {
             $classFilters = [Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@($classNames | ForEach-Object {
                         "FullyQualifiedName~SharpProof.Package.Test.$_"
                     }))
+            # Run the linked guard test with the small core fixtures. Its
+            # namespace differs, but it needs no separate discovery or host.
+            $isCore = $fixtureClass -ceq $coreFixtures
+            if ($isCore) {
+                $classFilters = $classFilters.Add('FullyQualifiedName~SharpProof.TestSupport.ParameterGuardContractTests')
+            }
             $filter = $classFilters -join '|'
             $estimatedMilliseconds =
             Get-SharpProofHistoricalFilterMilliseconds $filter
@@ -836,9 +848,8 @@ try {
                             } | Measure-Object -Sum).Sum)
             }
             # Keep the shard directory short enough for TRX and coverage
-            # output paths on Linux filesystems. The first fixture groups
-            # several small classes, so its filter is intentionally long.
-            $fixtureName = if ($classNames.Count -gt 1) {
+            # output paths on Linux filesystems.
+            $fixtureName = if ($isCore) {
                 'fixture-core'
             }
             else {
@@ -861,12 +872,6 @@ try {
                         ChildPool             = $fixtureClass -ceq 'FinalCompilationProbeTests'
                     }).AsReadOnly())
         }
-        $shardBuilder.Add(([ordered]@{
-                    Name                  = 'fixture-parameter-guards'
-                    Filter                = Get-SharpProofPackageShardFilter 'FullyQualifiedName~SharpProof.TestSupport.ParameterGuardContractTests'
-                    EstimatedMilliseconds = 1L
-                    Slots                 = 1
-                }).AsReadOnly())
         $buildTaskFilter = 'FullyQualifiedName~SharpProof.Package.Test.BuildTaskTests'
         $shardBuilder.Add(([ordered]@{
                     Name                  = 'postflight-buildtask'
@@ -954,38 +959,30 @@ try {
         $partitionFilters = @(Get-SharpProofPackagePartitionFilters -Cases $universe -Partition $PackagePartition -Count $PackagePartitionCount -Seconds $caseSeconds)
         if ($partitionFilters.Count -eq 0) { throw 'Package partition selected no cases.' }
         $partitionFilter = $partitionFilters -join '|'
-        # List every shard's share of the partition at once; one listing is a
-        # second of mostly testhost startup, and they ran one after another.
-        $listings = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-        foreach ($shard in $shardBuilder) {
-            $listings.Add(([ordered]@{
-                        Name    = $shard.Name
-                        Filter  = "($($shard.Filter))&($partitionFilter)"
-                        Listing = Join-Path $partitionEvidence ($shard.Name + '.txt')
-                    }).AsReadOnly())
-        }
-        $prepareListing = {
-            param([object]$entry)
-            return ([ordered]@{
-                    Arguments = @('vstest', $testAssembly, '/ListFullyQualifiedTests', ('/ListTestsTargetPath:' + $entry.Listing), ('/TestCaseFilter:' + $entry.Filter))
-                }).AsReadOnly()
-        }.GetNewClosure()
-        $listingRun = Invoke-SharpProofParallelDotnetTests -Tests $listings.ToImmutable() -RepositoryRoot $repositoryRoot `
-            -Parallelism $parallelism -TimeoutSeconds $TimeoutSeconds -Prepare $prepareListing -Label 'Package listing' -Quiet
-        if ($listingRun.Failures.Length -ne 0) { throw "Package partition listing failed: $($listingRun.Failures -join ' ')" }
+        # Ask VSTest to resolve the exact and parameterized cases once for
+        # this partition, then share that listing across the shard plan.
+        $partitionListing = Join-Path $partitionEvidence 'partition.fqn'
+        $listingFilter = Get-SharpProofPackageShardFilter $partitionFilter
+        Invoke-SharpProofRequiredDotnet -Arguments @(
+            'vstest', $testAssembly, '/ListFullyQualifiedTests',
+            ('/ListTestsTargetPath:' + $partitionListing), ('/TestCaseFilter:' + $listingFilter)
+        ) -TimeoutSeconds $TimeoutSeconds -Quiet | Out-Host
+        $listings = Get-SharpProofPackageShardListings `
+            -Names ([IO.File]::ReadAllLines($partitionListing)) `
+            -Shards $shardBuilder.ToArray() -CategoryFilter $TestFilter
         $secondsByName = [Collections.Generic.Dictionary[string, long]]::new([StringComparer]::Ordinal)
         foreach ($case in $universe) {
             $secondsByName[$case.name] = Get-SharpProofPackageCaseSeconds $caseSeconds $case.method $case.name
         }
         $partitionShards = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-        for ($index = 0; $index -lt $shardBuilder.Count; $index++) {
-            $shard = $shardBuilder[$index]
-            $listed = @(Get-Content -LiteralPath $listings[$index].Listing)
+        foreach ($shard in $shardBuilder) {
+            $listed = $listings[$shard.Name]
+            [IO.File]::WriteAllLines((Join-Path $partitionEvidence ($shard.Name + '.txt')), $listed)
             $caseCount = $listed.Count
             if ($caseCount -eq 0) { continue }
             $copy = [ordered]@{}
             foreach ($entry in $shard.GetEnumerator()) { $copy[$entry.Key] = $entry.Value }
-            $copy['Filter'] = $listings[$index].Filter
+            $copy['Filter'] = "($($shard.Filter))&($partitionFilter)"
             # The estimate only orders the start: the longest shards of this
             # partition first, so none of them is left to run alone at the end.
             $copy['EstimatedMilliseconds'] = 1000L * [long](@($listed | ForEach-Object {

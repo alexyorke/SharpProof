@@ -167,6 +167,27 @@ public sealed class DocumentedValidationParserTests
         }
     }
 
+    [Test]
+    public void OneMemberPreservesFirstMatchingParameterAndReturnText()
+    {
+        var member = DocumentationText.Parse("""
+            <member>
+                <param name="b"> Second <c>value</c>. </param>
+                <param name="a">   </param>
+                <param name="a">Later wording.</param>
+                <returns> The   result. </returns>
+                <returns>Later wording.</returns>
+            </member>
+            """);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(DocumentationText.ParameterText(member, "a"), Is.Null);
+            Assert.That(DocumentationText.ParameterText(member, "b"), Is.EqualTo("Second value."));
+            Assert.That(DocumentationText.ParameterText(member, "B"), Is.Null);
+            Assert.That(DocumentationText.ReturnText(member), Is.EqualTo("The result."));
+        }
+    }
+
     // Documentation that is not XML has no text.
     [TestCase("not xml at all")]
     [TestCase("<member><param name=\"a\">unclosed")]
@@ -174,10 +195,11 @@ public sealed class DocumentedValidationParserTests
     public void DocumentationThatIsNotXmlHasNoText(string documentationXml)
     {
         ArgumentNullException.ThrowIfNull(documentationXml);
+        var member = DocumentationText.Parse(documentationXml);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(DocumentationText.ParameterText(documentationXml, "a"), Is.Null);
-            Assert.That(DocumentationText.ReturnText(documentationXml), Is.Null);
+            Assert.That(DocumentationText.ParameterText(member, "a"), Is.Null);
+            Assert.That(DocumentationText.ReturnText(member), Is.Null);
             Assert.That(DocumentationText.DescriptionText(documentationXml), Is.Null);
         }
     }

@@ -190,6 +190,25 @@ public sealed class DocumentedValidationFluentTests
     }
 
     [Test]
+    public async Task PartialValidatorCountsOnceAcrossBothFrameworkBases()
+    {
+        const string validators = """
+            public sealed partial class CreateItemValidator : Validator<CreateItemRequest>
+            {
+                public CreateItemValidator() { RuleFor(x => x.Quantity).InclusiveBetween(1, 40); }
+            }
+            public sealed partial class CreateItemValidator : Validator<CreateItemRequest> { }
+            public sealed class OtherRequest { }
+            public sealed class OtherValidator : Validator<OtherRequest> { }
+            """;
+        var diagnostics = await Analyze(
+            validators,
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "the HTTP entry admits 1 through 40");
+    }
+
+    [Test]
     public async Task TwoValidatorsForOneRequestAreNotCompared()
     {
         const string second = """

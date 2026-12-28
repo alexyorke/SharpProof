@@ -1707,16 +1707,12 @@ function New-SharpProofIsolatedTestOutput {
             -LiteralPath $destination `
             -Recurse `
             -File `
-            -ErrorAction Stop | Where-Object {
-            $_.Extension -in @('.dll', '.pdb')
-        }) {
+            -ErrorAction Stop) {
+        if ($file.Extension -notin @('.dll', '.pdb')) { continue }
         $temporary =
         $file.FullName + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
         [IO.File]::Copy($file.FullName, $temporary, $false)
-        Move-Item `
-            -LiteralPath $temporary `
-            -Destination $file.FullName `
-            -Force
+        [IO.File]::Move($temporary, $file.FullName, $true)
     }
 
     return $destination
