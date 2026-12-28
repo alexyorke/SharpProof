@@ -1,3 +1,4 @@
+// Retires the legacy many-diamonds regression through typed public verification.
 using SharpProof.Attributes;
 public static class Subject
 {

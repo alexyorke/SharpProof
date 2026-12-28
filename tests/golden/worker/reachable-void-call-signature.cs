@@ -1,3 +1,5 @@
+// golden-scenario: reachable-source
+// golden-mutation: void-call-return
 using SharpProof.Attributes;
 
 static class Subject

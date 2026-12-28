@@ -42,7 +42,10 @@ public sealed class ActualResponseCompletionAdmissionTests
         Assert.That(WorkerProtocolJson.SerializeCanonicalResponse(actual), Is.EqualTo(actualJson));
 
         using var projectBoundary = new CancellationTokenSource();
-        projectBoundary.CancelAfter(other.Request.Budgets.ProjectWallTimeMilliseconds);
+        if (other.Request.Budgets.ProjectWallTimeMilliseconds > 0)
+        {
+            projectBoundary.CancelAfter(other.Request.Budgets.ProjectWallTimeMilliseconds);
+        }
         var started = Stopwatch.GetTimestamp();
         var requestHash = WorkerProtocolJson.ComputeRequestHash(other.Request);
         var positive = SharpProofWorker.CompleteResponse(

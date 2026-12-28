@@ -1,3 +1,4 @@
+// golden-scenario: reachable-source
 using SharpProof.Attributes;
 
 static class Subject

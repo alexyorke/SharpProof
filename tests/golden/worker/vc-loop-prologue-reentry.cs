@@ -1,3 +1,4 @@
+// golden-scenario: vc-loop-prologue-reentry
 using SharpProof.Attributes;
 public static class Subject
 {

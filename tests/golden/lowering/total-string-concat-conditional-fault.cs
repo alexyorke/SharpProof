@@ -1,3 +1,5 @@
+// golden-mode: Total
+// golden-inline-source: true
 public static class C
 {
     private static string Pass(string text, int value) => text;

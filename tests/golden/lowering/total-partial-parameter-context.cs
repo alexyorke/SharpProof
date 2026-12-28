@@ -1,3 +1,5 @@
+// golden-mode: Total
+// golden-contracts: true
 using SharpProof.Attributes;
 internal static partial class Subject
 {

@@ -53,7 +53,10 @@ public sealed class ActualNativePolicyBackendAdmissionTests
         await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var backend = new NativeCallableBackend(new IrSmtBackendOptions(budgets.QueryRlimit));
         using var boundary = new CancellationTokenSource();
-        boundary.CancelAfter(budgets.ProjectWallTimeMilliseconds);
+        if (budgets.ProjectWallTimeMilliseconds > 0)
+        {
+            boundary.CancelAfter(budgets.ProjectWallTimeMilliseconds);
+        }
         var healthy = await CallableVerificationPolicy.VerifyNativeTargetAsync(
             backend,
             target,

@@ -48,7 +48,10 @@ public sealed class ActualWorkerHostLifecycleAdmissionTests
         Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
 
         using var callerBoundary = new CancellationTokenSource();
-        callerBoundary.CancelAfter(budgets.ProjectWallTimeMilliseconds);
+        if (budgets.ProjectWallTimeMilliseconds > 0)
+        {
+            callerBoundary.CancelAfter(budgets.ProjectWallTimeMilliseconds);
+        }
         using var worker = SharpProofWorker.Create(budgets);
         var healthy = await WorkerHost.VerifyAsync(project.Request, callerBoundary.Token, project.Snapshot, ownedWorker: worker);
 

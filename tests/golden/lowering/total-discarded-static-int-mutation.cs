@@ -1,3 +1,4 @@
+// golden-mode: Total
 public static class Subject
 {
     public static int State;

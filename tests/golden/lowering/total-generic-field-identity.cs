@@ -1,3 +1,7 @@
+// golden-mode: Total
+// golden-inline-source: true
+// golden-opaque-calls: true
+// golden-contracts: true
 using SharpProof.Attributes;
 public static class Subject
 {

@@ -1,3 +1,4 @@
+// golden-scenario: passive-vc
 using SharpProof.Attributes;
 public static class Subject
 {

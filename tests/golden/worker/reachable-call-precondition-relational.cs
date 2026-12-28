@@ -1,3 +1,5 @@
+// golden-scenario: reachable-source
+// golden-native-call-preconditions: true
 using SharpProof.Attributes;
 public static class Subject
 {

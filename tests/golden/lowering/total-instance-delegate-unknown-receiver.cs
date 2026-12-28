@@ -1,3 +1,4 @@
+// golden-mode: Total
 public static class C
 {
     public static System.Action Target(Receiver receiver)

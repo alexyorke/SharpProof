@@ -1,3 +1,4 @@
+// golden-scenario: artifact-passive-enrollment
 using SharpProof.Attributes;
 public static class Subject
 {

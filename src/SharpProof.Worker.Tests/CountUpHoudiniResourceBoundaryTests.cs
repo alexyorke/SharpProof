@@ -316,9 +316,14 @@ public sealed class CountUpHoudiniResourceBoundaryTests
             Assert.That(reads, Has.Count.EqualTo(1));
             Assert.That(reads[0], Is.EqualTo(baseline));
             var backend = new RecordingNativeBackend(session, baseline.Value, recorder);
-            using var projectBoundary = new CancellationTokenSource(budgets.ProjectWallTimeMilliseconds);
+            using var projectBoundary = budgets.ProjectWallTimeMilliseconds > 0
+                ? new CancellationTokenSource(budgets.ProjectWallTimeMilliseconds)
+                : new CancellationTokenSource();
             using var methodBoundary = CancellationTokenSource.CreateLinkedTokenSource(projectBoundary.Token);
-            methodBoundary.CancelAfter(budgets.MethodWallTimeMilliseconds);
+            if (budgets.MethodWallTimeMilliseconds > 0)
+            {
+                methodBoundary.CancelAfter(budgets.MethodWallTimeMilliseconds);
+            }
             try
             {
                 await TotalCallableVerifier.VerifyAsync(

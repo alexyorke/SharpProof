@@ -1,9 +1,10 @@
+// golden-scenario: typed-il-call-requires
 public static class Subject
 {
     public static int Target(int value) => Library.Target(value, value = 2);
 }
 
-
+// golden-library:
 using SharpProof.Attributes;
 public static class Library
 {

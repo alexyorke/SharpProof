@@ -1,3 +1,4 @@
+// Retires the legacy full-int64-domain regression through typed public verification.
 using SharpProof.Attributes;
 public static class Subject
 {

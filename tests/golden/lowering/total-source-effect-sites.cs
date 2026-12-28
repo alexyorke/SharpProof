@@ -1,3 +1,5 @@
+// golden-mode: Total
+// golden-inline-source: true
 public static class C
 {
     public static int Target(int x)

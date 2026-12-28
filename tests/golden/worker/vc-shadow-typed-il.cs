@@ -1,3 +1,4 @@
+// golden-scenario: typed-il-shadow
 using SharpProof.Attributes;
 public static class Subject
 {
@@ -79,6 +80,7 @@ public static class Subject
         return Initialized.Target(x);
     }
 }
+// metadata-library
 public static class Library
 {
     public static int Target(int value) { return Again(value); }

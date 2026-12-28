@@ -1,3 +1,5 @@
+// golden-mode: Total
+// golden-opaque-calls: true
 public sealed class Bomb
 {
     static Bomb() { throw new System.InvalidOperationException(); }

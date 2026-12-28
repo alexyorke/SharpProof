@@ -1,3 +1,4 @@
+// Retires the legacy branch-fault regression through typed public verification.
 using SharpProof.Attributes;
 public static class Subject
 {

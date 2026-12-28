@@ -1,3 +1,5 @@
+// golden-mode: Total
+// golden-inline-source: true
 public class Receiver { public void Sink() { } }
 public static class C
 {

@@ -1,3 +1,4 @@
+// vc-depth-limit: 1
 using SharpProof.Attributes;
 public static class Subject
 {

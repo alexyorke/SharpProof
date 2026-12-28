@@ -1,3 +1,5 @@
+// golden-mode: Total
+// golden-inline-source: true
 public static class Subject
 {
     public static int Target(int x) { return Pack(first: x, second: x++); }

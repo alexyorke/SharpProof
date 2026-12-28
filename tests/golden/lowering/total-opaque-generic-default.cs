@@ -1,3 +1,5 @@
+// golden-mode: Total
+// golden-opaque-calls: true
 public static class C
 {
     public static int Target<T>()

@@ -1,3 +1,5 @@
+// golden-scenario: reachable-source
+// golden-native-call-preconditions: true
 #undef SHARPPROOF_CONTRACTS
 using SharpProof.Attributes;
 public static class Subject

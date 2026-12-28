@@ -1,3 +1,4 @@
+// golden-mode: Total
 public class Cell
 {
     public int Value;

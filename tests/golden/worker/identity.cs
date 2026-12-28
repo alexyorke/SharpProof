@@ -1,3 +1,4 @@
+// golden-scenario: identity
 using SharpProof.Attributes;
 
 public static class Subject

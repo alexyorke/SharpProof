@@ -1,3 +1,4 @@
+// golden-scenario: fatal-timeout-precedence
 using SharpProof.Attributes;
 internal static class Subject
 {

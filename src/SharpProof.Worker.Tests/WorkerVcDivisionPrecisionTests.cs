@@ -47,7 +47,9 @@ public sealed class WorkerVcDivisionPrecisionTests
                 ),
                 Is.True
             );
-            using var boundary = new CancellationTokenSource(WorkerBudgets.DefaultMethodWallTimeMilliseconds);
+            using var boundary = WorkerBudgets.DefaultMethodWallTimeMilliseconds > 0
+                ? new CancellationTokenSource(WorkerBudgets.DefaultMethodWallTimeMilliseconds)
+                : new CancellationTokenSource();
             using var solver = new PassiveCallableSolver(plan!);
             var entry = await Query(solver.VerifyEntryAsync);
             var normal = await Query(solver.VerifyNormalCompletionAsync);
