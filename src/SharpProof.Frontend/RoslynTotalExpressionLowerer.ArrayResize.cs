@@ -30,6 +30,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (captures.IsDefault || captures.Contains(local.Local, SymbolEqualityComparer.Default))
             { return null; }
         }
+        else if (field is { Instance: null, Field: { IsStatic: true, RefKind: RefKind.None } shared })
+        {
+            // Only an already admitted initializer can be skipped at the ref argument.
+            if (!CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(shared) || !IsInitializedStaticWrite(shared))
+            { return null; }
+        }
         else if (field is not { Instance: { } instance, Field: { IsStatic: false, RefKind: RefKind.None } member } ||
             !CSharpOperationSemantics.IsSupportedFieldRead(member) ||
             !CSharpOperationSemantics.IsSupportedFieldWrite(member, _context.Target.ContainingAssembly) ||
@@ -39,7 +45,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var sizeArgument = invocation.Arguments.Single(argument => argument.Parameter!.Ordinal == 1);
         var size = sizeArgument.Value;
         IrTerm? receiver = null;
-        if (field != null && location.Syntax.SpanStart < sizeArgument.Syntax.SpanStart)
+        if (field?.Instance != null && location.Syntax.SpanStart < sizeArgument.Syntax.SpanStart)
         {
             var evaluated = ResizeReceiver(field, block, depth);
             if (!evaluated.Classification.IsExact)
@@ -52,7 +58,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Approximate(invocation, length.Continuation, length.Classification.Abstention); }
         length = Pin(size, length);
         block = length.Continuation;
-        if (field != null && receiver == null)
+        if (field?.Instance != null && receiver == null)
         {
             // Named arguments may put newSize before the field.
             var evaluated = ResizeReceiver(field, block, depth);
@@ -62,6 +68,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = evaluated.Continuation;
         }
         var old = field == null ? _factory.Variable(storage)
+            : field.Field.IsStatic ? FieldRead(field, field.Field, null, block, depth).Value
             : Pin(field, _factory.PureOpaque(FieldMember(field.Field)!.Value, AsObject(receiver!)), block);
         if (size.ConstantValue is not { HasValue: true, Value: int and >= 0 })
         {
@@ -97,6 +104,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             StoreLocal(invocation, local!, storage, new(replacement, publish, FrontendSubsetClassification.Exact));
             _builder.CallWritten.Add(storage);
         }
+        else if (field.Field.IsStatic)
+        { Store(publish, site, IrWriteRegion.Static, field.Field, null, replacement); }
         else
         {
             var region = field.Instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
