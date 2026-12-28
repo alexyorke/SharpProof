@@ -10,7 +10,7 @@ internal sealed class CalleeCopy
     private readonly IrFactory? _factory;
     private readonly Dictionary<IrVarId, IrVarId> _variables = [];
     private readonly Dictionary<OperationId, OperationId> _operations = [];
-    private ImmutableDictionary<IrId, IrTerm> _terms = ImmutableDictionary<IrId, IrTerm>.Empty;
+    private readonly Dictionary<IrId, IrTerm> _terms = [];
 
     private CalleeCopy(IrFactory? factory)
     { _factory = factory; }
@@ -66,7 +66,7 @@ internal sealed class CalleeCopy
         // A variable whose term is older than the translation is looked up
         // first; each other one is made in its turn.
         var unmade = new HashSet<IrVarId>(terms.OfType<IrVariableTerm>().Select(static term => term.Variable));
-        var replacements = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
+        var replacements = new Dictionary<IrVarId, IrTerm>();
         foreach (var variable in IrTraversal.CollectVariables(terms).OrderBy(static variable => variable.Value))
         {
             if (!unmade.Contains(variable) && _variables.TryGetValue(variable, out var replacement))
@@ -76,7 +76,7 @@ internal sealed class CalleeCopy
         {
             if (term is IrVariableTerm { Variable: var named } && _variables.TryGetValue(named, out var renamed))
             { replacements[named] = factory.Variable(renamed); }
-            _ = IrSubstitution.Replace(factory, term, replacements.ToImmutable(), ref _terms);
+            _ = IrSubstitution.Replace(factory, term, replacements, _terms);
         }
     }
 

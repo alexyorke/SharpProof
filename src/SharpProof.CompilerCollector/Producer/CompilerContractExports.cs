@@ -141,7 +141,7 @@ internal sealed class CompilerContractExports
     // Callees of readable exports that were not accepted (stale, forged or
     // ambiguous). They are never checked; their calls are counted unchecked.
     private readonly ImmutableDictionary<string, ImmutableHashSet<string>> _rejected;
-    private readonly Dictionary<(string Assembly, string DocumentationId), CompilerTotalCallableArtifactCodec.DecodedExport?> _decoded = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Assembly, string DocumentationId), CompilerTotalCallableArtifactCodec.DecodedExport?> _decoded = new();
 
     private sealed record Accepted(CompilerContractExportSnapshot Snapshot, CompilerReferenceModuleSnapshot Image,
         ImmutableDictionary<string, CompilerExportedCallable> Callables)
@@ -299,7 +299,7 @@ internal sealed class CompilerContractExports
             { decoded = CompilerTotalCallableArtifactCodec.DecodeExport(requires, cancellationToken); }
             catch (InvalidDataException)
             { decoded = null; }
-            _decoded.Add(key, decoded);
+            _decoded.TryAdd(key, decoded);
         }
         var importer = decoded == null ? null : new ExportedClauseImporter(decoded.Factory, frame.Factory);
         if (decoded == null || decoded.Parameters.Length != frame.Parameters.Length ||

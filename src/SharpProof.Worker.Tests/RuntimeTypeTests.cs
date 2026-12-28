@@ -24,6 +24,10 @@ public sealed class RuntimeTypeTests
 
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is int; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); object o = x; return o is long; }")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is int?; }")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); object o = (System.DayOfWeek)x; return o is int?; }")]
+    [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object o = null; return o is int?; }")]
+    [TestCase("[EnforcePure] public static bool M(object o) { return o is System.Nullable<System.DateTime>; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return (int)o; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return o is int i ? i : 0; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); object e = new System.ArgumentException(\"m\"); return e is System.Exception; }")]
@@ -34,6 +38,15 @@ public sealed class RuntimeTypeTests
     // Purity does not depend on a type test's answer, so it holds for any object.
     [TestCase("[EnforcePure] public static bool M(object o) { return o is int i && i > 0; }")]
     [TestCase("[EnforcePure] public static bool M(Span s, object o) { return s.Equals(o); }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is string s ? s.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is object[] a ? a.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is int[] a)) { return 0; } return a.Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is string[][] a)) { return 0; } return a.Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { if (o is int[][] rows && rows.Length > 0) { var row = rows[0]; if (row != null && row.Length > 0) return row[0]; } return 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] ? ((int[][])o).Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static bool M(object o) { return (o as int[][]) is null; }")]
+    [TestCase("public static int Positive(int x) { Contract.Requires(x >= 0); return x; } [DoesNotThrow] public static int M(object o) { return o is string s ? Positive(s.Length) : Positive(1); }")]
     public async Task RuntimeTypeClaimsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -46,6 +59,7 @@ public sealed class RuntimeTypeTests
     // The box holds x, so the faulting arm is reached at x == 0.
     [TestCase("[DoesNotThrow] public static int M(int x) { object o = x; return o is int k ? 10 / k : 0; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long; }")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long?; }")]
     [TestCase("[DoesNotThrow] public static int M() { object e = new System.Exception(\"m\"); return ((System.ArgumentException)e).HResult; }")]
     public async Task WrongRuntimeTypeClaimsAreRefuted(string member)
     {
@@ -57,6 +71,7 @@ public sealed class RuntimeTypeTests
     // An object the program did not create: neither proven nor refuted from
     // a guessed runtime type.
     [TestCase("public static bool M(object o) { Contract.Ensures(!Contract.Result<bool>()); return o is int; }")]
+    [TestCase("public static bool M(object o) { Contract.Ensures(!Contract.Result<bool>()); return o is int?; }")]
     [TestCase("public static bool M(object o) { Contract.Ensures(Contract.Result<bool>()); return o == null || o is int; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return (int)o; }")]
     public async Task UnknownObjectsStayUnknown(string member)
@@ -65,14 +80,11 @@ public sealed class RuntimeTypeTests
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    // A pattern that declares a string or array variable from an object
-    // stays unmodeled, as `as` does, and leaves the rest of the run intact.
-    [TestCase("[DoesNotThrow] public static int M(object o) { return o is string s ? s.Length : 0; }")]
-    [TestCase("[DoesNotThrow] public static int M(object o) { return o is object[] a ? a.Length : 0; }")]
-    [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is int[] a)) { return 0; } return a.Length; }")]
-    // A checked call in the same body does not bring the failure back.
-    [TestCase("public static int Positive(int x) { Contract.Requires(x >= 0); return x; } [DoesNotThrow] public static int M(object o) { return o is string s ? Positive(s.Length) : Positive(1); }")]
-    public async Task StringAndArrayPatternVariablesStayUnknown(string member)
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][][] a ? a.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[,][] a ? a.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return ((int[][])o).Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a[0][0] : 0; }")]
+    public async Task UnsupportedOrUnguardedJaggedArrayCastsStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));

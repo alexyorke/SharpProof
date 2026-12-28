@@ -75,6 +75,15 @@ internal sealed class TypeInitializationCoverageTests
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
+    [Test]
+    public void ARecordConstructionDoesNotClaimAnImmutableStatic()
+    {
+        var (compilation, type) = Compile("private static readonly Tag R = new Tag(1);", "sealed record Tag { private readonly int _v; public Tag(int v) { _v = v; } }");
+        var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
+    }
+
     [TestCase("[System.ThreadStatic] static int P { get; set; } static readonly int R; static C() { P = 1; R = 2; }")]
     [TestCase("struct A { public B Other; } struct B { public A Other; } static readonly System.Type R = typeof(A);")]
     [TestCase("class Offsets { [System.Runtime.InteropServices.FieldOffset(0)] public int V; } static readonly System.Type R = typeof(Offsets);")]
@@ -128,6 +137,7 @@ internal sealed class TypeInitializationCoverageTests
         yield return new TestCaseData("base-argument-effect", "class Two { public Two(int a, int b) { } } class Uses : Two { public Uses() : base(Statics.Prop, 1) { } } static readonly Uses R = new Uses();", InitializationEffect.Effectful).SetName("base-argument-effect");
         yield return new TestCaseData("too-many-fields", "class Big { " + string.Concat(Enumerable.Range(0, 4200).Select(static index => $"public int F{index};")) + " } static readonly Big R = new Big();", InitializationEffect.FreshValues).SetName("too-many-fields");
         yield return new TestCaseData("too-many-value-fields", "class Big { " + string.Concat(Enumerable.Range(0, 4200).Select(static index => $"public int F{index};")) + " } static readonly System.Type R = typeof(Big);", InitializationEffect.Effectful).SetName("too-many-value-fields");
-        yield return new TestCaseData("mismatched-chain", "static readonly Mismatched R = new Mismatched();", InitializationEffect.Effectful).SetName("mismatched-chain");
+        yield return new TestCaseData("mismatched-chain", "static readonly Mismatched R = new Mismatched();", InitializationEffect.FreshValues).SetName("mismatched-chain");
+        yield return new TestCaseData("mismatched-chain-effectful", "class MismatchedEffect : Base { public MismatchedEffect() : this(Statics.Prop) { } public MismatchedEffect(int v) : base(v) { } } static readonly MismatchedEffect R = new MismatchedEffect();", InitializationEffect.Effectful).SetName("mismatched-chain-effectful");
     }
 }

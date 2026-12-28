@@ -125,6 +125,44 @@ public sealed class HttpEntryCatalogParameterTests
         Assert.That(ElementOf("Body"), Is.Null);
     }
 
+    [Test]
+    public void UnqualifiedMapGetUsesTheApplicationRoot()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText("""
+            using static Microsoft.AspNetCore.Routes;
+            namespace Microsoft.AspNetCore {
+                public static class Routes {
+                    public static void MapGet(string path, System.Action handler) { }
+                }
+            }
+            public static class App {
+                public static void Register() => MapGet("/items", Items);
+                public static void Items() { }
+            }
+            """, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("RootMapGet", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var entry = HttpEntryCatalog.Collect(compilation, token).Single();
+        Assert.That(entry.Key.Name, Is.EqualTo("Items"));
+        Assert.That(entry.Value.Single().Route, Is.EqualTo("/items"));
+    }
+
+    [Test]
+    public void NonAspNetMapGetInvocationIsNotCollectedAsRoute()
+    {
+        var tree = CSharpSyntaxTree.ParseText("""
+            public static class CustomRouter
+            {
+                public static void MapGet(string path, System.Action handler) { }
+                public static void Register() => MapGet("/items", () => { });
+            }
+            """, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var compilation = CSharpCompilation.Create("NonAspNetMapGet", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(HttpEntryCatalog.Collect(compilation, TestContext.CurrentContext.CancellationToken), Is.Empty);
+    }
+
     private static CSharpCompilation Compile()
     {
         var tree = CSharpSyntaxTree.ParseText(Source, cancellationToken: TestContext.CurrentContext.CancellationToken);

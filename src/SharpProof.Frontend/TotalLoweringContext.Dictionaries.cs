@@ -36,10 +36,10 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class TotalLoweringContext
 {
-    private readonly ImmutableHashSet<ISymbol>.Builder _defaultDictionaries = EmptySymbolSet.Default.ToBuilder();
-    private readonly ImmutableHashSet<CaptureId>.Builder _defaultDictionaryCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
-    private readonly ImmutableHashSet<ISymbol>.Builder _defaultDictionaryOrigins = EmptySymbolSet.Default.ToBuilder();
-    private readonly ImmutableHashSet<CaptureId>.Builder _defaultDictionaryOriginCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
+    private HashSet<ISymbol>? _defaultDictionaries;
+    private HashSet<CaptureId>? _defaultDictionaryCaptures;
+    private HashSet<ISymbol>? _defaultDictionaryOrigins;
+    private HashSet<CaptureId>? _defaultDictionaryOriginCaptures;
 
     // The comparer is a constructor-established invariant. A dictionary-typed
     // incoming value, callback, ref escape or cyclic definition supplies no proof.
@@ -54,8 +54,8 @@ internal sealed partial class TotalLoweringContext
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation) ||
-            Symbol(operation) is { } symbol && _defaultDictionaries.Contains(symbol) ||
-            operation is IFlowCaptureReferenceOperation capture && _defaultDictionaryCaptures.Contains(capture.Id);
+            _defaultDictionaries != null && Symbol(operation) is { } symbol && _defaultDictionaries.Contains(symbol) ||
+            _defaultDictionaryCaptures != null && operation is IFlowCaptureReferenceOperation capture && _defaultDictionaryCaptures.Contains(capture.Id);
     }
 
     internal static bool IsDictionaryReceiverType(ITypeSymbol? type)
@@ -68,7 +68,8 @@ internal sealed partial class TotalLoweringContext
     internal void SpecializeDictionaryOriginParameter(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        _defaultDictionaryOrigins.Add(parameter);
+        HasCallerSpecialization = true;
+        (_defaultDictionaryOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(parameter);
     }
 
     // Constructor lineage identifies the storage, not its current comparer.
@@ -87,7 +88,7 @@ internal sealed partial class TotalLoweringContext
             { break; }
         }
         return CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation) ||
-            Symbol(operation) is { } symbol && _defaultDictionaryOrigins.Contains(symbol) ||
-            operation is IFlowCaptureReferenceOperation capture && _defaultDictionaryOriginCaptures.Contains(capture.Id);
+            _defaultDictionaryOrigins != null && Symbol(operation) is { } symbol && _defaultDictionaryOrigins.Contains(symbol) ||
+            _defaultDictionaryOriginCaptures != null && operation is IFlowCaptureReferenceOperation capture && _defaultDictionaryOriginCaptures.Contains(capture.Id);
     }
 }

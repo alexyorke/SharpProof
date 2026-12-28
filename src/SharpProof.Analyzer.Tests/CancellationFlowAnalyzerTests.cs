@@ -928,6 +928,23 @@ public sealed class CancellationFlowAnalyzerTests
         Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Does.Contain(CancellationFlowAnalyzer.DroppedTokenId));
     }
 
+    [Test]
+    public async Task SynchronousLocalFunctionIsIgnored()
+    {
+        const string source = """
+            public static class Sample
+            {
+                public static int Compute(int value)
+                {
+                    int Double(int input) => input * 2;
+                    return Double(value);
+                }
+            }
+            """;
+
+        Assert.That(await Analyze(source, validateCompilation: true), Is.Empty);
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> Analyze(string source,
         string filePath = "input.cs", bool testProject = false, bool isExe = false, bool validateCompilation = false)
     {

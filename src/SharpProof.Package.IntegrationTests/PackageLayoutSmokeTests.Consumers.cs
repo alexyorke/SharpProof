@@ -740,11 +740,12 @@ public sealed partial class PackageLayoutSmokeTests
         var targets = XDocument.Parse(ReadArchiveText(archive, "build/SharpProof.Verifier.targets"));
         var root = targets.Root ?? throw new InvalidDataException("The verifier targets have no project root.");
         var registrations = root.Elements("UsingTask").ToImmutableArray();
-        Assert.That(registrations, Has.Length.EqualTo(10));
+        Assert.That(registrations, Has.Length.EqualTo(15));
         foreach (var taskName in ImmutableArray.Create("InvalidatePublishedResult", "RunVerifier", "ValidatePublishedVerificationResult", "ResetPublishedVerification",
             "StampContractsExport"))
         {
             var coreRegistrations = 0;
+            var fullNet472Registrations = 0;
             var fullRegistrations = 0;
             foreach (var registration in registrations)
             {
@@ -752,16 +753,27 @@ public sealed partial class PackageLayoutSmokeTests
                 {
                     continue;
                 }
-                Assert.That((string?)registration.Attribute("AssemblyFile"), Is.EqualTo("$(_SharpProofBuildTasksPath)"));
                 var condition = (string?)registration.Attribute("Condition");
                 if (condition == "'$(MSBuildRuntimeType)' == 'Core'")
                 {
+                    Assert.That((string?)registration.Attribute("AssemblyFile"), Is.EqualTo("$(_SharpProofBuildTasksPath)"));
                     Assert.That(registration.Attribute("Runtime"), Is.Null);
                     Assert.That(registration.Attribute("TaskFactory"), Is.Null);
                     coreRegistrations++;
                 }
+                else if ((string?)registration.Attribute("AssemblyFile") == "$(_SharpProofNet472BuildTasksPath)")
+                {
+                    Assert.That(condition, Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
+                        .And.Contain("'$(MSBuildRuntimeType)' == 'Mono'")
+                        .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')")
+                        .And.Contain("VersionLessThan('$(MSBuildVersion)', '18.0')"));
+                    Assert.That(registration.Attribute("Runtime"), Is.Null);
+                    Assert.That(registration.Attribute("TaskFactory"), Is.Null);
+                    fullNet472Registrations++;
+                }
                 else
                 {
+                    Assert.That((string?)registration.Attribute("AssemblyFile"), Is.EqualTo("$(_SharpProofBuildTasksPath)"));
                     Assert.That(condition, Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
                         .And.Contain("'$(UsingMicrosoftNETSdk)' == 'true'")
                         .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '18.0')"));
@@ -771,6 +783,7 @@ public sealed partial class PackageLayoutSmokeTests
                 }
             }
             Assert.That(coreRegistrations, Is.EqualTo(1), taskName);
+            Assert.That(fullNet472Registrations, Is.EqualTo(1), taskName);
             Assert.That(fullRegistrations, Is.EqualTo(1), taskName);
         }
     }
@@ -800,8 +813,8 @@ public sealed partial class PackageLayoutSmokeTests
             "The package props import must not reject the host before the SDK initializes its version.");
     }
 
-    [TestCase("9.0.300")]
-    [TestCase("9.0.316")]
+    [TestCase("8.0.100")]
+    [TestCase("8.0.399")]
     public async Task VerifierPackageRejectsSdkThatOnlySupportsPortableAnalysis(string sdkVersion)
     {
         System.ArgumentNullException.ThrowIfNull(sdkVersion);
@@ -820,7 +833,7 @@ public sealed partial class PackageLayoutSmokeTests
 ]);
         Assert.That(verification.ExitCode, Is.Not.Zero, verification.Output);
         Assert.That(verification.Output,
-            Does.Contain("requires .NET SDK 10.0.100 or newer")
+            Does.Contain("8.0.400 or newer")
                 .And.Contain("SharpProofProfile=advisory"));
     }
 
@@ -857,5 +870,76 @@ public sealed partial class PackageLayoutSmokeTests
             Does.Contain(
                 "SPB020: SharpProof verification is not supported on this build host")
                 .And.Contain("process architecture X86"));
+    }
+
+    [Test]
+    public async Task LibraryAuthorSplitVerifiesAndPacksOnlyAttributesDependency()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var feed = await PackagedProductFeed.GetAsync();
+        using var workspace = PackageWorkspace.Create();
+        var libraryDirectory = Path.Combine(workspace.ConsumerDirectory, "Library");
+        Directory.CreateDirectory(libraryDirectory);
+        var libraryProject = Path.Combine(libraryDirectory, "MyVerifiedLibrary.csproj");
+        await File.WriteAllTextAsync(libraryProject, $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+                <PackageId>MyVerifiedLibrary</PackageId>
+                <Version>1.0.0</Version>
+                <RestoreSources>{SecurityElement.Escape(feed.Source)}</RestoreSources>
+                <RestorePackagesPath>{SecurityElement.Escape(workspace.PackageCache)}</RestorePackagesPath>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="SharpProof.Attributes" Version="{feed.Version}" />
+                <PackageReference Include="SharpProof.Verifier" Version="{feed.Version}" PrivateAssets="all" />
+              </ItemGroup>
+            </Project>
+            """, ct);
+        await File.WriteAllTextAsync(Path.Combine(libraryDirectory, "Counter.cs"), """
+            using SharpProof.Attributes;
+
+            public static class Counter
+            {
+                public static int Next(int value)
+                {
+                    Contract.Requires(value >= 0 && value < int.MaxValue);
+                    Contract.Ensures(Contract.Result<int>() == Contract.Old(value) + 1);
+                    return checked(value + 1);
+                }
+            }
+            """, ct);
+
+        var packDirectory = Path.Combine(workspace.ConsumerDirectory, "packed");
+        Directory.CreateDirectory(packDirectory);
+        await BuildOkAsync(RunDotNetAsync(
+            libraryDirectory,
+            [
+                "pack",
+                libraryProject,
+                "-c",
+                "Release",
+                "--nologo",
+                "/nodeReuse:false",
+                "-o",
+                packDirectory
+            ]));
+
+        var resultPath = Path.Combine(libraryDirectory, "obj", "Release", "net8.0", "SharpProof", "result.json");
+        Assert.That(File.Exists(resultPath), Is.True, "Library build with SharpProof.Verifier PrivateAssets=all must still publish verification evidence.");
+        var resultJson = await File.ReadAllTextAsync(resultPath, ct);
+        Assert.That(resultJson, Does.Contain("\"Proven\""));
+
+        var packagePath = Path.Combine(packDirectory, "MyVerifiedLibrary.1.0.0.nupkg");
+        Assert.That(File.Exists(packagePath), Is.True);
+        await using var archive = await ZipFile.OpenReadAsync(packagePath, ct);
+        var nuspecEntry = archive.Entries.Single(static entry => entry.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
+        await using var stream = await nuspecEntry.OpenAsync(ct);
+        var nuspec = XDocument.Load(stream);
+        var dependencyIds = nuspec.Descendants()
+            .Where(static element => element.Name.LocalName == "dependency")
+            .Select(static element => element.Attribute("id")?.Value)
+            .ToImmutableArray();
+        Assert.That(dependencyIds, Is.EqualTo(ImmutableArray.Create(PackagedProductFeed.AttributesPackageId)));
     }
 }

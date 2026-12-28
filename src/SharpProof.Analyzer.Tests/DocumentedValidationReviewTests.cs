@@ -52,6 +52,19 @@ public sealed class DocumentedValidationReviewTests
     }
 
     [Test]
+    public async Task APropertyWithoutBoundsStillReportsAPendingReview()
+    {
+        var diagnostics = await AnalyzeWithFile("""
+            public sealed class Request {
+                /// <summary>Page number, zero through one hundred.</summary>
+                public int page { get; set; }
+            }
+            """, Entry("proposed", "interval", 0, 100, "zero through one hundred"));
+        AnalyzerTestHost.AssertIds(diagnostics, [ReviewRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Property 'page' has a validation claim proposed");
+    }
+
+    [Test]
     public async Task AnAmbiguousEntryIsReportedAndNotChecked()
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("ambiguous", "interval", 0, 100, "zero through one hundred"));
@@ -66,6 +79,14 @@ public sealed class DocumentedValidationReviewTests
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("accepted", "interval", 5, 1, "between 5 and 1"));
         AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task AMalformedBoundDoesNotTurnIntoAnOpenInterval()
+    {
+        var entry = Entry("accepted", "interval", 0, 90, "zero through ninety")
+            .Replace("\"upper\":90", "\"upper\":1.5", System.StringComparison.Ordinal);
+        AnalyzerTestHost.AssertIds(await AnalyzeWithFile(Source, entry), []);
     }
 
     [Test]

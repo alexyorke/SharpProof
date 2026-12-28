@@ -33,14 +33,14 @@ internal static class HornInvariantSearch
         ImmutableDictionary<IrMemberId, ImmutableArray<IrTerm>> states, uint rlimit, CancellationToken cancellationToken)
     {
         private readonly SmtQueryResourceMeter _meter = (states is null ? throw new System.ArgumentNullException(nameof(states)) : (encoder is null ? throw new System.ArgumentNullException(nameof(encoder)) : (owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (factory is null ? throw new System.ArgumentNullException(nameof(factory)) : (context is null ? throw new System.ArgumentNullException(nameof(context)) : new(rlimit, cancellationToken))))));
-        private readonly ImmutableDictionary<string, IrTerm>.Builder _names = ImmutableDictionary.CreateBuilder<string, IrTerm>(StringComparer.Ordinal);
-        private readonly ImmutableDictionary<string, FuncDecl>.Builder _relations = ImmutableDictionary.CreateBuilder<string, FuncDecl>(StringComparer.Ordinal);
-        private readonly ImmutableDictionary<string, Expr>.Builder _integers = ImmutableDictionary.CreateBuilder<string, Expr>(StringComparer.Ordinal);
+        private readonly Dictionary<string, IrTerm> _names = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, FuncDecl> _relations = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Expr> _integers = new(StringComparer.Ordinal);
         private int _unknownCount;
-        private readonly ImmutableDictionary<uint, Expr>.Builder _converted = ImmutableDictionary.CreateBuilder<uint, Expr>();
-        private readonly ImmutableDictionary<string, Expr>.Builder _applications = ImmutableDictionary.CreateBuilder<string, Expr>(StringComparer.Ordinal);
-        private readonly ImmutableDictionary<string, (string Function, ImmutableArray<Expr> Arguments, uint Width)>.Builder _applied = ImmutableDictionary.CreateBuilder<string, (string Function, ImmutableArray<Expr> Arguments, uint Width)>(StringComparer.Ordinal);
-        private readonly ImmutableList<FuncDecl>.Builder _relationOrder = ImmutableList.CreateBuilder<FuncDecl>();
+        private readonly Dictionary<uint, Expr> _converted = [];
+        private readonly Dictionary<string, Expr> _applications = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (string Function, ImmutableArray<Expr> Arguments, uint Width)> _applied = new(StringComparer.Ordinal);
+        private readonly List<FuncDecl> _relationOrder = [];
         private FuncDecl? _error;
 
         internal ImmutableDictionary<IrMemberId, IrTerm> Run(ImmutableArray<VerificationQuery> clauses)
@@ -163,7 +163,7 @@ internal static class HornInvariantSearch
                 if (!_relations.TryGetValue(name, out var relation))
                 {
                     relation = context.MkFuncDecl(name, [.. arguments.Select(argument => argument.Sort)], context.BoolSort);
-                    _relations.AddUnique(name, relation);
+                    _relations.Add(name, relation);
                     _relationOrder.Add(relation);
                 }
                 return Own(context.MkApp(relation, arguments));
@@ -176,7 +176,7 @@ internal static class HornInvariantSearch
                 if (!_integers.TryGetValue(name, out var integer))
                 {
                     integer = Own(context.MkIntConst(name));
-                    _integers.AddUnique(name, integer);
+                    _integers.Add(name, integer);
                 }
                 return integer;
             }
@@ -191,8 +191,8 @@ internal static class HornInvariantSearch
                 {
                     var name = "applied" + _applications.Count.ToString(CultureInfo.InvariantCulture);
                     application = expression.Sort.Equals(context.BoolSort) ? Own(context.MkBoolConst(name)) : Own(context.MkIntConst(name));
-                    _applications.AddUnique(key, application);
-                    _applied.AddUnique(name, (function, operands, expression.Sort is BitVecSort sort ? sort.Size : 0));
+                    _applications.Add(key, application);
+                    _applied.Add(name, (function, operands, expression.Sort is BitVecSort sort ? sort.Size : 0));
                 }
                 return application;
             }
@@ -250,7 +250,7 @@ internal static class HornInvariantSearch
         private bool IsRelation(Expr expression)
         {
             return expression.IsApp && expression.FuncDecl.DeclKind == Z3_decl_kind.Z3_OP_UNINTERPRETED &&
-                encoder.Relations!.Values.Any(relation => relation.Name.ToString() == expression.FuncDecl.Name.ToString());
+                encoder.RelationNames!.Contains(expression.FuncDecl.Name.ToString());
         }
 
         private bool ContainsRelation(Expr expression)
@@ -310,16 +310,16 @@ internal static class HornInvariantSearch
         // Collect free constants from authored integerized rules. Every node is
         // a Bool/Int application; nonrelation applications became fresh constants.
         // Quantification is added only after this traversal.
-        private (ImmutableDictionary<string, Expr> Values, ImmutableList<string> Order) CollectIntegerConstants(Expr expression)
+        private (Dictionary<string, Expr> Values, List<string> Order) CollectIntegerConstants(Expr expression)
         {
-            var constants = ImmutableDictionary.CreateBuilder<string, Expr>(StringComparer.Ordinal);
-            var order = ImmutableList.CreateBuilder<string>();
+            var constants = new Dictionary<string, Expr>(StringComparer.Ordinal);
+            var order = new List<string>();
             CollectIntegerConstantsCore(expression, constants, order);
-            return (constants.ToImmutable(), order.ToImmutable());
+            return (constants, order);
         }
 
         private void CollectIntegerConstantsCore(
-            Expr expression, ImmutableDictionary<string, Expr>.Builder constants, ImmutableList<string>.Builder order)
+            Expr expression, Dictionary<string, Expr> constants, List<string> order)
         {
             _meter.Consume();
             if (expression.FuncDecl.DeclKind == Z3_decl_kind.Z3_OP_UNINTERPRETED && !IsRelation(expression) &&

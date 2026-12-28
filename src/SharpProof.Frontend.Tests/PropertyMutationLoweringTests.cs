@@ -114,8 +114,8 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(Other o) { o.D += 1.0; }", false)]
     [TestCase("void Target(Other o) { o.N += 1; }", false)]
     // Something in the statement that does not lower: the receiver, the getter, the right-hand side or the operator.
-    [TestCase("void Target(Other o) { Util.First(new Other[] { o }).Explicit += 1; }", false)]
-    [TestCase("void Target(Other o) { o.Explicit += Util.First(new Other[] { o }).Auto; }", false)]
+    [TestCase("void Target(Other o) { Util.First(new Other[][] { new Other[1] }[0]).Explicit += 1; }", false)]
+    [TestCase("void Target(Other o) { o.Explicit += Util.First(new Other[][] { new Other[1] }[0]).Auto; }", false)]
     [TestCase("void Target(Other o) { o.State += 1; }", false)]
     // A static property, an indexer and a struct receiver keep the earlier refusal.
     [TestCase("void Target() { Other.S += 1; }", false)]

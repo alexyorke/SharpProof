@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>SharpProof 啟動器輸入無效: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>SharpProof 驗證器在終止後未結束；已放棄該處理程序。</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>SharpProof 驗證器遺留了占用其輸出的子處理程序；輸出已被捨棄。</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>無法發佈 SharpProof 背景工作結果。</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>SharpProof 驗證器啟動失敗: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>SharpProof 輸出路徑必須各不相同。</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>SharpProof 輸出路徑不得與輸入路徑重疊。</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>SharpProof 的輸出、輸入、快取與背景工作路徑必須各不相同。</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>SharpProof 發佈路徑不得與編譯器擁有的輸出重疊。</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>SharpProof 編譯器擷取路徑不得與發佈路徑或叫用路徑重疊。</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>SharpProof 發佈路徑與擷取路徑不得與編譯器輸入重疊。</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>SharpProof 編譯器擷取隨機數必須是一個新的 GUID。</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>SharpProof 驗證未發佈有效的目前結果: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>SharpProof 合約匯出 '{0}' 超出大小限制，未進行戳記。</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>SharpProof 合約匯出 '{0}' 具有未知結構描述，未進行戳記。</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>SharpProof net472 工作相容層找不到其套件目錄。</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>SharpProof net472 工作相容層無法在 tools/net472 旁找到 SharpProof.Worker.dll。</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof 無法啟動 dotnet 或內建的零相依性背景工作以執行工作 '{0}'。請安裝 .NET 6/8/9/10 執行階段或設定 SHARPPROOF_BUNDLED_WORKER_PATH。</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>SharpProof 處理序外工作 '{0}' 失敗 (結束代碼 {1})。{2} {3}</value>
+  </data>
+</root>

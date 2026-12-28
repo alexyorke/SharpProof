@@ -262,7 +262,7 @@ public sealed partial class PackageLayoutSmokeTests
             "msbuild",
             workspace.ConsumerProject,
             "-t:_SharpProofValidateConfiguration",
-            "-p:NETCoreSdkVersion=9.0.200",
+            "-p:NETCoreSdkVersion=8.0.300",
             "--nologo"
 ]);
         Assert.That(
@@ -271,8 +271,8 @@ public sealed partial class PackageLayoutSmokeTests
             unsupportedCompiler.Output);
         Assert.That(
             unsupportedCompiler.Output,
-            Does.Contain("requires .NET SDK 9.0.300 or newer")
-                .And.Contain("Roslyn 4.14 or newer"));
+            Does.Contain("requires .NET SDK 8.0.400 or newer")
+                .And.Contain("Roslyn 4.11 or newer"));
         var disabledOnUnsupportedCompiler = await RunDotNetAsync(
             workspace.ConsumerDirectory,
 [
@@ -280,7 +280,7 @@ public sealed partial class PackageLayoutSmokeTests
             workspace.ConsumerProject,
             "-t:_SharpProofValidateConfiguration",
             "-p:SharpProofProfile=off",
-            "-p:NETCoreSdkVersion=9.0.200",
+            "-p:NETCoreSdkVersion=8.0.300",
             "--nologo"
 ]);
         Assert.That(
@@ -435,5 +435,78 @@ public sealed partial class PackageLayoutSmokeTests
 ]);
         Assert.That(strict.ExitCode, Is.Zero, strict.Output);
         Assert.That(File.Exists(workspace.ResultPath), Is.True, strict.Output);
+    }
+
+    [Test]
+    [Platform("Linux")]
+    public async Task NativeLinuxConsumerDecompressesPackagedBrotliZ3OnDemandAndCachesBySha256()
+    {
+        var feed = await PackagedProductFeed.GetAsync();
+        using var workspace = PackageWorkspace.Create();
+        using var nativeCache = new TempDirectory("sharpproof-native-br-cache-");
+        workspace.WritePassingVerifierConsumer(feed.Version, PackagedProductFeed.MainPackageId);
+        _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
+
+        var startInfo = ProcessRunner.CreateStartInfo(
+            workspace.ConsumerDirectory,
+            "dotnet",
+            [
+                "build",
+                workspace.ConsumerProject,
+                "-c",
+                "Release",
+                "--no-restore",
+                "--nologo",
+                "/nodeReuse:false",
+                "-p:SharpProofProfile=strict",
+                "-p:SharpProofVerifyCacheEnabled=false"
+            ]);
+        startInfo.Environment.Remove("SHARPPROOF_CONTAINER");
+        startInfo.Environment.Remove("SHARPPROOF_CONTAINER_CONTRACT");
+        startInfo.Environment.Remove("SHARPPROOF_NATIVE_ROOT");
+        startInfo.Environment["SHARPPROOF_NATIVE_CACHE_DIR"] = nativeCache.FullName;
+        startInfo.Environment["SharedCompilationId"] = s_sharedCompilationServerId;
+
+        var build = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
+        Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
+        Assert.That(build.CombinedOutput, Does.Contain("SharpProof Proven"));
+
+        using var catalog = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(TestRepository.FindRoot(), "eng", "container", "toolchain.json"),
+            TestContext.CurrentContext.CancellationToken));
+        var z3 = catalog.RootElement.GetProperty("z3");
+        var expectedBytes = z3.GetProperty("libraryBytes").GetInt64();
+        var expectedSha256 = z3.GetProperty("librarySha256").GetString()!;
+        var cachedLibrary = Path.Combine(nativeCache.FullName, expectedSha256, "libz3.so");
+
+        Assert.That(File.Exists(cachedLibrary), Is.True, "Expected on-demand Brotli extraction into SHA-256 cache.");
+        Assert.That(new FileInfo(cachedLibrary).Length, Is.EqualTo(expectedBytes));
+        var extractedWriteTime = File.GetLastWriteTimeUtc(cachedLibrary);
+
+        // Second rebuild reuses the SHA-256-cached native binary without re-extracting.
+        var rebuildInfo = ProcessRunner.CreateStartInfo(
+            workspace.ConsumerDirectory,
+            "dotnet",
+            [
+                "build",
+                workspace.ConsumerProject,
+                "-t:Rebuild",
+                "-c",
+                "Release",
+                "--no-restore",
+                "--nologo",
+                "/nodeReuse:false",
+                "-p:SharpProofProfile=strict",
+                "-p:SharpProofVerifyCacheEnabled=false"
+            ]);
+        rebuildInfo.Environment.Remove("SHARPPROOF_CONTAINER");
+        rebuildInfo.Environment.Remove("SHARPPROOF_CONTAINER_CONTRACT");
+        rebuildInfo.Environment.Remove("SHARPPROOF_NATIVE_ROOT");
+        rebuildInfo.Environment["SHARPPROOF_NATIVE_CACHE_DIR"] = nativeCache.FullName;
+        rebuildInfo.Environment["SharedCompilationId"] = s_sharedCompilationServerId;
+
+        var rebuild = await ProcessRunner.RunCapturedAsync(rebuildInfo, TestContext.CurrentContext.CancellationToken);
+        Assert.That(rebuild.ExitCode, Is.Zero, rebuild.CombinedOutput);
+        Assert.That(File.GetLastWriteTimeUtc(cachedLibrary), Is.EqualTo(extractedWriteTime));
     }
 }

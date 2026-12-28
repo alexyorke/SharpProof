@@ -200,8 +200,7 @@ internal sealed class ProofKernel(ISmtBackend backend)
         CancellationToken cancellationToken)
     {
         if (assignments.Count != query.ModelVariables.Length ||
-            query.ModelVariables.Any(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (!assignments.ContainsKey(variable))) ||
-            assignments.Keys.Any(key => key.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(key)) : (!query.ModelVariables.Contains(key))))
+            query.ModelVariables.Any(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : !assignments.ContainsKey(variable)))
         {
             return false;
         }
@@ -231,13 +230,13 @@ internal sealed class ProofKernel(ISmtBackend backend)
                     IsReferenceDomain(type));
         }
 
-        bool IsReferenceDomain(IrTypeId type)
+        bool IsReferenceDomain(IrTypeId type, int arrayDepth = 2)
         {
             RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
             var info = query.Factory.GetTypeInfo(type);
-            return info.Kind == IrTypeKind.Sequence && info.ElementType is { } element
-                ? element == query.Factory.BooleanType || element == query.Factory.StringType ||
-                    query.Factory.GetTypeInfo(element).Kind is IrTypeKind.Integer or IrTypeKind.Reference
+            return info.Kind == IrTypeKind.Sequence && info.ElementType is { } element && arrayDepth > 0
+                ? element == query.Factory.BooleanType || query.Factory.GetTypeInfo(element).Kind == IrTypeKind.Integer ||
+                    IsReferenceDomain(element, arrayDepth - 1)
                 : info.Kind is IrTypeKind.Reference or IrTypeKind.String;
         }
     }

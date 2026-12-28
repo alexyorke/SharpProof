@@ -85,11 +85,15 @@ internal sealed class ContractClausePlacementDiagnostics(
                 continue;
             }
 
+            var properties = clause.Placement == ContractClausePlacement.Late
+                ? ImmutableDictionary<string, string?>.Empty.Add("SharpProof.FixKind", "MoveClauseToPrologue")
+                : ImmutableDictionary<string, string?>.Empty;
             reportDiagnostic(InvalidContractArgumentDiagnostics.Create(
                 "Contract." + clause.Kind,
                 "<placement>",
                 AnalyzerDiagnosticCatalog.DescribePlacement(clause.Placement),
-                clause.Location));
+                clause.Location,
+                properties));
         }
     }
 

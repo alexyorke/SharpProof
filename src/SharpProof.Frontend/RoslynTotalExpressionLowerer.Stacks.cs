@@ -89,12 +89,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = value.Continuation;
         }
         block = CheckReceiver(operation, receiver.Value, block);
-        if (item != null && CollectionStoreAsksObject(method, null, invocation!.Arguments))
-        {
-            if (!AllowOpaqueCalls)
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            block = AskObject(operation, item, block);
-        }
+        var asksObject = item != null && CollectionStoreAsksObject(method, null, invocation!.Arguments);
+        if (asksObject && !AllowOpaqueCalls)
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var owner = AsObject(receiver.Value);
         var count = StackCount(owner);
         var name = method.AssociatedSymbol?.Name ?? method.Name;
@@ -111,7 +108,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, item!, previous.Value);
             _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField,
                 _factory.Binary(IrBinaryOperator.Add, previous.Value, _factory.Integer(1)));
-            return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
+            // A reentrant interface check can replace the backing array during the store.
+            return new(_factory.Boolean(false), asksObject ? AskObject(operation, item!, block) : block, FrontendSubsetClassification.Exact);
         }
         block = StackExceptionalPath(operation, method, [owner],
             _factory.Binary(IrBinaryOperator.Equal, previous.Value, _factory.Integer(0)), block);

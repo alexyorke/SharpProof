@@ -58,11 +58,13 @@ internal static class LoopInvariantCandidates
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(loop);
         var factory = candidate.Factory;
-        var written = loop.Writes.ToImmutableHashSet();
-        var read = ImmutableHashSet.CreateBuilder<IrVarId>();
-        var constants = ImmutableHashSet.CreateBuilder<IrTerm>();
-        var lengths = ImmutableArray.CreateBuilder<IrTerm>();
-        var copies = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm?>();
+        var written = new HashSet<IrVarId>(loop.Writes);
+        var read = new HashSet<IrVarId>();
+        var visitedRead = new HashSet<IrId>();
+        var pendingRead = new Stack<IrTerm>();
+        var constants = new HashSet<IrTerm>();
+        var lengths = new List<IrTerm>();
+        var copies = new Dictionary<IrVarId, IrTerm?>();
         foreach (var block in loop.Blocks.OrderBy(block => block.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(block)) : (block.Value)))
         {
             foreach (var instruction in candidate.Program.GetBlock(block).Instructions)
@@ -88,7 +90,7 @@ internal static class LoopInvariantCandidates
                 }
                 if (term == null)
                 { continue; }
-                read.UnionWith(IrTraversal.CollectVariables(term));
+                IrTraversal.CollectVariablesInto(term, read, visitedRead, pendingRead);
                 _ = IrTraversal.Any(term, child =>
                 {
                     System.ArgumentNullException.ThrowIfNull(child);
@@ -110,25 +112,40 @@ internal static class LoopInvariantCandidates
         }
         // Only state that enters the loop can be checked on its entry edges:
         // a variable the loop writes must also be set before it.
-        var enteringBuilder = ImmutableHashSet.CreateBuilder<IrVarId>();
-        enteringBuilder.UnionWith(candidate.Parameters.SelectMany(parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (ImmutableArray.Create(parameter.Current, parameter.Old)))));
+        var entering = new HashSet<IrVarId>();
+        foreach (var parameter in candidate.Parameters)
+        {
+            entering.Add(parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault
+                ? throw new ArgumentException("Value must be initialized.", nameof(candidate))
+                : parameter.Current);
+            entering.Add(parameter.Old);
+        }
         foreach (var block in candidate.Program.Blocks.Where(block => !loop.Blocks.Contains(block.Id)))
         {
             foreach (var instruction in block.Instructions)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (instruction is IrAssignInstruction assign)
-                { enteringBuilder.Add(assign.Target); }
+                { entering.Add(assign.Target); }
             }
         }
-        var entering = enteringBuilder.ToImmutable();
         // A field read through an input's Old snapshot is its entry value.
-        var snapshots = ImmutableDictionaryCapture.Create(candidate.Parameters.SelectMany(parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (ImmutableArray.Create<(IrVarId, IrTerm)>(
-            (parameter.Entry, factory.Variable(parameter.Old)), (parameter.Current, factory.Variable(parameter.Old)))))), pair => pair.Item1, pair => pair.Item2);
+        var snapshots = new Dictionary<IrVarId, IrTerm>(candidate.Parameters.Length * 2);
+        foreach (var parameter in candidate.Parameters)
+        {
+            var old = factory.Variable(parameter.Old);
+            snapshots.Add(parameter.Entry, old);
+            snapshots.Add(parameter.Current, old);
+        }
         var entered = loop.Fields.Select(field => IrSubstitution.Substitute(factory, field, snapshots)).Where(field => !loop.Fields.Contains(field));
         // The length of an array the loop does not replace is fixed.
-        var resolved = ImmutableDictionaryCapture.Create(copies.Where(pair => pair.Value != null), pair => pair.Key, pair => pair.Value!);
-        var fixedLengths = lengths.ToImmutable().Select(length => IrSubstitution.Substitute(factory, length, resolved))
+        var resolved = new Dictionary<IrVarId, IrTerm>();
+        foreach (var pair in copies)
+        {
+            if (pair.Value != null)
+            { resolved.Add(pair.Key, pair.Value); }
+        }
+        var fixedLengths = lengths.Select(length => IrSubstitution.Substitute(factory, length, resolved))
             .Where(length => IrTraversal.CollectVariables(length).All(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (!written.Contains(variable)))).Distinct();
         var anchors = read.Where(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (!written.Contains(variable))).OrderBy(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))
             .Select(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : ((IrTerm)factory.Variable(variable))).Concat(entered).Concat(fixedLengths)

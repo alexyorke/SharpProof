@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net11.0": {
+      "Serilog": {
+        "type": "Direct",
+        "requested": "[4.4.2, )",
+        "resolved": "4.4.2",
+        "contentHash": "EHiwlKBDv4JwehMjA9PAFyWVLAuWaxQIwj22mDsBuNC4CQlSWNld7G4b/zI945Im/sgcW+IcBzljCGg8D9kkng=="
+      },
+      "Tmds.DBus": {
+        "type": "Direct",
+        "requested": "[0.95.2, )",
+        "resolved": "0.95.2",
+        "contentHash": "8+tkXujr5r2cDWucHh4kq3fOaHDtrwE5GjpNHXs9Z1B8+mLxwMmIG2SpvgnTAu3o6xmEtt8J4pjT9w5pJ8Zc8A=="
+      }
+    }
+  }
+}

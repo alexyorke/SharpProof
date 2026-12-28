@@ -121,11 +121,105 @@ internal static class CompanionScaffolding
             var document = project.Solution.GetDocument(reference.SyntaxTree);
             if (document == null)
             { return false; }
+            // The scaffold is unconditional. Keep it out of configurations
+            // where the target or a method signature might be absent.
+            var declaration = await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false);
             var model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+            if (model != null && HasConditionalSignature(declaration, model, cancellationToken))
+            { return false; }
             if (model == null || ((model.GetNullableContext(reference.Span.Start) & NullableContext.AnnotationsEnabled) != 0) != annotationsEnabled)
             { return false; }
         }
         return true;
+    }
+
+    internal static bool HasConditionalSignature(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
+    {
+        global::SharpProof.Internal.CodeFixInputValidation.Require(declaration, nameof(declaration));
+        global::SharpProof.Internal.CodeFixInputValidation.Require(model, nameof(model));
+        var signatureEnd = declaration switch
+        {
+            TypeDeclarationSyntax type => type.OpenBraceToken.SpanStart,
+            MethodDeclarationSyntax method => method.Body?.SpanStart ?? method.ExpressionBody?.SpanStart ?? declaration.Span.End,
+            LocalFunctionStatementSyntax local => local.Body?.SpanStart ?? local.ExpressionBody?.SpanStart ?? declaration.Span.End,
+            _ => declaration.Span.End
+        };
+        if (IsConditional(declaration.SyntaxTree.GetRoot(cancellationToken), declaration.SpanStart, signatureEnd))
+        { return true; }
+        // Global imports may be declared in another source file and select
+        // a different type in a different build configuration.
+        foreach (var name in declaration.DescendantNodes(node => node.SpanStart < signatureEnd)
+            .OfType<SimpleNameSyntax>().TakeWhile(node => node.SpanStart < signatureEnd))
+        {
+            if (name is IdentifierNameSyntax identifier && model.GetAliasInfo(identifier, cancellationToken) is { } alias)
+            {
+                if (alias.DeclaringSyntaxReferences.Any(import =>
+                    IsConditional(import.SyntaxTree.GetRoot(cancellationToken), import.Span.Start, import.Span.End)))
+                { return true; }
+            }
+            else if (model.GetSymbolInfo(name, cancellationToken).Symbol is INamedTypeSymbol type)
+            {
+                foreach (var scope in model.GetImportScopes(name.SpanStart, cancellationToken))
+                {
+                    if (scope.Imports.Any(import => import.DeclaringSyntaxReference is { } directive &&
+                        SymbolEqualityComparer.Default.Equals(import.NamespaceOrType, type.ContainingSymbol) &&
+                        IsConditional(directive.SyntaxTree.GetRoot(cancellationToken), directive.Span.Start, directive.Span.End)))
+                    { return true; }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static bool IsConditional(SyntaxNode root, int start, int signatureEnd)
+    {
+        global::SharpProof.Internal.CodeFixInputValidation.Require(root, nameof(root));
+        var depth = 0;
+        var conditionalStart = 0;
+        foreach (var directive in root.DescendantTrivia().TakeWhile(trivia => trivia.SpanStart < signatureEnd))
+        {
+            if (directive.SpanStart >= start &&
+                directive.Kind() is SyntaxKind.IfDirectiveTrivia or SyntaxKind.ElseDirectiveTrivia or
+                    SyntaxKind.ElifDirectiveTrivia or SyntaxKind.EndIfDirectiveTrivia)
+            { return true; }
+            if (directive.IsKind(SyntaxKind.IfDirectiveTrivia))
+            {
+                if (depth++ == 0)
+                { conditionalStart = directive.SpanStart; }
+            }
+            else if (directive.IsKind(SyntaxKind.EndIfDirectiveTrivia))
+            {
+                // A conditional import can change the meaning of an
+                // otherwise unconditional signature. Scaffolds spell the
+                // bound types and do not copy the source file's imports.
+                if (--depth == 0 && root.DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                    .OfType<UsingDirectiveSyntax>().Any(import => import.SpanStart > conditionalStart && import.SpanStart < directive.SpanStart))
+                { return true; }
+            }
+        }
+        return depth != 0;
+    }
+
+    // Entire declarations in disabled source are missing from the active
+    // compilation's symbols, including partial declarations in other files.
+    internal static async Task<bool> HasInactiveCompanionAsync(Compilation compilation, string name,
+        ImmutableHashSet<string>? missingMembers, CancellationToken cancellationToken)
+    {
+        global::SharpProof.Internal.CodeFixInputValidation.Require(compilation, nameof(compilation));
+        global::SharpProof.Internal.CodeFixInputValidation.Require(name, nameof(name));
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var root = await tree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+            if (!root.ContainsDirectives)
+            { continue; }
+            var identifiers = root.DescendantTrivia().Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+                .SelectMany(static trivia => SyntaxFactory.ParseTokens(trivia.ToString()))
+                .Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
+                .Select(static token => token.ValueText).ToImmutableHashSet(StringComparer.Ordinal);
+            if (identifiers.Contains(name) && (missingMembers == null || identifiers.Overlaps(missingMembers)))
+            { return true; }
+        }
+        return false;
     }
 
     internal static INamedTypeSymbol? ContractTarget(INamedTypeSymbol companion, Compilation compilation)

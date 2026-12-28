@@ -42,6 +42,12 @@ public sealed class InitializedStaticWriteTests
         {
             public static int Count;
         }
+        public sealed class Box { public int Value; }
+        public sealed class InitializedBox
+        {
+            public int Value;
+            static InitializedBox() { System.Console.WriteLine(); }
+        }
         """;
 
     private const string Bounded = "Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); ";
@@ -54,6 +60,12 @@ public sealed class InitializedStaticWriteTests
     [TestCase("public static int M(int x) { " + Bounded + "Cache.Count = x; Cache.Count++; return x + 1; }")]
     [TestCase("public static int M(int x) { " + Bounded + "var old = Cache.Hits++; return x + 1; }")]
     [TestCase("public static int M(int x) { " + Bounded + "Plain.Count += x; return x + 1; }")]
+    // A static field write or mutation on a type with an explicit static
+    // constructor runs that constructor as an unknown call at the access, so
+    // an independent postcondition holds.
+    [TestCase("public static int M(int x) { " + Bounded + "Loud.Count = x; return x + 1; }")]
+    [TestCase("public static int M(int x) { " + Bounded + "Loud.Count++; return x + 1; }")]
+    [TestCase("public static int M(int x) { " + Bounded + "Loud.Count += x; return x + 1; }")]
     public async Task AdmittedInitializerStaticsAreWritten(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -90,9 +102,15 @@ public sealed class InitializedStaticWriteTests
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 0); return Tally.Hits; }")]
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); Tally.Hits = x; return Tally.Hits; }")]
     [TestCase("public static int M(int x) { " + Bounded + "Seeded.Hits = x; return x + 1; }")]
-    [TestCase("public static int M(int x) { " + Bounded + "Loud.Count = x; return x + 1; }")]
-    [TestCase("public static int M(int x) { " + Bounded + "Loud.Count++; return x + 1; }")]
-    [TestCase("public static int M(int x) { " + Bounded + "Loud.Count += x; return x + 1; }")]
+    // An explicit static constructor runs as an opaque call with all effects,
+    // so effect claims and heap-preservation claims stay conservative.
+    [TestCase("[DoesNotThrow] public static void M(int x) { Loud.Count = x; }")]
+    [TestCase("[EnforcePure] public static void M(int x) { Loud.Count = x; }")]
+    [TestCase("[ZeroAllocations] public static void M(int x) { Loud.Count = x; }")]
+    [TestCase("[DoesNotThrow] public static void M() { Loud.Count++; }")]
+    [TestCase("[EnforcePure] public static void M(int x) { Loud.Count += x; }")]
+    [TestCase("public static int M(Box b, int x) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; Loud.Count = x; return before == b.Value ? 1 : 0; }")]
+    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; Loud.Count++; return before == b.Value ? 1 : 0; }")]
     public async Task TheWriteStaysConservative(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -142,6 +160,25 @@ public sealed class InitializedStaticWriteTests
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public static int M(InitializedBox b, int x) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == x); b.Value = x; return b.Value; }")]
+    [TestCase("public static int M(InitializedBox b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 5); b.Value = 4; return ++b.Value; }")]
+    [TestCase("[DoesNotThrow] public static void M(InitializedBox b) { Contract.Requires(b != null); b.Value = 1; }")]
+    public async Task AnInstanceWriteDoesNotRunTheOwnersStaticConstructor(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow] public static void M(InitializedBox b) { b.Value = 1; }")]
+    [TestCase("[EnforcePure] public static void M(InitializedBox b) { b.Value = 1; }")]
+    public async Task AnInstanceWriteCanFaultOrChangeCallerState(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)

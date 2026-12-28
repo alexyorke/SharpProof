@@ -18,10 +18,25 @@ Import-Module (Join-Path `
         $PSScriptRoot 'SharpProof.ContainerExecution.psm1')
 Assert-SharpProofContainer `
     'SharpProof .NET commands must run in the canonical Linux container. Use docker compose run --rm tooling <command>.'
-$effectiveArguments = Add-SharpProofStaticGraphArgument -Arguments $DotnetArgs
+$effectiveArguments = Add-SharpProofMsbuildParallelismArgument -Arguments (
+    Add-SharpProofStaticGraphArgument -Arguments $DotnetArgs)
 
 $startInfo = [Diagnostics.ProcessStartInfo]::new()
-$startInfo.FileName = 'dotnet'
+$leaseRunner = '/usr/local/bin/sharpproof-lease-exec'
+$useRestoreLease = ($effectiveArguments.Length -gt 0 -and
+    $effectiveArguments[0] -ceq 'restore' -and
+    (Test-SharpProofConcurrencyCoordinationEnabled) -and
+    (Test-Path -LiteralPath $leaseRunner -PathType Leaf))
+if ($useRestoreLease) {
+    $startInfo.FileName = $leaseRunner
+    [void]$startInfo.ArgumentList.Add('--kind')
+    [void]$startInfo.ArgumentList.Add('restore')
+    [void]$startInfo.ArgumentList.Add('--')
+    [void]$startInfo.ArgumentList.Add('dotnet')
+}
+else {
+    $startInfo.FileName = 'dotnet'
+}
 $startInfo.WorkingDirectory = (Get-Location).Path
 $startInfo.UseShellExecute = $false
 $startInfo.CreateNoWindow = $true

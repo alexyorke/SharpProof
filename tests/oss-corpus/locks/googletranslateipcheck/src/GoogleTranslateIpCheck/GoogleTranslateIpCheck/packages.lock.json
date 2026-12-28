@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net9.0": {
+      "Flurl.Http": {
+        "type": "Direct",
+        "requested": "[4.0.2, )",
+        "resolved": "4.0.2",
+        "contentHash": "9vCqFFyceA11yplkFD8AbCFFTvG1Lrw3tpsgOpL5sLUc28p6zcvGszNleuT6nDymRvtt5eS+rqUX+bRztg1fhA==",
+        "dependencies": {
+          "Flurl": "4.0.0"
+        }
+      },
+      "IPNetwork2": {
+        "type": "Direct",
+        "requested": "[3.0.648, )",
+        "resolved": "3.0.648",
+        "contentHash": "y57UwIl7xI+R1bC9ZCf4bdc18aLJmczjEhhQbNaaMYqy67IrdOaBgdHSYCziA+5VyvqVL+kc1pLNvKS7YNJsBw=="
+      },
+      "Microsoft.DotNet.ILCompiler": {
+        "type": "Direct",
+        "requested": "[9.0.23, )",
+        "resolved": "9.0.23",
+        "contentHash": "R47OptRTdksRp8/414iGkLwqpaEU3kW2IJG1IgyBkreVDl7/NTHwto1/qwHGPinmbT6rr6ZnvnbS5z6LH9rIEQ=="
+      },
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[9.0.23, )",
+        "resolved": "9.0.23",
+        "contentHash": "6RDVUwowSAnluUb0FGYASoZMcs5cI5Ts1qx1I1NCET4eD6nUAhhw5rbN7jzRY7BYEh8mLiIWR1sZ60mBB9/61w=="
+      },
+      "Flurl": {
+        "type": "Transitive",
+        "resolved": "4.0.0",
+        "contentHash": "rpts69yYgvJqg6PPgqShBQEZ4aNzWQqWpWppcT0oDWxDCIsBqiod4pj6LQZdhk+1OozLFagemldMRACdHF3CsA=="
+      }
+    },
+    "net9.0/linux-x64": {
+      "Microsoft.DotNet.ILCompiler": {
+        "type": "Direct",
+        "requested": "[9.0.23, )",
+        "resolved": "9.0.23",
+        "contentHash": "R47OptRTdksRp8/414iGkLwqpaEU3kW2IJG1IgyBkreVDl7/NTHwto1/qwHGPinmbT6rr6ZnvnbS5z6LH9rIEQ==",
+        "dependencies": {
+          "runtime.linux-x64.Microsoft.DotNet.ILCompiler": "9.0.23"
+        }
+      },
+      "runtime.linux-x64.Microsoft.DotNet.ILCompiler": {
+        "type": "Transitive",
+        "resolved": "9.0.23",
+        "contentHash": "2rN3HYd2drvLYwKET6qxtolW7sgXzONsLWWsfy3BJyqRHZOYuTj6HVKyk4VIzEBdG5aALz7z2ooiWqBCPVFhqg=="
+      }
+    }
+  }
+}

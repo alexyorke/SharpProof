@@ -32,8 +32,12 @@ internal static partial class CompilerLoweredArtifact
             ResourceUnknownReason = resource.Unknown,
             ForkJoinProjection = preparation.ForkJoinProjection is { } forkJoin
                 ? CompilerForkJoinProjectionCodec.Encode(forkJoin, preparation.TotalEntry ?? throw new InvalidDataException("Fork-join root entry is missing."), cancellationToken) : null,
-            Total = CompilerTotalCallableArtifactCodec.Encode(preparation.Total, cancellationToken),
-            TotalEntry = CompilerTotalCallableArtifactCodec.EncodeEntry(preparation.TotalEntry, cancellationToken)
+            Total = preparation.CachedEncodedTotal is { } cachedTotal && ReferenceEquals(cachedTotal.Source, preparation.Total)
+                ? cachedTotal.Artifact
+                : CompilerTotalCallableArtifactCodec.Encode(preparation.Total, cancellationToken),
+            TotalEntry = preparation.CachedEncodedTotalEntry is { } cachedEntry && ReferenceEquals(cachedEntry.Source, preparation.TotalEntry)
+                ? cachedEntry.Artifact
+                : CompilerTotalCallableArtifactCodec.EncodeEntry(preparation.TotalEntry, cancellationToken)
         };
     }
 
@@ -45,10 +49,20 @@ internal static partial class CompilerLoweredArtifact
         CancellationToken cancellationToken)
     {
         preparation = ArgumentNullGuard.NotNull(preparation, nameof(preparation));
-        preparation = preparation.Total != null && CompilerTotalCallableArtifactCodec.Encode(preparation.Total, cancellationToken) == null
-            ? preparation with { Total = null } : preparation;
-        preparation = preparation.TotalEntry != null && CompilerTotalCallableArtifactCodec.EncodeEntry(preparation.TotalEntry, cancellationToken) == null
-            ? preparation with { TotalEntry = null, ForkJoinProjection = null } : preparation;
+        if (preparation.Total != null)
+        {
+            var encodedTotal = CompilerTotalCallableArtifactCodec.Encode(preparation.Total, cancellationToken);
+            preparation = encodedTotal == null
+                ? preparation with { Total = null, CachedEncodedTotal = null }
+                : preparation with { CachedEncodedTotal = (preparation.Total, encodedTotal) };
+        }
+        if (preparation.TotalEntry != null)
+        {
+            var encodedEntry = CompilerTotalCallableArtifactCodec.EncodeEntry(preparation.TotalEntry, cancellationToken);
+            preparation = encodedEntry == null
+                ? preparation with { TotalEntry = null, ForkJoinProjection = null, CachedEncodedTotalEntry = null }
+                : preparation with { CachedEncodedTotalEntry = (preparation.TotalEntry, encodedEntry) };
+        }
         return preparation;
     }
 
@@ -94,26 +108,57 @@ internal static partial class CompilerLoweredArtifact
             }
         }
 
-        var result = ImmutableArray.CreateBuilder<CompilerCallablePreparation>(artifacts.Length);
-        foreach (var artifact in artifacts.OrderBy(static item => item.CallableId, StringComparer.Ordinal))
+        var ordered = artifacts.OrderBy(static item => item.CallableId, StringComparer.Ordinal).ToImmutableArray();
+        var targetsByIndex = new (WorkerCallableManifestEntry Entry, ImmutableArray<WorkerClaimManifestEntry> Claims)[ordered.Length];
+        for (var index = 0; index < ordered.Length; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var artifact = ordered[index];
             var entry = callables[artifact.CallableId];
             var targetClaims = claims.TryGetValue(artifact.CallableId, out var rows) ? rows : [];
             if (!entry.ClaimIds.SequenceEqual(targetClaims.Select(static item => item.ClaimId), StringComparer.Ordinal))
             {
                 throw new InvalidDataException("A lowered callable claim list does not equal the manifest.");
             }
+            targetsByIndex[index] = (entry, targetClaims);
+        }
 
-            result.Add(Decode(
-                artifact,
-                entry,
-                targetClaims,
-                compilation,
-                cancellationToken));
+        var decoded = new CompilerCallablePreparation[ordered.Length];
+        if (ordered.Length >= 8)
+        {
+            var errors = new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[ordered.Length];
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Min(ordered.Length, Math.Min(8, Math.Max(1, Environment.ProcessorCount))),
+                CancellationToken = cancellationToken
+            };
+            Parallel.For(0, ordered.Length, parallelOptions, index =>
+            {
+                try
+                {
+                    var (entry, targetClaims) = targetsByIndex[index];
+                    decoded[index] = Decode(ordered[index], entry, targetClaims, compilation, cancellationToken);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    errors[index] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
+                }
+            });
+            for (var index = 0; index < errors.Length; index++)
+            {
+                errors[index]?.Throw();
+            }
+        }
+        else
+        {
+            for (var index = 0; index < ordered.Length; index++)
+            {
+                var (entry, targetClaims) = targetsByIndex[index];
+                decoded[index] = Decode(ordered[index], entry, targetClaims, compilation, cancellationToken);
+            }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return result.MoveToImmutable();
+        return [.. decoded];
     }
     private static CompilerCallablePreparation Decode(
         CompilerCallableArtifact artifact,

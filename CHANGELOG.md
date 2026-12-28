@@ -6,6 +6,11 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+- An empty `[]` of a class declared in the source, or of a framework class
+  whose constructor has only optional or `params` parameters (such as
+  `JsonArray`), now lowers as an unknown constructor call. A source
+  constructor with preconditions is still refused.
+
 ### Soundness
 
 - Fixed a wrong proof: in a body with calls, what an exception filter observed
@@ -26,20 +31,32 @@ listing changes against an earlier one. Development history is in the Git log.
   parameter, field, property, indexer or array element, and an interpolation
   converted to `FormattableString` or `IFormattable` now lower. Formatted text
   is unknown.
+- An interpolation whose later hole has a `?:`, `??`, `?.` or `switch` now
+  lowers: earlier holes are formatted before that hole runs, as the handler
+  does.
 - In the body being verified, `s[^n]` and ranges written in the brackets, such
   as `s[1..^1]`, lower with their exceptions. The string a range gives is
   non-null and otherwise unknown.
 
 ### Collections, arrays and tuples
 
+- A `ref` or `ref readonly` local bound once to an element of a
+  one-dimensional array of booleans, integers or enums lowers when it is only
+  read or assigned through.
+- In the body being verified, array collection expressions with struct,
+  nullable or type-parameter elements, such as `T[] a = [x]`, and array
+  initializers with struct or type-parameter elements, such as
+  `new[] { g, h }`, lower with unknown contents.
 - Array initializers and collection expressions of reference elements, empty
   collection expressions, and other collection expressions lower in the body
   being verified. Their contents are largely unknown.
+- A `stackalloc` held as a `Span<T>` or `ReadOnlySpan<T>` lowers in the body
+  being verified. Its contents are unknown.
 - A `foreach` over a one-dimensional array of strings, classes or interfaces
   lowers, with an unknown element.
-- Anonymous object creation, framework tuple literals of two through seven
-  elements, and their deconstruction into locals and discards lower. Nothing is
-  proven about what they hold.
+- Anonymous object creation, framework tuple literals, and the deconstruction
+  of tuples of two through seven elements into locals and discards lower.
+  Nothing is proven about what they hold.
 
 ### Operators, assignments and patterns
 
@@ -70,11 +87,15 @@ listing changes against an earlier one. Development history is in the Git log.
   `params` arrays, native imports, `Interlocked` and `Volatile` calls, framework
   struct constructors, and constructors of source structs the verifier does not
   model. [Semantics](SEMANTICS.md#calls-and-loops) lists the conditions.
+- `Interlocked` and `Volatile` calls may now take a mutable static field by
+  reference, under the rules for a plain store into it.
 - Parameter attributes and exported preconditions are now checked on
   non-lifted binary operators declared in referenced assemblies.
 
 ### Structs
 
+- A `ref readonly` return of a struct's own static field now has an effect
+  summary, as does one of a field of a generic class or struct.
 - SharpProof can analyze a plain assignment to a nullable or unmodeled
   struct field of a class, including an auto-property with a compiler-generated
   setter. The verifier checks for exceptions and records the write. Each
@@ -104,6 +125,9 @@ listing changes against an earlier one. Development history is in the Git log.
   write or a throw, were missed. The getter now runs as written, or, where its
   body cannot be expanded, as an unknown call whose preconditions are checked.
   On the 100-repository audit no method or other body stops being exact.
+- A plain assignment to an auto-property of a type parameter or a modeled
+  struct now lowers. A modeled struct is stored with its value. A type
+  parameter store records the write and forgets every field.
 
 ### By-reference parameters
 

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace SharpProof.Analyzer;
 
 internal interface IAnalyzerSessionFactory
@@ -30,24 +32,22 @@ internal sealed class DefaultAnalyzerSessionFactory : IAnalyzerSessionFactory
 internal sealed class AnalyzerSession
 {
     private readonly Action<IMethodSymbol, AnalyzerSemanticOutcome>? _outcomeObserver;
-    private ImmutableDictionary<(SyntaxTree Tree, TextSpan Span), byte>
-        _validatedAttributes = ImmutableDictionary<(SyntaxTree Tree, TextSpan Span), byte>.Empty;
-    private ImmutableDictionary<(SyntaxTree Tree, TextSpan Span), byte>
-        _validatedContractIntrinsics = ImmutableDictionary<(SyntaxTree Tree, TextSpan Span), byte>.Empty;
-    private ImmutableDictionary<IMethodSymbol, byte>
-        _reportedRejectedContractApis =
-            ImmutableDictionary.Create<IMethodSymbol, byte>(SymbolEqualityComparer.Default);
-    private ImmutableDictionary<(SyntaxTree Tree, TextSpan Span), byte>
-        _reportedRejectedControlAttributes = ImmutableDictionary<(SyntaxTree Tree, TextSpan Span), byte>.Empty;
-    private ImmutableDictionary<IMethodSymbol, byte>
-        _executableAnalyses =
-            ImmutableDictionary.Create<IMethodSymbol, byte>(SymbolEqualityComparer.Default);
-    private ImmutableDictionary<IMethodSymbol, byte>
-        _selectedSemicolonAccessors =
-            ImmutableDictionary.Create<IMethodSymbol, byte>(SymbolEqualityComparer.Default);
-    private ImmutableDictionary<IMethodSymbol, byte>
-        _semanticOutcomes =
-            ImmutableDictionary.Create<IMethodSymbol, byte>(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<(Location Location, string Id, string Message), byte>
+        _reportedCallDiagnostics = new();
+    private readonly ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span), byte>
+        _validatedAttributes = new();
+    private readonly ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span), byte>
+        _validatedContractIntrinsics = new();
+    private readonly ConcurrentDictionary<IMethodSymbol, byte>
+        _reportedRejectedContractApis = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span), byte>
+        _reportedRejectedControlAttributes = new();
+    private readonly ConcurrentDictionary<IMethodSymbol, byte>
+        _executableAnalyses = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<IMethodSymbol, byte>
+        _selectedSemicolonAccessors = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<IMethodSymbol, byte>
+        _semanticOutcomes = new(SymbolEqualityComparer.Default);
 
     internal AnalyzerSession(
         Compilation compilation,
@@ -78,6 +78,13 @@ internal sealed class AnalyzerSession
     internal CompilerSemanticSession Semantics { get; }
     internal ResolvedApiSpecTable ApiSpecs => Semantics.ApiSpecs;
     internal bool HasCreatedApiSpecs => Semantics.HasCreatedApiSpecs;
+
+    internal bool TryReportCallDiagnostic(Diagnostic diagnostic)
+    {
+        diagnostic = RepositoryParameterGuard.NotNull(diagnostic, nameof(diagnostic));
+        return _reportedCallDiagnostics.TryAdd(
+            (diagnostic.Location, diagnostic.Id, diagnostic.GetMessage(CultureInfo.InvariantCulture)), 0);
+    }
 
     // One identity for a callable however it is referenced.
     internal static IMethodSymbol NormalizeMethod(IMethodSymbol method)
@@ -120,6 +127,17 @@ internal sealed class AnalyzerSession
         return Semantics.HasPotentialCallPreconditions(method);
     }
 
+    internal bool MayReachCallPrecondition(
+        IMethodSymbol method,
+        SyntaxNode declaration,
+        CancellationToken cancellationToken,
+        ImmutableArray<IOperation> /* SPINT001: all values valid - default falls back to SemanticModel.GetOperation */ operationBlocks = default)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
+        return Semantics.MayReachCallPrecondition(method, declaration, cancellationToken, operationBlocks);
+    }
+
     internal bool HasRejectedMetadataPrecondition(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -129,9 +147,7 @@ internal sealed class AnalyzerSession
     internal bool TryBeginExecutableAnalysis(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return ImmutableInterlocked.TryAdd(ref _executableAnalyses,
-            NormalizeMethod(method),
-            (byte)0);
+        return _executableAnalyses.TryAdd(NormalizeMethod(method), 0);
     }
 
     internal ImmutableArray<ContractIntrinsicViolation> GetContractIntrinsicViolations(
@@ -168,16 +184,14 @@ internal sealed class AnalyzerSession
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         method = NormalizeMethod(method);
-        ImmutableInterlocked.TryAdd(ref _semanticOutcomes, method, (byte)0);
+        _semanticOutcomes.TryAdd(method, 0);
         _outcomeObserver?.Invoke(method, outcome);
     }
 
     internal void RegisterSelectedSemicolonAccessor(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        ImmutableInterlocked.TryAdd(ref _selectedSemicolonAccessors,
-            NormalizeMethod(method),
-            (byte)0);
+        _selectedSemicolonAccessors.TryAdd(NormalizeMethod(method), 0);
     }
 
     internal ImmutableArray<IMethodSymbol> GetUnrecordedSelectedSemicolonAccessors()
@@ -213,25 +227,25 @@ internal sealed class AnalyzerSession
         TextSpan span)
     {
         tree = RepositoryParameterGuard.NotNull(tree, nameof(tree));
-        return ImmutableInterlocked.TryAdd(ref _validatedAttributes, (tree, span), (byte)0);
+        return _validatedAttributes.TryAdd((tree, span), 0);
     }
 
     internal bool TryMarkContractIntrinsicValidated(
         ContractIntrinsicViolation violation)
     {
-        return ImmutableInterlocked.TryAdd(ref _validatedContractIntrinsics,
+        return _validatedContractIntrinsics.TryAdd(
             (violation.Operation.Syntax.SyntaxTree,
              violation.Operation.Syntax.Span),
-            (byte)0);
+            0);
     }
 
     internal bool TryMarkRejectedContractApiReported(
         IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return ImmutableInterlocked.TryAdd(ref _reportedRejectedContractApis,
+        return _reportedRejectedContractApis.TryAdd(
             ContractClauseInventoryBuilder.NormalizeCallable(method),
-            (byte)0);
+            0);
     }
 
     internal bool TryMarkRejectedControlAttributeReported(
@@ -240,9 +254,9 @@ internal sealed class AnalyzerSession
         attribute = ArgumentNullGuard.NotNull(attribute, nameof(attribute));
         var reference = attribute.ApplicationSyntaxReference;
         return reference == null ||
-            ImmutableInterlocked.TryAdd(ref _reportedRejectedControlAttributes,
+            _reportedRejectedControlAttributes.TryAdd(
                 (reference.SyntaxTree, reference.Span),
-                (byte)0);
+                0);
     }
 
 }

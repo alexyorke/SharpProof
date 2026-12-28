@@ -18,14 +18,19 @@ docker compose run --rm tooling pr
 
 `pack`, `nightly`, and `fuzz-nightly` require clean exact-commit source. Commands that need source comparison also require usable Git metadata. Ignored `nupkgs` release inputs are copied explicitly; do not assume arbitrary ignored host files enter a finite task.
 
-For Git worktrees with metadata outside the checkout, invoke the host wrapper instead of direct Compose:
+For Git worktrees with metadata outside the checkout (or Windows PowerShell 5.1+/7+ CI parity), invoke the host wrapper instead of direct Compose:
 
 ```text
+.\ci.ps1 preflight
+.\ci.ps1 doctor
+.\ci.ps1 --ci-parity --clean-cache test -Target src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj
 pwsh -File eng/scripts/Invoke-SharpProof.ps1 pack -Configuration Release
 pwsh -File eng/scripts/Invoke-SharpProof.ps1 doctor -Target src/samples/Preconditions/Preconditions.csproj -Format Json
 ```
 
-The wrapper validates Git paths and supplies read-only metadata mounts. Doctor evaluates trusted project configuration and existing restore assets without restoring or building. It reports missing prerequisites and direct package references; it does not certify native loading or run a proof. Ordinary clone commands above remain valid.
+The wrapper derives `COMPOSE_PROJECT_NAME` identically to `ci.sh`, validates Git paths, supplies read-only worktree metadata mounts, supports `--ci-parity` and `--clean-cache`, and runs `ci`, `preflight`, and `doctor`. Doctor verifies that the running container image's toolchain catalog, fingerprint manifest (`/opt/sharpproof/tooling-fingerprint.json`, covering `eng/container/` and `eng/lint/package*.json`), and native Z3 payload match the checked-out pins, and evaluates trusted consumer project configuration and existing restore assets without restoring or building. Ordinary clone commands above remain valid.
+
+For each impacted preflight gate on Windows, the wrapper checks tracked edits, untracked files, and ignored `nupkgs/` inputs with host Git. When the manifest is empty and the container sees the same commit, the task uses its detached clone directly. Uncommitted changes, package inputs, or a changed commit select the usual snapshot copy. Full and CI parity runs use the standard container checks.
 
 ## Persistent development
 
@@ -40,7 +45,111 @@ sp pr
 
 Intentional source-writing maintenance such as `sp corpus-update -Configuration Release` belongs in a persistent container workspace. Review and commit those changes there. Finite task copies are disposable.
 
-The `loop` service uses a separate named workspace with read-only host source input and exported artifacts. Its source input cannot accept golden expectation writes.
+## Edit-test loop
+
+The `loop` service keeps one container, a named workspace and compiler servers between runs, for editing on the host and testing repeatedly:
+
+```text
+.\ci.ps1 test -Target SharpProof.Frontend.Tests -TestFilter FullyQualifiedName~ArrayClearAdmissionTests -Fast
+.\ci.ps1 -Stop
+```
+
+For local runs (outside `GITHUB_ACTIONS=true` and `--ci-parity`), [Invoke-SharpProof.ps1](../eng/scripts/Invoke-SharpProof.ps1) and `.\ci.ps1` automatically use `-Mode loop -Storage ram` with the shared NuGet cache for iterative commands (`build`, `test`, `test-changed`, `quick`, `worker-tests`, `portable-tests`, `restore`), and switch to `-Mode hybrid -Storage ram` when `SHARPPROOF_UPDATE_GOLDEN=1` or `corpus-update` needs live host source writes. It handles linked Git worktrees automatically, computes the changed-file manifest natively on the host (avoiding multi-second `9P` directory walks), enables incremental restore stamping (`SHARPPROOF_INCREMENTAL_RESTORE=1`), defaults `SHARPPROOF_USE_MSBUILD_SERVER=0` to avoid MSBuild server connection timeouts under heavy multi-container load, and defaults `SHARPPROOF_MSBUILD_MAX_CPU_COUNT=4` for peak multi-worker throughput.
+
+Direct Compose invocation remains supported on ordinary clones:
+
+```text
+docker compose up -d loop
+docker compose exec loop sharpproof-loop test -Target src/SharpProof.Analyzer.Tests/SharpProof.Analyzer.Tests.csproj -TestFilter FullyQualifiedName~DocumentationSnippetTests -Fast
+docker compose rm -sf loop
+```
+
+Each command brings the workspace up to date with the checkout, writing only the files whose content changed, so MSBuild rebuilds only what they affect. `bin` and `obj` stay in the volume; other artifacts are exported to `artifacts/`. A project that a `-Fast` run built is not analyzed again until it is recompiled, so use `tooling` to see analyzer results. One command runs at a time.
+
+The checkout is mounted read-only in `loop`, so golden expectation writes automatically use `hybrid` when `SHARPPROOF_UPDATE_GOLDEN=1`. The loop and hybrid scripts are part of the tooling image: rebuild it after a change.
+
+## High-throughput workflows (Docker Desktop and WSL 2, opt-out by default)
+
+On Windows Docker Desktop with WSL 2, small-file I/O across a host bind mount (`9P`) is orders of magnitude slower than native Linux storage inside WSL 2. Three composable Compose overlays under `eng/dev/` and the default local policy in [Invoke-SharpProof.ps1](../eng/scripts/Invoke-SharpProof.ps1) / `.\ci.ps1` enable fast RAM-backed execution by default for local iterative work while keeping CI (`GITHUB_ACTIONS=true`), `--ci-parity`, `./ci.sh`, and certifying/qualification commands (`pr`, `coverage`, `coverage-changed`, `pack`, `security`, `layout`, `docs`, `lint`, `preflight`, `doctor`) on canonical ephemeral `tooling`:
+
+1. **Fast `loop` mode (default for local `build`/`test`)** — uses [loop-command.sh](../eng/container/loop-command.sh) with a host-computed Git manifest, linked worktree metadata mounts, and incremental restore stamping so edits stay on Windows while compilation and tests run at native Linux speed.
+2. **Hybrid mode** — enabled with `-Mode hybrid` (or automatically for `SHARPPROOF_UPDATE_GOLDEN=1` and `corpus-update`) and [compose.hybrid.yaml](../eng/dev/compose.hybrid.yaml): source files stay bind-mounted and directly editable on Windows (`D:` or `C:`), while `artifacts/` (`bin/`, `obj/`, `toolset/`, `tmp/`) lives on a per-worktree native Linux Docker volume (`sharpproof-hybrid-artifacts`). Non-build evidence (logs, test results, packages, coverage) is exported back to host `artifacts/` after each run. Supports in-place edits, golden updates, `dotnet watch` (via `DOTNET_USE_POLLING_FILE_WATCHER=1`), and portable/embedded PDB debugging with zero sync step.
+3. **RAM-backed `tmpfs` storage (default locally)** — uses [compose.ram.yaml](../eng/dev/compose.ram.yaml) (`-Storage ram`): backs per-worktree `sharpproof-hybrid-artifacts`, `sharpproof-loop-workspace`, and `sharpproof-workspace` with Linux `tmpfs` (`driver: local`, `type: tmpfs`) inside WSL 2. Keeps Docker base images and NuGet packages on the SSD while keeping `obj/`, `bin/`, intermediates, and (for `loop`/`dev`) the Linux working copy strictly in RAM with zero SSD write churn and zero extra host software.
+4. **Shared NuGet package cache (default locally)** — uses [compose.shared-cache.yaml](../eng/dev/compose.shared-cache.yaml): maps `sharpproof-nuget` across worktrees to a single shared volume (`SHARPPROOF_SHARED_NUGET_VOLUME`, default `sharpproof-shared-nuget`) instead of downloading a separate ~1.2 GiB store per worktree. Cross-container package extraction synchronizes through shared `NUGET_SCRATCH=/home/sharpproof/.nuget/packages/.scratch` file locks while isolating per-container `NUGET_HTTP_CACHE_PATH`, `NUGET_PLUGINS_CACHE_PATH`, and `DOTNET_CLI_HOME` in `/tmp`.
+5. **Full Linux-native WSL 2 checkout**: cloning or placing a working tree directly inside a WSL 2 distro's native `ext4` filesystem (for example `~/work/SharpProof` with Docker Desktop WSL integration enabled and VS Code Remote-WSL or `\\wsl$\...`) eliminates `9P` completely and gives native Linux `inotify` for `dotnet watch`.
+
+### Usage and opt-out examples
+
+```text
+# Default local fast workflow (RAM tmpfs loop + host git manifest + shared NuGet cache + -m:4)
+.\ci.ps1 test -Target SharpProof.Frontend.Tests -TestFilter FullyQualifiedName~ArrayClearAdmissionTests -Fast
+
+# Switch to in-place Hybrid mode on RAM tmpfs (Windows-editable source, zero SSD writes for bin/obj)
+.\ci.ps1 -Mode hybrid test -Target SharpProof.Frontend.Tests -Fast
+
+# Opt out to classic ephemeral /tmp tooling, Docker ext4 storage, per-worktree NuGet cache, or uncapped MSBuild -m
+.\ci.ps1 -Mode tooling -NoSharedNuGetCache test -Target SharpProof.Frontend.Tests -Fast
+.\ci.ps1 -Storage ext4 -MsbuildMaxCpuCount 0 build -Target SharpProof.Frontend.Tests
+
+# Mirror exact CI limits and throwaway caches (always uses canonical tooling)
+.\ci.ps1 --ci-parity --clean-cache test -Target SharpProof.Frontend.Tests
+
+# Equivalent direct Compose invocation (ordinary non-worktree checkout)
+docker compose -f compose.yaml -f eng/dev/compose.hybrid.yaml -f eng/dev/compose.ram.yaml -f eng/dev/compose.shared-cache.yaml up -d hybrid
+docker compose -f compose.yaml -f eng/dev/compose.hybrid.yaml -f eng/dev/compose.ram.yaml -f eng/dev/compose.shared-cache.yaml exec -T hybrid sharpproof-hybrid test -Target SharpProof.Frontend.Tests -Fast
+```
+
+Environment overrides for opt-out or tuning: `SHARPPROOF_DEV_MODE` (`auto`, `tooling`, `hybrid`, or `loop`), `SHARPPROOF_DEV_STORAGE` (`ram` or `ext4`), `SHARPPROOF_SHARED_NUGET_CACHE` (`1` default locally, `0` to opt out), and `SHARPPROOF_MSBUILD_MAX_CPU_COUNT` (`4` default in persistent local modes, `0` for uncapped).
+
+### RAM `tmpfs` sizing, persistence, and rollback
+
+- **Sizing**: Linux `tmpfs` allocates RAM lazily as files are written. Measured usage for `SharpProof.Frontend.Tests` is ~59 MiB in `hybrid` mode (`artifacts/` only) and ~199 MiB in `loop` mode (full synced workspace plus `artifacts/`). Both `SHARPPROOF_RAM_ARTIFACTS_SIZE` and `SHARPPROOF_RAM_WORKSPACE_SIZE` default to `4g`, safely leaving headroom within a 40 GiB WSL memory budget even with several concurrent workers.
+- **Persistence**: Docker unmounts a `local` `type=tmpfs` volume when no container references it. Keeping the persistent `hybrid` or `loop` service running (`up -d`, which [Invoke-SharpProof.ps1](../eng/scripts/Invoke-SharpProof.ps1) manages automatically) keeps all build outputs in RAM across every `exec` run until the container is removed or WSL shuts down / reboots.
+- **One-command opt-out and rollback**: stop and remove the persistent containers and their volumes, and set `SHARPPROOF_DEV_MODE=tooling` (or pass `-Mode tooling`) to return immediately to classic ephemeral `tooling` (no host system, `.wslconfig`, antivirus, or shared-cache state is ever modified):
+
+```text
+.\ci.ps1 -Stop
+docker volume rm -f ${COMPOSE_PROJECT_NAME}_sharpproof-hybrid-artifacts ${COMPOSE_PROJECT_NAME}_sharpproof-loop-workspace
+```
+
+### Measured benchmarks (`AMD Ryzen 9 9950X3D`, 28 WSL CPUs / 40 GiB WSL RAM, Samsung 990 PRO)
+
+256-file small-file I/O benchmark inside Linux amd64 containers (medians):
+
+| Storage tier | Write (256 files) | Read (256 files) | Stat (256 files) |
+| --- | ---: | ---: | ---: |
+| Windows `D:` `ReFS` bind mount (`9P`) | 2,488.81 ms | 2,376.63 ms | 1,816.69 ms |
+| Docker native `ext4` volume | 118.33 ms | 51.90 ms | 22.41 ms |
+| Container `/tmp` `tmpfs` (RAM) | 29.29 ms | 20.02 ms | 21.61 ms |
+
+Representative `SharpProof.Frontend.Tests` single-worker timings (warm NuGet cache, quiet load of 3–6 concurrent containers unless noted; cold NuGet volume on a brand-new worktree adds ~87 s on baseline `tooling`):
+
+| Workflow configuration | Clean build | 1-file incremental build | 1-file edit + test (`-Fast`) | `-NoBuild` test | SSD writes (`obj`/`bin`) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Baseline `tooling` (ephemeral `/tmp` clone) | 56.03 s | 67.90 s | 64.82 s | — | Discarded each run |
+| Legacy `loop` (`ext4`, in-container `9P` sync) | 70.31 s | 58.47 s | 40.64 s | 29.35 s | WSL `ext4` `VHDX` |
+| Opt-in `hybrid` (`ext4` `artifacts/`) | 35.43 s | 26.72 s (`13.96 s` no-restore) | 15.98 s | 4.21 s | WSL `ext4` `VHDX` |
+| Opt-in `hybrid` (`ram` `tmpfs` `artifacts/`, incremental restore) | 38.37 s | 22.13 s | 15.69 s | 3.77 s | None (~59 MiB RAM) |
+| Upgraded `loop` (`ram` `tmpfs`, host manifest + incremental restore) | 33.16 s | 17.61 s | 10.49 s | 4.32 s | None (~199 MiB RAM) |
+| Direct Linux-native `ext4` / `tmpfs` (zero `9P`) | 29.95–42.81 s | 11.50–13.58 s (no-restore) | 7.00–9.20 s (no-restore) | 2.64–2.72 s | `ext4` or None (RAM) |
+
+Concurrent worker throughput (`N=4` isolated workers, shared NuGet volume with `NUGET_SCRATCH`, zero failures):
+
+| Concurrent configuration (`N=4`, `SharpProof.Frontend.Tests` `-Fast`) | Wall time (4 workers) | Throughput | Speedup vs baseline |
+| --- | ---: | ---: | ---: |
+| Baseline `tooling` (ephemeral `/tmp` clone) | 56.60 s | 254 jobs/hr | 1.00x |
+| Opt-in `hybrid` (`ext4`, incremental) | 17.69 s | 814 jobs/hr | 3.20x |
+| Opt-in `hybrid` (`ram` `tmpfs`, incremental) | 16.37 s | 879 jobs/hr | 3.46x |
+| Full Linux-native `tmpfs` (1-file edit + incremental restore, default `-m`) | 14.46 s | 996 jobs/hr | 3.92x |
+| Full Linux-native `tmpfs` (1-file edit + incremental restore, `-m:7`) | 13.09 s | 1,100 jobs/hr | 4.33x |
+| Full Linux-native `tmpfs` (1-file edit + incremental restore, `-m:4`) | 11.75 s | 1,225 jobs/hr | 4.82x |
+
+### Limitations and caveats
+
+- **File watching**: Windows bind mounts over `9P` do not reliably deliver Linux `inotify` events, so `hybrid` sets `DOTNET_USE_POLLING_FILE_WATCHER=1`. Use a native WSL 2 `ext4` checkout if you need low-overhead `inotify` watching.
+- **Line endings and Git worktrees**: Keep `.gitattributes` LF rules intact when editing from Windows against WSL 2 checkouts. Do not share a single Windows linked worktree `.git` pointer file across both Windows `git.exe` and direct WSL `git` without mounting `/git-common` (which [Invoke-SharpProof.ps1](../eng/scripts/Invoke-SharpProof.ps1) handles automatically for containers).
+- **Qualification remains on `tooling`**: Opt-in incremental restore (`SHARPPROOF_INCREMENTAL_RESTORE=1`) applies only to iterative `build` and `test` profiles and never alters `pr`, `security`, `pack`, `coverage`, or `nightly`. Run final pre-push verification with `tooling` (for example `tooling coverage-changed` and `tooling pr`).
+- **Thermal headroom**: Sustained multi-worker compilations saturate all physical cores. When running 4 or more concurrent workers on high-TDP CPUs, capping per-worker MSBuild concurrency (`-MsbuildMaxCpuCount 4` or `7`) both increases aggregate throughput and reduces thread thrashing.
 
 ## Command reference
 
@@ -48,7 +157,8 @@ The `loop` service uses a separate named workspace with read-only host source in
 | --- | --- |
 | `docs` | Check local Markdown links and anchors, and that the audit status page matches its inputs |
 | `layout` | Check the source inventory, pinned `eng/common` files, project references and output paths |
-| `lint` | Repository quality checks; run it through the `lint` service or the host wrapper; see [quality gates](../eng/lint/README.md) |
+| `lint` | Repository quality checks inside the unified canonical tooling image; see [quality gates](../eng/lint/README.md) |
+| `scan-image` | Scan the assembled canonical tooling image root filesystem in place with `.grype.yaml` and the `syft` and `grype` releases pinned in `eng/security/scan-tools.json` |
 | `doctor` | Inspect a consumer project's configuration and restore assets without restoring or building |
 | `restore` | Locked restore of `-Target` |
 | `format-check` | Check C# formatting, PowerShell parsing/lint/format, ShellCheck and shfmt for all tracked scripts, never write source changes |
@@ -73,6 +183,7 @@ The `loop` service uses a separate named workspace with read-only host source in
 | `oss-audit` | Classify what lowers exactly in the extracted [corpus repositories](../tests/oss-corpus/README.md); `-OssSource` selects some |
 | `effect-oracles` | The five native effect oracles over the selected open-source methods, then over every method of each pinned source |
 | `coverage` | Release Cobertura line coverage of the C# sources with a merged summary |
+| `coverage-merge` | Merge `artifacts/coverage/**/lines.tsv` inside the canonical container and enforce `-MinimumLinePercent` (default 100) |
 | `coverage-changed` | Pre-push check that selected tests run the changed `src/` lines |
 | `dependency-audit` | Locked restore and dependency vulnerability audit |
 | `security` | Dependency audit and full Release build with banned-API enforcement |
@@ -96,7 +207,7 @@ With `tooling dev`, the shell works in the host bind-mounted checkout and can ch
 
 `-NoBuild` applies only to reusable test commands in an already built workspace; separate finite runs create separate workspaces. `-Fast` applies only to non-qualifying test commands and disables build analyzers while retaining generation and tests. `-ReuseTestHarness` is supported only for `package-tests`. These switches are not substitutes for qualification.
 
-`-SemanticCohort All|Remaining|Gates`, `-TaskGroup`, and `-TestResultsDirectory` are supported by `pr`, `pr-gates`, and `semantic-tests`; a task group other than `All` requires the `Remaining` cohort. Task-group values are `All`, `Worker`, `WorkerA`, `WorkerA1`, `WorkerA4`, `WorkerB`, `Projects`, `ProjectsA`, `ProjectsB`, `GatesCorpus`, `GatesCorpusA`, `GatesCorpusB`, and `GatesShards`. `coverage -CoveragePart Semantic` also accepts `-TaskGroup`. Partitions require retained results and the canonical category filter; use `semantic-tests` for Gates alone.
+`-SemanticCohort All|Remaining|Gates`, `-TaskGroup`, and `-TestResultsDirectory` are supported by `pr`, `pr-gates`, and `semantic-tests`; a task group other than `All` requires the `Remaining` cohort. Task-group values are `All`, `Worker`, `WorkerA`, `WorkerA4`, `WorkerB`, `Projects`, `ProjectsA`, `ProjectsB`, `GatesCorpus`, `GatesCorpusA`, `GatesCorpusB`, and `GatesShards`. `coverage -CoveragePart Semantic` also accepts `-TaskGroup`, including `GatesShardsWithFuzz` and the CI groups `ProjectsWithoutFuzz`, `GatesShardsCI` and `GatesRepositoryCI`. Partitions require retained results and the canonical category filter; use `semantic-tests` for Gates alone.
 
 After packing clean source, copy the exported packages into `nupkgs/`, the ignored
 feed that finite tasks import explicitly, then test those bytes:
@@ -112,7 +223,7 @@ docker compose run --rm tooling samples -Configuration Release -PackageSource nu
 docker compose run --rm tooling coverage -Configuration Release
 ```
 
-Coverage builds Release, collects Cobertura line coverage of the C# sources from the semantic and package tests, and writes a merged per-project summary to `artifacts/coverage/summary.md`. This command only reports; the 100% floor on the merged total is enforced by `./ci.sh coverage`. See [development workflows](development-workflows.md#coverage).
+Coverage builds Release, collects Cobertura line coverage of the C# sources from the semantic and package tests, and writes a merged per-project summary to `artifacts/coverage/summary.md`. This command only reports; the 100% floor on the merged total is enforced inside the canonical container by `./ci.sh coverage` and `.\ci.ps1 coverage` (`tooling coverage-merge -MinimumLinePercent 100`). See [development workflows](development-workflows.md#coverage).
 
 ## Long-running fuzz campaign
 

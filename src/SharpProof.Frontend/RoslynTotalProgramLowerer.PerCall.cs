@@ -44,6 +44,16 @@ internal sealed partial class RoslynTotalProgramLowerer
         _calls.DiscardExpansion(poolMark);
         bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
             constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true);
+        // An awaited Task callee whose frame cannot be prepared, such as a
+        // recursive one, runs as an unknown call whose task is awaited as one.
+        // A trial expansion that fails is handled where it is made, and a call
+        // that ran out of work is left for a later pass to expand.
+        if (bound == null && awaited && !ranOut)
+        {
+            _calls.DiscardExpansion(poolMark);
+            bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
+                constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true, opaqueTask: true);
+        }
         // A call that found no work to expand and cannot run unexpanded ends
         // the lowering as one out of work does.
         if (bound != null || !ranOut)

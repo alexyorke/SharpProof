@@ -22,6 +22,12 @@ public sealed class InitializedStaticReadTests
             public static int Count;
             static Loud() { System.Console.WriteLine(); }
         }
+        public static class LoudFieldsOnly
+        {
+            public static int Count = Create();
+            private static int Create() { System.Console.WriteLine(); return 1; }
+        }
+        public sealed class Box { public int Value; }
         public static class Keys
         {
             public static readonly System.Type Key = typeof(Keys);
@@ -44,6 +50,7 @@ public sealed class InitializedStaticReadTests
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Keys.Hits >= 0 ? x + 1 : x + 1; }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return H.Tag(Keys.Key, x); }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Sizes.Bits >= 0 ? x + 1 : x + 1; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }")]
     public async Task AdmittedInitializerStaticsAreRead(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -52,13 +59,19 @@ public sealed class InitializedStaticReadTests
     }
 
     // The value is not known, the read is a read of static state, the
-    // initializer allocates, and an effectful initializer is not admitted.
+    // initializer allocates, an explicit static constructor runs as an unknown
+    // call (so its effects and heap mutations stay unknown), and a
+    // beforefieldinit effectful initializer is not admitted.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 5); return Cache.Hits; }")]
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() != null); return Cache.Items; }")]
     [TestCase("[EnforcePure] public static int M() { return Cache.Hits; }")]
     [TestCase("[EnforcePure] public static object M() { return Cache.Items; }")]
     [TestCase("[ZeroAllocations] public static int M() { return Cache.Hits; }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }")]
+    [TestCase("[DoesNotThrow] public static int M() { return Loud.Count; }")]
+    [TestCase("[EnforcePure] public static int M() { return Loud.Count; }")]
+    [TestCase("[ZeroAllocations] public static int M() { return Loud.Count; }")]
+    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; int ignored = Loud.Count; return before == b.Value ? 1 : 0; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return LoudFieldsOnly.Count >= 0 ? x + 1 : x + 1; }")]
     public async Task TheReadStaysConservative(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

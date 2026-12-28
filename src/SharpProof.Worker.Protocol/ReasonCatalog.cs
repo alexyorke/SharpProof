@@ -54,7 +54,7 @@ internal static class ReasonCatalog
         {
             WorkerCallableCoverageReason.UnsupportedCallable => Explain(WorkerClaimReason.UnsupportedCallable),
             WorkerCallableCoverageReason.UnsupportedContract => Explain(WorkerClaimReason.UnsupportedContract),
-            WorkerCallableCoverageReason.SemanticUnknown => new("Incomplete coverage", "At least one selected claim remains Unknown.", "Inspect this callable's individual claim reasons and the coverage guidance."),
+            WorkerCallableCoverageReason.SemanticUnknown => new("Incomplete coverage", "The verifier could not establish complete coverage for this callable.", "Inspect the available evidence and the coverage guidance."),
             WorkerCallableCoverageReason.MissingClaimResult => Infrastructure("Expected claim evidence is missing.", "Inspect the run errors and retained evidence; missing evidence does not establish a claim."),
             WorkerCallableCoverageReason.MethodTimeout => Explain(WorkerClaimReason.MethodTimeout),
             WorkerCallableCoverageReason.ProjectTimeout => Explain(WorkerClaimReason.ProjectTimeout),

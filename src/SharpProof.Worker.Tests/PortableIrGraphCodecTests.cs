@@ -248,6 +248,45 @@ public sealed class PortableIrGraphCodecTests
     }
 
     [Test]
+    public void ParallelManifestDecodeRoundTripsAndPropagatesCallableErrors()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Subject {
+                [ZeroAllocations] public static int M0(int x) => x + 0;
+                [ZeroAllocations] public static int M1(int x) => x + 1;
+                [ZeroAllocations] public static int M2(int x) => x + 2;
+                [ZeroAllocations] public static int M3(int x) => x + 3;
+                [ZeroAllocations] public static int M4(int x) => x + 4;
+                [ZeroAllocations] public static int M5(int x) => x + 5;
+                [ZeroAllocations] public static int M6(int x) => x + 6;
+                [ZeroAllocations] public static int M7(int x) => x + 7;
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        Assert.That(artifact.Callables, Has.Length.EqualTo(8));
+        var payload = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: token);
+        _ = CompilerManifestArtifactJson.DeserializePrepared(payload, out var callables, cancellationToken: token);
+        Assert.That(callables, Has.Length.EqualTo(8));
+
+        var corrupted = artifact with
+        {
+            Callables = artifact.Callables.SetItem(0, artifact.Callables[0] with
+            {
+                Total = artifact.Callables[0].Total! with
+                {
+                    Graph = artifact.Callables[0].Total!.Graph with { Types = default }
+                }
+            })
+        };
+        var corruptedJson = JsonSerializer.Serialize(corrupted, WorkerProtocolJson.SharedOptions);
+        var error = Assert.Throws<JsonException>((Action)(() =>
+            CompilerManifestArtifactJson.DeserializePrepared(corruptedJson, out _, cancellationToken: token)));
+        Assert.That(error!.InnerException, Is.TypeOf<InvalidDataException>());
+    }
+
+    [Test]
     public void RoundTripPreservesSubstitutedStringAllocationIdentity()
     {
         var factory = new IrFactory();

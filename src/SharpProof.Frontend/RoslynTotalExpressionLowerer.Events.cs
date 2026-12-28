@@ -14,9 +14,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var @event = read.Event;
         var owner = @event.ContainingType;
-        if (!AllowOpaqueCalls || !IsValueUse(read) ||
-            (@event.IsStatic ? !MayUseStaticEvent(owner) : owner.TypeKind != TypeKind.Class))
+        if (!AllowOpaqueCalls || !IsValueUse(read) || !@event.IsStatic && owner.TypeKind != TypeKind.Class)
         { return null; }
+        if (@event.IsStatic && !MayUseStaticEvent(owner))
+        {
+            if (ShadowCallSkeleton || UnknownStaticInitializer?.Invoke(owner) is not { } initializer)
+            { return null; }
+            block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
+        }
         IrTerm? receiver = null;
         if (read.Instance != null && !IsImplicitThis(read.Instance))
         {
@@ -36,25 +41,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // the handler, as an unknown call: the receiver, then the handler, then the
     // null check. A field-like accessor replaces the hidden delegate field and
     // may throw and allocate; any other accessor runs arbitrary code. A
-    // non-dispatched accessor declared with a body in source stays refused,
-    // since an unknown call would not check its preconditions.
+    // non-dispatched source accessor needs a checked absence of preconditions
+    // before an opaque call can stand in for its body.
     private TotalBodyValue? EventSubscription(IEventAssignmentOperation assignment, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var reference = (IEventReferenceOperation)assignment.EventReference;
         var @event = reference.Event;
         var accessor = (assignment.Adds ? @event.AddMethod : @event.RemoveMethod)!;
-        var compilerAccessor = !@event.DeclaringSyntaxReferences.IsEmpty && accessor.IsImplicitlyDeclared &&
-            @event.PartialImplementationPart == null;
-        if (@event.IsStatic && !@event.DeclaringSyntaxReferences.IsEmpty && !MayUseStaticEvent(@event.ContainingType))
+        var sourceAccessor = !@event.DeclaringSyntaxReferences.IsEmpty &&
+            RoslynVersionCompatibility.PartialImplementationPart(@event) == null &&
+            (accessor.IsImplicitlyDeclared ||
+                !@event.IsStatic && @event.ContainingType.TypeKind == TypeKind.Class &&
+                accessor is { IsVirtual: false, IsOverride: false, IsAbstract: false, IsExtern: false, DeclaringSyntaxReferences.Length: 1 } &&
+                TypeInitializationFree?.Invoke(@event.ContainingType) == true &&
+                HasNoPreconditions?.Invoke(accessor, _context) == true);
+        if (@event.IsStatic && !@event.DeclaringSyntaxReferences.IsEmpty && !MayUseStaticEvent(@event.ContainingType) &&
+            (ShadowCallSkeleton || UnknownStaticInitializer?.Invoke(@event.ContainingType) == null))
         { return null; }
         return OpaqueCall(assignment, accessor, reference.Instance, [], block, depth, assignment.HandlerValue,
-            compilerAccessor: compilerAccessor);
+            sourceAccessor: sourceAccessor);
     }
 
     // Using a static event of a source type may run its initializer.
     private bool MayUseStaticEvent(INamedTypeSymbol owner)
     {
-        return owner.StaticConstructors.Length == 0 || !ShadowCallSkeleton && TypeInitializationFree?.Invoke(owner) == true;
+        return owner.StaticConstructors.Length == 0 || !ShadowCallSkeleton &&
+            (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner));
     }
 }

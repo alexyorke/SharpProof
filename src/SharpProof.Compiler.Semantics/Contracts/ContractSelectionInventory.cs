@@ -189,8 +189,8 @@ internal sealed class ContractSelectionInventory
             selected |= ContractSelectionFeatures.Contracts;
         }
 
-        var callableAttributes = GetCallableAttributes(method).ToImmutableArray();
-        if (callableAttributes.Any(IsEffectContract) || !GetCompanionEffectAttributes(companion).IsEmpty)
+        var callableAttributes = GetCallableAttributeArray(method);
+        if (HasEffectContract(callableAttributes) || !GetCompanionEffectAttributes(companion).IsEmpty)
         {
             selected |= ContractSelectionFeatures.Effects;
         }
@@ -249,32 +249,66 @@ internal sealed class ContractSelectionInventory
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return GetRejectedCallableSelectionFeatures(
             method,
-            GetCallableAttributes(method));
+            GetCallableAttributeArray(method));
     }
 
     private ContractSelectionFeatures GetRejectedCallableSelectionFeatures(
         IMethodSymbol method,
-        IEnumerable<AttributeData> callableAttributes)
+        ImmutableArray<AttributeData> callableAttributes)
     {
         var selected = ContractSelectionFeatures.None;
-        foreach (var attribute in callableAttributes)
+        for (var index = 0; index < callableAttributes.Length; index++)
         {
-            selected |= GetRejectedFeature(attribute);
+            selected |= GetRejectedFeature(callableAttributes[index]);
         }
 
-        foreach (var parameter in method.Parameters)
+        var parameters = method.Parameters;
+        for (var pIndex = 0; pIndex < parameters.Length; pIndex++)
         {
-            foreach (var attribute in parameter.GetAttributes())
+            var attrs = parameters[pIndex].GetAttributes();
+            for (var aIndex = 0; aIndex < attrs.Length; aIndex++)
             {
-                selected |= GetRejectedFeature(attribute);
+                selected |= GetRejectedFeature(attrs[aIndex]);
             }
         }
 
-        foreach (var attribute in method.GetReturnTypeAttributes())
+        var returnAttrs = method.GetReturnTypeAttributes();
+        for (var rIndex = 0; rIndex < returnAttrs.Length; rIndex++)
         {
-            selected |= GetRejectedFeature(attribute);
+            selected |= GetRejectedFeature(returnAttrs[rIndex]);
         }
         return selected;
+    }
+
+    private bool HasEffectContract(ImmutableArray<AttributeData> attributes)
+    {
+        for (var index = 0; index < attributes.Length; index++)
+        {
+            if (IsEffectContract(attributes[index]))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static ImmutableArray<AttributeData> GetCallableAttributeArray(IMethodSymbol method)
+    {
+        var methodAttributes = method.GetAttributes();
+        if (method.AssociatedSymbol is not IPropertySymbol property)
+        {
+            return methodAttributes;
+        }
+        var propertyAttributes = property.GetAttributes();
+        if (propertyAttributes.IsEmpty)
+        {
+            return methodAttributes;
+        }
+        if (methodAttributes.IsEmpty)
+        {
+            return propertyAttributes;
+        }
+        return methodAttributes.AddRange(propertyAttributes);
     }
 
     internal bool IsRejectedControlAttribute(AttributeData attribute)

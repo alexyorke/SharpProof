@@ -21,7 +21,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var target = operation.Target is IDeclarationExpressionOperation declaration ? declaration.Expression : operation.Target;
         if (operation.Value.Type is not { IsTupleType: false } valueType || target is not ITupleOperation tuple ||
             DeconstructMethod(operation) is not { Name: "Deconstruct", ReturnsVoid: true } method ||
-            IsSharpProofApi(method.ContainingNamespace) || method.ContainingType.IsExtension)
+            IsSharpProofApi(method.ContainingNamespace) || RoslynVersionCompatibility.IsExtension(method.ContainingType))
         { return null; }
         var receiverType = _context.SpecializeSourceType(valueType) ?? valueType;
         var extension = method.IsExtensionMethod;

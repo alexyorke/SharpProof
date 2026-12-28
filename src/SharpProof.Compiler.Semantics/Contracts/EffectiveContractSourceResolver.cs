@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace SharpProof.Compiler.Semantics;
 
 internal sealed partial class EffectiveContractSourceResolution
@@ -23,9 +25,8 @@ internal sealed class EffectiveContractSourceResolver
     private readonly ImmutableDictionary<INamedTypeSymbol,
         ImmutableArray<ContractForSymbolMatcher.CompanionDescriptor>>
         _companionsByTarget;
-    private ImmutableDictionary<
-        IMethodSymbol, EffectiveContractSourceResolution> _cache =
-        ImmutableDictionary.Create<IMethodSymbol, EffectiveContractSourceResolution>(SymbolEqualityComparer.IncludeNullability);
+    private readonly ConcurrentDictionary<
+        IMethodSymbol, EffectiveContractSourceResolution> _cache;
 
     internal EffectiveContractSourceResolver(
         Compilation compilation,
@@ -33,9 +34,14 @@ internal sealed class EffectiveContractSourceResolver
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         _clauses = ArgumentNullGuard.NotNull(clauses, nameof(clauses));
+        _cache = new(
+            Environment.ProcessorCount,
+            Math.Max(31, clauses.TreeCount * 4),
+            SymbolEqualityComparer.IncludeNullability);
         _companions = ContractForSymbolMatcher.DiscoverCompanions(
-            ArgumentNullGuard.NotNull(compilation, nameof(compilation)),
+            compilation,
             cancellationToken: cancellationToken);
         _companionsByTarget = ContractForSymbolMatcher
             .BuildCompanionTargetIndex(_companions);
@@ -43,6 +49,16 @@ internal sealed class EffectiveContractSourceResolver
 
     internal ImmutableArray<ContractForSymbolMatcher.CompanionDescriptor> Companions =>
         _companions;
+
+    internal bool HasCompanions => !_companionsByTarget.IsEmpty;
+
+    internal static bool TryGetForCompilation(
+        Compilation compilation,
+        out EffectiveContractSourceResolver resolver)
+    {
+        compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
+        return Cache.TryGetValue(compilation, out resolver!);
+    }
 
     internal static EffectiveContractSourceResolver ForCompilation(
         Compilation compilation,
@@ -68,9 +84,7 @@ internal sealed class EffectiveContractSourceResolver
         target = ContractClauseInventoryBuilder.NormalizeCallable(target);
         // An anonymous function is not kept; see ContractClauseInventoryBuilder.Create.
         return implementationBody == null && target.MethodKind != MethodKind.AnonymousFunction
-            ? ImmutableInterlocked.GetOrAdd(ref _cache,
-                target,
-                value => ResolveUncached(value, cancellationToken))
+            ? _cache.GetOrAdd(target, value => ResolveUncached(value, cancellationToken))
             : ResolveCore(target, implementationBody, cancellationToken);
     }
 
@@ -105,7 +119,7 @@ internal sealed class EffectiveContractSourceResolver
             return directResolution;
         }
 
-        if (target.MethodKind == MethodKind.Ordinary)
+        if (target.MethodKind == MethodKind.Ordinary && !_companionsByTarget.IsEmpty)
         {
             var companion = ContractForSymbolMatcher.ResolveCompanion(
                 target,

@@ -324,6 +324,19 @@ internal sealed class ReportingCoverageTests
     }
 
     [Test]
+    public void IncompleteSemanticCoverageDoesNotImplyAClaimExists()
+    {
+        var response = ReportingTests.Response(WorkerClaimOutcome.Proven);
+        response.Manifest.Claims = [];
+        response.Manifest.Callables = [response.Manifest.Callables[0] with { ClaimIds = [] }];
+        response.ClaimResults = [];
+        response.CallableResults = [response.CallableResults[0] with { Coverage = WorkerCallableCoverage.Incomplete, Reason = WorkerCallableCoverageReason.SemanticUnknown }];
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+        VerificationReport.Write(writer, response);
+        Assert.That(writer.ToString(), Does.Contain("Incomplete M:Example.Next").And.Not.Contain("At least one selected claim"));
+    }
+
+    [Test]
     public void IncompleteCallableWithoutClaimsStillGetsAnExplanation()
     {
         var response = ReportingTests.Response(WorkerClaimOutcome.Proven);

@@ -1,3 +1,7 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -45,7 +49,7 @@ public sealed class OssAuditFrameworkFacadeTests
         using var directory = new TempDirectory("oss-standard-facade-");
         var corePath = Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "netstandard1.3", "System.Runtime.dll");
         var core = MetadataReference.CreateFromFile(corePath);
-        var contract = MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location);
+        var contract = OssAudit.ContractAttributesReference();
         var incomplete = CSharpCompilation.Create("StandardWithoutFacade", references: [core, contract],
             options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(ContractApiIdentityResolver.ForCompilation(incomplete).Contract, Is.Null);
@@ -92,7 +96,7 @@ public sealed class OssAuditFrameworkFacadeTests
         using var directory = new TempDirectory("oss-framework-facade-");
         var corePath = Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "net472", "mscorlib.dll");
         var core = MetadataReference.CreateFromFile(corePath);
-        var contract = MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location);
+        var contract = OssAudit.ContractAttributesReference();
         var incomplete = CSharpCompilation.Create("FrameworkWithoutFacade", references: [core, contract],
             options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(ContractApiIdentityResolver.ForCompilation(incomplete).Contract, Is.Null);
@@ -118,6 +122,54 @@ public sealed class OssAuditFrameworkFacadeTests
         Assert.That(facade.Properties.Aliases, Has.None.EqualTo("global"));
         Assert.That(result.Compilation.GetTypeByMetadataName("System.Diagnostics.ConditionalAttribute")!.ContainingAssembly.Name, Is.EqualTo("mscorlib"));
 
+    }
+
+    [Test]
+    public void FrameworkCompilationRetargetsPortableValueTypeReferencesLikeCsc()
+    {
+        using var directory = new TempDirectory("oss-framework-retargeting-");
+        const string input = "/work/src/Consumer.cs";
+        const string framework = "/framework/mscorlib.dll";
+        const string dependency = "/package/PortableFixture.dll";
+        var corePath = Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "net472", "mscorlib.dll");
+        WriteHashed(directory.FullName, "files", input, Encoding.UTF8.GetBytes(
+            "public static class Consumer { public static object Box(PortableValue value) => value; }"));
+        WriteHashed(directory.FullName, "refs", framework, File.ReadAllBytes(corePath));
+        WriteHashed(directory.FullName, "refs", dependency, PortableValueTypeAssembly());
+        var dump = new OssAudit.ProjectDump
+        {
+            AssemblyName = "PortableConsumer",
+            TargetFramework = "net472",
+            Compile = [input],
+            References = [framework, dependency],
+        };
+        var result = OssAudit.BuildCompilation(directory.FullName, dump, new Dictionary<string, MetadataReference>(StringComparer.Ordinal));
+
+        var strict = result.Compilation.WithOptions(result.Compilation.Options.WithAssemblyIdentityComparer(AssemblyIdentityComparer.Default));
+        Assert.That(strict.GetDiagnostics().Any(diagnostic => diagnostic.Id == "CS0012"), Is.True);
+        Assert.That(result.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var value = result.Compilation.GetTypeByMetadataName("PortableValue");
+        Assert.That(value?.IsValueType, Is.True);
+        Assert.That(value?.BaseType?.SpecialType, Is.EqualTo(SpecialType.System_ValueType));
+    }
+
+    private static byte[] PortableValueTypeAssembly()
+    {
+        var metadata = new MetadataBuilder();
+        metadata.AddModule(0, metadata.GetOrAddString("PortableFixture.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
+        metadata.AddAssembly(metadata.GetOrAddString("PortableFixture"), new Version(1, 0, 0, 0), default, default, (AssemblyFlags)0, AssemblyHashAlgorithm.None);
+        var portableCore = metadata.AddAssemblyReference(metadata.GetOrAddString("mscorlib"), new Version(2, 0, 5, 0), default,
+            metadata.GetOrAddBlob(Convert.FromHexString("7cec85d7bea7798e")), AssemblyFlags.Retargetable, default);
+        var valueType = metadata.AddTypeReference(portableCore, metadata.GetOrAddString("System"), metadata.GetOrAddString("ValueType"));
+        var firstField = MetadataTokens.FieldDefinitionHandle(1);
+        var firstMethod = MetadataTokens.MethodDefinitionHandle(1);
+        metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"), default, firstField, firstMethod);
+        metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout,
+            default, metadata.GetOrAddString("PortableValue"), valueType, firstField, firstMethod);
+        var image = new BlobBuilder();
+        new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.Dll),
+            new MetadataRootBuilder(metadata), new BlobBuilder()).Serialize(image);
+        return image.ToArray();
     }
 
     [TestCase("net472", true, false)]

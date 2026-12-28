@@ -21,6 +21,13 @@ public sealed class CapturedPrimaryParameterLoweringTests
     [TestCase("bool Target(Box box) { return box.Read(); } public sealed class Box(bool enabled) { public bool Read() { return !enabled; } }")]
     [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(string name) { public int Read() { return name.Length; } }")]
     [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(Dep dep, int limit) { public int Read() { var d = dep; return d.Value + limit; } }" + Dependencies)]
+    [TestCase("int Target(Box box) => box.Read(); public sealed class Box(int? limit) { public int Read() => limit ?? 0; }")]
+    [TestCase("int Target(Box box) => box.Read(); public sealed class Box(int? limit) { public int Read() => limit.GetValueOrDefault(); }")]
+    [TestCase("int Target(Box box) => box.Read(); public sealed class Box(byte[] bytes) { public int Read() => bytes.Length; }")]
+    [TestCase("double Target(Box box) => box.Read(); public sealed class Box(double factor) { public double Read() => factor; }")]
+    [TestCase("float Target(Box box) => box.Read(); public sealed class Box(float factor) { public float Read() => factor; }")]
+    [TestCase("decimal Target(Box box) => box.Read(); public sealed class Box(decimal factor) { public decimal Read() => factor; }")]
+    [TestCase("int Target(Box box) => box.Read(); public sealed class Box(string[] names) { public int Read() => names == null ? 0 : names.Length; }")]
     [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(int limit) { public int Read() { return limit; } }")]
     [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(int limit) { public int Read() { var copy = limit; return copy + 1; } }")]
     [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(int limit) { public int Read() { int copy = limit; return copy; } }")]
@@ -38,6 +45,9 @@ public sealed class CapturedPrimaryParameterLoweringTests
     }
 
     [TestCase("int Target(Box<int> box) { return box.Read(); } public sealed class Box<T>(Dep dep, T value) { public int Read() { return dep.Value; } }" + Dependencies)]
+    [TestCase("int Target(Box<int> box) => box.Read(); public sealed class Box<T>(T value) { public T Read() => value; }")]
+    [TestCase("string Target(Box<string> box) => box.Read(); public sealed class Box<T>(T value) { public T Read() => value; }")]
+    [TestCase("T Target<T>(Box<T> box) => box.Read(); public sealed class Box<T>(T value) { public T Read() => value; }")]
     [TestCase("int Target(Box box) { return box.Read; } public sealed class Box(Dep dep) { public int Read { get { return dep.Value; } } }" + Dependencies)]
     public void ReadsInGenericClassesAndAccessorsLowerExactly(string members)
     {
@@ -102,7 +112,13 @@ public sealed class CapturedPrimaryParameterLoweringTests
     }
 
     [TestCase("void Target(Box box) { box.Reset(); } public struct Box(Dep dep) { public void Reset() { dep = null; } }" + Dependencies)]
+    [TestCase("void Target(Box box) => box.Bump(); public struct Box(int? limit) { public void Bump() { limit++; } }")]
+    [TestCase("void Target(Box box) => box.Reset(); public struct Box(int? limit) { public void Reset() { limit = null; } }")]
+    [TestCase("void Target(Box box) => box.Reset(); public sealed class Box(int[] values) { public void Reset() { values = null; } }")]
+    [TestCase("void Target(Box box) => box.Reset(); public sealed class Box(int[] values) { public void Reset() { System.Array.Resize(ref values, 4); } }")]
     [TestCase("void Target(Box box) { box.Bump(); } public struct Box(int limit) { public void Bump() { limit++; } }")]
+    [TestCase("void Target(Box<int> box) => box.Reset(); public sealed class Box<T>(T value) { public void Reset() { value = default; } }")]
+    [TestCase("void Target(Box<int> box) => box.Reset(); public sealed class Box<T>(T value) { public void Reset() { Replace(ref value); } static void Replace(ref T target) { target = default; } }")]
     [TestCase("int Target(Box box) { return box.Read(); } public readonly struct Box(Pt point) { public int Read() { return point.X; } } public struct Pt { public int X; }")]
     public void WriteToAStructPrimaryConstructorParameterOrAStructParameterStillAbstains(string members)
     {

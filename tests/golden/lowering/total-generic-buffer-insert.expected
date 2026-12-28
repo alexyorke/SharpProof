@@ -31,23 +31,25 @@ block: b4 cfg:3
   i70 op53 Assign v43:int[width=32,signed=True] = 0 source=total-generic-buffer-insert.cs:tokens["Length"]#5
   i71 op53 Goto b33 source=total-generic-buffer-insert.cs:tokens["Length"]#5
 block: b5 cfg:5
-  i89 op0 Goto b7 source=none
+  i89 op62 Havoc Variables/Approximation [v49:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_count"]#5
+  i90 op63 Assign v50:int[width=32,signed=True] = v49 source=total-generic-buffer-insert.cs:tokens["_count"]#5
+  i91 op64 Assign v51:int[width=32,signed=True] = v50 source=total-generic-buffer-insert.cs:tokens["_count"]#5
+  i92 op0 Goto b7 source=none
 block: b6 cfg:4
-  i90 op62 Havoc Variables/Approximation [v49:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_count"]#4
-  i91 op63 Assign v50:int[width=32,signed=True] = v49 source=total-generic-buffer-insert.cs:tokens["_count"]#4
-  i92 op64 Assign v51:int[width=32,signed=True] = (v50 + 1) source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
-  i93 op65 Assign v52:int[width=32,signed=True] = v51 source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
-  i94 op66 Write Field source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
-  i95 op67 Assign v53:int[width=32,signed=True] = v51 source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
-  i96 op0 Goto b7 source=none
+  i93 op65 Havoc Variables/Approximation [v52:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_count"]#4
+  i94 op66 Assign v53:int[width=32,signed=True] = v52 source=total-generic-buffer-insert.cs:tokens["_count"]#4
+  i95 op67 Assign v54:int[width=32,signed=True] = (v53 + 1) source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
+  i96 op68 Assign v55:int[width=32,signed=True] = v54 source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
+  i97 op69 Write Field source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
+  i98 op70 Assign v51:int[width=32,signed=True] = v54 source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
+  i99 op0 Goto b7 source=none
 block: b7 cfg:6
-  i97 op68 Havoc Variables/Approximation [v54:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_count","<","Length","?","++","_count",":","_count"]#1
-  i98 op69 Assign v55:int[width=32,signed=True] = v54 source=total-generic-buffer-insert.cs:tokens["_count","<","Length","?","++","_count",":","_count"]#1
-  i99 op70 Assign v56:int[width=32,signed=True] = v55 source=total-generic-buffer-insert.cs:tokens["_count","=","_count","<","Length","?","++","_count",":","_count"]#1
-  i100 op71 Write Field source=total-generic-buffer-insert.cs:tokens["_count","=","_count","<","Length","?","++","_count",":","_count"]#1
-  i101 op0 Goto b8 source=none
+  i100 op71 Assign v56:int[width=32,signed=True] = v51 source=total-generic-buffer-insert.cs:tokens["_count","<","Length","?","++","_count",":","_count"]#1
+  i101 op72 Assign v57:int[width=32,signed=True] = v56 source=total-generic-buffer-insert.cs:tokens["_count","=","_count","<","Length","?","++","_count",":","_count"]#1
+  i102 op73 Write Field source=total-generic-buffer-insert.cs:tokens["_count","=","_count","<","Length","?","++","_count",":","_count"]#1
+  i103 op0 Goto b8 source=none
 block: b8 cfg:7
-  i102 op0 Return void source=none
+  i104 op0 Return void source=none
 block: b9 exceptional:exit
   i2 op0 ExceptionalExit source=none
 block: b10 throw
@@ -228,7 +230,9 @@ term: ir83 Binary type=t0:bool width=0 signed=False value=(v38 < v43)
 term: ir84 Variable type=t0:bool width=0 signed=False value=v48
 term: ir85 Variable type=t1:int width=32 signed=True value=v49
 term: ir86 Variable type=t1:int width=32 signed=True value=v50
-term: ir87 Binary type=t1:int width=32 signed=True value=(v50 + 1)
-term: ir88 Variable type=t1:int width=32 signed=True value=v51
+term: ir87 Variable type=t1:int width=32 signed=True value=v52
+term: ir88 Variable type=t1:int width=32 signed=True value=v53
+term: ir89 Binary type=t1:int width=32 signed=True value=(v53 + 1)
 term: ir90 Variable type=t1:int width=32 signed=True value=v54
-term: ir91 Variable type=t1:int width=32 signed=True value=v55
+term: ir92 Variable type=t1:int width=32 signed=True value=v51
+term: ir93 Variable type=t1:int width=32 signed=True value=v56

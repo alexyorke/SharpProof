@@ -53,6 +53,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton)
         { return null; }
+        var fromEnd = operation switch
+        {
+            ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation store } => store,
+            ICompoundAssignmentOperation { Target: IImplicitIndexerReferenceOperation append } compound
+                when CSharpOperationSemantics.IsStringAppend(compound) => append,
+            IIncrementOrDecrementOperation
+            {
+                OperatorMethod: null, IsLifted: false, Type.SpecialType: SpecialType.System_Int32,
+                Target: IImplicitIndexerReferenceOperation { Type.SpecialType: SpecialType.System_Int32 } increment
+            } => increment,
+            IImplicitIndexerReferenceOperation read when IsElementValueUse(read) => read,
+            _ => null
+        };
+        // Class and struct elements use the same typed storage as ordinary
+        // list indexing. Interface stores can invoke runtime cast callbacks.
+        if (fromEnd is { } target && (target.Type?.TypeKind is TypeKind.Class or TypeKind.Struct) &&
+            AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+            target.Argument is IUnaryOperation
+            {
+                OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
+                Operand.ConstantValue: { HasValue: true, Value: int offset }
+            } && offset >= 0 && (operation is not (ICompoundAssignmentOperation or IIncrementOrDecrementOperation) || offset == 1) &&
+            target.LengthSymbol is IPropertySymbol { GetMethod: { } length } &&
+            target.IndexerSymbol is IPropertySymbol { GetMethod: { } getter, SetMethod: not null } item &&
+            CSharpOperationSemantics.IsConcreteListStateMember(length) && CSharpOperationSemantics.IsConcreteListStateMember(getter))
+        { return ListFromEnd(operation, target, item, offset, block, depth); }
         if (CSharpOperationSemantics.IsEmptyListCreation(operation))
         {
             // The framework initializer allocates its empty array and writes its
@@ -100,12 +126,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var values = valueBuffer.MoveToImmutable();
         block = CheckReceiver(operation, receiver.Value, block);
-        if (CollectionStoreAsksObject(method, assigned, arguments))
-        {
-            if (!AllowOpaqueCalls)
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            block = AskObject(operation, values[values.Length - 1], block);
-        }
+        var asksObject = CollectionStoreAsksObject(method, assigned, arguments);
+        if (asksObject && !AllowOpaqueCalls)
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var owner = AsObject(receiver.Value);
         var countField = ListField("count", _factory.IntegerType);
         var count = ListCount(owner);
@@ -115,28 +138,88 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var valueType = _context.Type(method.ContainingType.TypeArguments[0]);
         var contents = ListField("value", valueType);
         if (name is "Insert" or "GetRange")
-        { return ListRangeBody(operation, method, owner, values, name, contents, countField, count, block); }
+        {
+            var result = ListRangeBody(operation, method, owner, values, name, contents, countField, count, block);
+            return asksObject ? new(result.Value, AskObject(operation, values[1], result.Continuation), result.Classification) : result;
+        }
         if (name == "Add")
         {
             var previous = Pin(operation, new(count, block, FrontendSubsetClassification.Exact));
-            block = ListRuntimeEffects(operation, method, [owner, values[0]],
+            var added = _context.BridgeValue(values[0], valueType);
+            block = ListRuntimeEffects(operation, method, [owner, added],
                 _factory.Binary(IrBinaryOperator.Equal, previous.Value, _factory.Integer(int.MaxValue)), previous.Continuation);
-            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, values[0], previous.Value);
+            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, added, previous.Value);
             _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField,
                 _factory.Binary(IrBinaryOperator.Add, previous.Value, _factory.Integer(1)));
-            return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
+            // The interface array store can run arbitrary code after the
+            // size update. Do not overwrite its effects with a known count.
+            return new(_factory.Boolean(false), asksObject ? AskObject(operation, values[0], block) : block, FrontendSubsetClassification.Exact);
         }
-        var index = values[0];
+        var itemResult = ListItem(property!.Property, operation, owner, values[0], count, contents, assigned == null ? null : values[1], block);
+        return asksObject ? new(itemResult.Value, AskObject(operation, values[1], itemResult.Continuation), itemResult.Classification) : itemResult;
+    }
+
+    // The setter uses the original receiver and index. It checks the current
+    // count again because the right-hand side may have changed the list.
+    private TotalBodyValue ListFromEnd(IOperation operation, IImplicitIndexerReferenceOperation target,
+        IPropertySymbol property, int offset, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(offset < 0, nameof(offset));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var receiver = LowerBodyValue(target.Instance, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
+        receiver = Pin(target.Instance, receiver);
+        block = CheckReceiver(target, receiver.Value, receiver.Continuation);
+        var owner = AsObject(receiver.Value);
+        var count = ListCount(owner);
+        var index = Pin(target.Argument, _factory.Binary(IrBinaryOperator.Subtract, count, _factory.Integer(offset)), block);
+        var contents = ListField("value", _context.Type(property.Type));
+        // The simple setter's bounds check follows its value. A compound
+        // assignment or increment first invokes the getter.
+        IrTerm? postfix = null;
+        TotalBodyValue next;
+        if (operation is ISimpleAssignmentOperation assignment)
+        { next = LowerBodyValue(assignment.Value, block, depth + 1); }
+        else
+        {
+            var read = ListItem(property, target, owner, index, count, contents, null, block);
+            if (operation is IImplicitIndexerReferenceOperation)
+            { return read; }
+            var old = Pin(target, read.Value, read.Continuation);
+            if (operation is IIncrementOrDecrementOperation increment)
+            {
+                var rule = IncrementRule(increment, old, read.Continuation);
+                next = ApplyClassifiedRule(increment, rule, read.Continuation);
+                if (increment.IsPostfix)
+                { postfix = old; }
+            }
+            else
+            { next = AppendString((ICompoundAssignmentOperation)operation, old, read.Continuation, depth); }
+        }
+        if (!next.Classification.IsExact)
+        { return Approximate(operation, next.Continuation, next.Classification.Abstention); }
+        var stored = Pin(operation, next.Value, next.Continuation);
+        var write = ListItem(property, operation, owner, index, ListCount(owner), contents, stored, next.Continuation);
+        return postfix == null ? write : new(postfix, write.Continuation, write.Classification);
+    }
+
+    private TotalBodyValue ListItem(IPropertySymbol property, IOperation operation, IrTerm owner, IrTerm index,
+        IrTerm count, IrMemberId contents, IrTerm? assigned, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(contents.IsDefault, nameof(contents));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var outside = _factory.Binary(IrBinaryOperator.OrElse,
             _factory.Binary(IrBinaryOperator.LessThan, index, _factory.Integer(0)),
             _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, index, count));
         // The invalid accessor retains resource/culture callback effects and
         // arbitrary ancillary faults before ArgumentOutOfRangeException.
-        block = ArrayInterfaceBoundsEffects(property!, operation, index, outside, block);
+        block = ArrayInterfaceBoundsEffects(property, operation, index, outside, block);
         if (assigned != null)
         {
-            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, values[1], index);
-            return new(values[1], block, FrontendSubsetClassification.Exact);
+            var stored = _context.BridgeValue(assigned, _context.Type(property.Type));
+            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, stored, index);
+            return new(stored, block, FrontendSubsetClassification.Exact);
         }
         return new(_factory.PureOpaque(contents, owner, index), block, FrontendSubsetClassification.Exact);
     }
@@ -157,12 +240,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _factory.Binary(IrBinaryOperator.LessThan, index, _factory.Integer(0)), IrExceptionKind.ArgumentOutOfRange, block);
         if (name == "Insert")
         {
+            var inserted = _context.BridgeValue(values[1], _factory.GetMemberInfo(contents).ReturnType);
             block = ListRangeBounds(operation, method, owner, values,
                 _factory.Binary(IrBinaryOperator.GreaterThan, index, count), IrExceptionKind.ArgumentOutOfRange, block);
-            block = ListRuntimeEffects(operation, method, [owner, .. values],
+            block = ListRuntimeEffects(operation, method, [owner, values[0], inserted],
                 _factory.Binary(IrBinaryOperator.Equal, count, _factory.Integer(int.MaxValue)), block);
             var done = ListCopySlots(operation, owner, owner, contents, index, count, reverse: true, block);
-            _builder!.FieldStore(done, site, IrWriteRegion.Field, owner, contents, values[1], index);
+            _builder!.FieldStore(done, site, IrWriteRegion.Field, owner, contents, inserted, index);
             _builder.FieldStore(done, site, IrWriteRegion.Field, owner, countField,
                 _factory.Binary(IrBinaryOperator.Add, count, _factory.Integer(1)));
             return new(_factory.Boolean(false), done, FrontendSubsetClassification.Exact);

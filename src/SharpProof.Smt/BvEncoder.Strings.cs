@@ -11,8 +11,8 @@ internal sealed partial class BvEncoder
     private bool _initializingText;
     private int _literalTextCount;
     private int _concatenationTextCount;
-    private readonly ImmutableHashSet<uint>.Builder _textLinked = ImmutableHashSet.CreateBuilder<uint>();
-    private readonly ImmutableList<(Expr Value, Expr Left, Expr Right)>.Builder _concatenations = ImmutableList.CreateBuilder<(Expr Value, Expr Left, Expr Right)>();
+    private readonly HashSet<uint> _textLinked = [];
+    private readonly List<(Expr Value, Expr Left, Expr Right)> _concatenations = [];
 
     private Expr EncodeStringEquals(Expr left, Expr right, SmtQueryResourceMeter meter)
     {

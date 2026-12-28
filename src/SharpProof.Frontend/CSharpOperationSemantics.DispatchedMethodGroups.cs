@@ -9,22 +9,19 @@ namespace SharpProof.Frontend;
 internal static partial class CSharpOperationSemantics
 {
     // A conversion of `M`, `this.M` or `value.M` to a delegate, explicit or not,
-    // for a virtual, abstract, override or interface method, of the compilation
-    // or not, on a receiver of a reference type. Running the delegate may run
-    // any override.
+    // for a virtual, abstract, override or interface method, generic or not, of
+    // the compilation or not, on a receiver of a reference type. Running the
+    // delegate may run any override.
     internal static bool IsDispatchedMethodGroupConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType &&
-            !MentionsTypeParameter(delegateType) &&
+        return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
             creation.Target is IMethodReferenceOperation
             {
-                Instance.Type: INamedTypeSymbol { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface } receiverType,
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsExtern: false, Arity: 0 } method
-            } reference &&
-            IsDispatched(method) && IsInUngenericType(method.ContainingType) &&
-            (reference.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
-                IsInUngenericType(receiverType));
+                Instance.Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.TypeParameter },
+                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsExtern: false } method
+            } &&
+            IsDispatched(method);
     }
 
     // What the delegate over a null receiver throws. `ldvirtftn` throws

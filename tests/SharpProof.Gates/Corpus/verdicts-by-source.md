@@ -5,11 +5,10 @@
 | Verdict or diagnostic | Total | `aalhour-c-sharp-algorithms` | `morelinq` | `nodatime` | `humanizer` |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Proven | 52 | 17 | 3 | 23 | 9 |
-| Refuted | 50 | 9 | 32 | 9 | 0 |
-| SP0002 | 295 | 145 | 42 | 45 | 63 |
-| SP0047 `Advisory:Lowering:UnsupportedOperationKind` | 89 | 22 | 22 | 23 | 22 |
+| Refuted | 53 | 10 | 34 | 9 | 0 |
+| SP0002 | 318 | 152 | 50 | 48 | 68 |
+| SP0047 `Advisory:Lowering:UnsupportedOperationKind` | 66 | 14 | 12 | 20 | 20 |
 | SP0047 `Advisory:ContractBinding:UnsupportedTarget` | 9 | 6 | 1 | 0 | 2 |
-| SP0047 `Advisory:Lowering:UnsupportedControlFlow` | 3 | 1 | 0 | 0 | 2 |
 | SP0047 `Advisory:EntryInitialization:TypeInitializer` | 1 | 0 | 0 | 0 | 1 |
-| SP0047 `Advisory:Lowering:UnsupportedType` | 1 | 0 | 0 | 0 | 1 |
+| SP0047 `Advisory:Lowering:UnsupportedControlFlow` | 1 | 1 | 0 | 0 | 0 |
 | **Total** | 500 | 200 | 100 | 100 | 100 |

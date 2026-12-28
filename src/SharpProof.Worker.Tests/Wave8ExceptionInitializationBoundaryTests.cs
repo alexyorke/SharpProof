@@ -17,6 +17,10 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
     [TestCase("constructor-fault", true)]
     [TestCase("field-initializer-fault", false)]
     [TestCase("field-initializer-fault", true)]
+    [TestCase("instance-field-initializer-fault", false)]
+    [TestCase("instance-field-initializer-fault", true)]
+    [TestCase("cross-type-explicit-cctor-field-fault", false)]
+    [TestCase("cross-type-explicit-cctor-field-fault", true)]
     public async Task AuthoredInitializationFaultCannotBecomeCompleteExceptionProof(string scenario, bool published)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
@@ -64,6 +68,8 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
             "module-fault" => "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { throw new System.InvalidOperationException(\"module\"); } } public static class Subject { " + target + " }",
             "constructor-fault" => "public class Subject { static Subject() { throw new System.InvalidOperationException(\"constructor entry\"); } [DoesNotThrow] public Subject() { } }",
             "field-initializer-fault" => "public static class Subject { public static readonly int State = Fail(); static int Fail() { throw new System.InvalidOperationException(\"field initializer\"); } [DoesNotThrow] public static int Target() { return State; } }",
+            "instance-field-initializer-fault" => "public class Subject { public static readonly int State = Fail(); static int Fail() { throw new System.InvalidOperationException(\"instance field initializer\"); } [DoesNotThrow] public int Target() { return State; } }",
+            "cross-type-explicit-cctor-field-fault" => "public static class Other { public static readonly int State; static Other() { throw new System.InvalidOperationException(\"other cctor\"); } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.State; } }",
             "module-empty" => "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { } } public static class Subject { " + target + " }",
             "module-constant-write" => "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { Subject.State = 1; } } public static class Subject { public static int State; " + target + " }",
             "mutable-constant" => "public static class Subject { public static int State = 1; " + target + " }",
@@ -99,10 +105,10 @@ internal sealed class Wave8ExceptionInitializationBoundaryTests
             {
                 if (scenario is "constructor-fault" or "base-constructor-fault")
                 { return type.GetConstructor(Type.EmptyTypes)!.Invoke(null); }
-                var receiver = scenario == "instance-safe-initializer" ? Activator.CreateInstance(type) : null;
+                var receiver = scenario is "instance-safe-initializer" or "instance-field-initializer-fault" ? Activator.CreateInstance(type) : null;
                 return type.GetMethod("Target")!.Invoke(receiver, null);
             }
-            if (scenario is "module-fault" or "constructor-fault" or "field-initializer-fault" or "base-constructor-fault")
+            if (scenario is "module-fault" or "constructor-fault" or "field-initializer-fault" or "instance-field-initializer-fault" or "cross-type-explicit-cctor-field-fault" or "base-constructor-fault")
             {
                 var error = Assert.Throws<System.Reflection.TargetInvocationException>(new Action(() => Invoke()));
                 Assert.That(error!.InnerException, Is.TypeOf<TypeInitializationException>());

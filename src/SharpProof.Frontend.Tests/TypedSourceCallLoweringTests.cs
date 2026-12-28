@@ -1,3 +1,7 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -6,10 +10,51 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class TypedSourceCallLoweringTests
 {
+    [TestCase("object Target(dynamic x) => x;")]
+    [TestCase("object Target(dynamic x) => (object)x;")]
+    [TestCase("object Target(dynamic x) { object value = x; return value; }")]
+    public void DynamicParametersPreserveTheOriginalObjectReference(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var value = new object();
+        Assert.That(subject.Invoke([value]), Is.SameAs(value));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [TestCase("object Target(dynamic x) => x.Member;")]
+    [TestCase("int Target(dynamic x) => (int)x;")]
+    [TestCase("bool Target(dynamic x) => x == null;")]
+    [TestCase("object Target(ref dynamic x) => x;")]
+    public void RuntimeBindingAndByReferenceDynamicParametersRemainUnsupported(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("public sealed class Box { public int? Value { get; set; } = 64; public Box() { } }")]
+    [TestCase("public sealed class Box { public int? Value = null; }")]
+    [TestCase("public sealed class Box { public bool? Value { get; } = true; }")]
+    public void NullableInitializersRecordTheWriteWithoutModelingLaterReads(string declaration)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        using var subject = TypedProgramSubject.Create("bool Target() { var box=new Box(); return box.Value.HasValue; }", declaration);
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        // A present nullable has a separate modeled payload store.
+        var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field && !write.IsFieldStore);
+        Assert.That(writes, Has.Exactly(1).Items);
+    }
+
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box { Value=9 }; return box.Value;", 9)]
     [TestCase("public sealed class Box { public int Value; public Box(int value) { Value=value; } }", "int n=3; var box=new Box(n++); return box.Value*10+n;", 34)]
+    [TestCase("public sealed record Box { public int Value; public Box(int value) { Value=value; } }", "int n=3; var box=new Box(n++); return box.Value*10+n;", 34)]
     [TestCase("public sealed class Box { public int Value; }", "var box=new Box(); return box.Value;", 0)]
     [TestCase("public sealed class Box { public int Value { get; set; } }", "var box=new Box { Value=7 }; return box.Value;", 7)]
     public void ConstructionInitializersAndBodyPreserveCompiledFieldValues(string declaration, string body, int expected)
@@ -29,7 +74,9 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("public sealed class Box { public int Value=7; public event System.Action Changed; }", "var box=new Box(); return box.Value;", 7)]
+    [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
+    [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed partial class Box { public int Value=7; } public sealed partial class Box { }", "var box=new Box(); return box.Value;", 7)]
     public void UnmodeledConstructionInitializersCannotClaimExactLowering(string declaration, string body, int expected)
     {
@@ -321,6 +368,9 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { var y = 1; Keep(ref y, y = x); return y; } static void Keep(ref int value, int unused) { }", 5, 5)]
     [TestCase("int Target(int x) { var y = 1; Add(ref y, y = x); return y; } static void Add(ref int value, int other) { value = value + other; }", 5, 10)]
     [TestCase("int Target(int x) { try { x = x * 2; } finally { x = x + 1; } Bump(ref x); return x; } static void Bump(ref int value) { value = value + 1; }", 5, 12)]
+    [TestCase("int Target(int x) => Compare(ref x); static int Compare(ref int y) => y.CompareTo(y = 0);", 5, 0)]
+    [TestCase("int Target(int x) => Compare(ref x); static int Compare(ref int y) => (y + 0).CompareTo(y = 0);", 5, 1)]
+    [TestCase("int Target(int x) => Compare(ref x); static int Compare(ref int y) => y.CompareTo(y > 0 ? (y = 0) : (y = 1));", 5, 0)]
     public void ReferenceArgumentsReplayLikeTheRuntime(string members, int input, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -463,9 +513,9 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("var p = (x, x++); return p.Item1;", true)]
     [TestCase("var p = (A: x, B: (x, x++)); return p.A;", true)]
     [TestCase("var p = (x, __refvalue(__makeref(x), int)); return x;", false)]
-    [TestCase("var p = (1, 2, 3, 4, 5, 6, 7, x); return x;", false)]
+    [TestCase("var p = (1, 2, 3, 4, 5, 6, 7, x); return x;", true)]
     [TestCase("var p = (x, x); p.Item1 = 7; return x;", false)]
-    [TestCase("(x, _) = (1, 2); return x;", false)]
+    [TestCase("(x, _) = (1, 2); return x;", true)]
     public void TupleLiteralsRequireSupportedElementsAndValueUses(string body, bool exact)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -484,11 +534,12 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("s.Read(1)")]
     [TestCase("s.Computed")]
+    [TestCase("s[1]")]
     public void AReadonlyMemberOfAnUnmodeledStructUsesAnUnknownCall(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
         using var subject = TypedProgramSubject.Create("int Target(S<int> s) => " + expression + ";",
-            "public struct S<T> { public readonly int Read(int x) => x; public readonly int Computed => 1; }");
+            "public struct S<T> { public readonly int Read(int x) => x; public readonly int Computed => 1; public readonly int this[int i] => i; }");
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
@@ -497,14 +548,125 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(S<int> s) => s.Change();", "public struct S<T> { public int Change() { this = default; return 1; } }")]
     [TestCase("int Target(S s) => s.Read();", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target(ref S s) => s.Write();", "public ref struct S { public int Write() => 1; }")]
     [TestCase("int Target(S<int> s, int x) => s.Read(ref x);", "public readonly struct S<T> { public int Read(ref int x) => ++x; }")]
+    [TestCase("int Target(S<int> s, int x, int y) { s.Write(ref x, in y); return x; }", "public struct S<T> { public void Write(ref int x, in int y) { x = y; } }")]
+    [TestCase("int Target(S<int> s) { try { return s.Change(); } catch { return 0; } }", "public struct S<T> { public int Change() { this = default; return 1; } }")]
+    [TestCase("int Target(S<int> s) { var v = s.GetRef(); return v; }", "public struct S<T> { public int[] Arr; public ref int GetRef() => ref Arr[0]; }")]
+    [TestCase("System.Span<byte> Target(ref S s) => s.GetSpan(1);", "public ref struct S { public System.Span<byte> GetSpan(int n) => default; }")]
+    [TestCase("System.Span<byte> Target(S<int> s) => s.GetSpan(1);", "public struct S<T> { public System.Span<byte> GetSpan(int n) => default; }")]
+    public void UnmodeledAndCallerLifetimeStructCallsUseUnknownCalls(string member, string type)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(type);
+        using var subject = TypedProgramSubject.Create(member, type);
+        subject.Context.AdmitsReferenceParameters = true;
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RefStructRootThisAndFieldChainCallsUseUnknownCalls()
+    {
+        var source = "public ref struct Inner { public System.Span<byte> GetSpan(int n) => default; public void Advance(int n) { } } " +
+            "public ref struct Outer { private Inner inner; public void Write(int n) { var s = this.inner.GetSpan(n); this.inner.Advance(n); this.Flush(); } " +
+            "private void Flush() { } }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "refstruct.cs");
+        var compilation = CSharpCompilation.Create("RefStructRoot", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Write");
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
+        { AdmitsReferenceParameters = true, AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(), Is.EqualTo(3));
+    }
+
+    [TestCase("int Target(scoped S s) => s.Read();", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target() { S s = default; return s.Read(); }", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target(ref int x) { S s = default; return Helper(s, ref x); } static int Helper(S s, ref int x) => s.Read();", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target(S<int> s) => s.Computed;", "public struct S<T> { public int Computed => 1; }")]
+    [TestCase("int Target(S s) { var span = s.GetSpan(1); return span.Length; }", "public ref struct S { [System.Diagnostics.CodeAnalysis.UnscopedRef] public System.Span<byte> GetSpan(int n) => default; }")]
+    [TestCase("int Target(ref S s, ref int x) { var span = s.GetSpan(ref x); return span.Length; }", "public ref struct S { public System.Span<byte> GetSpan(ref int x) => default; }")]
+    [TestCase("int Target(S<int> s) { var span = s.GetSpan(); return span.Length; }", "public struct S<T> { [System.Diagnostics.CodeAnalysis.UnscopedRef] public System.Span<byte> GetSpan() => default; }")]
     [TestCase("int Target(S<int> s) => s.Read();", "public readonly struct S<T> { static int n = System.Environment.TickCount; public int Read() => n; }")]
     public void OmittedStructReceiversStillRequireSafeCalls(string member, string type)
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(type);
-        using var subject = TypedProgramSubject.Create(member, type);
+        using var subject = TypedProgramSubject.Create(member, type, languageVersion: LanguageVersion.CSharp13);
+        subject.Context.AdmitsReferenceParameters = true;
         Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
+    [TestCase("int Target() { var c = new Counter(); c.Reset(); return c.Count; }")]
+    [TestCase("int Target() { var c = new Counter(); try { c.Bump(); } catch { } return c.Count; }")]
+    [TestCase("int Target() { var p = new Pair(); p.Left.Bump(); return p.Left.Count; }")]
+    [TestCase("int Target(Holder h) { h.Field.Bump(); return h.Field.Count; }")]
+    [TestCase("int Target(Counter[] a) { a[0].Bump(); return a[0].Count; }")]
+    [TestCase("int Target(ref Counter c) { c.Bump(); return c.Count; }")]
+    [TestCase("int Target(in Counter c) => c.Peek();")]
+    [TestCase("int Target() { new Counter().Reset(); return 0; }")]
+    public void ModeledStructOpaqueFallbackLowersWithReceiverInvalidation(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string types = "public struct Counter { public int Count; public void Bump() { Count++; } " +
+            "public void Reset() { this = default; } public readonly int Peek() => Count; } " +
+            "public struct Pair { public Counter Left; } public sealed class Holder { public Counter Field; }";
+        using var subject = TypedProgramSubject.Create(member, types);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [Test]
+    public void ModeledStructRootThisOpaqueFallbackLowers()
+    {
+        const string source = "public struct Counter { public int Count; public void Step() { Reset(); } private void Reset() { this = default; } }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "modeled.cs");
+        var compilation = CSharpCompilation.Create("ModeledRootThis", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Step");
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
+        { AdmitsReferenceParameters = true, AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target(ref Counter c) => c.Prop;", true)]
+    [TestCase("int Target() { var c = new Counter(); c.Reset(); return c.Count; }", false)]
+    public void ModeledStructOpaqueFallbackRejectsAccessorsAndNonVerifierRetries(string member, bool verifierRetry)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string types = "public struct Counter { public int Count; public int Prop { get { this = default; return Count; } } public void Reset() { this = default; } }";
+        using var subject = TypedProgramSubject.Create(member, types);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = verifierRetry ? LowerClaim(subject) : subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [Test]
+    public void UnexpandedPassForgetsMutableUnmodeledStructLocal()
+    {
+        var work = string.Concat(Enumerable.Repeat("n++; ", 60));
+        var calls = string.Concat(Enumerable.Repeat("H(ref n); ", 80));
+        using var subject = TypedProgramSubject.Create(
+            "int Target(S<int> s) { int n = 0; " + calls + " s.Change(); return n; } " +
+            "static void H(ref int n) { " + work + " }",
+            "public struct S<T> { public void Change() { this = default; } }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("int Target(int x) => Read(x);")]
@@ -547,15 +709,18 @@ public sealed class TypedSourceCallLoweringTests
         " [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Read(int x);" +
         " [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial void Write(ref int x, out int y); }";
 
-    [TestCase("int Target(int x) => Native.Read(x);")]
-    [TestCase("int Target(int x) { Native.Write(ref x, out var y); return y; }")]
-    public void GeneratedNativeImportsRunAsUnknownCallsOnlyOnTheVerifierRetry(string member)
+    [TestCase("int Target(int x) => Native.Read(x);", "")]
+    [TestCase("int Target(int x) { Native.Write(ref x, out var y); return y; }", "")]
+    [TestCase("int Target(int x) => Native.Read(x);", " public static partial class Native { static Native() { System.Console.WriteLine(); } }")]
+    public void GeneratedNativeImportsRunAsUnknownCallsOnlyOnTheVerifierRetry(string member, string initializer)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member, GeneratedImports);
+        ArgumentNullException.ThrowIfNull(initializer);
+        using var subject = TypedProgramSubject.Create(member, GeneratedImports + initializer);
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
         var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
@@ -565,7 +730,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { Native.Write(ref x, out f); return x; } static int f;", "")]
     [TestCase("int Target(int x) { try { Native.Write(ref x, out _); } catch { return x; } return 1; }", "")]
     [TestCase("int Target(int x) => Native.Read(x);", " public static partial class Native { static int n = System.Environment.TickCount; }")]
-    [TestCase("int Target(int x) => Native.Read(x);", " public static partial class Native { static Native() { System.Console.WriteLine(); } }")]
     public void GeneratedNativeImportRetryKeepsStorageAndInitializerChecks(string member, string initializer)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -680,10 +844,10 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Read(int i) { x++; return i == 0 ? x : Read(i - 1); } return Read(2);", true)]
     [TestCase("int Read(ref int i) { x++; return i++; } return Read(ref x);", false)]
-    [TestCase("int Read() => N + ++x; return Read();", true)]
+    [TestCase("int Read() { int Nested() => N + ++x; return Nested(); } return Read();", true)]
     [TestCase("int Read() { System.Func<int> get = () => N; return get(); } return Read();", true)]
-    [TestCase("int Read() => ++x; return Read();", true)]
-    [TestCase("int Read() => ++x; int Other() => a.Length; return Read();", false)]
+    [TestCase("int Read() { int Nested() => ++x; return Nested(); } return Read();", true)]
+    [TestCase("int Read() { int Nested() => ++x; return Nested(); } int Other() => a.Length; return Read();", false)]
     [TestCase("int Read() { a = null; return 1; } return Read();", false)]
     [TestCase("int Read() { System.Func<int> get = () => a.Length; return get(); } return Read();", false)]
     public void AnOpaqueLocalCallRequiresAnInventoryOfOnlyScalarCells(string body, bool admitted)
@@ -890,7 +1054,8 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("", true)]
-    [TestCase("static Address() { System.Console.WriteLine(); }", false)]
+    [TestCase("static int n = System.Environment.TickCount;", false)]
+    [TestCase("static Address() { System.Console.WriteLine(); }", true)]
     public void StructConversionToClassRequiresAnAdmittedInitializer(string initializer, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(initializer);
@@ -900,23 +1065,43 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
             var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
+        if (initializer.Length != 0)
+        { Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False); }
     }
 
     [TestCase("Make()", true)]
+    [TestCase("box.Value", true)]
+    [TestCase("box[0]", true)]
+    [TestCase("box.Alias", false)]
+    [TestCase("box.ReadOnlyAlias", false)]
     [TestCase("address", false)]
     [TestCase("Alias(ref address)", false)]
     public void AConversionTakingAReadonlyArgumentNeedsATemporary(string operand, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(operand);
-        using var subject = TypedProgramSubject.Create("System.Uri Target(Address address) => " + operand +
+        using var subject = TypedProgramSubject.Create("System.Uri Target(Address address, Box box) => " + operand +
             "; static Address Make() => default; static ref Address Alias(ref Address x) => ref x;",
-            "public readonly struct Address { public static implicit operator System.Uri(in Address x) => null; }");
+            "public readonly struct Address { public static implicit operator System.Uri(in Address x) => null; } " +
+            "public sealed class Box { private Address value; public Address Value => value; public Address this[int index] => value; " +
+            "public ref Address Alias => ref value; public ref readonly Address ReadOnlyAlias => ref value; }");
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("public readonly struct Value { public static implicit operator bool(in Value value) => false; }")]
+    [TestCase("[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public readonly struct Value { " +
+        "[System.Runtime.InteropServices.FieldOffset(0)] public readonly int Number; public static implicit operator bool(in Value value) => value.Number != 0; }")]
+    public void AConversionCanTakeTheValueOfANullablePropertyByReadonlyReference(string declaration)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        using var subject = TypedProgramSubject.Create("bool Target(Value? value) => value == null || !value.Value;", declaration);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     // Expanding all the awaited bodies exhausts the work needed for Write.
@@ -967,11 +1152,9 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // A loop over a collection that is not an array casts a value of any type, and a loop variable of another type than the
-    // element type is a cast that can fail: both stay refused.
-    [TestCase("System.Collections.ArrayList data, string k", "n += k.Length;")]
-    [TestCase("object[] data, string k", "n += k.Length;")]
-    [TestCase("System.Exception[] data, System.ArgumentException k", "n++;")]
+    // A loop over a multidimensional array or casting to an unbridged jagged array type stays refused.
+    [TestCase("System.Collections.ArrayList data, int[][] k", "n += k.Length;")]
+    [TestCase("object[] data, int[][] k", "n += k.Length;")]
     [TestCase("string[,] data, string k", "n += k.Length;")]
     public void AForEachCastThatCanFailKeepsItsRefusal(string loop, string body)
     {
@@ -998,7 +1181,8 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("B<int> Target(A<int> x) => x;", "", true)]
     [TestCase("B<T> Target<T>(A<T> x) => x;", "", true)]
-    [TestCase("B<int> Target(A<int> x) => x;", "static B() { System.Console.WriteLine(); }", false)]
+    [TestCase("B<int> Target(A<int> x) => x;", "static int n = System.Environment.TickCount;", false)]
+    [TestCase("B<int> Target(A<int> x) => x;", "static B() { System.Console.WriteLine(); }", true)]
     public void SourceClassConversionHasUnknownEffects(string member, string initializer, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1009,9 +1193,36 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
             var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+        if (initializer.Length != 0)
+        { Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False); }
+    }
+
+    [TestCase("dynamic Target(object value) => value;", true)]
+    [TestCase("dynamic Target(string value) => value;", true)]
+    [TestCase("dynamic Target(int[] values) => values;", true)]
+    [TestCase("dynamic Target() => null;", true)]
+    [TestCase("dynamic Target() => new object();", true)]
+    [TestCase("dynamic Target(bool b, string value) { try { if (b) return value; } finally { } return null; }", true)]
+    [TestCase("dynamic Target(dynamic value) => value;", true)]
+    [TestCase("dynamic Target(object value) => ((dynamic)value).Read();", false)]
+    [TestCase("dynamic Target(object value) => (dynamic)value + 1;", false)]
+    public void DynamicResultPreservesOnlyStaticallyBoundReferences(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var returns = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrReturnInstruction>().Select(static ret => ret.Value).OfType<IrTerm>().ToArray();
+            Assert.That(returns, Is.Not.Empty);
+            Assert.That(returns.All(value => value.Type == subject.Factory.ObjectType), Is.True);
         }
     }
 
@@ -1039,7 +1250,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.DateTime? x) => x is { } v ? v.Year : 0;", true)]
     [TestCase("int Target(System.DateTime? x) { if (x is { } v) { return v.Year; } return 0; }", true)]
     [TestCase("int Target(System.DateTime? x) => Read(x) is { } v ? v.Year : 0; static System.DateTime? Read(System.DateTime? x) => x;", true)]
-    [TestCase("int Target(System.DateTime? x) => x is { Year: 2020 } ? 1 : 0;", false)]
+    [TestCase("int Target(System.DateTime? x) => x is { Year: 2020 } ? 1 : 0;", true)]
     [TestCase("int Target(System.DateTime? x) => x is { } v and { Year: 2020 } ? 1 : 0;", false)]
     [TestCase("int Target(System.DateTime? x) => x is System.ValueType { } ? 1 : 0;", false)]
     [TestCase("int Target(dynamic x) => x is null ? 1 : 0;", false)]
@@ -1089,30 +1300,159 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.Interlocked.CompareExchange(ref o, other, null);", true)]
     [TestCase("System.Threading.Interlocked.Add(ref n, other.n);", true)]
     [TestCase("System.Threading.Volatile.Write(ref n, 1);", true)]
+    [TestCase("int mask = System.Threading.Thread.VolatileRead(ref n);", true)]
+    [TestCase("System.Threading.Thread.VolatileWrite(ref n, 1);", true)]
+    [TestCase("System.Threading.Thread.VolatileWrite(ref shared, n);", true)]
+    [TestCase("System.Threading.Thread.VolatileWrite(ref other.n, n);", false)]
+    [TestCase("System.Threading.Thread.VolatileRead(ref perThread);", false)]
     [TestCase("if (System.Threading.Volatile.Read(ref n) > 0) return 2;", true)]
     [TestCase("int m = 0; System.Threading.Interlocked.Increment(ref m); if (m > 0) return 2;", true)]
     [TestCase("try { System.Threading.Interlocked.Increment(ref n); } catch { }", true)]
     [TestCase("System.Threading.Interlocked.Increment(ref other.n);", false)]
-    [TestCase("System.Threading.Interlocked.Increment(ref shared);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref shared);", true)]
+    [TestCase("try { System.Threading.Interlocked.Exchange(ref shared, n); } catch { }", true)]
+    [TestCase("System.Threading.Interlocked.CompareExchange(ref cached, other, null);", true)]
+    [TestCase("System.Threading.Volatile.Write(ref shared, 1);", true)]
+    [TestCase("System.Threading.Interlocked.Increment(ref Plain.count);", true)]
+    [TestCase("System.Threading.Interlocked.Increment(ref Initialized.count);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref perThread);", false)]
+    [TestCase("System.Threading.Volatile.Write(ref flag, 1);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref Holder.count);", false)]
     [TestCase("System.Threading.Interlocked.Increment(ref values[0]);", false)]
     [TestCase("System.Threading.Interlocked.Exchange(ref n, n);", true)]
     [TestCase("System.Threading.Volatile.Write(ref v, 1);", false)]
     [TestCase("System.Threading.Interlocked.MemoryBarrier();", true)]
-    public void AtomicFrameworkCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref cached);", true)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, () => new object());", true)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref other.o);", true)]
+    [TestCase("object x = null; System.Threading.LazyInitializer.EnsureInitialized(ref x);", true)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref cached, ref o, () => new B());", true)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, ref o, () => new object());", false)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, () => this);", true)]
+    [TestCase("bool taken = false; System.Threading.Monitor.Enter(other, ref taken);", true)]
+    [TestCase("System.Threading.Monitor.Enter(other.o, ref held);", true)]
+    [TestCase("System.Threading.Monitor.Enter(other.o, ref other.held);", false)]
+    [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, ref taken);", true)]
+    [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, 0, ref taken);", true)]
+    [TestCase("bool taken = false; System.Threading.Monitor.TryEnter(other, System.TimeSpan.Zero, ref taken);", true)]
+    [TestCase("bool taken = false; try { System.Threading.Monitor.TryEnter(other, ref taken); if (taken) return 2; } finally { if (taken) System.Threading.Monitor.Exit(other); }", true)]
+    [TestCase("bool[] flags = new bool[1]; System.Threading.Monitor.Enter(other, ref flags[0]);", false)]
+    public void FrameworkRefCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(statement);
-        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; " +
-            "public static int shared; public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } }");
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; public bool held; " +
+            "public static int shared; public static B cached; public static volatile int flag; [System.ThreadStatic] static int perThread; " +
+            "public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } } " +
+            "public class Plain { public static int count; } public class Initialized { public static int count; static Initialized() { System.Console.WriteLine(); } } " +
+            "public class Holder { public static int count = System.Environment.TickCount; }");
         var lowered = LowerMember(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
-            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+                .Single(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All);
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
     }
 
+    [TestCase("Update(ref observers, static (list, item) => list.Add(item), other);", true)]
+    [TestCase("Update(ref other.observers, static (list, item) => list.Remove(item), this);", true)]
+    [TestCase("Update(ref owner.observers, static (list, item) => list.Remove(item), this);", true)]
+    [TestCase("Update(ref subscribers, list => list.Add(other));", true)]
+    [TestCase("InterlockedExchange(ref observers, default);", true)]
+    [TestCase("TryAdd(ref cache, 1, other);", true)]
+    [TestCase("Update(ref entries[0], static list => list);", false)]
+    [TestCase("Update(ref owner.owner.observers, static list => list);", false)]
+    public void ImmutableInterlockedCallsUseValidatedStorage(string statement, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;",
+            "public class B { public B owner; public System.Collections.Immutable.ImmutableArray<B> observers; " +
+            "public static System.Collections.Immutable.ImmutableList<B> subscribers; " +
+            "public System.Collections.Immutable.ImmutableDictionary<int, B> cache; " +
+            "public System.Collections.Immutable.ImmutableArray<B>[] entries; " +
+            "public int Run(B other) { System.Collections.Immutable.ImmutableInterlocked." + statement + " return 1; } }");
+        var lowered = LowerMember(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+                .Single(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All);
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
+    [TestCase("int Target(ref System.Buffers.SequenceReader<byte> reader, out uint value) { System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out int v); value = (uint)v; return 4; }", true)]
+    [TestCase("int Target(ref System.Buffers.SequenceReader<byte> reader, out short value) { System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out value); return 2; }", true)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, out long value) => System.Buffers.SequenceReaderExtensions.TryReadLittleEndian(ref reader, out value);", true)]
+    [TestCase("bool Target(System.Buffers.SequenceReader<byte> reader) { try { return System.Buffers.SequenceReaderExtensions.TryReadLittleEndian(ref reader, out int _); } catch { return false; } }", true)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, int[] values) => System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out values[0]);", false)]
+    [TestCase("int Target(ref System.Text.Json.Utf8JsonReader reader) => System.Text.Json.JsonSerializer.Deserialize<int>(ref reader);")]
+    [TestCase("object Target(ref System.Text.Json.Utf8JsonReader reader, System.Type type) => System.Text.Json.JsonSerializer.Deserialize(ref reader, type);")]
+    [TestCase("System.Text.Json.JsonDocument Target(ref System.Text.Json.Utf8JsonReader reader) => System.Text.Json.JsonDocument.ParseValue(ref reader);")]
+    [TestCase("System.Text.Json.JsonElement Target(ref System.Text.Json.Utf8JsonReader reader) => System.Text.Json.JsonElement.ParseValue(ref reader);")]
+    [TestCase("System.Text.Json.Nodes.JsonNode Target(ref System.Text.Json.Utf8JsonReader reader) => System.Text.Json.Nodes.JsonNode.Parse(ref reader);")]
+    [TestCase("System.Text.Json.Nodes.JsonNode Target(ref System.Text.Json.Utf8JsonReader reader, System.Text.Json.Nodes.JsonNodeOptions options) => System.Text.Json.Nodes.JsonNode.Parse(ref reader, options);")]
+    [TestCase("System.Text.Json.Nodes.JsonObject Target(ref System.Text.Json.Utf8JsonReader reader) => (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(ref reader)!;")]
+    [TestCase("bool Target(ref System.Text.Json.Utf8JsonReader reader, out System.Text.Json.JsonDocument document) => System.Text.Json.JsonDocument.TryParseValue(ref reader, out document);")]
+    [TestCase("long Target(System.Buffers.ReadOnlySequence<byte> bytes) { var reader = new System.Text.Json.Utf8JsonReader(bytes); System.Text.Json.JsonSerializer.Deserialize<int>(ref reader); return reader.BytesConsumed; }")]
+    [TestCase("bool Target(ref System.Text.Json.Utf8JsonReader reader, System.Text.Json.JsonDocument[] documents) => System.Text.Json.JsonDocument.TryParseValue(ref reader, out documents[0]);", false)]
+    public void FrameworkReadersAdvanceThroughValidatedReferenceStorage(string member, bool admitted = true)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+                .Any(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        }
+    }
+
+    [TestCase("void Target<T>(byte[] buffer, T value) where T : unmanaged { System.Runtime.InteropServices.MemoryMarshal.Write(System.MemoryExtensions.AsSpan(buffer), in value); }", true)]
+    [TestCase("void Target(System.Span<byte> destination, System.Runtime.Intrinsics.Vector128<byte> value) { var widened = System.Runtime.Intrinsics.Vector256.AsByte(System.Runtime.Intrinsics.X86.Avx2.ConvertToVector256Int16(value)); System.Runtime.InteropServices.MemoryMarshal.Write(destination, ref widened); }", true)]
+    [TestCase("bool Target(System.Span<byte> destination, int value) => System.Runtime.InteropServices.MemoryMarshal.TryWrite(destination, in value);", true)]
+    [TestCase("void Target(System.Span<byte> destination, decimal value) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }", true)]
+    [TestCase("void Target<T>(System.Span<byte> destination, T value) where T : struct { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in value); }", false)]
+    [TestCase("void Target(System.Span<byte> destination, int[] values) { System.Runtime.InteropServices.MemoryMarshal.Write(destination, in values[0]); }", false)]
+    public void WritingUnmanagedValuesRequiresValidatedInputStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(in source);")]
+    [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(source.Slice(1));")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, byte[] destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, System.Span<byte> destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
+    [TestCase("System.SequencePosition? Target(System.Buffers.ReadOnlySequence<int> source) => System.Buffers.BuffersExtensions.PositionOf(in source, 1);")]
+    [TestCase("string Target(System.Buffers.ReadOnlySequence<byte> source, System.Text.Encoding enc) => System.Text.EncodingExtensions.GetString(enc, source);")]
+    [TestCase("string Target(System.Buffers.ReadOnlySequence<byte> source) => System.Text.EncodingExtensions.GetString(System.Text.Encoding.UTF8, source.Slice(2));")]
+    [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<char> source) => System.Text.EncodingExtensions.GetBytes(System.Text.Encoding.UTF8, in source);")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, System.Span<char> destination) => System.Text.EncodingExtensions.GetChars(System.Text.Encoding.UTF8, in source, destination);")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<char> source, System.Span<byte> destination) => System.Text.EncodingExtensions.GetBytes(System.Text.Encoding.UTF8, in source, destination);")]
+    [TestCase("long Target(System.Buffers.ReadOnlySequence<byte> source, System.Buffers.IBufferWriter<char> destination) => System.Text.EncodingExtensions.GetChars(System.Text.Encoding.UTF8, source, destination);")]
+    [TestCase("long Target(System.Buffers.ReadOnlySequence<char> source, System.Buffers.IBufferWriter<byte> destination) => System.Text.EncodingExtensions.GetBytes(System.Text.Encoding.UTF8, source, destination);")]
+    public void ReadOnlySequenceExtensionsRetainBufferEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Last();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, out int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, ref int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32LittleEndian(input, out value);", true)]
+    [TestCase("int Target(System.ReadOnlySpan<byte> input) { int value = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value); } catch { return value; } return value; }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, out long value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt64BigEndian(input, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, int[] values) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out values[0]); } catch { return false; } }", false)]
     [TestCase("bool Target(System.Collections.Generic.Dictionary<string, int> d, string k, out int v) { return d.TryGetValue(k, out v); }", true)]
     [TestCase("bool Target(System.Collections.Generic.Dictionary<string, int> d, string k, ref int v) { return d.TryGetValue(k, out v); }", true)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { int v; lock (d) { d.TryGetValue(k, out v); } return v; }", true)]
@@ -1121,7 +1461,39 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.Collections.Generic.IDictionary<string, int> d, string k) { lock (d) { if (d.TryGetValue(k, out var v)) return v; } return 0; }", true)]
     [TestCase("int Target(System.Collections.Concurrent.ConcurrentDictionary<string, int> d, string k) { try { return d.TryGetValue(k, out var v) ? v : 0; } finally { } }", true)]
     [TestCase("int Target(string s) { try { return int.TryParse(s, out var n) ? n : 0; } catch { return -1; } }", true)]
+    [TestCase("bool Target(string s, byte[] data, int i) => byte.TryParse(s, out data[i]);", true)]
+    [TestCase("bool Target(string s, Box b) => byte.TryParse(s, out b.Value); public class Box { public byte Value; }", true)]
+    [TestCase("bool Target(string s) { var b = new Box(); return int.TryParse(s, out b.Value); } public class Box { public int Value; }", true)]
+    [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public class Box { public volatile int Value; }", false)]
+    [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public struct Box { public int Value; }", false)]
+    [TestCase("bool Target(string s, int[] data, int i) => int.TryParse(s, out data[__refvalue(__makeref(i), int)]);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, int[] a) => int.TryParse(s, out a[0]);", true)]
+    [TestCase("bool Target(string s, int[,] a) => int.TryParse(s, out a[0, 0]);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, System.IFormatProvider provider, out int i) => int.TryParse(s, System.Globalization.NumberStyles.Integer, provider, out i);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, System.IFormatProvider provider, out long i) => long.TryParse(s, System.Globalization.NumberStyles.Integer, provider, out i);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out decimal value) => decimal.TryParse(s, null, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out uint value) => uint.TryParse(s, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s) { try { return byte.TryParse(s, out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, int[] values) { try { return int.TryParse(s, out values[0]); } catch { return false; } }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out System.Guid value) => System.Guid.TryParse(s, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> s, out int value) => int.TryParse(s, out value);", false)]
     [TestCase("int Target(int a) { try { return System.Math.DivRem(a, 3, out var r) + r; } catch { return -1; } }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out float value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out double value, out int count) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out count);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out int value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, int[] counts, out long value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out counts[0]);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out System.Guid value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _);", false)]
+    [TestCase("void Target(ref System.Buffers.SequenceReader<byte> reader, out byte value) { reader.TryPeek(out value); }", true)]
+    [TestCase("bool Target(System.Buffers.SequenceReader<byte> reader) { try { return reader.TryPeek(out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, out byte value) => reader.TryRead(out value);", false)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<char> reader, out char value) => reader.TryPeek(out value);", false)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, byte[] values) => reader.TryPeek(out values[0]);", false)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e, string k, out System.Text.Json.JsonElement v) => e.TryGetProperty(k, out v);", true)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e, ref int v) => e.TryGetInt32(out v);", true)]
+    [TestCase("int Target(System.Text.Json.JsonElement e) { int n = 1; try { e.TryGetInt32(out n); } catch { return n; } return n; }", true)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e, string k) { try { return e.TryGetProperty(k, out e); } catch { return false; } }", true)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e) { try { return e.TryGetGuid(out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e, int[] a) { try { return e.TryGetInt32(out a[0]); } catch { return false; } }", false)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k, int[] a) { try { return d.TryGetValue(k, out a[0]) ? 1 : 0; } catch { return 2; } }", false)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { try { return d.TryGetValue(k, out s_field) ? 1 : 0; } catch { return 2; } } static int s_field;", false)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { int v = 0; ref int r = ref v; try { return d.TryGetValue(k, out r) ? 1 : 0; } catch { return 2; } }", false)]
@@ -1142,6 +1514,342 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [Test]
+    public void NumericParserStopsWhenTheOutFieldReceiverReachesTheDepthLimit()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "bool Target(Box box) => byte.TryParse(result: out box.Value, s: \"1\");",
+            "public class Box { public byte Value; }");
+        var invocation = subject.Graph.Blocks.Select(block => block.BranchValue)
+            .OfType<Microsoft.CodeAnalysis.Operations.IInvocationOperation>().Single();
+        var builder = new IrProgramBuilder(subject.Factory);
+        var entry = builder.CreateBlock();
+        var exceptional = builder.CreateBlock();
+        var site = subject.Factory.CreateOperation();
+        builder.ExceptionalExit(exceptional, site);
+        var lowerer = new RoslynTotalExpressionLowerer(subject.Context, builder, exceptional) { AllowOpaqueCalls = true };
+        var result = lowerer.LowerDispatchedReferenceCall(invocation, [(1, null)], entry, depth: 255);
+        Assert.That(result?.Classification.Abstention, Is.EqualTo(FrontendAbstention.ExpressionDepthLimit));
+        builder.Return(result!.Value.Continuation, site);
+        Assert.That(builder.Build().Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [TestCase("byte[] data = null; byte.TryParse(\"1\", out data[0]);")]
+    [TestCase("var data = new byte[1]; byte.TryParse(\"1\", out data[2]);")]
+    [TestCase("var data = new byte[1]; byte.TryParse(result: out data[2], s: (1 / x).ToString());")]
+    [TestCase("Box box = null; byte.TryParse(result: out box.Value, s: (1 / x).ToString());")]
+    public void NumericParserChecksTheOutAddressBeforeEnteringTheCall(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target(int x) { try { " + body +
+            " } catch (System.NullReferenceException) { return 1; } catch (System.IndexOutOfRangeException) { return 2; } " +
+            "catch (System.DivideByZeroException) { return 3; } return 0; } public class Box { public byte Value; }");
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowering, [0]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)subject.Invoke([0])!)));
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out int value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out var bytesConsumed, default) && bytesConsumed == source.Length;")]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out long key) => System.Buffers.Text.Utf8Parser.TryParse(source, out key, out var len, 'X') && len == source.Length;")]
+    [TestCase("decimal Target(System.ReadOnlySpan<byte> source) { try { return System.Buffers.Text.Utf8Parser.TryParse(source, out decimal value, out var count) && count == source.Length ? value : 0m; } catch { return 0m; } }")]
+    public void ParsingUtf8NumbersCanCompareTheByteCountWithTheSpanLength(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out int i) => int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.NumberFormatInfo.InvariantInfo, out i);")]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, out long i) => long.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.NumberFormatInfo.InvariantInfo, out i);")]
+    public void ParsingInvariantNumbersForwardsTheOutput(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
+    [Test]
+    public void ParsingTheNumericPrefixOfAPixelLengthForwardsTheOutput()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(string value, out double pixels)
+            {
+                pixels = 0;
+                return value.EndsWith("px", System.StringComparison.Ordinal)
+                    && double.TryParse(System.MemoryExtensions.AsSpan(value, 0, value.Length - 2), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out pixels);
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ReadingTheLongLengthFormForwardsBothOutputs()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(System.ReadOnlySpan<byte> input, out int length, out int bytesRead)
+            {
+                length = 0;
+                bytesRead = 0;
+                if (input.Length < 1) return false;
+                var firstByte = input[0];
+                switch (firstByte >> 6)
+                {
+                    case 0:
+                        bytesRead = 1;
+                        length = firstByte & 0x3F;
+                        return true;
+                    case 1 when input.Length > 1:
+                        bytesRead = 2;
+                        length = ((firstByte & 0x3F) << 8) | input[1];
+                        return true;
+                    case 2:
+                        bytesRead = 5;
+                        return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out length);
+                    default:
+                        return false;
+                }
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(byte[] source, byte[] destination, out int count) => System.IO.Compression.BrotliEncoder.TryCompress(source, destination, out count);", true)]
+    [TestCase("bool Target(byte[] source, byte[] destination, out int count) => System.IO.Compression.BrotliEncoder.TryCompress(source, destination, out count, 4, 20);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(ref System.IO.Compression.BrotliEncoder encoder, byte[] data, out int count) => encoder.Flush(data, out count);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.IO.Compression.BrotliEncoder encoder, byte[] data, byte[] output, out int consumed, out int written) => encoder.Compress(data, output, out consumed, out written, true);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.IO.Compression.BrotliEncoder encoder, byte[] data, byte[] output, out int count) => encoder.Compress(data, output, out count, out count, true);", false)]
+    [TestCase("System.Buffers.OperationStatus Target(System.IO.Compression.BrotliEncoder[] encoders, byte[] data, out int count) => encoders[0].Flush(data, out count);", false)]
+    public void BrotliEncodersCheckTheReceiverAndOutputStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int consumed, out int written) => System.Buffers.Text.Base64.DecodeFromUtf8(input, output, out consumed, out written);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int count) => System.Buffers.Text.Base64.EncodeToUtf8(input, output, out count, out count);", false)]
+    [TestCase("System.Buffers.OperationStatus Target(System.Span<byte> buffer, int length, out int count) => System.Buffers.Text.Base64.EncodeToUtf8InPlace(buffer, length, out count);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.Span<byte> buffer, out int count) => System.Buffers.Text.Base64.DecodeFromUtf8InPlace(buffer, out count);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> input, out int count) => System.Buffers.Text.Base64.IsValid(input, out count);", true)]
+    public void Base64UsesValidatedByteCountOutputs(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.Span<byte> buffer, int value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
+    [TestCase("bool Target(byte[] buffer, decimal value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
+    [TestCase("bool Target(System.Span<byte> buffer, System.Guid value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count, new System.Buffers.StandardFormat('D'));", true)]
+    [TestCase("int Target(byte[] buffer, long value) { try { return System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out var count) ? count : 0; } catch { return -1; } }", true)]
+    [TestCase("bool Target(System.Span<byte> buffer, int[] sizes) => System.Buffers.Text.Utf8Formatter.TryFormat(7, buffer, out sizes[0]);", false)]
+    public void Utf8FormattingRequiresSupportedOutputStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.Span<char> buffer, int written, System.IFormatProvider provider, out System.DateTime value) => System.DateTime.TryParse(buffer[..written], provider, System.Globalization.DateTimeStyles.None, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> chars, string format, System.IFormatProvider provider, out System.DateTime value) => System.DateTime.TryParseExact(chars, format, provider, System.Globalization.DateTimeStyles.RoundtripKind, out value);", true)]
+    [TestCase("bool Target(System.Span<char> value, int length, string[] formats, out System.DateTime timestamp) => System.DateTime.TryParseExact(value[..length], formats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out timestamp);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> chars, System.DateTime[] dates) { try { return System.DateTime.TryParse(chars, null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> chars, out System.DateTime date) => System.DateTime.TryParse(chars, out date);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, System.ReadOnlySpan<char> format, out System.DateOnly date) => System.DateOnly.TryParseExact(text, format, null, System.Globalization.DateTimeStyles.None, out date);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, out System.DateOnly date) => System.DateOnly.TryParse(text, out date);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, System.DateOnly[] dates) { try { return System.DateOnly.TryParseExact(text, \"yyyy-MM-dd\", null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }", false)]
+    public void DateParsingRequiresTheBoundSpanOverloadAndSupportedStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("void Target(System.Text.Encoder encoder, System.ReadOnlySpan<char> chars, System.Span<byte> bytes, bool flush, out bool done) => encoder.Convert(chars, bytes, flush, out _, out _, out done);", true)]
+    [TestCase("void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Span<char> chars, int[] counts) => decoder.Convert(bytes, chars, true, out counts[0], out _, out _);", false)]
+    [TestCase("void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Span<char> chars, out int count) => decoder.Convert(bytes, chars, true, out count, out count, out _);", false)]
+    [TestCase("""
+            void Target(System.Text.Encoder encoder, System.ReadOnlySpan<char> chars, System.Buffers.IBufferWriter<byte> writer,
+                bool flush, out long bytesUsed, out bool completed)
+            {
+                long total = 0;
+                do
+                {
+                    int size = chars.Length <= 1024
+                        ? encoder.GetByteCount(chars, flush)
+                        : encoder.GetByteCount(chars.Slice(0, 1024), flush: false);
+                    var buffer = writer.GetSpan(size);
+                    encoder.Convert(chars, buffer, flush, out int consumed, out int written, out completed);
+                    chars = chars.Slice(consumed);
+                    writer.Advance(written);
+                    total += written;
+                } while (!chars.IsEmpty);
+                bytesUsed = total;
+            }
+            """, true)]
+    [TestCase("""
+            void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Buffers.IBufferWriter<char> writer,
+                bool flush, out long charsUsed, out bool completed)
+            {
+                long total = 0;
+                do
+                {
+                    int size = bytes.Length <= 1024
+                        ? decoder.GetCharCount(bytes, flush)
+                        : decoder.GetCharCount(bytes.Slice(0, 1024), flush: false);
+                    var buffer = writer.GetSpan(size);
+                    decoder.Convert(bytes, buffer, flush, out int consumed, out int written, out completed);
+                    bytes = bytes.Slice(consumed);
+                    writer.Advance(written);
+                    total += written;
+                } while (!bytes.IsEmpty);
+                charsUsed = total;
+            }
+            """, true)]
+    public void TextConversionRequiresDistinctOutputStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ParsingAnOffsetFromUtf8ForwardsTheResultOnBothPaths()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(System.ReadOnlySpan<byte> s, System.IFormatProvider provider, out System.DateTimeOffset value)
+            {
+                if (s.Length <= 128)
+                {
+                    System.Span<char> chars = stackalloc char[128];
+                    var n = System.Text.Encoding.UTF8.GetChars(s, chars);
+                    return System.DateTimeOffset.TryParse(chars.Slice(0, n), provider, System.Globalization.DateTimeStyles.RoundtripKind, out value);
+                }
+                return System.DateTimeOffset.TryParse(System.Text.Encoding.UTF8.GetString(s), provider, System.Globalization.DateTimeStyles.RoundtripKind, out value);
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.DateTimeOffset value, System.Span<byte> bytes, out int count) => value.TryFormat(bytes, out count, \"yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz\", System.Globalization.CultureInfo.InvariantCulture);", true)]
+    [TestCase("bool Target(System.DateTime value, System.Span<char> chars, System.ReadOnlySpan<char> format, System.IFormatProvider provider, out int written) => value.TryFormat(chars, out written, format, provider);", true)]
+    [TestCase("bool Target(System.DateTimeOffset value, System.Span<char> chars) => value.TryFormat(chars, out _);", true)]
+    [TestCase("bool Target(System.DateTime value, System.Span<byte> bytes, int[] counts) => value.TryFormat(bytes, out counts[0]);", false)]
+    [TestCase("bool Target(System.TimeSpan value, System.Span<char> chars, out int count) => value.TryFormat(chars, out count);", false)]
+    [TestCase("""
+            bool Target(System.DateTime value, int kind, System.Span<byte> bytes, out int bytesWritten)
+            {
+                var format = kind switch
+                {
+                    0 => value.Kind == System.DateTimeKind.Utc
+                        ? "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"
+                        : "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz",
+                    1 => "yyyy-MM-dd",
+                    2 => "HH:mm:ss.FFFFFFF",
+                    _ => "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF"
+                };
+                return value.TryFormat(bytes, out bytesWritten, format, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            """, true)]
+    public void TimestampFormattingRequiresReadonlyFrameworkReceivers(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ParsingTheDatePrefixChecksTheCutoffOnlyAfterSuccess()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(string line, System.DateOnly cutoff)
+            {
+                var separator = line.IndexOf('\t', System.StringComparison.Ordinal);
+                if (separator <= 0
+                    || !System.DateOnly.TryParseExact(System.MemoryExtensions.AsSpan(line, 0, separator), "yyyy-MM-dd",
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
+                    || date < cutoff)
+                    return false;
+                return true;
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+    [TestCase("bool Target<T>(System.ReadOnlySpan<char> span, out T value) where T : struct, System.Enum => System.Enum.TryParse(span, out value);", true)]
+    [TestCase("""
+        bool Target<T>(System.ReadOnlySpan<byte> s, out T value) where T : struct, System.Enum
+        {
+            if (s.Length <= 128)
+            {
+                System.Span<char> chars = stackalloc char[128];
+                var n = System.Text.Encoding.UTF8.GetChars(s, chars);
+                return System.Enum.TryParse(chars.Slice(0, n), true, out value);
+            }
+            return System.Enum.TryParse(System.Text.Encoding.UTF8.GetString(s), true, out value);
+        }
+        """, true)]
+    [TestCase("bool Target<T>(System.ReadOnlySpan<char> span, out T value) where T : struct, System.Enum => System.Enum.TryParse(span, true, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> span, out System.DayOfWeek value) => System.Enum.TryParse(span, true, out value);", true)]
+    [TestCase("bool Target<T>(System.ReadOnlySpan<char> span, out T value) where T : struct => System.Enum.TryParse(span, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> span, out int value) => System.Enum.TryParse(span, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> span, System.DayOfWeek[] values) { try { return System.Enum.TryParse(span, out values[0]); } catch { return false; } }", false)]
+    public void ParsingAnEnumFromACharacterSpanRequiresAnEnumOutput(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<char> payload, byte[] buffer, out int length) => System.Convert.TryFromBase64Chars(payload, buffer, out length);", true)]
+    [TestCase("""
+        int Target(System.ReadOnlySpan<char> payload)
+        {
+            byte[] buffer = null;
+            try
+            {
+                buffer = System.Buffers.ArrayPool<byte>.Shared.Rent((payload.Length / 4 * 3) + 3);
+                if (!System.Convert.TryFromBase64Chars(payload, buffer, out var length)) return 0;
+                return length;
+            }
+            finally
+            {
+                if (buffer != null) System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+        """, true)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, out int length) => System.Convert.TryFromBase64String(payload, buffer, out length);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> payload, System.Span<byte> buffer) { try { return System.Convert.TryFromBase64Chars(payload, buffer, out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, int[] lengths) => System.Convert.TryFromBase64String(payload, buffer, out lengths[0]);", false)]
+    public void Base64ConversionsUseValidatedByteCountStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("System.DateTime Target(int y) => new System.DateTime(y, 1, 1);", true)]
     [TestCase("System.TimeSpan Target(long t) => new(t);", true)]
     [TestCase("System.Guid Target(string s) => new System.Guid(s);", true)]
@@ -1149,9 +1857,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.Tasks.ValueTask<int> Target(int x) { return new(x + 1); }", true)]
     [TestCase("System.Threading.Tasks.ValueTask Target(System.Threading.Tasks.Task t) => new System.Threading.Tasks.ValueTask(t);", true)]
     [TestCase("int Target(long t) { try { var span = new System.TimeSpan(t); return 1; } catch { return 2; } }", true)]
-    [TestCase("System.ReadOnlySpan<int> Target(int[] a) => new System.ReadOnlySpan<int>(a);", false)]
-    [TestCase("System.ReadOnlySpan<int> Target(int[] a) { return new(a); }", false)]
-    [TestCase("int? Target(int a) => new int?(a);", false)]
+    [TestCase("System.ReadOnlySpan<int> Target(int[] a) => new System.ReadOnlySpan<int>(a);", true)]
+    [TestCase("System.ReadOnlySpan<int> Target(int[] a) { return new(a); }", true)]
+    [TestCase("System.Span<int> Target(int[] a) => new System.Span<int>(a, 0, 1);", true)]
+    [TestCase("System.Span<int> Target(ref int x) => new System.Span<int>(ref x);", false)]
+    [TestCase("System.ReadOnlySpan<int> Target(in int x) => new System.ReadOnlySpan<int>(in x);", false)]
     [TestCase("System.Collections.DictionaryEntry Target(string k) => new System.Collections.DictionaryEntry(k, k);", true)]
     public void FrameworkStructCreationsRunAsUnknownCalls(string member, bool admitted)
     {
@@ -1176,19 +1886,21 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Gen<string> Target(double p, string s) => new Gen<string>(p, s);", true)]
     [TestCase("Chain Target() => new Chain();", true)]
     [TestCase("Dv Target(double p) { var created = new Dv(p); return created; }", true)]
-    // A constructor with a by-reference parameter, a struct that runs a
-    // type initializer, an implicit constructor and an initializer stay refused.
-    [TestCase("Cfg Target(double p) => new Cfg(in p);", false)]
-    [TestCase("Cfg Target(double p) => new Cfg(p);", false)]
+    // An `in` parameter outside protected regions runs as an unknown call;
+    // a protected region, a mutable place, a struct that runs a type
+    // initializer and an initializer stay refused.
+    [TestCase("Cfg Target(double p) => new Cfg(in p);", true)]
+    [TestCase("Cfg Target(double p) => new Cfg(p);", true)]
+    [TestCase("Cfg Target(double p) { try { return new Cfg(in p); } catch { return default; } }", false)]
+    [TestCase("Cfg Target(double[] a) => new Cfg(in a[0]);", false)]
     [TestCase("Late Target(double p) => new Late(p);", false)]
-    [TestCase("Dv Target() => new Dv();", false)]
     [TestCase("Pt Target(double p) => new Pt(p) { X = 1 };", false)]
     // A read of a field of the struct it builds is an unknown value, and a
     // struct that stays refused leaves the read refused too.
     [TestCase("double Target(double p) => new Dv(p).V;", true)]
     [TestCase("double Target(double p) => new Pt(p).X;", true)]
     [TestCase("double Target(double p) => new Pt(p) { X = 1 }.X;", false)]
-    [TestCase("double Target(double p) => new Cfg(in p).V;", false)]
+    [TestCase("double Target(double p) => new Cfg(in p).V;", true)]
     public void SourceStructConstructionsRunAsUnknownCalls(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1208,6 +1920,20 @@ public sealed class TypedSourceCallLoweringTests
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
         }
+    }
+
+    // An `init` accessor of a class assigns its readonly fields as a constructor does.
+    [TestCase("class", "init { n = value; }", true)]
+    [TestCase("class", "init => s = value > 0 ? \"a\" : null;", true)]
+    [TestCase("struct", "init { n = value; }", false)]
+    public void AnInitAccessorMayStoreItsReadOnlyFields(string kind, string accessor, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(accessor);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public " + kind +
+            " B { public readonly int n; public readonly string? s; public readonly double d; public int Value { " + accessor + " } }");
+        var lowered = LowerMember(subject, "set_Value");
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("get { Change(ref n); return n; }", "get_Value", true)]
@@ -1284,7 +2010,9 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Read(1, null)", "int[][]? grid = null", false)]
     [TestCase("Read(1, grid: null)", "int[][]? grid = null", false)]
     [TestCase("Read(1, new int[0][])", "int[][]? grid = null", false)]
-    [TestCase("Read(1, new int[0, 0])", "int[,]? grid = null", false)]
+    [TestCase("Read(1, new int[0, 0])", "int[,]? grid = null", true)]
+    [TestCase("Read(1, new int[0, 0, 0])", "int[,,]? grid = null", true)]
+    [TestCase("Read(1, new System.Guid[0, 0, 0])", "System.Guid[,,]? grid = null", false)]
     [TestCase("Read(1, default)", "int[][]? grid = null", false)]
     [TestCase("Read(1, count: 2)", "int[][]? grid = null, int count = 0", true)]
     [TestCase("Read(1, null)", "int[][]? grid", false)]
@@ -1512,7 +2240,7 @@ public sealed class TypedSourceCallLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member +
-            " static int Read(ref State state) => state.Value++; static void Write(System.Span<byte> s, out int n) { n = s[0]; decimal? z = 2m; z *= z; }",
+            " static int Read(ref State state) => state.Value++; static void Write(System.Span<byte> s, out int n) { n = s[0]; decimal? z = 2m; z++; }",
             "public ref struct State { public int Value; } public interface I { int Read(ref State state); }");
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);

@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SP0060_Title" xml:space="preserve">
+    <value>Límites estáticos de recursos</value>
+  </data>
+  <data name="SP0060_MessageFormat" xml:space="preserve">
+    <value>Método '{0}': {1}</value>
+  </data>
+  <data name="SP0060_Description" xml:space="preserve">
+    <value>Informa los límites superiores probados del total de entradas al cuerpo del bucle, las asignaciones y elementos acumulados de matrices, o un motivo Unknown explícito.</value>
+  </data>
+  <data name="SP0002_Title" xml:space="preserve">
+    <value>Pureza no probada</value>
+  </data>
+  <data name="SP0002_MessageFormat" xml:space="preserve">
+    <value>El método '{0}' está marcado con [EnforcePure], pero sus efectos no prueban pureza observable</value>
+  </data>
+  <data name="SP0002_Description" xml:space="preserve">
+    <value>Los efectos desconocidos u observables impiden un veredicto exitoso de [EnforcePure].</value>
+  </data>
+  <data name="SP0013_Title" xml:space="preserve">
+    <value>Asignación en un método [ZeroAllocations]</value>
+  </data>
+  <data name="SP0013_MessageFormat" xml:space="preserve">
+    <value>El método '{1}' está marcado con [ZeroAllocations], pero la operación '{0}' realiza asignaciones</value>
+  </data>
+  <data name="SP0013_Description" xml:space="preserve">
+    <value>Informa una asignación conocida en un método [ZeroAllocations].</value>
+  </data>
+  <data name="SP0015_Title" xml:space="preserve">
+    <value>Uso de capacidad no permitida</value>
+  </data>
+  <data name="SP0015_MessageFormat" xml:space="preserve">
+    <value>El método '{1}' está marcado con [AllowedCapabilities], pero la operación '{0}' requiere las capacidades: {2}</value>
+  </data>
+  <data name="SP0015_Description" xml:space="preserve">
+    <value>Informa capacidades conocidas fuera del conjunto declarado.</value>
+  </data>
+  <data name="SP0016_Title" xml:space="preserve">
+    <value>Contrato de capacidades no probado</value>
+  </data>
+  <data name="SP0016_MessageFormat" xml:space="preserve">
+    <value>El método '{1}' está marcado con [AllowedCapabilities], pero no se pudieron verificar las capacidades de la operación '{0}': {2}</value>
+  </data>
+  <data name="SP0016_Description" xml:space="preserve">
+    <value>Informa contratos de capacidades cuyo resumen enriquecido de efectos permanece desconocido.</value>
+  </data>
+  <data name="SP0024_Title" xml:space="preserve">
+    <value>Argumento de contrato SharpProof no válido</value>
+  </data>
+  <data name="SP0024_MessageFormat" xml:space="preserve">
+    <value>El contrato SharpProof '{0}' tiene el argumento no válido '{1}': {2}</value>
+  </data>
+  <data name="SP0024_Description" xml:space="preserve">
+    <value>Informa argumentos de contrato o de control de SharpProof con formato incorrecto.</value>
+  </data>
+  <data name="SP0025_Title" xml:space="preserve">
+    <value>Configuración del analizador SharpProof no válida</value>
+  </data>
+  <data name="SP0025_MessageFormat" xml:space="preserve">
+    <value>La opción del analizador SharpProof '{0}' tiene el valor no válido '{1}': {2}</value>
+  </data>
+  <data name="SP0025_Description" xml:space="preserve">
+    <value>Informa opciones globales de compilación no válidas del analizador SharpProof.</value>
+  </data>
+  <data name="SP0027_Title" xml:space="preserve">
+    <value>Precondición infringida</value>
+  </data>
+  <data name="SP0027_MessageFormat" xml:space="preserve">
+    <value>La llamada a '{0}' infringe la precondición '{1}'</value>
+  </data>
+  <data name="SP0027_Description" xml:space="preserve">
+    <value>Informa únicamente las precondiciones enlazadas por el compilador que se reproducen concretamente como false.</value>
+  </data>
+  <data name="SP0030_Title" xml:space="preserve">
+    <value>Contrato de excepciones infringido</value>
+  </data>
+  <data name="SP0030_MessageFormat" xml:space="preserve">
+    <value>El método '{0}' está marcado con {1}, pero la operación '{2}' puede producir excepciones no permitidas: {3}</value>
+  </data>
+  <data name="SP0030_Description" xml:space="preserve">
+    <value>Informa excepciones conocidas que escapan fuera del contrato de excepciones declarado.</value>
+  </data>
+  <data name="SP0045_Title" xml:space="preserve">
+    <value>Contrato sin asignaciones no probado</value>
+  </data>
+  <data name="SP0045_MessageFormat" xml:space="preserve">
+    <value>El método '{0}' está marcado con [ZeroAllocations], pero no se pudo verificar la ausencia de asignaciones: {1}</value>
+  </data>
+  <data name="SP0045_Description" xml:space="preserve">
+    <value>Informa métodos [ZeroAllocations] cuyo resumen enriquecido de efectos permanece desconocido.</value>
+  </data>
+  <data name="SP0046_Title" xml:space="preserve">
+    <value>Contrato de excepciones no probado</value>
+  </data>
+  <data name="SP0046_MessageFormat" xml:space="preserve">
+    <value>El método '{0}' está marcado con {1}, pero no se pudo verificar su comportamiento de excepciones: {2}</value>
+  </data>
+  <data name="SP0046_Description" xml:space="preserve">
+    <value>Informa contratos de excepciones cuyo resumen enriquecido de efectos permanece desconocido.</value>
+  </data>
+  <data name="SP0047_Title" xml:space="preserve">
+    <value>Análisis seleccionado incompleto</value>
+  </data>
+  <data name="SP0047_MessageFormat" xml:space="preserve">
+    <value>SharpProof no pudo analizar por completo el método seleccionado '{0}': {1}</value>
+  </data>
+  <data name="SP0047_Description" xml:space="preserve">
+    <value>Informa los métodos seleccionados fuera del subconjunto compatible del analizador.</value>
+  </data>
+  <data name="SP0049_Title" xml:space="preserve">
+    <value>Error al emitir el manifiesto del compilador</value>
+  </data>
+  <data name="SP0049_MessageFormat" xml:space="preserve">
+    <value>SharpProof no pudo emitir el manifiesto final del compilador: {0}</value>
+  </data>
+  <data name="SP0049_Description" xml:space="preserve">
+    <value>Informa un error grave al certificar la compilación final del compilador.</value>
+  </data>
+  <data name="SP0050_Title" xml:space="preserve">
+    <value>No se pudo verificar la API de contratos</value>
+  </data>
+  <data name="SP0050_MessageFormat" xml:space="preserve">
+    <value>SharpProof no pudo verificar el ensamblado SharpProof.Attributes al que se hace referencia, por lo que el análisis de contratos está deshabilitado: {0}</value>
+  </data>
+  <data name="SP0050_Description" xml:space="preserve">
+    <value>Informa que no se pudo leer ni certificar el ensamblado de la API de contratos, lo que deshabilita silenciosamente todo el análisis de contratos.</value>
+  </data>
+  <data name="SP0052_Title" xml:space="preserve">
+    <value>Contrato de efectos no probado</value>
+  </data>
+  <data name="SP0052_MessageFormat" xml:space="preserve">
+    <value>El método '{0}' está marcado con [EffectContract], pero el contrato de efectos no cubre el resumen completo de su cuerpo: {1}</value>
+  </data>
+  <data name="SP0052_Description" xml:space="preserve">
+    <value>Informa un cuerpo de método completo cuyo resumen de posibles efectos excede su [EffectContract] declarado.</value>
+  </data>
+  <data name="SPCF_DefaultDescription" xml:space="preserve">
+    <value>Valida las declaraciones de clases complementarias ContractFor enlazadas por el compilador sin reconstrucción textual de firmas.</value>
+  </data>
+  <data name="SPCF0001_Title" xml:space="preserve">
+    <value>Destino de ContractFor no válido</value>
+  </data>
+  <data name="SPCF0001_MessageFormat" xml:space="preserve">
+    <value>El compañero de contrato '{0}' no identifica un único tipo de destino con nombre resoluble</value>
+  </data>
+  <data name="SPCF0002_Title" xml:space="preserve">
+    <value>Compañero de ContractFor duplicado</value>
+  </data>
+  <data name="SPCF0002_MessageFormat" xml:space="preserve">
+    <value>El tipo de destino '{0}' tiene varios compañeros ContractFor; se requiere exactamente uno</value>
+  </data>
+  <data name="SPCF0003_Title" xml:space="preserve">
+    <value>Tipo de compañero ContractFor no válido</value>
+  </data>
+  <data name="SPCF0003_MessageFormat" xml:space="preserve">
+    <value>El compañero de contrato '{0}' debe ser una clase estática cuya aridad genérica y restricciones coincidan exactamente con el destino '{1}'</value>
+  </data>
+  <data name="SPCF0004_Title" xml:space="preserve">
+    <value>Falta un miembro de ContractFor</value>
+  </data>
+  <data name="SPCF0004_MessageFormat" xml:space="preserve">
+    <value>El método de destino '{0}' no tiene un miembro complementario ordinario exacto en '{1}'</value>
+  </data>
+  <data name="SPCF0005_Title" xml:space="preserve">
+    <value>Discrepancia en la firma del miembro ContractFor</value>
+  </data>
+  <data name="SPCF0005_MessageFormat" xml:space="preserve">
+    <value>El método complementario '{0}' no coincide exactamente con una sobrecarga de destino, incluidos el receptor, las restricciones genéricas, los tipos de ref, la nulabilidad y el tipo devuelto</value>
+  </data>
+  <data name="SPCF0006_Title" xml:space="preserve">
+    <value>Miembro de ContractFor ambiguo</value>
+  </data>
+  <data name="SPCF0006_MessageFormat" xml:space="preserve">
+    <value>La asignación del compañero para el método '{0}' es ambigua</value>
+  </data>
+  <data name="SPCF0007_Title" xml:space="preserve">
+    <value>Se requiere el cuerpo del miembro ContractFor</value>
+  </data>
+  <data name="SPCF0007_MessageFormat" xml:space="preserve">
+    <value>El método complementario '{0}' debe tener un cuerpo fuente enlazado por el compilador</value>
+  </data>
+  <data name="SPCF0008_Title" xml:space="preserve">
+    <value>Ubicación no válida de cláusula ContractFor</value>
+  </data>
+  <data name="SPCF0008_MessageFormat" xml:space="preserve">
+    <value>Contract.{0} en el método complementario '{1}' tiene una ubicación no válida: {2}</value>
+  </data>
+  <data name="SPCF0009_Title" xml:space="preserve">
+    <value>El compañero ContractFor apunta a sí mismo</value>
+  </data>
+  <data name="SPCF0009_MessageFormat" xml:space="preserve">
+    <value>El compañero de contrato '{0}' no puede apuntar a sí mismo</value>
+  </data>
+  <data name="SPCF0009_Description" xml:space="preserve">
+    <value>Rechaza las relaciones ContractFor cuyo compañero y destino son el mismo tipo.</value>
+  </data>
+  <data name="SPCF0010_Title" xml:space="preserve">
+    <value>Relación ContractFor cíclica</value>
+  </data>
+  <data name="SPCF0010_MessageFormat" xml:space="preserve">
+    <value>El compañero de contrato '{0}' apunta a '{1}' en un ciclo de ContractFor</value>
+  </data>
+  <data name="SPCF0010_Description" xml:space="preserve">
+    <value>Rechaza las relaciones ContractFor que participan en un ciclo de tipos complementarios y de destino.</value>
+  </data>
+  <data name="SPCF0011_Title" xml:space="preserve">
+    <value>Atributo no admitido en un miembro ContractFor</value>
+  </data>
+  <data name="SPCF0011_MessageFormat" xml:space="preserve">
+    <value>El método complementario '{0}' declara {1}, lo cual un miembro ContractFor no puede declarar para su destino</value>
+  </data>
+  <data name="SPCF0011_Description" xml:space="preserve">
+    <value>Un miembro complementario puede declarar EnforcePure, ZeroAllocations, AllowedCapabilities, DoesNotThrow y AllowedExceptions para su destino; EffectContract y ResourceUpperBound deben estar en el propio destino.</value>
+  </data>
+  <data name="SP0061_Title" xml:space="preserve">
+    <value>La validación documentada discrepa del código</value>
+  </data>
+  <data name="SP0061_MessageFormat" xml:space="preserve">
+    <value>{0} está documentado como '{1}', pero {2}</value>
+  </data>
+  <data name="SP0061_Description" xml:space="preserve">
+    <value>Informa una frase de validación en la documentación XML &lt;param&gt; o &lt;returns&gt; que las declaraciones y comprobaciones en tiempo de ejecución sobre el mismo valor no establecen, o que ninguna declaración ni comprobación respalda. Un controlador de entrada HTTP se comprueba frente a sus guardas en tiempo de ejecución y la validación del framework que declara, no frente a precondiciones del llamador.</value>
+  </data>
+  <data name="SP0062_Title" xml:space="preserve">
+    <value>El parámetro OpenAPI discrepa del código o de la documentación</value>
+  </data>
+  <data name="SP0062_Description" xml:space="preserve">
+    <value>Informa una restricción de parámetro OpenAPI 3 (límites o nulabilidad) para una ruta de entrada HTTP que discrepa de la validación realizada por el controlador o de la documentación XML del parámetro del controlador.</value>
+  </data>
+  <data name="SP0063_Title" xml:space="preserve">
+    <value>La validación en tiempo de ejecución no está documentada</value>
+  </data>
+  <data name="SP0063_MessageFormat" xml:space="preserve">
+    <value>{0} se comprueba en tiempo de ejecución y admite {1}, pero su documentación XML no lo indica</value>
+  </data>
+  <data name="SP0063_Description" xml:space="preserve">
+    <value>Informa un límite o un requisito no nulo que una guarda en tiempo de ejecución o DataAnnotation aplica a un parámetro cuya documentación XML no lo indica.</value>
+  </data>
+  <data name="SP0064_Title" xml:space="preserve">
+    <value>La afirmación de la documentación está pendiente de revisión</value>
+  </data>
+  <data name="SP0064_Description" xml:space="preserve">
+    <value>Informa una afirmación de validación que un modelo local propuso a partir de la documentación de un parámetro y que una persona aún no ha aceptado ni rechazado, o que el modelo no pudo leer como afirmación. Solo se comprueban las afirmaciones aceptadas.</value>
+  </data>
+  <data name="Intrinsic_NestedOld" xml:space="preserve">
+    <value>Contract.{0} no se puede anidar dentro de Contract.Old</value>
+  </data>
+  <data name="Intrinsic_InvalidOldSignature" xml:space="preserve">
+    <value>se esperaba exactamente un argumento de valor</value>
+  </data>
+  <data name="Intrinsic_InvalidValueAtReturnSignature" xml:space="preserve">
+    <value>se esperaba un parámetro out del elemento invocable contenedor</value>
+  </data>
+  <data name="Intrinsic_InvalidResultSignature" xml:space="preserve">
+    <value>se esperaba un tipo de resultado que coincida con el tipo devuelto del elemento invocable</value>
+  </data>
+  <data name="Intrinsic_InvalidPlacement" xml:space="preserve">
+    <value>se esperaba su uso dentro de Contract.Ensures</value>
+  </data>
+  <data name="Placement_Conditional" xml:space="preserve">
+    <value>se esperaba una instrucción de prólogo incondicional</value>
+  </data>
+  <data name="Placement_Unreachable" xml:space="preserve">
+    <value>se esperaba una instrucción de prólogo alcanzable</value>
+  </data>
+  <data name="Placement_Late" xml:space="preserve">
+    <value>se esperaba la cláusula antes de toda instrucción que no sea de contrato</value>
+  </data>
+  <data name="Placement_Direct" xml:space="preserve">
+    <value>se esperaba una instrucción directa de prólogo</value>
+  </data>
+</root>

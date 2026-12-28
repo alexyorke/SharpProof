@@ -47,8 +47,8 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class TotalLoweringContext
 {
-    private readonly ImmutableHashSet<ISymbol>.Builder _defaultHashSetOrigins = EmptySymbolSet.Default.ToBuilder();
-    private readonly ImmutableHashSet<CaptureId>.Builder _defaultHashSetOriginCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
+    private HashSet<ISymbol>? _defaultHashSetOrigins;
+    private HashSet<CaptureId>? _defaultHashSetOriginCaptures;
 
     internal static bool IsHashSetReceiverType(ITypeSymbol? type)
     {
@@ -60,7 +60,8 @@ internal sealed partial class TotalLoweringContext
     internal void SpecializeHashSetOriginParameter(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        _defaultHashSetOrigins.Add(parameter);
+        HasCallerSpecialization = true;
+        (_defaultHashSetOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(parameter);
     }
 
     internal void TrackDefaultHashSets(ControlFlowGraph graph)
@@ -83,7 +84,7 @@ internal sealed partial class TotalLoweringContext
             { break; }
         }
         return CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation) ||
-            Symbol(operation) is { } symbol && _defaultHashSetOrigins.Contains(symbol) ||
-            operation is IFlowCaptureReferenceOperation capture && _defaultHashSetOriginCaptures.Contains(capture.Id);
+            _defaultHashSetOrigins != null && Symbol(operation) is { } symbol && _defaultHashSetOrigins.Contains(symbol) ||
+            _defaultHashSetOriginCaptures != null && operation is IFlowCaptureReferenceOperation capture && _defaultHashSetOriginCaptures.Contains(capture.Id);
     }
 }

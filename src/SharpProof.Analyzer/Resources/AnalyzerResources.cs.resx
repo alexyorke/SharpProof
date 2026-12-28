@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SP0060_Title" xml:space="preserve">
+    <value>Statické meze prostředků</value>
+  </data>
+  <data name="SP0060_MessageFormat" xml:space="preserve">
+    <value>Metoda '{0}': {1}</value>
+  </data>
+  <data name="SP0060_Description" xml:space="preserve">
+    <value>Hlásí prokázané horní meze celkového počtu vstupů do těla smyčky, kumulativních alokací polí a prvků nebo explicitní důvod Unknown.</value>
+  </data>
+  <data name="SP0002_Title" xml:space="preserve">
+    <value>Čistota nebyla prokázána</value>
+  </data>
+  <data name="SP0002_MessageFormat" xml:space="preserve">
+    <value>Metoda '{0}' je označena atributem [EnforcePure], ale její účinky neprokazují pozorovatelnou čistotu</value>
+  </data>
+  <data name="SP0002_Description" xml:space="preserve">
+    <value>Neznámé nebo pozorovatelné účinky brání úspěšnému ověření atributu [EnforcePure].</value>
+  </data>
+  <data name="SP0013_Title" xml:space="preserve">
+    <value>Alokace v metodě [ZeroAllocations]</value>
+  </data>
+  <data name="SP0013_MessageFormat" xml:space="preserve">
+    <value>Metoda '{1}' je označena atributem [ZeroAllocations], ale operace '{0}' alokuje paměť</value>
+  </data>
+  <data name="SP0013_Description" xml:space="preserve">
+    <value>Hlásí známou alokaci v metodě [ZeroAllocations].</value>
+  </data>
+  <data name="SP0015_Title" xml:space="preserve">
+    <value>Nepovolené použití schopnosti</value>
+  </data>
+  <data name="SP0015_MessageFormat" xml:space="preserve">
+    <value>Metoda '{1}' je označena atributem [AllowedCapabilities], ale operace '{0}' vyžaduje schopnosti: {2}</value>
+  </data>
+  <data name="SP0015_Description" xml:space="preserve">
+    <value>Hlásí známé schopnosti mimo deklarovanou sadu.</value>
+  </data>
+  <data name="SP0016_Title" xml:space="preserve">
+    <value>Kontrakt schopností nebyl prokázán</value>
+  </data>
+  <data name="SP0016_MessageFormat" xml:space="preserve">
+    <value>Metoda '{1}' je označena atributem [AllowedCapabilities], ale operaci '{0}' nebylo možné ověřit z hlediska schopností: {2}</value>
+  </data>
+  <data name="SP0016_Description" xml:space="preserve">
+    <value>Hlásí kontrakty schopností, jejichž podrobný souhrn účinků zůstává neznámý.</value>
+  </data>
+  <data name="SP0024_Title" xml:space="preserve">
+    <value>Neplatný argument kontraktu SharpProof</value>
+  </data>
+  <data name="SP0024_MessageFormat" xml:space="preserve">
+    <value>Kontrakt SharpProof '{0}' má neplatný argument '{1}': {2}</value>
+  </data>
+  <data name="SP0024_Description" xml:space="preserve">
+    <value>Hlásí chybně formátované argumenty kontraktu nebo řízení SharpProof.</value>
+  </data>
+  <data name="SP0025_Title" xml:space="preserve">
+    <value>Neplatná konfigurace analyzátoru SharpProof</value>
+  </data>
+  <data name="SP0025_MessageFormat" xml:space="preserve">
+    <value>Možnost analyzátoru SharpProof '{0}' má neplatnou hodnotu '{1}': {2}</value>
+  </data>
+  <data name="SP0025_Description" xml:space="preserve">
+    <value>Hlásí neplatné globální možnosti analyzátoru SharpProof pro kompilaci.</value>
+  </data>
+  <data name="SP0027_Title" xml:space="preserve">
+    <value>Porušení předpokladu</value>
+  </data>
+  <data name="SP0027_MessageFormat" xml:space="preserve">
+    <value>Volání '{0}' porušuje předpoklad '{1}'</value>
+  </data>
+  <data name="SP0027_Description" xml:space="preserve">
+    <value>Hlásí pouze předpoklady navázané kompilátorem, které se konkrétně vyhodnotí jako false.</value>
+  </data>
+  <data name="SP0030_Title" xml:space="preserve">
+    <value>Porušení kontraktu výjimek</value>
+  </data>
+  <data name="SP0030_MessageFormat" xml:space="preserve">
+    <value>Metoda '{0}' je označena {1}, ale operace '{2}' může vyvolat nepovolené výjimky: {3}</value>
+  </data>
+  <data name="SP0030_Description" xml:space="preserve">
+    <value>Hlásí známé unikající výjimky mimo deklarovaný kontrakt výjimek.</value>
+  </data>
+  <data name="SP0045_Title" xml:space="preserve">
+    <value>Kontrakt nulových alokací nebyl prokázán</value>
+  </data>
+  <data name="SP0045_MessageFormat" xml:space="preserve">
+    <value>Metoda '{0}' je označena atributem [ZeroAllocations], ale absenci alokací nebylo možné ověřit: {1}</value>
+  </data>
+  <data name="SP0045_Description" xml:space="preserve">
+    <value>Hlásí metody [ZeroAllocations], jejichž podrobný souhrn účinků zůstává neznámý.</value>
+  </data>
+  <data name="SP0046_Title" xml:space="preserve">
+    <value>Kontrakt výjimek nebyl prokázán</value>
+  </data>
+  <data name="SP0046_MessageFormat" xml:space="preserve">
+    <value>Metoda '{0}' je označena {1}, ale její chování při výjimkách nebylo možné ověřit: {2}</value>
+  </data>
+  <data name="SP0046_Description" xml:space="preserve">
+    <value>Hlásí kontrakty výjimek, jejichž podrobný souhrn účinků zůstává neznámý.</value>
+  </data>
+  <data name="SP0047_Title" xml:space="preserve">
+    <value>Vybraná analýza je neúplná</value>
+  </data>
+  <data name="SP0047_MessageFormat" xml:space="preserve">
+    <value>SharpProof nemohl úplně analyzovat vybranou metodu '{0}': {1}</value>
+  </data>
+  <data name="SP0047_Description" xml:space="preserve">
+    <value>Hlásí vybrané metody mimo podporovanou podmnožinu analyzátoru.</value>
+  </data>
+  <data name="SP0049_Title" xml:space="preserve">
+    <value>Vygenerování manifestu kompilátoru se nezdařilo</value>
+  </data>
+  <data name="SP0049_MessageFormat" xml:space="preserve">
+    <value>SharpProof nemohl vygenerovat výsledný manifest kompilátoru: {0}</value>
+  </data>
+  <data name="SP0049_Description" xml:space="preserve">
+    <value>Hlásí závažnou chybu při ověření konečné kompilace kompilátoru.</value>
+  </data>
+  <data name="SP0050_Title" xml:space="preserve">
+    <value>Rozhraní API kontraktů nebylo možné ověřit</value>
+  </data>
+  <data name="SP0050_MessageFormat" xml:space="preserve">
+    <value>SharpProof nemohl ověřit odkazované sestavení SharpProof.Attributes, proto je analýza kontraktů zakázána: {0}</value>
+  </data>
+  <data name="SP0050_Description" xml:space="preserve">
+    <value>Hlásí, že sestavení rozhraní API kontraktů nebylo možné načíst nebo ověřit, což tiše zakáže veškerou analýzu kontraktů.</value>
+  </data>
+  <data name="SP0052_Title" xml:space="preserve">
+    <value>Kontrakt účinků nebyl prokázán</value>
+  </data>
+  <data name="SP0052_MessageFormat" xml:space="preserve">
+    <value>Metoda '{0}' je označena atributem [EffectContract], ale kontrakt účinků nepokrývá úplný souhrn jejího těla: {1}</value>
+  </data>
+  <data name="SP0052_Description" xml:space="preserve">
+    <value>Hlásí úplné tělo metody, jehož souhrn možných účinků překračuje deklarovaný atribut [EffectContract].</value>
+  </data>
+  <data name="SPCF_DefaultDescription" xml:space="preserve">
+    <value>Ověřuje deklarace doprovodných tříd ContractFor navázaných kompilátorem bez textové rekonstrukce signatur.</value>
+  </data>
+  <data name="SPCF0001_Title" xml:space="preserve">
+    <value>Neplatný cíl ContractFor</value>
+  </data>
+  <data name="SPCF0001_MessageFormat" xml:space="preserve">
+    <value>Doprovodná třída kontraktu '{0}' neurčuje jeden rozpoznatelný pojmenovaný cílový typ</value>
+  </data>
+  <data name="SPCF0002_Title" xml:space="preserve">
+    <value>Duplicitní doprovodná třída ContractFor</value>
+  </data>
+  <data name="SPCF0002_MessageFormat" xml:space="preserve">
+    <value>Cílový typ '{0}' má více doprovodných tříd ContractFor; je vyžadována přesně jedna</value>
+  </data>
+  <data name="SPCF0003_Title" xml:space="preserve">
+    <value>Neplatný typ doprovodné třídy ContractFor</value>
+  </data>
+  <data name="SPCF0003_MessageFormat" xml:space="preserve">
+    <value>Doprovodná třída kontraktu '{0}' musí být statická třída, jejíž generická arita a omezení přesně odpovídají cíli '{1}'</value>
+  </data>
+  <data name="SPCF0004_Title" xml:space="preserve">
+    <value>Chybějící člen ContractFor</value>
+  </data>
+  <data name="SPCF0004_MessageFormat" xml:space="preserve">
+    <value>Cílová metoda '{0}' nemá v '{1}' přesně odpovídajícího běžného doprovodného člena</value>
+  </data>
+  <data name="SPCF0005_Title" xml:space="preserve">
+    <value>Neshoda signatury člena ContractFor</value>
+  </data>
+  <data name="SPCF0005_MessageFormat" xml:space="preserve">
+    <value>Doprovodná metoda '{0}' přesně neodpovídá žádnému cílovému přetížení včetně příjemce, generických omezení, typů ref, podpory hodnoty null a návratového typu</value>
+  </data>
+  <data name="SPCF0006_Title" xml:space="preserve">
+    <value>Nejednoznačný člen ContractFor</value>
+  </data>
+  <data name="SPCF0006_MessageFormat" xml:space="preserve">
+    <value>Mapování doprovodné třídy pro metodu '{0}' je nejednoznačné</value>
+  </data>
+  <data name="SPCF0007_Title" xml:space="preserve">
+    <value>Je vyžadováno tělo člena ContractFor</value>
+  </data>
+  <data name="SPCF0007_MessageFormat" xml:space="preserve">
+    <value>Doprovodná metoda '{0}' musí mít zdrojové tělo navázané kompilátorem</value>
+  </data>
+  <data name="SPCF0008_Title" xml:space="preserve">
+    <value>Neplatné umístění klauzule ContractFor</value>
+  </data>
+  <data name="SPCF0008_MessageFormat" xml:space="preserve">
+    <value>Klauzule Contract.{0} v doprovodné metodě '{1}' má neplatné umístění: {2}</value>
+  </data>
+  <data name="SPCF0009_Title" xml:space="preserve">
+    <value>Doprovodná třída ContractFor cílí sama na sebe</value>
+  </data>
+  <data name="SPCF0009_MessageFormat" xml:space="preserve">
+    <value>Doprovodná třída kontraktu '{0}' nemůže cílit sama na sebe</value>
+  </data>
+  <data name="SPCF0009_Description" xml:space="preserve">
+    <value>Odmítá vztahy ContractFor, jejichž doprovodný a cílový typ jsou shodné.</value>
+  </data>
+  <data name="SPCF0010_Title" xml:space="preserve">
+    <value>Cyklický vztah ContractFor</value>
+  </data>
+  <data name="SPCF0010_MessageFormat" xml:space="preserve">
+    <value>Doprovodná třída kontraktu '{0}' cílí na '{1}' v cyklu ContractFor</value>
+  </data>
+  <data name="SPCF0010_Description" xml:space="preserve">
+    <value>Odmítá vztahy ContractFor, které jsou součástí cyklu doprovodných a cílových typů.</value>
+  </data>
+  <data name="SPCF0011_Title" xml:space="preserve">
+    <value>Nepodporovaný atribut u člena ContractFor</value>
+  </data>
+  <data name="SPCF0011_MessageFormat" xml:space="preserve">
+    <value>Doprovodná metoda '{0}' deklaruje {1}, což člen ContractFor nemůže deklarovat pro svůj cíl</value>
+  </data>
+  <data name="SPCF0011_Description" xml:space="preserve">
+    <value>Doprovodný člen může pro svůj cíl deklarovat EnforcePure, ZeroAllocations, AllowedCapabilities, DoesNotThrow a AllowedExceptions; EffectContract a ResourceUpperBound musí být přímo na cíli.</value>
+  </data>
+  <data name="SP0061_Title" xml:space="preserve">
+    <value>Dokumentované ověření neodpovídá kódu</value>
+  </data>
+  <data name="SP0061_MessageFormat" xml:space="preserve">
+    <value>{0} je dokumentováno jako '{1}', ale {2}</value>
+  </data>
+  <data name="SP0061_Description" xml:space="preserve">
+    <value>Hlásí větu o ověření v XML dokumentaci &lt;param&gt; nebo &lt;returns&gt;, kterou deklarace a běhové kontroly stejné hodnoty nezaručují, nebo kterou žádná deklarace ani běhová kontrola nepodporuje. Obslužná rutina vstupu HTTP se kontroluje vůči svým běhovým kontrolám a deklarovanému ověření frameworku, nikoli vůči předpokladům volajícího.</value>
+  </data>
+  <data name="SP0062_Title" xml:space="preserve">
+    <value>Parametr OpenAPI neodpovídá kódu nebo dokumentaci</value>
+  </data>
+  <data name="SP0062_Description" xml:space="preserve">
+    <value>Hlásí omezení parametru OpenAPI 3 (meze nebo podporu hodnoty null) pro trasu vstupu HTTP, které neodpovídá ověření prováděnému obslužnou rutinou nebo XML dokumentaci parametru obslužné rutiny.</value>
+  </data>
+  <data name="SP0063_Title" xml:space="preserve">
+    <value>Běhové ověření není dokumentováno</value>
+  </data>
+  <data name="SP0063_MessageFormat" xml:space="preserve">
+    <value>{0} se kontroluje za běhu a připouští {1}, ale jeho XML dokumentace to neuvádí</value>
+  </data>
+  <data name="SP0063_Description" xml:space="preserve">
+    <value>Hlásí mez nebo požadavek na hodnotu jinou než null, který běhová kontrola nebo DataAnnotation vynucuje u parametru, jehož XML dokumentace to neuvádí.</value>
+  </data>
+  <data name="SP0064_Title" xml:space="preserve">
+    <value>Tvrzení z dokumentace čeká na kontrolu</value>
+  </data>
+  <data name="SP0064_Description" xml:space="preserve">
+    <value>Hlásí tvrzení o ověření, které místní model navrhl z dokumentace parametru a člověk ho dosud nepřijal ani neodmítl, nebo které model nedokázal načíst jako tvrzení. Kontrolují se pouze přijatá tvrzení.</value>
+  </data>
+  <data name="Intrinsic_NestedOld" xml:space="preserve">
+    <value>Contract.{0} nemůže být vnořeno uvnitř Contract.Old</value>
+  </data>
+  <data name="Intrinsic_InvalidOldSignature" xml:space="preserve">
+    <value>očekáván přesně jeden hodnotový argument</value>
+  </data>
+  <data name="Intrinsic_InvalidValueAtReturnSignature" xml:space="preserve">
+    <value>očekáván parametr out uzavírajícího volatelného členu</value>
+  </data>
+  <data name="Intrinsic_InvalidResultSignature" xml:space="preserve">
+    <value>očekáván typ výsledku odpovídající návratovému typu volatelného členu</value>
+  </data>
+  <data name="Intrinsic_InvalidPlacement" xml:space="preserve">
+    <value>očekáváno použití uvnitř Contract.Ensures</value>
+  </data>
+  <data name="Placement_Conditional" xml:space="preserve">
+    <value>očekáván nepodmíněný příkaz v prologu</value>
+  </data>
+  <data name="Placement_Unreachable" xml:space="preserve">
+    <value>očekáván dosažitelný příkaz v prologu</value>
+  </data>
+  <data name="Placement_Late" xml:space="preserve">
+    <value>klauzule musí předcházet všem nekontraktovým příkazům</value>
+  </data>
+  <data name="Placement_Direct" xml:space="preserve">
+    <value>očekáván přímý příkaz v prologu</value>
+  </data>
+</root>

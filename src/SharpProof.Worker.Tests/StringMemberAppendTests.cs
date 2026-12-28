@@ -9,7 +9,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class StringMemberAppendTests
 {
-    private const string Types = "using SharpProof.Attributes;\n" +
+    private const string Types = "using SharpProof.Attributes; using System.Collections.Generic;\n" +
         "public sealed class Box { public static int Writes; public string F; public string P { get => F; set { Writes++; F = value; } } " +
         "public string this[int i] { get => F; set { Writes++; F = value; } } }\n" +
         "public sealed class Thrower { public string P { get => throw new System.InvalidOperationException(); set { } } }\n" +
@@ -32,6 +32,8 @@ public sealed class StringMemberAppendTests
     // concatenation allocates.
     [TestCase("[DoesNotThrow] public static void M(Box b) { b.F += \"x\"; }", "Refuted")]
     [TestCase("[DoesNotThrow] public static void M(string[] a) { a[0] += \"x\"; }", "Refuted")]
+    [TestCase("[DoesNotThrow] public static void M(string[] a) { a[^1] += \"x\"; }", "Refuted")]
+    [TestCase("[EnforcePure] public static void M(List<string> a) { Contract.Requires(a != null && a.Count > 0); a[^1] += \"x\"; }", "Refuted")]
     [TestCase("[EnforcePure] public static void M(Box b) { Contract.Requires(b != null); b.F += \"x\"; }", "Refuted")]
     [TestCase("[EnforcePure] public static void M(V v) { v.F += \"x\"; }", "Proven")]
     [TestCase("[ZeroAllocations] public static void M(Box b, string s, string t) { Contract.Requires(b != null && s == \"a\" && t == \"b\"); b.F = s; b.F += t; }", "Refuted")]

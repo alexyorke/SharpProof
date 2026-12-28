@@ -20,6 +20,37 @@ public sealed class OssAuditGeneratedInputsTests
     }
 
     [Test]
+    public async Task NoTargetsCoreCompileDoesNotProduceAnAuditDump()
+    {
+        using var directory = new TempDirectory("oss-no-targets-inputs-");
+        var project = Path.Combine(directory.FullName, "Packaging.csproj");
+        var dumpDirectory = Path.Combine(directory.FullName, "audit");
+        var target = Path.Combine(RepositoryLayout.FindRoot(), "tests", "oss-corpus", "build", "audit-dump.targets");
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        // Model the SDK's marker and empty CoreCompile without restoring the SDK package.
+        await File.WriteAllTextAsync(project, """
+            <Project>
+              <PropertyGroup>
+                <UsingMicrosoftNoTargetsSdk>true</UsingMicrosoftNoTargetsSdk>
+              </PropertyGroup>
+              <Target Name="CoreCompile" />
+              <Import Project="$(AuditCaptureTargets)" />
+            </Project>
+            """, cancellationToken);
+
+        var start = GateProcess.CreateCaptured("dotnet", directory.FullName);
+        start.ArgumentList.Add("msbuild");
+        start.ArgumentList.Add(project);
+        start.ArgumentList.Add("-t:CoreCompile");
+        start.ArgumentList.Add($"-p:AuditCaptureTargets={target}");
+        start.ArgumentList.Add($"-p:AuditOutDir={dumpDirectory}");
+
+        var result = await GateProcess.RunCapturedAsync(start, cancellationToken);
+        Assert.That(result.ExitCode, Is.Zero, result.Output + result.Error);
+        Assert.That(Directory.Exists(dumpDirectory), Is.False);
+    }
+
+    [Test]
     public async Task DumpUsesOnlyGeneratedSourcesFromTheCurrentCompilation()
     {
         using var directory = new TempDirectory("oss-generated-inputs-");
@@ -55,18 +86,23 @@ public sealed class OssAuditGeneratedInputsTests
             }
             """, cancellationToken);
 
-        async Task<string[]> BuildAndReadGeneratedAsync()
+        async Task<string[]> BuildAndReadGeneratedAsync(bool rebuild)
         {
             var target = Path.Combine(RepositoryLayout.FindRoot(), "tests", "oss-corpus", "build", "audit-dump.targets");
             var start = GateProcess.CreateCaptured("dotnet", projectDirectory);
             foreach (var argument in new[]
             {
-                "build", project, "--no-incremental", "-p:NuGetAudit=false",
+                "build", project, "-p:NuGetAudit=false",
                 "-p:RestoreIgnoreFailedSources=true", "-p:EmitCompilerGeneratedFiles=true",
                 $"-p:CustomAfterMicrosoftCommonTargets={target}", $"-p:AuditOutDir={dumpDirectory}",
             })
             {
                 start.ArgumentList.Add(argument);
+            }
+
+            if (rebuild)
+            {
+                start.ArgumentList.Add("--no-incremental");
             }
 
             var result = await GateProcess.RunCapturedAsync(start, cancellationToken);
@@ -90,8 +126,10 @@ public sealed class OssAuditGeneratedInputsTests
             return generated;
         }
 
-        var first = await BuildAndReadGeneratedAsync();
-        var second = await BuildAndReadGeneratedAsync();
+        var first = await BuildAndReadGeneratedAsync(rebuild: true);
+        var second = await BuildAndReadGeneratedAsync(rebuild: true);
         Assert.That(second.Intersect(first), Is.Empty, "A rebuild must not reuse or sweep an earlier invocation's output.");
+        var upToDate = await BuildAndReadGeneratedAsync(rebuild: false);
+        Assert.That(upToDate, Is.EqualTo(second), "A build that skips compilation must keep the generated inputs.");
     }
 }

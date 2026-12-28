@@ -13,6 +13,17 @@ public sealed class StructPrimaryParameterTests
     private const string Dep = "public sealed class Dep { public int Value; } ";
 
     // The member is the verified method.
+    [TestCase("public readonly struct Box(int? value) { public int Flag() { Contract.Ensures(Contract.Result<int>() >= 0 && Contract.Result<int>() <= 1); return value.HasValue ? 1 : 0; } }", "Proven")]
+    [TestCase("public struct Box(int? value) { public int Read() { Contract.Ensures(Contract.Result<int>() == 5); return value ?? 5; } }", "Unknown")]
+    [TestCase("public sealed class Box(int? value) { public int Read() { Contract.Ensures(Contract.Result<int>() == 0); return value ?? 0; } }", "Unknown")]
+    [TestCase("public sealed class Box(byte[] data) { public int Read() { Contract.Ensures(Contract.Result<int>() >= 0); return data.Length; } }", "Proven")]
+    [TestCase("public sealed class Box(double factor) { public bool Read() { Contract.Ensures(Contract.Result<bool>()); return factor == 0; } }", "Unknown")]
+    [TestCase("public sealed class Box(double factor) { public bool Read() { Contract.Ensures(Contract.Result<bool>()); return factor == factor; } }", "Unknown")]
+    [TestCase("public sealed class Box(int[] data) { public int Read(int[] other) { Contract.Requires(other != null && other.Length == 1 && other[0] == 0); Contract.Ensures(Contract.Result<int>() == 0); data[0] = 1; return other[0]; } }", "Unknown")]
+    [TestCase("public sealed class Box(int[] data) { public uint Read(uint[] other) { Contract.Requires(other != null && other.Length == 1 && other[0] == 0U); Contract.Ensures(Contract.Result<uint>() == 0U); data[0] = 1; return other[0]; } }", "Unknown")]
+    [TestCase("public sealed class Box<T>(T value) { public int Flag() { Contract.Ensures(Contract.Result<int>() >= 0 && Contract.Result<int>() <= 1); return value is null ? 0 : 1; } }", "Proven")]
+    [TestCase("public sealed class Box<T>(T value) { public int Flag() { Contract.Ensures(Contract.Result<int>() == 1); return value is null ? 0 : 1; } }", "Unknown")]
+    [TestCase("public readonly struct Box<T>(T value) where T : class { public int Flag() { Contract.Ensures(Contract.Result<int>() == 1); return value != null ? 1 : 0; } }", "Unknown")]
     [TestCase("public struct Box(Dep dep, int limit) { public int Seven() { Contract.Ensures(Contract.Result<int>() == 7); return limit > 0 ? 7 : 7; } }", "Proven")]
     [TestCase("public readonly struct Box(Dep dep, int limit) { public int Seven() { Contract.Ensures(Contract.Result<int>() == 7); return limit > 0 ? 7 : 7; } }", "Proven")]
     [TestCase("public struct Box(Dep dep, int limit) { public int Flag() { Contract.Ensures(Contract.Result<int>() >= 0 && Contract.Result<int>() <= 1); return dep == null ? 1 : 0; } }", "Proven")]

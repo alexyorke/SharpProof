@@ -4,7 +4,8 @@ internal sealed record PassiveCallableCheckResult(ProofOutcome? Outcome, WorkerC
     ImmutableDictionary<IrVarId, IrValue> EntryModel, ImmutableArray<string> Core,
     ImmutableArray<OperationId> BodyAssumptions, bool QueryCompleted = false, IrExceptionInfo? ExceptionWitness = null,
     OperationId? AllocationWitness = null, bool HasFeasibleEntryWitness = false, OperationId? WriteWitness = null,
-    OperationId? LockWitness = null, OperationId? CallPreconditionWitness = null, bool ReceiverWriteWitness = false, bool UnrepresentedIdentity = false)
+    OperationId? LockWitness = null, OperationId? CallPreconditionWitness = null, bool ReceiverWriteWitness = false,
+    bool UnrepresentedIdentity = false, IrWriteRegion? WriteWitnessRegion = null)
 {
     public ImmutableDictionary<IrVarId, IrValue> EntryModel { get; init; } = EntryModel ?? throw new System.ArgumentNullException(nameof(EntryModel));
     public ImmutableArray<string> Core { get; init; } = Core.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Core)) : Core;
@@ -28,10 +29,13 @@ internal sealed class PassiveCallableSolver : IDisposable
     private readonly CallableSolverSession? _session;
     private readonly uint _queryRlimit = WorkerBudgets.DefaultQueryRlimit;
     private long _auxiliaryResources;
+    private Func<long>? _activeAuxiliaryResources;
+    private ProofKernel? _activeAuxiliaryKernel;
     private readonly Func<long>? _readConsumedResourceCount;
     private readonly MethodResourceBudget _budget;
     private readonly IDisposable? _resourceTracking;
     private readonly ProofKernel _kernel;
+    private PassiveCallableCheckResult? _timeout;
     private bool _entryFeasible;
     // A normal return was found, but only through approximation havocs.
     private bool _approximateNormalReturn;
@@ -45,7 +49,14 @@ internal sealed class PassiveCallableSolver : IDisposable
         _plan = ArgumentNullGuard.NotNull(plan, nameof(plan));
         if (plan.IsBoundedSearch)
         { throw new ArgumentException("A bounded witness encoding cannot own a proof session.", nameof(plan)); }
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfLessThan(methodRlimit, queryRlimit);
+#else
+        if (methodRlimit < queryRlimit)
+        {
+            throw new ArgumentOutOfRangeException(nameof(methodRlimit));
+        }
+#endif
         _queryRlimit = queryRlimit;
         _session = new(plan.Factory, new IrSmtBackendOptions(queryRlimit)) { ConcreteOpaqueValueProvider = plan.ObserveFrameworkOpaqueValue };
         _budget = resourceBudget ?? new(() => ConsumedResourceCount, queryRlimit, methodRlimit);
@@ -64,7 +75,8 @@ internal sealed class PassiveCallableSolver : IDisposable
         _readConsumedResourceCount = readConsumedResourceCount;
     }
 
-    internal long ConsumedResourceCount => (_session?.ConsumedResourceCount ?? _readConsumedResourceCount?.Invoke() ?? 0) + _auxiliaryResources;
+    internal long ConsumedResourceCount => (_session?.ConsumedResourceCount ?? _readConsumedResourceCount?.Invoke() ?? 0) +
+        _auxiliaryResources + (_activeAuxiliaryResources?.Invoke() ?? 0);
     internal Task<PassiveCallableCheckResult> VerifyEntryAsync(CancellationToken cancellationToken)
     { return VerifyAsync(_plan.EntryQuery(), null, cancellationToken); }
 
@@ -82,7 +94,7 @@ internal sealed class PassiveCallableSolver : IDisposable
         ArgumentNullGuard.NotNull(callViolates, nameof(callViolates));
         if (_plan.HasBodyAbstraction)
         { return new(null, WorkerClaimReason.UnsupportedBody, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
-        var proof = await VerifyAsync(_plan.CapabilityQuery(synchronizationAllowed, callViolates), null, cancellationToken).ConfigureAwait(false);
+        var proof = await VerifyAsync(_plan.CapabilityQuery(synchronizationAllowed, callViolates, proofOnly: synchronizationAllowed), null, cancellationToken).ConfigureAwait(false);
         if (proof.Outcome is ProvenOutcome)
         { return proof; }
         if (synchronizationAllowed)
@@ -92,7 +104,7 @@ internal sealed class PassiveCallableSolver : IDisposable
             : await VerifyAsync(search.CapabilityQuery(synchronizationAllowed, callViolates), null, cancellationToken, search).ConfigureAwait(false);
         if (witness.Outcome is not RefutedOutcome)
         {
-            return await ProveWithInvariantsAsync(witness, plan => plan.CapabilityQuery(synchronizationAllowed, callViolates), cancellationToken)
+            return await ProveWithInvariantsAsync(witness, plan => plan.CapabilityQuery(synchronizationAllowed, callViolates, proofOnly: true), cancellationToken)
                 .ConfigureAwait(false) ?? (witness.Outcome is ProvenOutcome ? Inconclusive() : witness);
         }
         OperationId? site = null;
@@ -122,36 +134,85 @@ internal sealed class PassiveCallableSolver : IDisposable
                 .ConfigureAwait(false);
         if (witness.Outcome is not RefutedOutcome)
         {
-            return await ProveWithInvariantsAsync(witness, plan => plan.EffectSiteQuery(writeViolates, readsViolate, locksViolate, callViolates),
+            return await ProveWithInvariantsAsync(witness, plan => plan.EffectSiteQuery(writeViolates, readsViolate, locksViolate, callViolates, proofOnly: true),
                 cancellationToken).ConfigureAwait(false) ?? (witness.Outcome is ProvenOutcome ? Inconclusive() : witness);
         }
+        return ReplayWriteSites(witness, writeViolates, locksViolate, cancellationToken);
+    }
+
+    // A purity witness uses the same ownership rules, with the additional
+    // condition that the store must be visible outside this invocation.
+    private PassiveCallableCheckResult ReplayWriteSites(PassiveCallableCheckResult witness,
+        Func<IrWriteRegion, bool, bool>? writeViolates, bool locksViolate, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(witness);
         OperationId? write = null;
         var receiverWriteWitness = false;
+        IrWriteRegion? writeRegion = null;
         OperationId? synchronization = null;
-        _plan.ReplayEffects(witness.EntryModel, cancellationToken,
-            writePrefixObserver: (instruction, approximation) =>
+        // A single source write can reach different owners. Follow only the
+        // assignments executed on this witness, including inlined parameters.
+        var inputAliases = ImmutableDictionary.CreateBuilder<IrVarId, bool>();
+        foreach (var parameter in _plan.Candidate.Parameters)
+        {
+            var isReceiver = _plan.Candidate.HasReceiver && parameter.Entry == _plan.Candidate.Parameters[^1].Entry;
+            inputAliases[parameter.Entry] = isReceiver;
+            inputAliases[parameter.Current] = isReceiver;
+        }
+        bool? FromReceiver(IrTerm? owner)
+        {
+            return owner != null && PassiveCallableVcBuilder.WriteOwner(owner) is IrVariableTerm variable &&
+                inputAliases.TryGetValue(variable.Variable, out var receiver)
+                ? receiver : null;
+        }
+        Action<IrAssignInstruction, IrValue, bool> trackAssignment = (assignment, _, _) =>
+        {
+            ArgumentNullException.ThrowIfNull(assignment);
+            if (FromReceiver(assignment.Value) is { } receiver)
+            { inputAliases[assignment.Target] = receiver; }
+            else
+            { inputAliases.Remove(assignment.Target); }
+        };
+        void ObserveWrite(IrWriteInstruction instruction, bool approximation)
+        {
+            ArgumentNullException.ThrowIfNull(instruction);
+            if (approximation || write != null || !IrWriteSites.IsObservable(_plan.Factory, instruction))
+            { return; }
+            var receiver = instruction.Region is IrWriteRegion.Field or IrWriteRegion.Parameter
+                ? FromReceiver(instruction.Target) : null;
+            var region = receiver == false && instruction.Region == IrWriteRegion.Field
+                ? IrWriteRegion.Parameter : instruction.Region;
+            // A bare parameter write denotes ref/out storage. A field
+            // without a traceable owner cannot refute a specific allowance.
+            if (receiver == null && (instruction.Field != null || instruction.Region == IrWriteRegion.Field))
             {
-                System.ArgumentNullException.ThrowIfNull(instruction);
-                if (!approximation && IrWriteSites.IsObservable(_plan.Factory, instruction) &&
-                    writeViolates(instruction.Region, _plan.IsReceiverWrite(instruction.Operation)))
-                {
-                    if (write == null)
-                    {
-                        write = instruction.Operation;
-                        receiverWriteWitness = _plan.IsReceiverWrite(instruction.Operation);
-                    }
-                }
-            },
-            lockPrefixObserver: locksViolate ? (instruction, approximation) =>
-            {
-                System.ArgumentNullException.ThrowIfNull(instruction);
-                if (!approximation)
-                { synchronization ??= instruction.Operation; }
+                if (writeViolates != null)
+                { return; }
+                region = IrWriteRegion.Field;
             }
-        : null);
+            if (writeViolates == null || writeViolates(region, receiver == true))
+            {
+                write = instruction.Operation;
+                writeRegion = region;
+                receiverWriteWitness = receiver == true;
+            }
+        }
+        void ObserveLock(IrLockInstruction instruction, bool approximation)
+        {
+            ArgumentNullException.ThrowIfNull(instruction);
+            if (!approximation)
+            { synchronization ??= instruction.Operation; }
+        }
+        if (writeViolates == null)
+        { _plan.ReplayPurityEffects(witness.EntryModel, ObserveWrite, ObserveLock, trackAssignment, cancellationToken); }
+        else
+        {
+            _plan.ReplayEffects(witness.EntryModel, cancellationToken, assignmentObserver: trackAssignment,
+                writePrefixObserver: ObserveWrite, lockPrefixObserver: locksViolate ? ObserveLock : null);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         return synchronization != null ? witness with { LockWitness = synchronization }
-            : write != null ? witness with { WriteWitness = write, ReceiverWriteWitness = receiverWriteWitness }
+            : write != null ? witness with { WriteWitness = write, ReceiverWriteWitness = receiverWriteWitness, WriteWitnessRegion = writeRegion }
             : new(null, WorkerClaimReason.CounterexampleNotReplayable, ImmutableDictionary<IrVarId, IrValue>.Empty, [], [], QueryCompleted: true);
     }
 
@@ -163,62 +224,45 @@ internal sealed class PassiveCallableSolver : IDisposable
         if (proof.Outcome is ProvenOutcome)
         { return proof; }
         var encoding = _plan.LoopSearch ?? _plan;
+        PassiveCallableCheckResult? earlyPrefixWitness = null;
+        if (!allocations && _plan.LoopSearch != null && proof.Reason == WorkerClaimReason.ResourceLimit && _session != null &&
+            encoding.FirstPurityPrefixQuery() is { } earlyPrefix)
+        {
+            earlyPrefixWitness = await VerifyInFreshSessionAsync(earlyPrefix, null, encoding, cancellationToken).ConfigureAwait(false);
+            if (earlyPrefixWitness.Outcome is RefutedOutcome)
+            {
+                var replayed = ReplayWriteSites(earlyPrefixWitness, null, true, cancellationToken);
+                if (replayed.Outcome is RefutedOutcome)
+                { return replayed; }
+            }
+        }
         var witness = _plan.LoopSearch == null ? proof
             : await VerifyAsync(allocations ? encoding.AllocationQuery() : encoding.PurityQuery(), null, cancellationToken, encoding).ConfigureAwait(false);
-        if (!allocations && (proof.Reason == WorkerClaimReason.ResourceLimit || witness.Reason == WorkerClaimReason.ResourceLimit) && _session != null &&
-            encoding.FirstPurityPrefixQuery() is { } prefix && _budget.TryStartQuery(reserveResources: _session == null))
+        if (!allocations && (proof.Reason == WorkerClaimReason.ResourceLimit || witness.Reason == WorkerClaimReason.ResourceLimit) && _session != null)
         {
-            // A resource-exhausted native session is retired. Retry the smaller
-            // witness query in a fresh context, charging the same method meter.
-            using var prefixSession = new CallableSolverSession(_plan.Factory, new IrSmtBackendOptions(_queryRlimit)) { ConcreteOpaqueValueProvider = _plan.ObserveFrameworkOpaqueValue };
-            ProofOutcome prefixOutcome;
-            try
-            { prefixOutcome = await new ProofKernel(prefixSession) { ConcreteOpaqueValueProvider = _plan.ObserveFrameworkOpaqueValue }.VerifyAsync(prefix, cancellationToken).ConfigureAwait(false); }
-            finally
-            { _auxiliaryResources += prefixSession.ConsumedResourceCount; }
-            if (!_budget.IsExceeded && prefixOutcome is RefutedOutcome refutedPrefix)
-            {
-                witness = new(refutedPrefix, WorkerClaimReason.None, encoding.ProjectModel(refutedPrefix), [], []);
-            }
+            var prefixWitness = earlyPrefixWitness ?? (encoding.FirstPurityPrefixQuery() is { } prefix
+                ? await VerifyInFreshSessionAsync(prefix, null, encoding, cancellationToken).ConfigureAwait(false) : null);
+            if (prefixWitness?.Outcome is RefutedOutcome)
+            { witness = prefixWitness; }
         }
         if (witness.Outcome is not RefutedOutcome)
         {
-            return await ProveWithInvariantsAsync(witness, plan => allocations ? plan.AllocationQuery() : plan.PurityQuery(), cancellationToken)
+            return await ProveWithInvariantsAsync(witness, plan => allocations ? plan.AllocationQuery(proofOnly: true) : plan.PurityQuery(proofOnly: true), cancellationToken)
                 .ConfigureAwait(false) ?? (witness.Outcome is ProvenOutcome ? Inconclusive() : witness);
         }
+        if (!allocations)
+        { return ReplayWriteSites(witness, null, true, cancellationToken); }
         OperationId? site = null;
-        OperationId? synchronizationSite = null;
-        if (allocations)
-        {
-            _plan.ReplayEffects(witness.EntryModel, cancellationToken,
-                allocationPrefixObserver: (allocation, approximation) =>
-                {
-                    System.ArgumentNullException.ThrowIfNull(allocation);
-                    if (!approximation)
-                    { site ??= allocation.Operation; }
-                });
-        }
-        else
-        {
-            _plan.ReplayPurityEffects(witness.EntryModel,
-                (write, approximation) =>
-                {
-                    System.ArgumentNullException.ThrowIfNull(write);
-                    if (!approximation && IrWriteSites.IsObservable(_plan.Factory, write))
-                    { site ??= write.Operation; }
-                },
-                (synchronization, approximation) =>
-                {
-                    System.ArgumentNullException.ThrowIfNull(synchronization);
-                    if (!approximation)
-                    { synchronizationSite ??= synchronization.Operation; }
-                }, cancellationToken);
-        }
+        _plan.ReplayEffects(witness.EntryModel, cancellationToken,
+            allocationPrefixObserver: (allocation, approximation) =>
+            {
+                System.ArgumentNullException.ThrowIfNull(allocation);
+                if (!approximation)
+                { site ??= allocation.Operation; }
+            });
         cancellationToken.ThrowIfCancellationRequested();
-        if (synchronizationSite != null)
-        { return witness with { LockWitness = synchronizationSite }; }
         if (site != null)
-        { return allocations ? witness with { AllocationWitness = site } : witness with { WriteWitness = site }; }
+        { return witness with { AllocationWitness = site }; }
         return new(null, WorkerClaimReason.CounterexampleNotReplayable, ImmutableDictionary<IrVarId, IrValue>.Empty, [], [], QueryCompleted: true);
     }
 
@@ -242,7 +286,7 @@ internal sealed class PassiveCallableSolver : IDisposable
             : await VerifyAsync(encoding.ExceptionQuery(allowed, allowedSite), null, cancellationToken, encoding).ConfigureAwait(false);
         if (witness.Outcome is not RefutedOutcome)
         {
-            return await ProveWithInvariantsAsync(witness, plan => plan.ExceptionQuery(allowed, allowedSite), cancellationToken)
+            return await ProveWithInvariantsAsync(witness, plan => plan.ExceptionQuery(allowed, allowedSite, proofOnly: true), cancellationToken)
                 .ConfigureAwait(false) ?? (witness.Outcome is ProvenOutcome ? Inconclusive() : witness);
         }
         if (!_plan.HasBodyAbstraction)
@@ -348,7 +392,7 @@ internal sealed class PassiveCallableSolver : IDisposable
         if (proof.Outcome is ProvenOutcome)
         { return proof; }
         var witness = await VerifyAsync(search.EnsuresQuery(ordinal), search.Replay(ordinal), cancellationToken, search).ConfigureAwait(false);
-        if (await ProveWithInvariantsAsync(witness, plan => plan.EnsuresQuery(ordinal), cancellationToken).ConfigureAwait(false) is { } proven)
+        if (await ProveWithInvariantsAsync(witness, plan => plan.EnsuresQuery(ordinal, proofOnly: true), cancellationToken).ConfigureAwait(false) is { } proven)
         { return proven; }
         // A cut model is never a refutation; finite search is never a proof.
         return witness.Outcome is RefutedOutcome or UnknownOutcome || witness.Outcome == null ? witness : Inconclusive();
@@ -365,7 +409,7 @@ internal sealed class PassiveCallableSolver : IDisposable
         var invariants = await InvariantPlanAsync(cancellationToken).ConfigureAwait(false);
         if (invariants != null)
         {
-            var proven = await VerifyAsync(query(invariants.Plan), null, cancellationToken, invariants.Plan).ConfigureAwait(false);
+            var proven = await VerifyInFreshSessionAsync(query(invariants.Plan), null, invariants.Plan, cancellationToken).ConfigureAwait(false);
             if (proven.Outcome is ProvenOutcome)
             { return WithInvariantPremises(proven, invariants); }
         }
@@ -375,7 +419,7 @@ internal sealed class PassiveCallableSolver : IDisposable
         if (proposals.IsEmpty ||
             await HoudiniAsync([.. invariants?.Invariants ?? [], .. proposals], cancellationToken).ConfigureAwait(false) is not { } extended)
         { return null; }
-        var result = await VerifyAsync(query(extended.Plan), null, cancellationToken, extended.Plan).ConfigureAwait(false);
+        var result = await VerifyInFreshSessionAsync(query(extended.Plan), null, extended.Plan, cancellationToken).ConfigureAwait(false);
         return result.Outcome is ProvenOutcome ? WithInvariantPremises(result, extended) : null;
     }
 
@@ -432,6 +476,7 @@ internal sealed class PassiveCallableSolver : IDisposable
             initialPlan = null;
             if (plan == null)
             { return null; }
+            using var roundScope = EnterAuxiliarySession();
             // Usually only the first round has failing candidates; a later one
             // is one query.
             if (rechecking)
@@ -448,7 +493,7 @@ internal sealed class PassiveCallableSolver : IDisposable
             var assumptions = ImmutableHashSet.CreateBuilder<OperationId>();
             var coreOrder = ImmutableArray.CreateBuilder<string>();
             var assumptionOrder = ImmutableArray.CreateBuilder<OperationId>();
-            foreach (var (invariant, query) in plan.InvariantQueries())
+            foreach (var (invariant, query) in plan.InvariantQueries(proofOnly: _session != null))
             {
                 if (failed.Contains(invariant))
                 { continue; }
@@ -569,15 +614,65 @@ internal sealed class PassiveCallableSolver : IDisposable
         }, normal, entry);
     }
 
+    private readonly struct AuxiliarySessionScope : IDisposable
+    {
+        private readonly PassiveCallableSolver? _owner;
+        private readonly CallableSolverSession? _session;
+
+        internal AuxiliarySessionScope(PassiveCallableSolver owner, CallableSolverSession session)
+        {
+            _owner = ArgumentNullGuard.NotNull(owner, nameof(owner));
+            _session = ArgumentNullGuard.NotNull(session, nameof(session));
+        }
+
+        public void Dispose()
+        {
+            if (_session == null)
+            { return; }
+            _owner!._activeAuxiliaryKernel = null;
+            _owner._activeAuxiliaryResources = null;
+            _owner._auxiliaryResources += _session.ConsumedResourceCount;
+            _session.Dispose();
+        }
+    }
+
+    private AuxiliarySessionScope EnterAuxiliarySession()
+    {
+        if (_session == null)
+        { return default; }
+        var session = new CallableSolverSession(_plan.Factory, new IrSmtBackendOptions(_queryRlimit))
+        { ConcreteOpaqueValueProvider = _plan.ObserveFrameworkOpaqueValue };
+        _activeAuxiliaryResources = () => session.ConsumedResourceCount;
+        _activeAuxiliaryKernel = new ProofKernel(session) { ConcreteOpaqueValueProvider = _plan.ObserveFrameworkOpaqueValue };
+        return new(this, session);
+    }
+
+    private async Task<PassiveCallableCheckResult> VerifyInFreshSessionAsync(VerificationQuery query,
+        CallableReplayContext? replay, PassiveCallableVcPlan encoding, CancellationToken cancellationToken)
+    {
+        using var scope = EnterAuxiliarySession();
+        return await VerifyAsync(query, replay, cancellationToken, encoding).ConfigureAwait(false);
+    }
+
     private async Task<PassiveCallableCheckResult> VerifyAsync(VerificationQuery query,
         CallableReplayContext? replay, CancellationToken cancellationToken, PassiveCallableVcPlan? encoding = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // The worker renews interrupted lanes between callables. No further
+        // query in this callable may use the interrupted session.
+        if (_timeout != null)
+        { return _timeout; }
         if (!_budget.TryStartQuery(reserveResources: _session == null))
         { return new(null, WorkerClaimReason.ResourceLimit, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
-        var outcome = replay == null ? await _kernel.VerifyAsync(query, cancellationToken).ConfigureAwait(false)
-            : await _kernel.VerifyCallableAsync(query, replay, cancellationToken).ConfigureAwait(false);
+        var activeKernel = _activeAuxiliaryKernel ?? _kernel;
+        var outcome = replay == null ? await activeKernel.VerifyAsync(query, cancellationToken).ConfigureAwait(false)
+            : await activeKernel.VerifyCallableAsync(query, replay, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        if (outcome is UnknownOutcome { Reason: AbstentionReason.Timeout })
+        {
+            _timeout = new(outcome, WorkerClaimReason.MethodTimeout, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []);
+            return _timeout;
+        }
         if (_budget.IsExceeded)
         { return new(null, WorkerClaimReason.ResourceLimit, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
         encoding ??= _plan;

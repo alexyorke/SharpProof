@@ -9,11 +9,11 @@ internal sealed class RoslynTypeMapper(IrFactory factory, RoslynTypeMapper? call
     // The mappings every frame of one lowering shares, until a frame gives its
     // type parameters their own meaning. Frames share their caller's factory,
     // so mapping a type again would register the same facts again.
-    private Dictionary<ITypeSymbol, IrTypeId>? _shared = caller?._shared ?? new(SymbolEqualityComparer.Default);
-    private readonly HashSet<ITypeSymbol> _classTypesChecked = new(SymbolEqualityComparer.Default);
+    private Dictionary<ITypeSymbol, IrTypeId>? _shared = caller?._shared ?? new(16, SymbolEqualityComparer.Default);
+    private readonly HashSet<ITypeSymbol> _classTypesChecked = caller?._classTypesChecked ?? new(SymbolEqualityComparer.Default);
     // A type maps to the same IR type every time, and the factory keeps what
     // the first mapping registered. Equal symbols intern to one identity.
-    private readonly Dictionary<ITypeSymbol, IrTypeId> _mapped = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<ITypeSymbol, IrTypeId> _mapped = new(8, SymbolEqualityComparer.Default);
 
     internal Func<ITypeSymbol?, ITypeSymbol?> TypeSpecializer
     {
@@ -103,7 +103,13 @@ internal sealed class RoslynTypeMapper(IrFactory factory, RoslynTypeMapper? call
                     if (named.AllInterfaces.Length <= 128)
                     {
                         foreach (var implemented in named.AllInterfaces)
-                        { _factory.RegisterImplementedReferenceInterface(mapped, GetTypeId(implemented)); }
+                        {
+                            var view = GetTypeId(implemented);
+                            // Missing metadata can leave an error symbol in AllInterfaces.
+                            // Only a mapped interface certificate establishes compatibility.
+                            if (_factory.IsInterfaceReferenceType(view))
+                            { _factory.RegisterImplementedReferenceInterface(mapped, view); }
+                        }
                     }
                 }
             }

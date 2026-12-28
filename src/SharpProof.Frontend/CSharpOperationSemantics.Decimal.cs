@@ -29,11 +29,17 @@ internal static partial class CSharpOperationSemantics
         return increment is { IsLifted: false, OperatorMethod: null } && increment.Type?.SpecialType == SpecialType.System_Decimal;
     }
 
-    internal static bool IsDecimalCompound(ICompoundAssignmentOperation compound)
+    internal static bool IsDecimalCompound(ICompoundAssignmentOperation compound, bool allowLifted)
     {
         compound = RepositoryParameterGuard.NotNull(compound, nameof(compound));
-        return compound is { IsLifted: false, OperatorMethod: null, InConversion.IsUserDefined: false, OutConversion.IsUserDefined: false } &&
-            compound.Type?.SpecialType == SpecialType.System_Decimal && compound.Target.Type?.SpecialType == SpecialType.System_Decimal &&
+        // Lifted decimal stores use direct variable storage, including the
+        // capture Roslyn uses for a branching right operand.
+        var lifted = compound.IsLifted && allowLifted &&
+            compound.Target is ILocalReferenceOperation or IParameterReferenceOperation or IFlowCaptureReferenceOperation;
+        var result = lifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Type) : compound.Type;
+        var target = lifted ? CompilerIdentityBridge.GetNullableUnderlyingType(compound.Target.Type) : compound.Target.Type;
+        return compound is { OperatorMethod: null, InConversion.IsUserDefined: false, OutConversion.IsUserDefined: false } &&
+            result?.SpecialType == SpecialType.System_Decimal && target?.SpecialType == SpecialType.System_Decimal &&
             compound.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or
                 BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder;
     }

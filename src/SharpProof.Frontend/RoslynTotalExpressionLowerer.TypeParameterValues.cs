@@ -12,10 +12,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? TypeParameterConversion(IConversionOperation conversion, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || conversion.OperatorMethod != null || !conversion.Conversion.Exists || conversion.Conversion.IsUserDefined ||
+        if (!AllowOpaqueCalls || conversion.OperatorMethod != null || !conversion.IsTryCast && !conversion.Conversion.Exists || conversion.Conversion.IsUserDefined ||
             conversion.Type is not { } target || conversion.Operand.Type is not { } source ||
-            target is not ITypeParameterSymbol && source is not ITypeParameterSymbol ||
-            !IsConvertibleSide(target) || !IsConvertibleSide(source) ||
+            !IsConvertibleSide(source))
+        { return null; }
+        var nullable = CompilerIdentityBridge.GetNullableUnderlyingType(target);
+        if (!IsParameterConversion(conversion, source, target, nullable) ||
             // A frame that knows what a type parameter stands for keeps the paths that use it.
             IsSpecialized(target) || IsSpecialized(source))
         { return null; }
@@ -30,9 +32,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // Only a static type says that a null term is a null reference: a
         // struct behind a type parameter may be modeled as null.
         var sourceIsReference = source.IsReferenceType;
-        // Between reference types the conversion keeps the object. Otherwise
-        // nothing is known of the result: neither its identity nor its contents.
-        var keeps = sourceIsReference && target.IsReferenceType && (value.Type == type || _factory.CanCast(type, value));
+        // Between reference types the conversion keeps the object (unless the
+        // target is a one-dimensional array sequence sort). Otherwise nothing
+        // is known of the result: neither its identity nor its contents.
+        var keeps = sourceIsReference && target.IsReferenceType &&
+            (value.Type == type || _factory.GetTypeInfo(type).Kind != IrTypeKind.Sequence && _factory.CanCast(type, value));
         if (AsksObject(conversion.Operand, source, target))
         { current = AskObject(conversion, value, current); }
         // A value that may not be a reference is boxed first, which may
@@ -51,7 +55,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!conversion.Conversion.IsImplicit)
         {
             var faults = ImmutableArray.CreateBuilder<TotalThrow>();
-            if (!target.IsReferenceType)
+            if (!target.IsReferenceType && nullable == null)
             {
                 // Unboxing null throws for a value type, and gives the default
                 // for a reference type or a nullable value.
@@ -69,6 +73,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : new(Fresh(conversion, type, current), current, FrontendSubsetClassification.Exact);
     }
 
+    private static bool IsParameterConversion(IConversionOperation conversion, ITypeSymbol source, ITypeSymbol target, ITypeSymbol? underlying)
+    {
+        if (underlying == null)
+        { return (source is ITypeParameterSymbol || target is ITypeParameterSymbol) && IsConvertibleSide(target); }
+        // `value as V?` can box an open type parameter, even when V is a scalar.
+        // A reference can also be unboxed explicitly to an open `T?`.
+        return conversion.IsTryCast && source is ITypeParameterSymbol ||
+            source.IsReferenceType && underlying is ITypeParameterSymbol { AllowsRefLikeType: false };
+    }
+
     private bool IsSpecialized(ITypeSymbol type)
     {
         return !SymbolEqualityComparer.Default.Equals(_context.SpecializeSourceType(type), type);
@@ -77,7 +91,28 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private static bool IsConvertibleSide(ITypeSymbol type)
     {
         return type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
-            type is { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate };
+            type is { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate } ||
+            type is IArrayTypeSymbol && CSharpOperationSemantics.IsReferenceDomain(type);
+    }
+
+    // `new T()` invokes Activator.CreateInstance<T>(), running T's public
+    // parameterless constructor (which may allocate, write, read, lock or throw).
+    private TotalBodyValue? TypeParameterCreation(ITypeParameterObjectCreationOperation creation, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || creation.Initializer != null ||
+            creation.Type is not ITypeParameterSymbol { AllowsRefLikeType: false } parameter ||
+            IsSpecialized(parameter))
+        { return null; }
+        const string boundary = "type-parameter-new";
+        var site = _context.OpaqueCallSite(creation, IrOpaqueCallEffects.All, boundary);
+        var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
+            IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
+        _builder!.Call(block, site, null, member, null);
+        var throws = Unknown(creation, block);
+        var created = Fresh(creation, _context.Type(parameter), block);
+        return ApplyRule(creation, new TotalScalarRule(created, [new(IrExceptionKind.Unknown, throws)],
+            FrontendSubsetClassification.Exact), block);
     }
 
     private IrVariableTerm Fresh(IOperation operation, IrTypeId type, IrBlockId block)

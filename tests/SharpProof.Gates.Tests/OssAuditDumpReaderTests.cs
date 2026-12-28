@@ -25,6 +25,53 @@ public sealed class OssAuditDumpReaderTests
         Assert.That(OssAudit.OutputKindOf(value), Is.EqualTo(expected));
     }
 
+    [TestCase("enable", NullableContextOptions.Enable)]
+    [TestCase("Annotations", NullableContextOptions.Annotations)]
+    [TestCase("WARNINGS", NullableContextOptions.Warnings)]
+    [TestCase("disable", NullableContextOptions.Disable)]
+    [TestCase("", NullableContextOptions.Disable)]
+    public void ReadDumpPreservesNullableMode(string value, NullableContextOptions expected)
+    {
+        using var directory = new TempDirectory("oss-dump-nullable-");
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllLines(path, ["PROJECT=/work/src/Sample.csproj", $"NULLABLE={value}"]);
+
+        Assert.That(OssAudit.ReadDump(path).Nullable, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void CompilationPreservesCSharp8NullableAnnotations()
+    {
+        using var directory = new TempDirectory("oss-replay-nullable-");
+        const string sourcePath = "/fixture/Client.cs";
+        const string corePath = "/fixture/Core.dll";
+        var files = Directory.CreateDirectory(Path.Combine(directory.FullName, "files")).FullName;
+        var refs = Directory.CreateDirectory(Path.Combine(directory.FullName, "refs")).FullName;
+        File.WriteAllText(Path.Combine(files, Hash(sourcePath)),
+            "public class Client { public T? Identity<T>(T? value) where T : class => value; }");
+        File.Copy(typeof(object).Assembly.Location, Path.Combine(refs, Hash(corePath)));
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllLines(path,
+        [
+            "PROJECT=/fixture/Client.csproj",
+            "LANG=8.0",
+            "NULLABLE=annotations",
+            $"COMPILE={sourcePath}",
+            $"REF={corePath}",
+        ]);
+
+        var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
+        var compilation = OssAudit.BuildCompilation(directory.FullName, OssAudit.ReadDump(path), cache).Compilation;
+        var diagnostics = compilation.GetDiagnostics(TestContext.CurrentContext.CancellationToken);
+        Assert.That(diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty, string.Join(Environment.NewLine, diagnostics));
+
+        static string Hash(string logicalPath)
+        {
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
+        }
+    }
+
     [Test]
     public void ReadDumpJoinsMultiLineNoWarnToItsKey()
     {

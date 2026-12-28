@@ -5,7 +5,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 if (-not $IsLinux -or $env:SHARPPROOF_CONTAINER -cne '1') {
-    throw 'Package compatibility requires the canonical Linux amd64 lint container.'
+    throw 'Package compatibility requires the canonical Linux amd64 tooling container.'
 }
 $baselineRevision = (Get-Content (Join-Path $repositoryRoot 'eng/lint/api-baseline.txt') -Raw).Trim()
 if ($baselineRevision -notmatch '^[a-f0-9]{40}$') { throw 'API baseline must be an immutable Git commit.' }

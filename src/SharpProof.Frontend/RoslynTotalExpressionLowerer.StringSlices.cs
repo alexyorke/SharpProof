@@ -25,7 +25,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         var range = access.Argument as IRangeOperation;
         ImmutableArray<IOperation?> ends = range != null ? [range.LeftOperand, range.RightOperand] : [access.Argument];
-        var written = ends.Select(SliceBound).ToImmutableArray();
+        var written = ends.Select(StringSliceBound).ToImmutableArray();
         // Only a range or `^n` written here has operands the compiler hands on as integers.
         if (ends.Zip(written, static (end, bound) => end != null && bound == null).Any(static unknown => unknown) ||
             range == null && written[0] is not { FromEnd: true })
@@ -65,7 +65,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
             [new(IrExceptionKind.NullReference, isNull), new(IrExceptionKind.ArgumentOutOfRange, outside)],
             FrontendSubsetClassification.Exact), block).Continuation;
-        block = SliceAllocation(access, receiver.Value, start, end, block);
+        block = SliceAllocation(access, access.IndexerSymbol, receiver.Value, start, end, block);
         // Substring never returns null. Nothing else is known of the string.
         var target = _context.Temporary(_factory.StringType);
         _builder!.Havoc(block, _context.Site(access), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
@@ -76,15 +76,53 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // Whether a slice allocates is not specified, so it is an unknown call that
     // may: nothing proves or refutes that the method allocates there.
-    private IrBlockId SliceAllocation(IImplicitIndexerReferenceOperation access, IrTerm receiver, IrTerm start, IrTerm end, IrBlockId block)
+    private IrBlockId SliceAllocation(IOperation access, ISymbol indexer, IrTerm receiver, IrTerm start, IrTerm end, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         const string display = "string-slice";
         ImmutableArray<IrTerm> values = [receiver, start, end];
-        var member = _factory.GetOrCreateMemberSnapshot(CompilerIdentityBridge.InternSymbol(_factory, access.IndexerSymbol),
+        var member = _factory.GetOrCreateMemberSnapshot(CompilerIdentityBridge.InternSymbol(_factory, indexer),
             _factory.StringType, display, _factory.BooleanType, true, [.. values.Select(static value => value.Type)]);
         _builder!.CallSnapshot(block, _context.OpaqueCallSite(access, IrOpaqueCallEffects.Allocates, display), null, member, null, values);
         return block;
+    }
+
+    // A trailing slice is evaluated only after the prefix has matched. Give
+    // the local a default on the other path, where C# cannot read it.
+    private TotalBodyValue? StringListWithTrailingSlice(IListPatternOperation list, IrTerm value, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            value.Type != _factory.StringType || list.DeclaredSymbol != null || list.Patterns.Length < 2 ||
+            list.Patterns[list.Patterns.Length - 1] is not ISlicePatternOperation
+            {
+                SliceSymbol: IMethodSymbol { ContainingType.SpecialType: SpecialType.System_String, Name: "Substring" } method,
+                Pattern: IDeclarationPatternOperation { MatchesNull: true, DeclaredSymbol: ILocalSymbol local }
+            } slice ||
+            StringListPattern(list, value, block, depth, slice) is not { } lengthMatches)
+        { return null; }
+        var site = _context.Site(list);
+        var matched = _builder!.CreateBlock("slice:matched");
+        var missed = _builder.CreateBlock("slice:missed");
+        var join = _builder.CreateBlock("slice:join");
+        var result = _context.Temporary(_factory.BooleanType);
+        if (list.Patterns.Any(static item => item is not (IDiscardPatternOperation or ISlicePatternOperation)))
+        {
+            var characters = _builder.CreateBlock("slice:characters");
+            _builder.Branch(block, site, lengthMatches, characters, missed);
+            _builder.Branch(characters, site, Unknown(list, characters, _factory.BooleanType), matched, missed);
+        }
+        else
+        { _builder.Branch(block, site, lengthMatches, matched, missed); }
+        var start = _factory.Integer(list.Patterns.Length - 1);
+        SliceAllocation(slice, method, value, start, _factory.Length(value), matched);
+        BindPatternLocal(slice, local, NonNullString(slice, matched), matched);
+        _builder.Assign(matched, site, result, _factory.Boolean(true));
+        _builder.Goto(matched, site, join);
+        BindPatternLocal(slice, local, _factory.Null(_factory.StringType), missed);
+        _builder.Assign(missed, site, result, _factory.Boolean(false));
+        _builder.Goto(missed, site, join);
+        return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
     }
 
     // `s[^n]` reads one character. Its value is not modeled.
@@ -111,7 +149,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     // `^n`, or an int converted to an Index where it is written.
-    private static (IOperation Value, bool FromEnd)? SliceBound(IOperation? end)
+    private (IOperation Value, bool FromEnd)? StringSliceBound(IOperation? end)
+    {
+        return end is IFlowCaptureReferenceOperation reference && _context.StringSliceCapture(reference.Id) is { } bound
+            ? (reference, bound.FromEnd)
+            : SliceBound(end);
+    }
+
+    internal static (IOperation Value, bool FromEnd)? SliceBound(IOperation? end)
     {
         return end switch
         {

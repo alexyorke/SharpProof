@@ -30,18 +30,18 @@ internal sealed partial class RoslynTotalProgramLowerer
         internal ImmutableArray<(IrBlockId Entry, IrBlockId Target, OperationId Site, RegionExceptionToken? Exception)>.Builder Transfers { get; } = ImmutableArray.CreateBuilder<(IrBlockId Entry, IrBlockId Target, OperationId Site, RegionExceptionToken? Exception)>();
         internal ImmutableDictionary<(IrBlockId Target, OperationId Site, IrExceptionKind? Kind, bool Return), IrBlockId>.Builder Entries { get; } = ImmutableDictionary.CreateBuilder<(IrBlockId Target, OperationId Site, IrExceptionKind? Kind, bool Return), IrBlockId>();
     }
-    private readonly ImmutableDictionary<ControlFlowRegion, ImmutableArray<IrExceptionKind>>.Builder _regionCatchKinds = ImmutableDictionary.CreateBuilder<ControlFlowRegion, ImmutableArray<IrExceptionKind>>();
-    private readonly ImmutableDictionary<ControlFlowRegion, IrVarId>.Builder _regionCaught = ImmutableDictionary.CreateBuilder<ControlFlowRegion, IrVarId>();
-    private readonly ImmutableDictionary<(ControlFlowRegion Catch, int Token), IrBlockId>.Builder _regionCatchEntries = ImmutableDictionary.CreateBuilder<(ControlFlowRegion Catch, int Token), IrBlockId>();
-    private readonly ImmutableDictionary<(IrExceptionKind Kind, OperationId Site), RegionExceptionToken>.Builder _regionTokens = ImmutableDictionary.CreateBuilder<(IrExceptionKind Kind, OperationId Site), RegionExceptionToken>();
-    private readonly ImmutableDictionary<OperationId, (INamedTypeSymbol Type, bool Exact)>.Builder _explicitThrowTypes = ImmutableDictionary.CreateBuilder<OperationId, (INamedTypeSymbol Type, bool Exact)>();
-    private readonly ImmutableArray<(IrBlockId Block, ControlFlowRegion Source, ControlFlowRegion Catch, OperationId Site)>.Builder _regionRethrows = ImmutableArray.CreateBuilder<(IrBlockId Block, ControlFlowRegion Source, ControlFlowRegion Catch, OperationId Site)>();
-    private readonly ImmutableArray<ILocalSymbol>.Builder _regionLocals = ImmutableArray.CreateBuilder<ILocalSymbol>();
-    private readonly ImmutableArray<RegionFinally>.Builder _regionFinallyOrder = ImmutableArray.CreateBuilder<RegionFinally>();
-    private readonly ImmutableArray<RegionFilter>.Builder _regionFilterOrder = ImmutableArray.CreateBuilder<RegionFilter>();
+    private Dictionary<ControlFlowRegion, ImmutableArray<IrExceptionKind>> _regionCatchKinds = null!;
+    private Dictionary<ControlFlowRegion, IrVarId> _regionCaught = null!;
+    private Dictionary<(ControlFlowRegion Catch, int Token), IrBlockId> _regionCatchEntries = null!;
+    private Dictionary<(IrExceptionKind Kind, OperationId Site), RegionExceptionToken> _regionTokens = null!;
+    private Dictionary<OperationId, (INamedTypeSymbol Type, bool Exact)>? _explicitThrowTypes;
+    private List<(IrBlockId Block, ControlFlowRegion Source, ControlFlowRegion Catch, OperationId Site)> _regionRethrows = null!;
+    private List<ILocalSymbol> _regionLocals = null!;
+    private List<RegionFinally> _regionFinallyOrder = null!;
+    private List<RegionFilter> _regionFilterOrder = null!;
     private ControlFlowGraph _regionGraph = null!;
     private BasicBlock _regionSource = null!;
-    private readonly ImmutableDictionary<ControlFlowRegion, RegionFinally>.Builder _regionFinallys = ImmutableDictionary.CreateBuilder<ControlFlowRegion, RegionFinally>();
+    private Dictionary<ControlFlowRegion, RegionFinally> _regionFinallys = null!;
     private IrBlockId _regionExceptionalExit;
 
     private void LowerRegions(ControlFlowGraph graph, IrBlockId entry, OperationId structural, bool freshReceiver)
@@ -49,6 +49,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
         _regionGraph = graph;
+        _regionCatchKinds = [];
+        _regionCaught = [];
+        _regionCatchEntries = [];
+        _regionTokens = [];
+        _regionRethrows = [];
+        _regionLocals = [];
+        _regionFinallyOrder = [];
+        _regionFilterOrder = [];
+        _regionFinallys = [];
+        _regionFilters = [];
+        var aliases = ElementAliasLocals(graph);
         var filterRegions = ImmutableHashSet.CreateBuilder<ControlFlowRegion>();
         var regions = ImmutableStack<ControlFlowRegion>.Empty.Push(graph.Root);
         while (!regions.IsEmpty)
@@ -61,7 +72,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             for (var ordinal = 0; ordinal < region.Locals.Length; ordinal++)
             {
                 SpendRegion();
-                if (!region.Locals[ordinal].IsConst)
+                if (!region.Locals[ordinal].IsConst && region.Locals[ordinal].RefKind == RefKind.None)
                 { _regionLocals.Add(region.Locals[ordinal]); }
             }
             if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime or
@@ -73,9 +84,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 if ((local.IsImplicitlyDeclared || string.IsNullOrEmpty(local.Name)) && !IsSynchronizationLocal(graph, local))
                 { throw new RegionIncompleteException(detail: "compiler local"); }
-                if (local.RefKind != RefKind.None)
+                if (local.RefKind != RefKind.None && !aliases.Contains(local))
                 { throw new RegionIncompleteException(detail: "ref local"); }
-                if (!CSharpOperationSemantics.IsValueDomain(local.Type))
+                if (!CSharpOperationSemantics.IsValueDomain(local.Type) &&
+                    !CSharpOperationSemantics.IsJaggedPatternLocal(local) &&
+                    !CSharpOperationSemantics.IsFreshJaggedResultLocal(local) &&
+                    !(local.Type.TypeKind == TypeKind.Dynamic && _context.UsesAsyncDynamicStorage))
                 { throw new RegionIncompleteException(detail: "local of " + CompilerIdentityBridge.CreateSymbolDisplay(local.Type.OriginalDefinition)); }
             }
             if (region.Kind == ControlFlowRegionKind.Catch)
@@ -83,13 +97,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                 if (graph.OriginalOperation.SemanticModel?.Compilation is not { } compilation ||
                     !CSharpOperationSemantics.TryCatchKinds(compilation, region.ExceptionType, out var kinds))
                 { throw new RegionIncompleteException(); }
-                _regionCatchKinds.AddUnique(region, kinds);
-                _regionCaught.AddUnique(region, _context.Temporary(RegionInteger));
+                _regionCatchKinds.Add(region, kinds);
+                _regionCaught.Add(region, _context.Temporary(RegionInteger));
             }
             if (region.Kind == ControlFlowRegionKind.Finally)
             {
                 var state = new RegionFinally(region, _context.Temporary(RegionInteger), RegionBlock("finally:dispatch"));
-                _regionFinallys.AddUnique(region, state);
+                _regionFinallys.Add(region, state);
                 _regionFinallyOrder.Add(state);
             }
             if (region.Kind == ControlFlowRegionKind.Filter)
@@ -98,7 +112,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 var caught = parent.NestedRegions.SingleOrDefault(child => child.Kind == ControlFlowRegionKind.Catch) ?? throw new RegionIncompleteException();
                 var filter = new RegionFilter(region, caught, _context.Temporary(RegionInteger),
                     RegionBlock("filter:accepted"), RegionBlock("filter:rejected"));
-                _regionFilters.AddUnique(region, filter);
+                _regionFilters.Add(region, filter);
                 _regionFilterOrder.Add(filter);
             }
             foreach (var child in region.NestedRegions.Reverse())
@@ -111,9 +125,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             _builder.Assign(entry, structural, binding.PreState, _context.Factory.Variable(binding.Entry));
         }
         EmitEntrySpecificationAssumptions(entry);
+        _builder.EnsureBlockCapacity(graph.Blocks.Length + 2);
+        _blocks = new Dictionary<BasicBlock, IrBlockId>(graph.Blocks.Length);
         foreach (var block in graph.Blocks)
         {
-            _blocks.AddUnique(block, RegionBlock("cfg:" + block.Ordinal.ToString(CultureInfo.InvariantCulture)));
+            _blocks.Add(block, RegionBlock(CfgBlockName(block.Ordinal)));
             if (block.IsReachable && !filterRegions.Contains(block.EnclosingRegion))
             { _compilerElision.PlanCompilerElidedTerminator(block); }
         }
@@ -122,12 +138,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         EmitRootExceptionalExit(_regionExceptionalExit, structural, graph.OriginalOperation);
         _expressions = new(_context, _builder, _regionExceptionalExit)
         {
+            ElementAliasLocals = aliases,
             Spend = SpendRegion,
             PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
             SourceCall = InlineSourceCall,
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
+            UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
@@ -135,6 +153,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,
             SourceConstruction = InlineSourceConstruction,
+            SourceCollectionConstruction = AdmitsSourceCollectionConstruction,
             SourceSetter = InlineSourceSetter,
             FreshReceiver = freshReceiver,
             AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
@@ -152,8 +171,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             ExceptionTarget = (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (EnclosingRegionFilter(_regionSource.EnclosingRegion) is { } filter
                 ? filter.Rejected : RegionExceptionTarget(_regionSource.EnclosingRegion, Token(kind, site)))
         };
+        _expressions.PlanCapturedHoles(graph);
         EmitClosureFrame(entry, graph.OriginalOperation);
-        _builder.Goto(entry, structural, _blocks[graph.Blocks[0]]);
+        // An initializer is outside the constructor body's try regions.
+        _regionSource = graph.Blocks[0];
+        var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
+        _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
         var localInitialization = _regionLocals.Count == 0 ? default : RegionLocalInitialization();
         foreach (var source in graph.Blocks)
@@ -417,7 +440,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private IrBlockId RegionExceptionTarget(ControlFlowRegion source, RegionExceptionToken token)
     {
         RepositoryParameterGuard.RequireInitialized(token.Site.IsDefault, nameof(token), "Value must be initialized.");
-        if (_regionFilters.Count != 0 || _frame != null)
+        if (_regionFilters is { Count: > 0 } || _frame != null)
         { return RegionExceptionSearch(source, token); }
         var throughFinally = ImmutableArray.CreateBuilder<ControlFlowRegion>();
         var target = _regionExceptionalExit;
@@ -469,7 +492,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var value = Value(thrown, block);
         block = value.Continuation;
         var site = _context.ThrowSite(thrown, type, exact);
-        _explicitThrowTypes[site] = (type, exact);
+        (_explicitThrowTypes ??= [])[site] = (type, exact);
         if (!exact)
         {
             var isNull = _context.Factory.Binary(IrBinaryOperator.Equal, value.Value, _context.Factory.Null(value.Value.Type));
@@ -492,7 +515,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private bool? Catches(ControlFlowRegion handler, RegionExceptionToken token)
     {
         var kinds = _regionCatchKinds[handler];
-        if (token.Kind == IrExceptionKind.Explicit && _explicitThrowTypes.TryGetValue(token.Site, out var explicitThrow))
+        if (token.Kind == IrExceptionKind.Explicit && _explicitThrowTypes != null && _explicitThrowTypes.TryGetValue(token.Site, out var explicitThrow))
         {
             var thrown = explicitThrow.Type;
             var caught = handler.ExceptionType;
@@ -524,7 +547,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         entry = RegionBlock("catch:entry");
         _builder.Assign(entry, token.Site, _regionCaught[caught], _context.Factory.Integer(RegionInteger, token.Ordinal));
         _builder.Goto(entry, token.Site, _blocks[_regionGraph.Blocks[caught.FirstBlockOrdinal]]);
-        _regionCatchEntries.AddUnique(key, entry);
+        _regionCatchEntries.Add(key, entry);
         return entry;
     }
 
@@ -635,7 +658,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!_regionTokens.TryGetValue(key, out var token))
         {
             token = new(kind, site, _regionTokens.Count);
-            _regionTokens.AddUnique(key, token);
+            _regionTokens.Add(key, token);
         }
         return token;
     }

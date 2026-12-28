@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SP0060_Title" xml:space="preserve">
+    <value>정적 리소스 한계</value>
+  </data>
+  <data name="SP0060_MessageFormat" xml:space="preserve">
+    <value>메서드 '{0}': {1}</value>
+  </data>
+  <data name="SP0060_Description" xml:space="preserve">
+    <value>총 루프 본문 진입 횟수, 누적 배열 할당 및 요소 수에 대해 증명된 상한 또는 명시적 Unknown 이유를 보고합니다.</value>
+  </data>
+  <data name="SP0002_Title" xml:space="preserve">
+    <value>순수성이 증명되지 않음</value>
+  </data>
+  <data name="SP0002_MessageFormat" xml:space="preserve">
+    <value>메서드 '{0}'이(가) [EnforcePure]로 표시되었지만 해당 효과가 관찰 가능한 순수성을 증명하지 못합니다</value>
+  </data>
+  <data name="SP0002_Description" xml:space="preserve">
+    <value>알 수 없거나 관찰 가능한 효과로 인해 [EnforcePure] 성공 판정을 내릴 수 없습니다.</value>
+  </data>
+  <data name="SP0013_Title" xml:space="preserve">
+    <value>[ZeroAllocations] 메서드의 할당</value>
+  </data>
+  <data name="SP0013_MessageFormat" xml:space="preserve">
+    <value>메서드 '{1}'이(가) [ZeroAllocations]로 표시되었지만 작업 '{0}'이(가) 할당을 수행합니다</value>
+  </data>
+  <data name="SP0013_Description" xml:space="preserve">
+    <value>[ZeroAllocations] 메서드에서 알려진 할당을 보고합니다.</value>
+  </data>
+  <data name="SP0015_Title" xml:space="preserve">
+    <value>허용되지 않은 기능 사용</value>
+  </data>
+  <data name="SP0015_MessageFormat" xml:space="preserve">
+    <value>메서드 '{1}'이(가) [AllowedCapabilities]로 표시되었지만 작업 '{0}'에 다음 기능이 필요합니다: {2}</value>
+  </data>
+  <data name="SP0015_Description" xml:space="preserve">
+    <value>선언된 집합 외부의 알려진 기능을 보고합니다.</value>
+  </data>
+  <data name="SP0016_Title" xml:space="preserve">
+    <value>기능 계약이 증명되지 않음</value>
+  </data>
+  <data name="SP0016_MessageFormat" xml:space="preserve">
+    <value>메서드 '{1}'이(가) [AllowedCapabilities]로 표시되었지만 작업 '{0}'의 기능을 검증할 수 없습니다: {2}</value>
+  </data>
+  <data name="SP0016_Description" xml:space="preserve">
+    <value>상세 효과 요약이 알 수 없는 상태로 남아 있는 기능 계약을 보고합니다.</value>
+  </data>
+  <data name="SP0024_Title" xml:space="preserve">
+    <value>잘못된 SharpProof 계약 인수</value>
+  </data>
+  <data name="SP0024_MessageFormat" xml:space="preserve">
+    <value>SharpProof 계약 '{0}'에 잘못된 인수 '{1}'이(가) 있습니다: {2}</value>
+  </data>
+  <data name="SP0024_Description" xml:space="preserve">
+    <value>형식이 잘못된 SharpProof 계약 또는 제어 인수를 보고합니다.</value>
+  </data>
+  <data name="SP0025_Title" xml:space="preserve">
+    <value>잘못된 SharpProof 분석기 구성</value>
+  </data>
+  <data name="SP0025_MessageFormat" xml:space="preserve">
+    <value>SharpProof 분석기 옵션 '{0}'에 잘못된 값 '{1}'이(가) 있습니다: {2}</value>
+  </data>
+  <data name="SP0025_Description" xml:space="preserve">
+    <value>컴파일 전역에서 잘못된 SharpProof 분석기 옵션을 보고합니다.</value>
+  </data>
+  <data name="SP0027_Title" xml:space="preserve">
+    <value>사전 조건 위반</value>
+  </data>
+  <data name="SP0027_MessageFormat" xml:space="preserve">
+    <value>'{0}' 호출이 사전 조건 '{1}'을(를) 위반합니다</value>
+  </data>
+  <data name="SP0027_Description" xml:space="preserve">
+    <value>컴파일러가 바인딩한 사전 조건 중 구체적으로 false로 재생되는 항목만 보고합니다.</value>
+  </data>
+  <data name="SP0030_Title" xml:space="preserve">
+    <value>예외 계약 위반</value>
+  </data>
+  <data name="SP0030_MessageFormat" xml:space="preserve">
+    <value>메서드 '{0}'이(가) {1}(으)로 표시되었지만 작업 '{2}'에서 허용되지 않은 예외가 발생할 수 있습니다: {3}</value>
+  </data>
+  <data name="SP0030_Description" xml:space="preserve">
+    <value>선언된 예외 계약 외부로 전파되는 알려진 예외를 보고합니다.</value>
+  </data>
+  <data name="SP0045_Title" xml:space="preserve">
+    <value>무할당 계약이 증명되지 않음</value>
+  </data>
+  <data name="SP0045_MessageFormat" xml:space="preserve">
+    <value>메서드 '{0}'이(가) [ZeroAllocations]로 표시되었지만 할당 없음을 검증할 수 없습니다: {1}</value>
+  </data>
+  <data name="SP0045_Description" xml:space="preserve">
+    <value>상세 효과 요약이 알 수 없는 상태로 남아 있는 [ZeroAllocations] 메서드를 보고합니다.</value>
+  </data>
+  <data name="SP0046_Title" xml:space="preserve">
+    <value>예외 계약이 증명되지 않음</value>
+  </data>
+  <data name="SP0046_MessageFormat" xml:space="preserve">
+    <value>메서드 '{0}'이(가) {1}(으)로 표시되었지만 예외 동작을 검증할 수 없습니다: {2}</value>
+  </data>
+  <data name="SP0046_Description" xml:space="preserve">
+    <value>상세 효과 요약이 알 수 없는 상태로 남아 있는 예외 계약을 보고합니다.</value>
+  </data>
+  <data name="SP0047_Title" xml:space="preserve">
+    <value>선택한 분석이 완료되지 않음</value>
+  </data>
+  <data name="SP0047_MessageFormat" xml:space="preserve">
+    <value>SharpProof에서 선택한 메서드 '{0}'을(를) 완전히 분석할 수 없습니다: {1}</value>
+  </data>
+  <data name="SP0047_Description" xml:space="preserve">
+    <value>지원되는 분석기 하위 집합 외부에 있는 선택된 메서드를 보고합니다.</value>
+  </data>
+  <data name="SP0049_Title" xml:space="preserve">
+    <value>컴파일러 매니페스트 내보내기 실패</value>
+  </data>
+  <data name="SP0049_MessageFormat" xml:space="preserve">
+    <value>SharpProof에서 최종 컴파일러 매니페스트를 내보낼 수 없습니다: {0}</value>
+  </data>
+  <data name="SP0049_Description" xml:space="preserve">
+    <value>컴파일러의 최종 컴파일 증명에 대한 치명적인 오류를 보고합니다.</value>
+  </data>
+  <data name="SP0050_Title" xml:space="preserve">
+    <value>계약 API를 검증할 수 없음</value>
+  </data>
+  <data name="SP0050_MessageFormat" xml:space="preserve">
+    <value>SharpProof에서 참조된 SharpProof.Attributes 어셈블리를 검증할 수 없어 계약 분석이 비활성화되었습니다: {0}</value>
+  </data>
+  <data name="SP0050_Description" xml:space="preserve">
+    <value>계약 API 어셈블리를 읽거나 증명할 수 없음을 보고합니다. 이 경우 모든 계약 분석이 자동으로 비활성화됩니다.</value>
+  </data>
+  <data name="SP0052_Title" xml:space="preserve">
+    <value>효과 계약이 증명되지 않음</value>
+  </data>
+  <data name="SP0052_MessageFormat" xml:space="preserve">
+    <value>메서드 '{0}'이(가) [EffectContract]로 표시되었지만 효과 계약이 전체 본문 요약을 포함하지 않습니다: {1}</value>
+  </data>
+  <data name="SP0052_Description" xml:space="preserve">
+    <value>잠재적 효과 요약이 선언된 [EffectContract]를 초과하는 전체 메서드 본문을 보고합니다.</value>
+  </data>
+  <data name="SPCF_DefaultDescription" xml:space="preserve">
+    <value>텍스트 시그니처 재구성 없이 컴파일러에 바인딩된 ContractFor 도우미 선언의 유효성을 검사합니다.</value>
+  </data>
+  <data name="SPCF0001_Title" xml:space="preserve">
+    <value>잘못된 ContractFor 대상</value>
+  </data>
+  <data name="SPCF0001_MessageFormat" xml:space="preserve">
+    <value>계약 도우미 '{0}'이(가) 확인 가능한 단일 명명 대상 형식을 식별하지 못합니다</value>
+  </data>
+  <data name="SPCF0002_Title" xml:space="preserve">
+    <value>중복된 ContractFor 도우미</value>
+  </data>
+  <data name="SPCF0002_MessageFormat" xml:space="preserve">
+    <value>대상 형식 '{0}'에 여러 ContractFor 도우미가 있습니다. 정확히 하나가 필요합니다</value>
+  </data>
+  <data name="SPCF0003_Title" xml:space="preserve">
+    <value>잘못된 ContractFor 도우미 형식</value>
+  </data>
+  <data name="SPCF0003_MessageFormat" xml:space="preserve">
+    <value>계약 도우미 '{0}'은(는) 제네릭 인자 수와 제약 조건이 대상 '{1}'과(와) 정확히 일치하는 정적 클래스여야 합니다</value>
+  </data>
+  <data name="SPCF0004_Title" xml:space="preserve">
+    <value>ContractFor 멤버 누락</value>
+  </data>
+  <data name="SPCF0004_MessageFormat" xml:space="preserve">
+    <value>대상 메서드 '{0}'에 대해 '{1}'에 정확히 일치하는 일반 도우미 멤버가 없습니다</value>
+  </data>
+  <data name="SPCF0005_Title" xml:space="preserve">
+    <value>ContractFor 멤버 시그니처 불일치</value>
+  </data>
+  <data name="SPCF0005_MessageFormat" xml:space="preserve">
+    <value>도우미 메서드 '{0}'이(가) 수신자, 제네릭 제약 조건, ref 종류, null 허용 여부 및 반환 형식을 포함하여 대상 오버로드와 정확히 일치하지 않습니다</value>
+  </data>
+  <data name="SPCF0006_Title" xml:space="preserve">
+    <value>모호한 ContractFor 멤버</value>
+  </data>
+  <data name="SPCF0006_MessageFormat" xml:space="preserve">
+    <value>메서드 '{0}'에 대한 도우미 매핑이 모호합니다</value>
+  </data>
+  <data name="SPCF0007_Title" xml:space="preserve">
+    <value>ContractFor 멤버 본문 필요</value>
+  </data>
+  <data name="SPCF0007_MessageFormat" xml:space="preserve">
+    <value>도우미 메서드 '{0}'에는 컴파일러에 바인딩된 소스 본문이 있어야 합니다</value>
+  </data>
+  <data name="SPCF0008_Title" xml:space="preserve">
+    <value>잘못된 ContractFor 절 배치</value>
+  </data>
+  <data name="SPCF0008_MessageFormat" xml:space="preserve">
+    <value>도우미 메서드 '{1}'의 Contract.{0} 배치가 잘못되었습니다: {2}</value>
+  </data>
+  <data name="SPCF0009_Title" xml:space="preserve">
+    <value>ContractFor 도우미가 자기 자신을 대상으로 지정함</value>
+  </data>
+  <data name="SPCF0009_MessageFormat" xml:space="preserve">
+    <value>계약 도우미 '{0}'은(는) 자기 자신을 대상으로 지정할 수 없습니다</value>
+  </data>
+  <data name="SPCF0009_Description" xml:space="preserve">
+    <value>도우미와 대상이 동일한 형식인 ContractFor 관계를 거부합니다.</value>
+  </data>
+  <data name="SPCF0010_Title" xml:space="preserve">
+    <value>순환 ContractFor 관계</value>
+  </data>
+  <data name="SPCF0010_MessageFormat" xml:space="preserve">
+    <value>계약 도우미 '{0}'이(가) ContractFor 순환에서 '{1}'을(를) 대상으로 지정합니다</value>
+  </data>
+  <data name="SPCF0010_Description" xml:space="preserve">
+    <value>도우미 형식과 대상 형식의 순환에 참여하는 ContractFor 관계를 거부합니다.</value>
+  </data>
+  <data name="SPCF0011_Title" xml:space="preserve">
+    <value>ContractFor 멤버의 지원되지 않는 특성</value>
+  </data>
+  <data name="SPCF0011_MessageFormat" xml:space="preserve">
+    <value>도우미 메서드 '{0}'이(가) {1}을(를) 선언하지만 ContractFor 멤버는 대상에 대해 이를 선언할 수 없습니다</value>
+  </data>
+  <data name="SPCF0011_Description" xml:space="preserve">
+    <value>도우미 멤버는 대상에 대해 EnforcePure, ZeroAllocations, AllowedCapabilities, DoesNotThrow 및 AllowedExceptions를 선언할 수 있으며, EffectContract와 ResourceUpperBound는 대상 자체에 있어야 합니다.</value>
+  </data>
+  <data name="SP0061_Title" xml:space="preserve">
+    <value>문서화된 유효성 검사가 코드와 일치하지 않음</value>
+  </data>
+  <data name="SP0061_MessageFormat" xml:space="preserve">
+    <value>{0}이(가) '{1}'(으)로 문서화되어 있지만 {2}</value>
+  </data>
+  <data name="SP0061_Description" xml:space="preserve">
+    <value>동일한 값에 대한 선언 및 런타임 검사로 보장되지 않거나 선언 또는 런타임 검사가 뒷받침하지 않는 XML 문서 &lt;param&gt; 또는 &lt;returns&gt; 유효성 검사 문장을 보고합니다. HTTP 진입 처리기는 호출자 사전 조건이 아니라 런타임 가드와 선언된 프레임워크 유효성 검사에 대해 확인됩니다.</value>
+  </data>
+  <data name="SP0062_Title" xml:space="preserve">
+    <value>OpenAPI 매개 변수가 코드 또는 문서와 일치하지 않음</value>
+  </data>
+  <data name="SP0062_Description" xml:space="preserve">
+    <value>처리기에서 수행하는 유효성 검사 또는 처리기 매개 변수의 XML 문서와 일치하지 않는 HTTP 진입 경로의 OpenAPI 3 매개 변수 제약 조건(범위 또는 null 허용 여부)을 보고합니다.</value>
+  </data>
+  <data name="SP0063_Title" xml:space="preserve">
+    <value>런타임 유효성 검사가 문서화되지 않음</value>
+  </data>
+  <data name="SP0063_MessageFormat" xml:space="preserve">
+    <value>{0}이(가) 런타임에 검사되어 {1}을(를) 허용하지만 XML 문서에 명시되어 있지 않습니다</value>
+  </data>
+  <data name="SP0063_Description" xml:space="preserve">
+    <value>런타임 가드 또는 DataAnnotation이 매개 변수에 적용하지만 XML 문서에는 명시되지 않은 범위 또는 null 아님 요구 사항을 보고합니다.</value>
+  </data>
+  <data name="SP0064_Title" xml:space="preserve">
+    <value>문서 주장이 검토 대기 중입니다</value>
+  </data>
+  <data name="SP0064_Description" xml:space="preserve">
+    <value>로컬 모델이 매개 변수 문서에서 제안했지만 사람이 아직 수락하거나 거부하지 않았거나 모델이 주장으로 읽지 못한 유효성 검사 주장을 보고합니다. 수락된 주장만 확인됩니다.</value>
+  </data>
+  <data name="Intrinsic_NestedOld" xml:space="preserve">
+    <value>Contract.{0}은(는) Contract.Old 내부에 중첩할 수 없습니다</value>
+  </data>
+  <data name="Intrinsic_InvalidOldSignature" xml:space="preserve">
+    <value>정확히 하나의 값 인수가 필요합니다</value>
+  </data>
+  <data name="Intrinsic_InvalidValueAtReturnSignature" xml:space="preserve">
+    <value>바깥쪽 호출 가능 멤버의 out 매개 변수가 필요합니다</value>
+  </data>
+  <data name="Intrinsic_InvalidResultSignature" xml:space="preserve">
+    <value>호출 가능 멤버의 반환 형식과 일치하는 결과 형식이 필요합니다</value>
+  </data>
+  <data name="Intrinsic_InvalidPlacement" xml:space="preserve">
+    <value>Contract.Ensures 내부에서 사용해야 합니다</value>
+  </data>
+  <data name="Placement_Conditional" xml:space="preserve">
+    <value>무조건적인 프롤로그 문이 필요합니다</value>
+  </data>
+  <data name="Placement_Unreachable" xml:space="preserve">
+    <value>도달 가능한 프롤로그 문이 필요합니다</value>
+  </data>
+  <data name="Placement_Late" xml:space="preserve">
+    <value>계약이 아닌 모든 문 앞에 절이 있어야 합니다</value>
+  </data>
+  <data name="Placement_Direct" xml:space="preserve">
+    <value>직접 프롤로그 문이 필요합니다</value>
+  </data>
+</root>

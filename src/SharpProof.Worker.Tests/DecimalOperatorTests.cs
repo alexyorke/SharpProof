@@ -14,6 +14,8 @@ public sealed class DecimalOperatorTests
 
     [TestCase("[DoesNotThrow] public static bool M(decimal a, decimal b) { return a < b || a >= b && a == b && a != b && a <= b && a > b; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal a) { return -(+a); }")]
+    [TestCase("[DoesNotThrow] public static int M(decimal? a, decimal? b) { try { a /= b; a %= b; } catch (DivideByZeroException) { } catch (OverflowException) { } return 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(decimal? a, decimal? b) { try { a += b; a -= b; a *= b; } catch (OverflowException) { } return 0; }")]
     [TestCase("[DoesNotThrow] public static bool M(decimal a) { return a is < 0m or > 1m and not 2m; }")]
     [TestCase("[DoesNotThrow] public static int M(decimal a, decimal b) { try { var x = a / b; var y = a % b; } catch (DivideByZeroException) { } catch (OverflowException) { } return 0; }")]
     [TestCase("[DoesNotThrow] public static int M(decimal a) { try { var x = a / 2m; var y = a % 100; a /= 3; a %= 4m; } catch (OverflowException) { } return 0; }")]

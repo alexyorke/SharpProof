@@ -75,6 +75,15 @@ public sealed partial class PackageLayoutSmokeTests
                     Is.EqualTo("Copyright (c) " + authors),
                     package.Id);
             }
+            if (package.Id == PackagedProductFeed.MainPackageId)
+            {
+                var description = metadata.Elements().Single(element =>
+                    element.Name.LocalName == "description").Value;
+                var releaseNotes = metadata.Elements().Single(element =>
+                    element.Name.LocalName == "releaseNotes").Value;
+                Assert.That(description, Does.Contain("Alpine/musl").And.Contain("FreeBSD"));
+                Assert.That(releaseNotes, Does.Contain("8.0.400+").And.Not.Contain("using the .NET 10 SDK"));
+            }
             var dependencies = metadata.Descendants()
                 .Where(element =>
                     element.Name.LocalName == "dependency")
@@ -113,8 +122,16 @@ public sealed partial class PackageLayoutSmokeTests
             [
                 "_rels/.rels",
                 "[Content_Types].xml",
+                "lib/net35/SharpProof.Attributes.dll",
+                "lib/net35/SharpProof.Attributes.xml",
+                "lib/net40/SharpProof.Attributes.dll",
+                "lib/net40/SharpProof.Attributes.xml",
+                "lib/net45/SharpProof.Attributes.dll",
+                "lib/net45/SharpProof.Attributes.xml",
                 "lib/netstandard2.0/SharpProof.Attributes.dll",
                 "lib/netstandard2.0/SharpProof.Attributes.xml",
+                "lib/net8.0/SharpProof.Attributes.dll",
+                "lib/net8.0/SharpProof.Attributes.xml",
                 "LICENSE",
                 "icon.png",
                 "package/services/metadata/core-properties/" +
@@ -160,6 +177,11 @@ public sealed partial class PackageLayoutSmokeTests
                 "SharpProof.Verifier.nuspec",
                 "THIRD-PARTY-NOTICES.txt",
                 .. ExpectedConditionalAnalyzerEntries,
+                .. ExpectedSharedWorkerEntries,
+                "tools/net472/SharpProof.BuildTasks.dll",
+                .. ExpectedLocalizedCultures.Select(static culture => "tools/net472/" + culture + "/SharpProof.BuildTasks.resources.dll"),
+                .. ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net6/", StringComparison.Ordinal)),
+                .. ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net8/", StringComparison.Ordinal)),
                 .. ExpectedToolEntries,
                 .. ExpectedNativeZ3Entries
             ]);
@@ -179,10 +201,12 @@ public sealed partial class PackageLayoutSmokeTests
                 entry.FullName.EndsWith(
                     "/SharpProof.Attributes.dll",
                     StringComparison.OrdinalIgnoreCase)),
-            Is.EqualTo([
-                (
-                    PackagedProductFeed.AttributesPackageId,
-                    "lib/netstandard2.0/SharpProof.Attributes.dll")
+            Is.EquivalentTo([
+                (PackagedProductFeed.AttributesPackageId, "lib/net35/SharpProof.Attributes.dll"),
+                (PackagedProductFeed.AttributesPackageId, "lib/net40/SharpProof.Attributes.dll"),
+                (PackagedProductFeed.AttributesPackageId, "lib/net45/SharpProof.Attributes.dll"),
+                (PackagedProductFeed.AttributesPackageId, "lib/netstandard2.0/SharpProof.Attributes.dll"),
+                (PackagedProductFeed.AttributesPackageId, "lib/net8.0/SharpProof.Attributes.dll")
             ]));
         Assert.That(
             allEntries.Where(static entry =>
@@ -230,6 +254,7 @@ public sealed partial class PackageLayoutSmokeTests
         var expectedPdbEntries = packageEntries
             .Where(static entry =>
                 entry.EndsWith(".dll", StringComparison.Ordinal) &&
+                !entry.EndsWith(".resources.dll", StringComparison.Ordinal) &&
                 Path.GetFileName(entry).StartsWith(
                     "SharpProof.",
                     StringComparison.Ordinal))
@@ -377,6 +402,10 @@ public sealed partial class PackageLayoutSmokeTests
     {
         System.ArgumentNullException.ThrowIfNull(entry);
         var fileName = Path.GetFileName(entry);
+        if (fileName.EndsWith(".br", StringComparison.OrdinalIgnoreCase))
+        {
+            fileName = fileName[..^".br".Length];
+        }
         return string.Equals(
                 fileName,
                 "libz3.dll",
@@ -503,6 +532,22 @@ public sealed partial class PackageLayoutSmokeTests
         Assert.That(
             toolEntries,
             Is.EquivalentTo(ExpectedToolEntries));
+        var sharedWorkerEntries = entries
+            .Where(entry => entry.StartsWith(
+                "tools/shared/worker/",
+                StringComparison.Ordinal))
+            .ToImmutableArray();
+        Assert.That(
+            sharedWorkerEntries,
+            Is.EquivalentTo(ExpectedSharedWorkerEntries));
+        var net8ToolEntries = entries
+            .Where(entry => entry.StartsWith(
+                "tools/net8/",
+                StringComparison.Ordinal))
+            .ToImmutableArray();
+        Assert.That(
+            net8ToolEntries,
+            Is.EquivalentTo(ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net8/", StringComparison.Ordinal))));
         Assert.That(
             toolEntries,
             Does.Not.Contain(
@@ -609,43 +654,104 @@ public sealed partial class PackageLayoutSmokeTests
                 "container",
                 "toolchain.json")));
         var z3 = catalog.RootElement.GetProperty("z3");
-        VerifyPackagePayload(
+        VerifyCompressedPackagePayload(
             archive,
-            "tools/native/linux-x64/libz3.so",
+            "tools/native/linux-x64/libz3.so.br",
             z3.GetProperty("libraryBytes").GetInt64(),
             z3.GetProperty("librarySha256").GetString()!);
         var linuxArm64 = z3.GetProperty("linuxArm64");
-        VerifyPackagePayload(
+        VerifyCompressedPackagePayload(
             archive,
-            "tools/native/linux-arm64/libz3.so",
+            "tools/native/linux-arm64/libz3.so.br",
             linuxArm64.GetProperty("libraryBytes").GetInt64(),
             linuxArm64.GetProperty("librarySha256").GetString()!);
-        var windows = z3.GetProperty("windows");
-        VerifyPackagePayload(
+        var linuxMuslX64 = z3.GetProperty("linuxMuslX64");
+        VerifyCompressedPackagePayload(
             archive,
-            "tools/native/win-x64/libz3.dll",
+            "tools/native/linux-musl-x64/libz3.so.br",
+            linuxMuslX64.GetProperty("libraryBytes").GetInt64(),
+            linuxMuslX64.GetProperty("librarySha256").GetString()!);
+        var linuxMuslArm64 = z3.GetProperty("linuxMuslArm64");
+        VerifyCompressedPackagePayload(
+            archive,
+            "tools/native/linux-musl-arm64/libz3.so.br",
+            linuxMuslArm64.GetProperty("libraryBytes").GetInt64(),
+            linuxMuslArm64.GetProperty("librarySha256").GetString()!);
+        var freebsdX64 = z3.GetProperty("freebsdX64");
+        VerifyCompressedPackagePayload(
+            archive,
+            "tools/native/freebsd-x64/libz3.so.br",
+            freebsdX64.GetProperty("libraryBytes").GetInt64(),
+            freebsdX64.GetProperty("librarySha256").GetString()!);
+        var freebsdArm64 = z3.GetProperty("freebsdArm64");
+        VerifyCompressedPackagePayload(
+            archive,
+            "tools/native/freebsd-arm64/libz3.so.br",
+            freebsdArm64.GetProperty("libraryBytes").GetInt64(),
+            freebsdArm64.GetProperty("librarySha256").GetString()!);
+        var windows = z3.GetProperty("windows");
+        VerifyCompressedPackagePayload(
+            archive,
+            "tools/native/win-x64/libz3.dll.br",
             windows.GetProperty("libraryBytes").GetInt64(),
             windows.GetProperty("librarySha256").GetString()!);
         var windowsArm64 = z3.GetProperty("windowsArm64");
-        VerifyPackagePayload(
+        VerifyCompressedPackagePayload(
             archive,
-            "tools/native/win-arm64/libz3.dll",
+            "tools/native/win-arm64/libz3.dll.br",
             windowsArm64.GetProperty("libraryBytes").GetInt64(),
             windowsArm64.GetProperty("librarySha256").GetString()!);
+        var windowsX86 = z3.GetProperty("windowsX86");
+        VerifyCompressedPackagePayload(
+            archive,
+            "tools/native/win-x86/libz3.dll.br",
+            windowsX86.GetProperty("libraryBytes").GetInt64(),
+            windowsX86.GetProperty("librarySha256").GetString()!);
         VerifyPackagePayload(
             archive,
-            "tools/net10/Microsoft.Z3.dll",
+            "tools/shared/worker/Microsoft.Z3.dll",
             z3.GetProperty("managedAssemblyBytes").GetInt64(),
             z3.GetProperty("managedAssemblySha256").GetString()!);
         foreach (var architecture in ImmutableArray.Create("arm64", "x64"))
         {
             var mac = catalog.RootElement.GetProperty("macos").GetProperty(architecture);
-            VerifyPackagePayload(
+            VerifyCompressedPackagePayload(
                 archive,
-                $"tools/native/osx-{architecture}/libz3.dylib",
+                $"tools/native/osx-{architecture}/libz3.dylib.br",
                 mac.GetProperty("libraryBytes").GetInt64(),
                 mac.GetProperty("librarySha256").GetString()!);
         }
+    }
+
+    private static void VerifyCompressedPackagePayload(
+        ZipArchive archive,
+        string path,
+        long expectedBytes,
+        string expectedSha256)
+    {
+        System.ArgumentNullException.ThrowIfNull(expectedSha256);
+        var entry = archive.GetEntry(path) ??
+            throw new InvalidOperationException(
+                "Package entry was not found: " + path);
+        Assert.That(entry.Length, Is.GreaterThan(0), path);
+        Assert.That(
+            entry.CompressedLength,
+            Is.EqualTo(entry.Length),
+            "Pre-compressed Brotli entries must be stored without redundant outer DEFLATE: " + path);
+        using var entryStream = entry.Open();
+        using var brotli = new BrotliStream(entryStream, CompressionMode.Decompress);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        var totalBytes = 0L;
+        int read;
+        while ((read = brotli.Read(buffer, 0, buffer.Length)) != 0)
+        {
+            totalBytes += read;
+            hasher.AppendData(buffer, 0, read);
+        }
+        Assert.That(totalBytes, Is.EqualTo(expectedBytes), path);
+        var actualSha256 = Convert.ToHexStringLower(hasher.GetHashAndReset());
+        Assert.That(actualSha256, Is.EqualTo(expectedSha256), path);
     }
 
     private static void VerifyPackagePayload(

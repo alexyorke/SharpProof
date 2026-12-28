@@ -6,6 +6,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class BulkEffectBoundaryRouteCoverageTests
 {
+    private static readonly int[][] s_setterInput = [[23]];
     [TestCase(false)]
     [TestCase(true)]
     public void DiscardedFieldIncrementRetainsRejectedReceiverConversion(bool missing)
@@ -30,9 +31,9 @@ public sealed class BulkEffectBoundaryRouteCoverageTests
     {
         var declaration = "public class Box { public " + (dispatched ? "virtual " : "") + "int Value { set { } } }";
         using var subject = TypedProgramSubject.Create(
-            "int Target(object value) { var box = new Box(); box.Value = (int)(decimal)value; return 17; }",
+            "int Target(object value) { var box = new Box(); box.Value = ((int[][])value)[0][0]; return 17; }",
             declaration);
-        Assert.That(subject.Invoke([23m]), Is.EqualTo(17));
+        Assert.That(subject.Invoke([s_setterInput]), Is.EqualTo(17));
         Assert.That(subject.Invoke(["word"]), Is.InstanceOf<InvalidCastException>());
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.False);

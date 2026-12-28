@@ -13,6 +13,69 @@ public sealed class CoalescedStoreLoweringTests
         "public struct Sv { public K? Next { get; set; } } " +
         "public static class H { public static K Pick(K a, K b, int i) { return i == 0 ? a : b; } }";
 
+    [TestCase("string Target(string[] a, int i, string x) => a[i] ??= x;")]
+    [TestCase("string Target(string[] a, int i, string x) => a[i++] ??= x;")]
+    [TestCase("string Target(string[] a, string x) => a[0] ??= x.Split('/', '\\\\')[0];")]
+    [TestCase("string Target(string[] a, int i, string x) => a[i] ??= i == 0 ? x : null;")]
+    [TestCase("string Target(string[] a, int i, string x) => a[i] ??= ((a = null) == null ? x : null);")]
+    [TestCase("string Target(string[] a, int i, string x) => a[i] ??= ((i = -1) == -1 ? x : null);")]
+    [TestCase("string Target(int i) => (uint)i < (uint)Keys.Length ? (Keys[i] ??= GetKey(i)) : GetKey(i); static readonly string[] Keys = new string[4]; static string GetKey(int i) => i.ToString();")]
+    [TestCase("K Target(K[] a, int i, K x) => a[i] ??= x;")]
+    [TestCase("K Target(K[] a, int i) => a[++i] ??= new K();")]
+    [TestCase("K Target(K[] a, int i, K x) => a[i] ??= ((a = null) == null ? x : null);")]
+    [TestCase("K Target(K[] a, int i, K x) => a[i] ??= ((i = -1) == -1 ? x : null);")]
+    [TestCase("Base Target(Base[] a, int i, Base x) => a[i] ??= x; public class Base { }")]
+    [TestCase("I Target(I[] a, int i) => a[i] ??= new Entry(); public interface I { } public sealed class Entry : I { }")]
+    [TestCase("I Target(I[] a, int i, I x) => a[i++] ??= x; public interface I { }")]
+    [TestCase("I Target(I[] a, int i, I x) => a[i] ??= ((i = -1) == -1 ? x : null); public interface I { }")]
+    [TestCase("int Target(int?[] a, int i, int x) => a[i] ??= x;")]
+    [TestCase("int Target(int?[] a, int i) => a[i] ??= (i = -1);")]
+    [TestCase("double Target(double?[] a, int i, double x) => a[i] ??= x;")]
+    [TestCase("void Target(double?[] a) { a[0] ??= 0; }")]
+    [TestCase("void Target(State?[] a, int i) { a[i] ??= State.Skipped; } public enum State { Skipped }")]
+    [TestCase("T Target<T>(T[] a, int i, T x) where T : class => a[i] ??= x;")]
+    [TestCase("void Target<T>(T[] a, char c, T x) where T : class { if (c < 128) a[c] ??= x; }")]
+    [TestCase("T Target<T>(T[] a, int i, T x) where T : class => a[i++] ??= x;")]
+    public void ArrayCoalescingKeepsTheCapturedStore(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, Types);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var write = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
+            .Single(write => write.Region == IrWriteRegion.Element);
+        Assert.That(write.Target, Is.Not.Null);
+    }
+
+    [TestCase("string Target(string[] a, int i, string x) => ((string[])((dynamic)a).GetArray())[i] ??= x;")]
+    [TestCase("string Target(string[] a, int i, string x) => a[(int)((dynamic)a).GetIndex()] ??= x;")]
+    [TestCase("string Target(string[,] a, int i, string x) => a[i, 0] ??= x;")]
+    [TestCase("object Target(object[] a, int i, object x) => a[i] ??= x;")]
+    [TestCase("K Target(K[,] a, int i, K x) => a[i, 0] ??= x;")]
+    [TestCase("I Target(I[,] a, int i, I x) => a[i, 0] ??= x; public interface I { }")]
+    [TestCase("int Target(int?[,] a, int i, int x) => a[i, 0] ??= x;")]
+    [TestCase("Cell Target(Cell?[] a, int i, Cell x) => a[i] ??= x; public struct Cell { public object Value; }")]
+    [TestCase("T Target<T>(T[] a, int i, T x) => a[i] ??= x;")]
+    [TestCase("T Target<T>(T[] a, int i, T x) where T : System.IDisposable => a[i] ??= x;")]
+    public void ArrayCoalescingRequiresASupportedLocation(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, Types);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void StringArrayCoalescingStoresThroughTheOriginalArrayAndIndex()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "string Target(string[] a, string[] b, int i) => a[i] ??= ((a = b) == b && (i = 1) == 1 ? \"new\" : null);");
+        var first = new string[2];
+        var second = new string[2];
+        Assert.That(subject.Invoke([first, second, 0]), Is.EqualTo("new"));
+        Assert.That(first[0], Is.EqualTo("new"));
+        Assert.That(first[1], Is.Null);
+        Assert.That(second, Is.All.Null);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
+    }
+
     // The compiled result is the truth.
     [TestCase("var a = new K(); var j = new K(); a.Next ??= j; return a.Next == j ? 1 : 0;")]
     [TestCase("var o = new K(); var a = new K { Next = o }; var j = new K(); a.Next ??= j; return a.Next == o ? 1 : 0;")]

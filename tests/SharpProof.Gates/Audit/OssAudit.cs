@@ -61,6 +61,7 @@ internal static class OssAudit
 
     private static readonly Lazy<PortableExecutableReference> FrameworkFacade = new(CreateFrameworkFacade);
     private static readonly Lazy<PortableExecutableReference> RuntimeFacade = new(CreateRuntimeFacade);
+    private static readonly Lazy<PortableExecutableReference> ContractAttributes = new(CreateContractAttributes);
 
     private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -134,7 +135,7 @@ internal static class OssAudit
         };
         // The longest projects start first, so none is left running alone at the end. Each worker
         // takes the next project when it is free; the report is still joined in the selected order.
-        var costs = EstimateCosts(selected, auditRoot, Path.Combine(Path.GetDirectoryName(auditRoot)!, "oss-audit-baseline"));
+        var costs = EstimateCosts(selected, Path.Combine(Path.GetDirectoryName(auditRoot)!, "oss-audit-baseline"));
         try
         {
             _ = Parallel.For(0, selected.Length, options, index =>
@@ -152,13 +153,14 @@ internal static class OssAudit
             var order = plans.SelectMany(static plan => plan.Projects)
                 .OrderByDescending(static project => project.Cost)
                 .ThenBy(static project => project.Repository).ThenBy(static project => project.Position).ToImmutableArray();
+            var sharedReferences = new ConcurrentDictionary<string, Lazy<MetadataReference>>(StringComparer.Ordinal);
             Parallel.ForEach(Partitioner.Create(order, EnumerablePartitionerOptions.NoBuffering), options, project =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var plan = plans[project.Repository];
                 using var methods = new StreamWriter(project.PartPath, append: false, Utf8);
                 using var others = new StreamWriter(project.PartPath + ".other", append: false, Utf8);
-                var summary = AuditProject(plan.Id, project.Dump, plan.AuditDirectory, plan.References, methods, others, options);
+                var summary = AuditProject(plan.Id, project.Dump, plan.AuditDirectory, plan.References, sharedReferences, methods, others, options);
                 project.Summary = summary;
                 // Progress per project: a repository can take many minutes.
                 log.Info($"  {plan.Id} / {summary.Name}: {summary.Methods} methods, {summary.Exact} exact, " +
@@ -240,8 +242,9 @@ internal static class OssAudit
     }
 
     // What each selected repository costs to audit, to order the longest first. The time an earlier
-    // report measured is the best estimate; a repository it does not list is sized by its source files.
-    private static double[] EstimateCosts(IReadOnlyList<string> selected, string auditRoot, string baselineRoot)
+    // report measured is the best estimate; a repository it does not list is ordered by its compile
+    // input count already read during planning, avoiding extra filesystem stat passes.
+    private static double?[] EstimateCosts(IReadOnlyList<string> selected, string baselineRoot)
     {
         var measured = new Dictionary<string, double>(StringComparer.Ordinal);
         var summaryPath = Path.Combine(baselineRoot, "summary.json");
@@ -261,39 +264,15 @@ internal static class OssAudit
             }
         }
 
-        var costs = new double[selected.Count];
+        var costs = new double?[selected.Count];
         for (var index = 0; index < costs.Length; index++)
         {
             costs[index] = measured.TryGetValue(selected[index], out var milliseconds)
                 ? milliseconds
-                : SourceBytes(Path.Combine(auditRoot, selected[index]));
+                : null;
         }
 
         return costs;
-    }
-
-    private static double SourceBytes(string auditDirectory)
-    {
-        var bytes = 0.0;
-        var projectsDirectory = Path.Combine(auditDirectory, "projects");
-        if (!Directory.Exists(projectsDirectory))
-        {
-            return bytes;
-        }
-
-        foreach (var dumpPath in Directory.GetFiles(projectsDirectory, "*.txt"))
-        {
-            foreach (var path in ReadDump(dumpPath).Compile)
-            {
-                var file = new FileInfo(HashedPath(auditDirectory, "files", path));
-                if (file.Exists)
-                {
-                    bytes += file.Length;
-                }
-            }
-        }
-
-        return bytes;
     }
 
     // Writes comparison.md and fails the run when an entry the baseline lowers
@@ -357,7 +336,7 @@ internal static class OssAudit
     // the audit reports of the others. A project carries a share of the repository's estimated cost
     // by its compile inputs, which orders the projects of all repositories longest first.
     private static RepositoryPlan PlanRepository(
-        int repository, string id, string auditDirectory, string partRoot, double cost, bool oneFramework, RepositoryLogger log,
+        int repository, string id, string auditDirectory, string partRoot, double? cost, bool oneFramework, RepositoryLogger log,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -402,6 +381,16 @@ internal static class OssAudit
                 continue;
             }
 
+            // A custom SDK can use .csproj for another language. Dropping the foreign
+            // files would change the project's symbol binding, so skip the whole target.
+            if (dump.Compile.FirstOrDefault(IsUnsupportedSource) is { } unsupportedSource)
+            {
+                var reason = $"unsupported source language in '{RelativePath(unsupportedSource)}'";
+                plan.Unaudited.Add($"{dump.DisplayName}: {reason}");
+                log.Error($"  {id} / {dump.DisplayName}: not audited, {reason}.");
+                continue;
+            }
+
             // A language version the audit compiler cannot represent is reported, not
             // audited under a substituted version.
             if (!LanguageVersionFacts.TryParse(dump.LanguageVersion, out _))
@@ -424,7 +413,9 @@ internal static class OssAudit
         var inputs = plan.Projects.Sum(static project => project.Dump.Compile.Count + 1.0);
         foreach (var project in plan.Projects)
         {
-            project.Cost = cost * (project.Dump.Compile.Count + 1.0) / inputs;
+            project.Cost = cost is { } measured
+                ? measured * (project.Dump.Compile.Count + 1.0) / inputs
+                : project.Dump.Compile.Count + 1.0;
         }
 
         return plan;
@@ -493,6 +484,7 @@ internal static class OssAudit
         ProjectDump dump,
         string auditDirectory,
         IDictionary<string, MetadataReference> references,
+        ConcurrentDictionary<string, Lazy<MetadataReference>> sharedReferences,
         StreamWriter methods,
         StreamWriter others,
         ParallelOptions options)
@@ -501,12 +493,13 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(dump);
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(sharedReferences);
         ArgumentNullException.ThrowIfNull(methods);
         ArgumentNullException.ThrowIfNull(others);
         ArgumentNullException.ThrowIfNull(options);
         var cancellationToken = options.CancellationToken;
         var loadClock = Stopwatch.StartNew();
-        var (compilation, missingReferences, missingInputs) = BuildCompilation(auditDirectory, dump, references);
+        var (compilation, missingReferences, missingInputs) = BuildCompilation(auditDirectory, dump, references, sharedReferences);
         var loadMs = loadClock.Elapsed.TotalMilliseconds;
         var diagnosticsClock = Stopwatch.StartNew();
         var errors = compilation.GetDiagnostics(cancellationToken)
@@ -653,17 +646,21 @@ internal static class OssAudit
 
         // Non-method callables go through the same classifier, but their
         // results stay apart from the method totals and labels.
+        var relativePath = RelativePath(tree.FilePath);
+        file.Others.EnsureCapacity(entries.Count);
+        file.Methods.EnsureCapacity(declarations.Count);
+        using var budget = new MethodTimeBudget(cancellationToken);
         foreach (var (node, kind) in entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var entryClock = Stopwatch.StartNew();
-            var entryFound = Classify(compilation, node, cancellationToken, out var entryDetail);
+            var entryFound = Classify(compilation, node, budget, cancellationToken, out var entryDetail);
             var entryMs = entryClock.Elapsed.TotalMilliseconds;
             file.Others.Add((new MethodRecord
             {
                 Repository = id,
                 Project = dump.DisplayName,
-                File = RelativePath(tree.FilePath),
+                File = relativePath,
                 Line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
                 Kind = kind,
                 Exact = entryFound is [BlockerCensus.Exact],
@@ -677,13 +674,13 @@ internal static class OssAudit
         {
             cancellationToken.ThrowIfCancellationRequested();
             var classifyClock = Stopwatch.StartNew();
-            var found = Classify(compilation, declaration, cancellationToken, out var detail);
+            var found = Classify(compilation, declaration, budget, cancellationToken, out var detail);
             var elapsedMs = classifyClock.Elapsed.TotalMilliseconds;
             file.Methods.Add((new MethodRecord
             {
                 Repository = id,
                 Project = dump.DisplayName,
-                File = RelativePath(tree.FilePath),
+                File = relativePath,
                 Line = declaration.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
                 Method = declaration.Identifier.ValueText,
                 Exact = found is [BlockerCensus.Exact],
@@ -761,6 +758,52 @@ internal static class OssAudit
         return projectPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool IsUnsupportedSource(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return Path.GetExtension(path).ToUpperInvariant() is ".GS" or ".FS" or ".FSI" or ".FSX" or ".VB";
+    }
+
+    // Reuses one CancellationTokenSource per file across all entries, avoiding
+    // allocating a linked CTS and parent-token registration on every method.
+    private sealed class MethodTimeBudget : IDisposable
+    {
+        private readonly CancellationToken _outer;
+        private CancellationTokenSource _cts;
+        private CancellationTokenRegistration _registration;
+
+        internal MethodTimeBudget(CancellationToken outer)
+        {
+            _outer = outer;
+            _cts = new CancellationTokenSource();
+            _registration = outer.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), _cts);
+        }
+
+        internal CancellationToken Begin(TimeSpan limit)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero);
+            _cts.CancelAfter(limit);
+            return _cts.Token;
+        }
+
+        internal void End()
+        {
+            if (!_cts.TryReset())
+            {
+                _registration.Dispose();
+                _cts.Dispose();
+                _cts = new CancellationTokenSource();
+                _registration = _outer.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), _cts);
+            }
+        }
+
+        public void Dispose()
+        {
+            _registration.Dispose();
+            _cts.Dispose();
+        }
+    }
+
     // The analyzer's verdict for one method, as the census names it. An exception
     // is itself an audit finding, so it is recorded as a label rather than aborting.
     [SuppressMessage(
@@ -768,17 +811,16 @@ internal static class OssAudit
         "CA1031:Do not catch general exception types",
         Justification = "An analyzer exception on one method is an audit finding; the audit records it and continues.")]
     private static ImmutableArray<string> Classify(
-        CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken, out string? detail)
+        CSharpCompilation compilation, SyntaxNode declaration, MethodTimeBudget budget, CancellationToken cancellationToken, out string? detail)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
         detail = null;
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(MethodTimeLimit);
+        var token = budget.Begin(MethodTimeLimit);
         var started = Stopwatch.GetTimestamp();
         try
         {
-            var labels = BlockerCensus.Blockers(compilation, declaration, limit.Token);
+            var labels = BlockerCensus.Blockers(compilation, declaration, token);
             return WithinTimeLimit(labels, Stopwatch.GetElapsedTime(started));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -792,6 +834,10 @@ internal static class OssAudit
             detail = text.Length > 1500 ? text[..1500] : text;
             return [$"AnalyzerException: {exception.GetType().Name}"];
         }
+        finally
+        {
+            budget.End();
+        }
     }
 
     [SuppressMessage(
@@ -799,37 +845,64 @@ internal static class OssAudit
         "CA2000:Dispose objects before losing scope",
         Justification = "The metadata of a reference backs the cached reference for the rest of the audit.")]
     internal static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
-        string auditDirectory, ProjectDump dump, IDictionary<string, MetadataReference> references)
+        string auditDirectory,
+        ProjectDump dump,
+        IDictionary<string, MetadataReference> references,
+        ConcurrentDictionary<string, Lazy<MetadataReference>>? sharedReferences = null)
     {
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(dump);
         ArgumentNullException.ThrowIfNull(references);
         var parseOptions = new CSharpParseOptions(
             languageVersion: ParseLanguageVersion(dump.LanguageVersion),
+            documentationMode: DocumentationMode.None,
             preprocessorSymbols: dump.Defines)
             .WithFeatures(dump.Features);
         // A compile input the copy step did not capture is counted, not silently dropped.
         var missingInputs = 0;
-        var treeBuilder = ImmutableArray.CreateBuilder<SyntaxTree>();
-        foreach (var path in dump.Compile)
+        var compileCount = dump.Compile.Count;
+        var treeBuilder = ImmutableArray.CreateBuilder<SyntaxTree>(compileCount);
+        for (var index = 0; index < compileCount; index++)
         {
+            var path = dump.Compile[index];
             var file = HashedPath(auditDirectory, "files", path);
-            if (!File.Exists(file))
+            if (TryParseSourceFile(file, path, parseOptions) is { } tree)
+            {
+                treeBuilder.Add(tree);
+            }
+            else
             {
                 missingInputs++;
-                continue;
             }
-
-            treeBuilder.Add(CSharpSyntaxTree.ParseText(File.ReadAllText(file), parseOptions, path: path));
         }
 
         var missing = 0;
-        var metadata = ImmutableArray.CreateBuilder<MetadataReference>();
+        var metadata = ImmutableArray.CreateBuilder<MetadataReference>(dump.References.Count + 2);
         for (var index = 0; index < dump.References.Count; index++)
         {
             var path = dump.References[index];
             var file = HashedPath(auditDirectory, "refs", path);
-            if (!references.TryGetValue(file, out var reference))
+            MetadataReference? reference;
+            if (sharedReferences != null && IsSharedPackageReferencePath(path))
+            {
+                if (sharedReferences.TryGetValue(path, out var sharedEntry))
+                {
+                    reference = sharedEntry.Value;
+                }
+                else if (!File.Exists(file))
+                {
+                    missing++;
+                    continue;
+                }
+                else
+                {
+                    var created = new Lazy<MetadataReference>(
+                        () => AssemblyMetadata.CreateFromFile(file).GetReference(filePath: path),
+                        LazyThreadSafetyMode.ExecutionAndPublication);
+                    reference = sharedReferences.GetOrAdd(path, created).Value;
+                }
+            }
+            else if (!references.TryGetValue(file, out reference))
             {
                 if (!File.Exists(file))
                 {
@@ -849,8 +922,8 @@ internal static class OssAudit
 
         // The contract binder resolves SharpProof's own attributes from the compilation
         // and only trusts the build that is running the analyzer, so the audit must
-        // reference that same assembly for the contract API to exist.
-        metadata.Add(ContractAttributesReference(references));
+        // reference that same netstandard2.0 assembly for the contract API to exist.
+        metadata.Add(ContractAttributesReference());
         // SharpProof.Attributes targets netstandard2.0. Older .NET Framework
         // and .NET Standard compilations can need its type forwards resolved
         // even when their own source never referenced netstandard. Keep the
@@ -870,7 +943,10 @@ internal static class OssAudit
             OutputKindOf(dump.OutputType),
             allowUnsafe: dump.AllowUnsafe,
             checkOverflow: dump.CheckOverflow,
-            nullableContextOptions: dump.Nullable)
+            nullableContextOptions: dump.Nullable,
+            // Match csc's default binding policy, including portable references
+            // to retargetable mscorlib in .NET Framework builds.
+            assemblyIdentityComparer: DesktopAssemblyIdentityComparer.Default)
             .WithSpecificDiagnosticOptions(suppressed);
         // Analyzer config files set per-file severities and mark generated code.
         var configs = new List<AnalyzerConfig>();
@@ -914,6 +990,33 @@ internal static class OssAudit
         }
 
         return (CSharpCompilation.Create(dump.AssemblyName, treeBuilder.ToImmutable(), metadata.ToImmutable(), options), missing, missingInputs);
+    }
+
+    private static SyntaxTree? TryParseSourceFile(string file, string logicalPath, CSharpParseOptions parseOptions)
+    {
+        try
+        {
+            using var stream = File.OpenRead(file);
+            var text = SourceText.From(stream, Utf8, canBeEmbedded: false);
+            return CSharpSyntaxTree.ParseText(text, parseOptions, path: logicalPath);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    // Immutable SDK reference pack, shared runtime, and NuGet package paths hold
+    // identical binaries across repositories and can share one MetadataReference.
+    private static bool IsSharedPackageReferencePath(string path)
+    {
+        return path.Contains("/packs/", StringComparison.Ordinal) ||
+            path.Contains("/.nuget/packages/", StringComparison.Ordinal) ||
+            path.Contains("/shared/Microsoft.", StringComparison.Ordinal);
     }
 
     internal static bool IsFrameworkTarget(string targetFramework)
@@ -980,18 +1083,13 @@ internal static class OssAudit
         return MetadataReference.CreateFromImage(image.ToArray());
     }
 
-    // The analyzer's own contract attributes, loaded once per repository.
-    private static MetadataReference ContractAttributesReference(IDictionary<string, MetadataReference> references)
-    {
-        ArgumentNullException.ThrowIfNull(references);
-        var file = typeof(global::SharpProof.Attributes.Contract).Assembly.Location;
-        if (!references.TryGetValue(file, out var reference))
-        {
-            reference = MetadataReference.CreateFromFile(file);
-            references[file] = reference;
-        }
+    private static PortableExecutableReference CreateContractAttributes()
+    { return CreateFacade("SharpProof.Gates.Audit.NetStandardContractAttributes"); }
 
-        return reference;
+    // The analyzer's own netstandard2.0 contract attributes, loaded once per repository.
+    internal static MetadataReference ContractAttributesReference()
+    {
+        return ContractAttributes.Value;
     }
 
     // The language version is recorded as the MSBuild LangVersion value: a number such as
@@ -1018,8 +1116,20 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(path);
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
-        return Path.Combine(auditDirectory, folder, hash);
+        Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
+        var maxByteCount = Encoding.UTF8.GetMaxByteCount(path.Length);
+        if (maxByteCount <= 512)
+        {
+            Span<byte> utf8 = stackalloc byte[maxByteCount];
+            var written = Encoding.UTF8.GetBytes(path.AsSpan(), utf8);
+            SHA256.HashData(utf8[..written], hashBytes);
+        }
+        else
+        {
+            SHA256.HashData(Encoding.UTF8.GetBytes(path), hashBytes);
+        }
+
+        return Path.Combine(auditDirectory, folder, Convert.ToHexStringLower(hashBytes));
     }
 
     // The compiler sees the inputs under the build's root; the report names them
@@ -1153,9 +1263,13 @@ internal static class OssAudit
         dump.Features = ParseFeatures(features, interceptors, interceptorsPreview);
         dump.AllowUnsafe = string.Equals(unsafeText, "true", StringComparison.OrdinalIgnoreCase);
         dump.CheckOverflow = string.Equals(checkedText, "true", StringComparison.OrdinalIgnoreCase);
-        dump.Nullable = nullable.Equals("enable", StringComparison.OrdinalIgnoreCase)
-            ? NullableContextOptions.Enable
-            : NullableContextOptions.Disable;
+        dump.Nullable = nullable.ToUpperInvariant() switch
+        {
+            "ENABLE" => NullableContextOptions.Enable,
+            "ANNOTATIONS" => NullableContextOptions.Annotations,
+            "WARNINGS" => NullableContextOptions.Warnings,
+            _ => NullableContextOptions.Disable,
+        };
         dump.Compile = compile;
         dump.AnalyzerConfigs = analyzerConfigs;
         if ((!hasReferenceAliases && referenceAliases.Count != 0) ||

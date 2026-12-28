@@ -1,0 +1,579 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.AspNetCore.Authentication.JwtBearer": {
+        "type": "Direct",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "eN8Y/Vybokgsl0kP1EwfknaAqyb/0AH2W9bJmk1jrhxh1z+q0iTi7vV/qMJOZFKU+YqaaVhpLFw7pEaGja0jGQ==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.19.2"
+        }
+      },
+      "Microsoft.AspNetCore.Mvc.NewtonsoftJson": {
+        "type": "Direct",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "UMBx+2AiaMvm/48loU1FyIkcAMvLtgt/kVprp18AoqRTF0N5FuiUAKxsV+Fx1URffzmJKFeLorl34nYU8OBvQQ==",
+        "dependencies": {
+          "Microsoft.AspNetCore.JsonPatch": "10.0.16",
+          "Newtonsoft.Json": "13.0.3",
+          "Newtonsoft.Json.Bson": "1.0.2"
+        }
+      },
+      "Microsoft.Bcl.Cryptography": {
+        "type": "Direct",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "RwBTKBhOWE9vu8iX9RQPoEooRSaBwGdQMK+fRRjzan21cmjstnitC5d31xmxzdtXnpxXSFVhw1GZFOIo7NTHkA=="
+      },
+      "NLog.Targets.Loki": {
+        "type": "Direct",
+        "requested": "[2.7.2, )",
+        "resolved": "2.7.2",
+        "contentHash": "GtL3Ib2EGEi079LX2mq20zvqhvVljSlGigL0qXHUFo5EK43AfKHdLfvDtCJAFE9cLTZ4pcNhgbWYASs+gv+KGw==",
+        "dependencies": {
+          "NLog": "6.2.0"
+        }
+      },
+      "NLog.Targets.Network": {
+        "type": "Direct",
+        "requested": "[6.2.2, )",
+        "resolved": "6.2.2",
+        "contentHash": "DyQfNK+XZkmLQU4HV0wcIXeQ8kDC3BGq1KOuyoCdCDAUo3Smq1u9tY4oOjgnrAOX7JZryQo4dMTu++/RSVqfSQ==",
+        "dependencies": {
+          "NLog": "6.2.2"
+        }
+      },
+      "NLog.Web.AspNetCore": {
+        "type": "Direct",
+        "requested": "[6.3.0, )",
+        "resolved": "6.3.0",
+        "contentHash": "6U2KovjKpU6t60Zf2LWeqMgiF815mu1m54TNPB8Djg+jrLMslfjLSXLGGmDfsVK27i1Y+P82C6uhwRxppEXdKw==",
+        "dependencies": {
+          "NLog.Extensions.Logging": "6.3.0"
+        }
+      },
+      "Ocelot": {
+        "type": "Direct",
+        "requested": "[25.0.3, )",
+        "resolved": "25.0.3",
+        "contentHash": "KPLisRTpTdLuVUteJv9pzo/iupERTHW5m43Dc7xh9eullICyUF9ePysK7eaDftV257DBWOtec9B+XjX3NuxngQ==",
+        "dependencies": {
+          "FluentValidation": "12.2.0",
+          "IPAddressRange": "6.3.0",
+          "Microsoft.AspNetCore.MiddlewareAnalysis": "10.0.15",
+          "Microsoft.AspNetCore.Mvc.NewtonsoftJson": "10.0.15",
+          "Microsoft.Extensions.DiagnosticAdapter": "3.1.32"
+        }
+      },
+      "Ocelot.Discovery.Consul": {
+        "type": "Direct",
+        "requested": "[25.0.3, )",
+        "resolved": "25.0.3",
+        "contentHash": "nZgm98v1oWANV3MmGHK6FQllRydcaWNRyfdM9jPkVVLVS7KoeBtcFco93AS+BsxcObHKmtsNYN3Sux8r5CeZwA==",
+        "dependencies": {
+          "Consul": "1.8.0",
+          "Ocelot": "25.0.3"
+        }
+      },
+      "Ocelot.QualityOfService.Polly": {
+        "type": "Direct",
+        "requested": "[25.0.3, )",
+        "resolved": "25.0.3",
+        "contentHash": "6Xr923lSdNqrGxZBviTsUYSur9El0DYq3+vLxoG+flqxJM7A02T9W3MDq/PS/uzqdD9ZYAa0zPdnjAM+GPhJHA==",
+        "dependencies": {
+          "Ocelot": "25.0.3",
+          "Polly": "8.9.1"
+        }
+      },
+      "SkyAPM.Agent.AspNetCore": {
+        "type": "Direct",
+        "requested": "[2.3.0, )",
+        "resolved": "2.3.0",
+        "contentHash": "+hEX9m/goenWEjg57CGHlf3RYO/OINgNithWP4L+CnanpOh6aw+GaMxm5Y0TlCMkZXzpt60JvCPbKea5SEGk1A==",
+        "dependencies": {
+          "SkyAPM.Agent.Hosting": "2.3.0",
+          "SkyAPM.Diagnostics.AspNetCore": "2.3.0"
+        }
+      },
+      "AspectCore.Extensions.Reflection": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "+W7SEK90nl5vK2bbbv9sJPz8RgiSoLJd10e7reHN4eEijxoB6uTGDKBKQNe4DOgYkmJPneK/qJ7VpnthG/zubA=="
+      },
+      "Confluent.Kafka": {
+        "type": "Transitive",
+        "resolved": "2.1.1",
+        "contentHash": "mXFB78iSv3jNNHYCUO3EtDzYlg464m306PBFCiiKARcwCL3A+Zc8DsyioS3MOu47Sm2uBOgazeSbk2707rz+DQ==",
+        "dependencies": {
+          "librdkafka.redist": "2.1.1"
+        }
+      },
+      "Grpc": {
+        "type": "Transitive",
+        "resolved": "2.37.0",
+        "contentHash": "Hl4+qpEfTvKP95diLRZMi3nAaPp91myTuM8Z/lmC9XsbxUroMR4OM0HMKNC9rty2Gz+CHq4mq/E7CBqbcVdnPA==",
+        "dependencies": {
+          "Grpc.Core": "2.37.0"
+        }
+      },
+      "Grpc.Core": {
+        "type": "Transitive",
+        "resolved": "2.37.0",
+        "contentHash": "bOmeCLyygA3ZWB7XOjPH5qWcfsw20XNWUA1AMQbFvBig3pXQR0Tz7FMSqLFW0oa34E0iiIlgROFoncOVBfVnRw==",
+        "dependencies": {
+          "Grpc.Core.Api": "2.37.0"
+        }
+      },
+      "Grpc.Net.Common": {
+        "type": "Transitive",
+        "resolved": "2.47.0",
+        "contentHash": "Cv76h7noEN2s9cwIdEspOeDjeqcU6Nm34OmjSbRhD/FDBXFmG7rmSfJTPCEB1LYjZWfmf7uUH+nYcHR1I7oQqw==",
+        "dependencies": {
+          "Grpc.Core.Api": "2.47.0"
+        }
+      },
+      "IPAddressRange": {
+        "type": "Transitive",
+        "resolved": "6.3.0",
+        "contentHash": "VrGoeUz+ZK2QiwHNj+vab9uOvTDucenRseJZjc4uB7ASduQ7RNWnpd8gy1e9z2BsY4VoigVaCRrcQCQKuQVSiw=="
+      },
+      "librdkafka.redist": {
+        "type": "Transitive",
+        "resolved": "2.1.1",
+        "contentHash": "LDExIZlVbBez9mOcqiGGSNj6Jv9OYppifAI4FN14tT+swBRbxsnvJOemz3ZWyZOzbuqhtZmVhjem79Q8z8cWiA=="
+      },
+      "Microsoft.AspNetCore.JsonPatch": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "bTStDqlDDJWH0nGmLGqv7/5SoRz8ajm8wZWLcsZ0nmHO/uJ7visQcFNLaQZJU83hI7g3PZxUBMJTPks16qT0vA==",
+        "dependencies": {
+          "Newtonsoft.Json": "13.0.3"
+        }
+      },
+      "Microsoft.AspNetCore.MiddlewareAnalysis": {
+        "type": "Transitive",
+        "resolved": "10.0.15",
+        "contentHash": "vI7fA1mPziGkOVLff27Bdd/AVJ1mPpzpH3vQB7UmR1fCZYGZ9fttNVWirE84a7FpuvYCYv+QA1ktfbohMifsvA=="
+      },
+      "Microsoft.EntityFrameworkCore.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "C+TT9k7f1GQ8agOfV512K9iwrzi76RXVSDiLx+iWC9pz3QhEpSF1Dyk+FpVvd8ULQ+rqymfM8KQ7g48ttQVyMg=="
+      },
+      "Microsoft.EntityFrameworkCore.Analyzers": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "TxHQq0kn0tpYs2ljeRl8jtmWk720B0nteqI6mAZM77HWJpYT9Zj8SkkBBlj8K3Yeq18a6NBjz6YutE+shEk4Ag=="
+      },
+      "Microsoft.Extensions.DiagnosticAdapter": {
+        "type": "Transitive",
+        "resolved": "3.1.32",
+        "contentHash": "oDv3wt+Q5cmaSfOQ3Cdu6dF6sn/x5gzWdNpOq4ajBwCMWYBr6CchncDvB9pF83ORlbDuX32MsVLOPGPxW4Lx4g=="
+      },
+      "Microsoft.IdentityModel.Abstractions": {
+        "type": "Transitive",
+        "resolved": "8.19.2",
+        "contentHash": "HJbo/lnSfNHUfphPRT910poQc4T2/9+8svFLvzuaYHGAOJ2Tu+oEDqpX0BVP3BJ4OuUM1kylEKyaiX2fCAK3Cw=="
+      },
+      "Microsoft.IdentityModel.JsonWebTokens": {
+        "type": "Transitive",
+        "resolved": "8.19.2",
+        "contentHash": "ui3fuBT4fs8kdKfBthI4NzLYIBIneEVS8UrL1JVBzAn80UiKmngBBi0BEByE7n/9c+EElcfFlCMFFTqpkBSLNA==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Tokens": "8.19.2"
+        }
+      },
+      "Microsoft.IdentityModel.Logging": {
+        "type": "Transitive",
+        "resolved": "8.19.2",
+        "contentHash": "r5YLDIxGOnkVJHrqXv/iD1FM1CgGrQOdriXuvuWvTPmKbnGANhEysq9XKmN6IHjf2a+9bAGEpnoRBsAQlvJU5w==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Abstractions": "8.19.2"
+        }
+      },
+      "Microsoft.IdentityModel.Protocols": {
+        "type": "Transitive",
+        "resolved": "8.19.2",
+        "contentHash": "sGxSsSrZXNmca6D+jHH2rVRyo2nNRd/g4H9CFbPmLLq0xgoH1U0orLWE5minfijw7+zq49tBs7txenbfAErRoQ==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Tokens": "8.19.2"
+        }
+      },
+      "Microsoft.IdentityModel.Protocols.OpenIdConnect": {
+        "type": "Transitive",
+        "resolved": "8.19.2",
+        "contentHash": "1XOcyY36cVymzE3qKdzKaUEZ4Pzt7ZpSa14JZoPPK1NLFUkQDs85TCqpV6XDo0YjFXj6nVK00AfOHppjghjhtw==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Protocols": "8.19.2",
+          "System.IdentityModel.Tokens.Jwt": "8.19.2"
+        }
+      },
+      "Microsoft.IdentityModel.Tokens": {
+        "type": "Transitive",
+        "resolved": "8.19.2",
+        "contentHash": "GtPC1S02uH1gOO4fQ+zRysIicKmEXaYFP8PIkdJYXqMyruYhopre4ozVHp0XiDSA0+GJvOZH9prxCPvgBMg4Ww==",
+        "dependencies": {
+          "Microsoft.Bcl.Cryptography": "10.0.2",
+          "Microsoft.IdentityModel.Logging": "8.19.2"
+        }
+      },
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.3",
+        "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
+      },
+      "Newtonsoft.Json.Bson": {
+        "type": "Transitive",
+        "resolved": "1.0.2",
+        "contentHash": "QYFyxhaABwmq3p/21VrZNYvCg3DaEoN/wUuw5nmfAf0X3HLjgupwhkEWdgfb9nvGAUIv3osmZoD3kKl4jxEmYQ==",
+        "dependencies": {
+          "Newtonsoft.Json": "12.0.1"
+        }
+      },
+      "NLog": {
+        "type": "Transitive",
+        "resolved": "6.2.2",
+        "contentHash": "Hoxigm/d7wY/+y4y2ILF2ERSojhxgLd8ASBZQbrnm52jB5NHkF4AWW5tZzMxJ/HTOp0bLwClGOokrA31iSXuMA=="
+      },
+      "NLog.Extensions.Logging": {
+        "type": "Transitive",
+        "resolved": "6.3.0",
+        "contentHash": "ZTgiFC5LrNp32CrgqfOf2CIQmfIVEh2/E2IknNu1c/AofW/Gi7J+rEpIa7yAJoH+BTb1RX13D3XZ4HB0LKzT5A==",
+        "dependencies": {
+          "NLog": "6.2.2"
+        }
+      },
+      "Polly.Core": {
+        "type": "Transitive",
+        "resolved": "8.9.1",
+        "contentHash": "L0vfggkkI2nDAW9lCFYSqX9g/+3TkVXhAq+sh6owBq656X9XW0kE2NG+dPYGNQGeK66HS1rKHRPWMm1bMv91kw=="
+      },
+      "Serilog": {
+        "type": "Transitive",
+        "resolved": "4.2.0",
+        "contentHash": "gmoWVOvKgbME8TYR+gwMf7osROiWAURterc6Rt2dQyX7wtjZYpqFiA/pY6ztjGQKKV62GGCyOcmtP1UKMHgSmA=="
+      },
+      "Serilog.Extensions.Logging": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "vx0kABKl2dWbBhhqAfTOk53/i8aV/5VaT3a6il9gn72Wqs2pM7EK2OB6No6xdqK2IaY6Zf9gdjLuK9BVa2rT+Q==",
+        "dependencies": {
+          "Serilog": "4.2.0"
+        }
+      },
+      "Serilog.Sinks.Async": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "a+kTyUUxPAOZWKJiNbDqCPMiP0BWBWzObyTpRmGLrgCecgc/YJ+HqYGjsQoS6Sj9cRVXB9hH5O1mTZ0DiewG2w==",
+        "dependencies": {
+          "Serilog": "4.0.0"
+        }
+      },
+      "Serilog.Sinks.File": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "lxjg89Y8gJMmFxVkbZ+qDgjl+T4yC5F7WSLTvA+5q0R04tfKVLRL/EHpYoJ/MEQd2EeCKDuylBIVnAYMotmh2A==",
+        "dependencies": {
+          "Serilog": "4.0.0"
+        }
+      },
+      "SkyAPM.Agent.Hosting": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "nltALcSvPhtMMjiAqeiS4+oG+8ugej1MCTXJLYfZFdX1YyLhu5mArJIRmpKVcX0vJyfR852kcs3Hq1Zh64ntEw==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Core": "2.3.0",
+          "SkyAPM.Diagnostics.EntityFrameworkCore": "2.3.0",
+          "SkyAPM.Diagnostics.EntityFrameworkCore.Npgsql": "2.3.0",
+          "SkyAPM.Diagnostics.EntityFrameworkCore.Pomelo.MySql": "2.3.0",
+          "SkyAPM.Diagnostics.EntityFrameworkCore.Sqlite": "2.3.0",
+          "SkyAPM.Diagnostics.HttpClient": "2.3.0",
+          "SkyAPM.Diagnostics.SqlClient": "2.3.0",
+          "SkyAPM.PeerFormatters.MySqlConnector": "2.3.0",
+          "SkyAPM.PeerFormatters.SqlClient": "2.3.0",
+          "SkyAPM.Transport.Grpc": "2.3.0",
+          "SkyAPM.Transport.Kafka": "2.3.0",
+          "SkyAPM.Utilities.Configuration": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0",
+          "SkyAPM.Utilities.Logging": "2.3.0",
+          "SkyApm.Diagnostics.Grpc": "2.3.0",
+          "SkyApm.Diagnostics.Grpc.Net.Client": "2.3.0",
+          "SkyApm.Diagnostics.MSLogging": "2.3.0"
+        }
+      },
+      "SkyAPM.Diagnostics.AspNetCore": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "d0x9YPWQP01vSOgVJS5VtFOH1H+vCD018CYTBe9Kp4vRySB0OalQdMYq7xSZpWh1AQ80uH/U0ho8xLOXB7nOng==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyAPM.Diagnostics.EntityFrameworkCore": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "NbHsxs74+N70A96d7rmVYLFFqtQYD521VQ4BzGeJpXjDC9oEgZkbhanNt9xZq7YsteRegbKloACPeYNwavmmVQ==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore": "10.0.0",
+          "Microsoft.EntityFrameworkCore.Relational": "10.0.0",
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Core": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyAPM.Diagnostics.EntityFrameworkCore.Npgsql": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "X/0+KRF4OtSnh3PJC3k/QnjxUz0ovRG48bmZac5tUTGYMe9b9kuQxoXWMAwJMvqNU8z35YXdqSTBs3y0GeHP2g==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Core": "2.3.0",
+          "SkyAPM.Diagnostics.EntityFrameworkCore": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyAPM.Diagnostics.EntityFrameworkCore.Pomelo.MySql": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "4f0DrlvRBpCTAxXSqFaVWvkp1tzhTqcDgpeKtikcjKMWsFThCfUrqhxdU1qbWhLO2JnDhq0iVh222JdhwdhWpg==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Core": "2.3.0",
+          "SkyAPM.Diagnostics.EntityFrameworkCore": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyAPM.Diagnostics.EntityFrameworkCore.Sqlite": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "EzpLb7n1lPLnkWQxKoMUZ+bsCGphidWNcA2zJ1cwT3lYa1/J/10SQwzQ7pBvXis9weEJNHnZo5r7VG6uwfrhUw==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Core": "2.3.0",
+          "SkyAPM.Diagnostics.EntityFrameworkCore": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyApm.Diagnostics.Grpc": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "Sdkn5ZGqTRfOXceG05EM67p+DgpTK6FR8kXHlMFpEPSeZtrT/VjF1bWcM91ZOtLAY8mXb466aoWu/XzBUJNzrw==",
+        "dependencies": {
+          "Grpc": "2.37.0",
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyApm.Diagnostics.Grpc.Net.Client": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "P9sagXO99hapQ6F1bubSruM4FjloDpKmH5DPxS9657uM6c+1eOJav83WjTDv13WouH+2EIt5398aCfYyAFlerg==",
+        "dependencies": {
+          "Grpc.Core.Api": "2.47.0",
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Core": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyAPM.Diagnostics.HttpClient": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "xG1S3T13GLTuUpMqXID9s4vocYo/tL+VR/fcFQbCQGiWxC5PHS562950XODXamZdWhaIu/evB8Y9lZGcDuNa6g==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Core": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyApm.Diagnostics.MSLogging": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "6OINpi4xQVl4sBWMIg635JI98Rh6k7OeztmL9vJu/QETz7dBEd1J4Xw7fg+4nVVzJxmzhqGa7Ez6bEfWZ9Hftw==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyAPM.Diagnostics.SqlClient": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "UZaxsV3G3idVu4Adzds1KxW7Y9bPxP8T0PowocEioOLUl8hcwJ6+R/UF1cGpJe8YbsJPSqo1E5zRf9wmYlzQSQ==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Core": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyAPM.PeerFormatters.MySqlConnector": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "a4SYyGrK+PziR+SOz83VEzpbvOH7A5mxf3QtfOKDQk9ZgjYpX18A3p5MLayMPjM+geZ7p3PSEyqDX8dYkhqvxA==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyAPM.PeerFormatters.SqlClient": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "d0N/u4J8L+KWyig7+MIwdMqTv6EJZ7TOCgfgjN4f/TeaRSgqvNnXlGjLYZSo07U3LLQw6t1sU/XkjuG4zTk0Rg==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Utilities.DependencyInjection": "2.3.0"
+        }
+      },
+      "SkyAPM.Transport.Grpc": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "AdU2+HfVWhgbG62juvoFB4TCMhTCXu2VEyUEhDtb6JdrW0z01fl4OsbWfZfQEn0rEKzCoewWO3Tm8fYhhokk5w==",
+        "dependencies": {
+          "Grpc.Net.Client": "2.47.0",
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Transport.Protocol": "2.3.0"
+        }
+      },
+      "SkyAPM.Transport.Kafka": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "Gg3QssiN4zNqh2cAFCTwVC6+niYqMxFf4fZtmpNwv0Kqwp26eiJu7pR1i4GDhqdP6+QVjPU3gUphOBm1CnMiuA==",
+        "dependencies": {
+          "Confluent.Kafka": "2.1.1",
+          "Google.Protobuf": "3.21.5",
+          "SkyAPM.Abstractions": "2.3.0",
+          "SkyAPM.Core": "2.3.0",
+          "SkyAPM.Transport.Protocol": "2.3.0"
+        }
+      },
+      "SkyAPM.Transport.Protocol": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "su4ZyfjWsOBJKHVgXOGjOBQfdwHSMg08xWnTEJOAgfP3qzzNZHul4GhXHCZ68igVAw9m9p/Yt0ND1vIuwn//pg==",
+        "dependencies": {
+          "Google.Protobuf": "3.21.5"
+        }
+      },
+      "SkyAPM.Utilities.Configuration": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "4OZqIeiz0cmQ+0Uf/i7zAWC+k1Anl7Hl77az8upWgyE0RLS5l6xDMDgK7Dm/pcYXT7o6x3EZ0x9llX6969K/hw==",
+        "dependencies": {
+          "SkyAPM.Abstractions": "2.3.0"
+        }
+      },
+      "SkyAPM.Utilities.Logging": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "phQh9g6W0oSE9wlWmsu/nrlU6wMj4DyasNkWt0GGGU24dd1rNVyUlxRMafNZ49P9bQY5zEPeobMLoQ9rEjK9Qw==",
+        "dependencies": {
+          "Serilog.Extensions.Logging": "10.0.0",
+          "Serilog.Sinks.Async": "2.0.0",
+          "Serilog.Sinks.File": "6.0.0",
+          "SkyAPM.Abstractions": "2.3.0"
+        }
+      },
+      "System.IdentityModel.Tokens.Jwt": {
+        "type": "Transitive",
+        "resolved": "8.19.2",
+        "contentHash": "gqhDC/icByKEutygpr+OFgAmjwTVowyzFjWB8K0q1ww8uFj5a1BQNL+QvijUl9uhq4p8OdDwcAIrjVC+eC9FVA==",
+        "dependencies": {
+          "Microsoft.IdentityModel.JsonWebTokens": "8.19.2",
+          "Microsoft.IdentityModel.Tokens": "8.19.2"
+        }
+      },
+      "Consul": {
+        "type": "CentralTransitive",
+        "requested": "[1.8.0, )",
+        "resolved": "1.8.0",
+        "contentHash": "flKNz6Swyt+pYBJ5dekN1X6PJYUaeNAaNC0dAWhudTd0t2vR34G0QXmr5KyApI7OP1rGMwY3xx133Dc9IvOS6Q==",
+        "dependencies": {
+          "Newtonsoft.Json": "13.0.1"
+        }
+      },
+      "FluentValidation": {
+        "type": "CentralTransitive",
+        "requested": "[11.11.0, )",
+        "resolved": "12.2.0",
+        "contentHash": "DR3lFbdnKucaaj1/8zMNOACMz/64igzox1yVZSFVsLxYB5mxAB+wFP1WZ8fjwrZnbU1KA1DoMzHKYKxUfuZ4wQ=="
+      },
+      "Google.Protobuf": {
+        "type": "CentralTransitive",
+        "requested": "[3.29.3, )",
+        "resolved": "3.21.5",
+        "contentHash": "d7zwRm0edg2cxqRynMD31F8HUUyicBT0l5M74EIsU6GAaq3dxxaZ/PpSPlso010W9nIXoVVKUYZSsiOspAOO/A=="
+      },
+      "Grpc.Core.Api": {
+        "type": "CentralTransitive",
+        "requested": "[2.85.0, )",
+        "resolved": "2.47.0",
+        "contentHash": "oZXapxH/2WHAVALghNauo+r/bp6zjgQ6r0v8FizLLQg0/j/FkK2u3WZ7cLOL9Y5H4oLg+wLclO8FSvNTQpNR5Q=="
+      },
+      "Grpc.Net.Client": {
+        "type": "CentralTransitive",
+        "requested": "[2.85.0, )",
+        "resolved": "2.47.0",
+        "contentHash": "DLbUC3T8dMmhA2iqpaJo0X4g7fAi3FyVbDd0/jBXrlqc/bcyA1wPBzLx6mWOWoGUb5S89xL2svnsM8SfzzNa2Q==",
+        "dependencies": {
+          "Grpc.Net.Common": "2.47.0"
+        }
+      },
+      "Microsoft.EntityFrameworkCore": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.0",
+        "contentHash": "hHa2amRjMyBLUH/KTML6FgIAhZ0VFYkhCKwWEax0rO6iNeM1P5MflyeQLE5dniSIOZHc3Oqyv5UIyTFO4e1Auw==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore.Abstractions": "10.0.0",
+          "Microsoft.EntityFrameworkCore.Analyzers": "10.0.0"
+        }
+      },
+      "Microsoft.EntityFrameworkCore.Relational": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.0",
+        "contentHash": "A3MX1ee7RDxWCUdx/KqP+74fbksz0UIhkVZh56YHvbPkEKsffCXgHU3LGkRDwqR/MrBNWLCWC/IVX79tzM30ZA==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore": "10.0.0"
+        }
+      },
+      "Polly": {
+        "type": "CentralTransitive",
+        "requested": "[8.9.1, )",
+        "resolved": "8.9.1",
+        "contentHash": "2a+6qssytViSYiLuvUb7KeFXRcJQyTf0dWLpvtZLNBohF28oXKVExeKdU2aXXVZlVO0swuEtkhhuCK3gFaJmrw==",
+        "dependencies": {
+          "Polly.Core": "8.9.1"
+        }
+      },
+      "SkyAPM.Abstractions": {
+        "type": "CentralTransitive",
+        "requested": "[2.3.0, )",
+        "resolved": "2.3.0",
+        "contentHash": "OxiWUeATi+hjN9nT2e/V/FGwBaGXuwF+2WKa754JA5WqG2RZHxcbxxkXrL996EvDuqVBm9WLhr1SkomCvOe6Fw=="
+      },
+      "SkyAPM.Core": {
+        "type": "CentralTransitive",
+        "requested": "[2.3.0, )",
+        "resolved": "2.3.0",
+        "contentHash": "hhex1TwBZTmQFB7pwFkeaoz/g47xVK/gJU8j4tDePkjGdbVYD87tqqGwnkkQSQJYGG38t+x4yHVKW1QOvp3npw==",
+        "dependencies": {
+          "AspectCore.Extensions.Reflection": "2.3.0",
+          "SkyAPM.Abstractions": "2.3.0"
+        }
+      },
+      "SkyAPM.Utilities.DependencyInjection": {
+        "type": "CentralTransitive",
+        "requested": "[2.3.0, )",
+        "resolved": "2.3.0",
+        "contentHash": "1Pq7naS+ejeCrdwNKowBlNm0FR1wNfzz8eCKI78l84kttVgup/OpqDv3ATcikxw326Fo78TTTCqRvJqi7NZ3Yw==",
+        "dependencies": {
+          "SkyAPM.Core": "2.3.0"
+        }
+      }
+    }
+  }
+}

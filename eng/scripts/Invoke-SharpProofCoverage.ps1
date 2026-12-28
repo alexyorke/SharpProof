@@ -22,7 +22,7 @@ param(
     # separate Attributes and Fuzz-console hosts, and Merge combines every
     # shard's lines.tsv under ResultsDirectory into one summary.
     [Parameter()]
-    # Changed runs only the test projects matching the changed src/ projects (or
+    # Changed runs the matching tests and edited cross-project suites (or
     # -Target) and fails on an added or edited line that they did not run. It is
     # feedback before a push: another test project may still cover such a line,
     # and only Merge decides the floor.
@@ -37,7 +37,8 @@ param(
     [string]$ComparisonRef = '',
 
     [Parameter()]
-    [ValidateSet('All', 'WorkerA', 'WorkerA1', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards')]
+    [ValidateSet('All', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'ProjectsWithoutFuzz',
+        'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'GatesShardsWithFuzz', 'GatesRepositoryCI', 'GatesShardsCI')]
     [string]$TaskGroup = 'All',
 
     [Parameter()]
@@ -45,7 +46,7 @@ param(
     [int]$PackagePartition = 0,
 
     [Parameter()]
-    [ValidateSet(1, 6)]
+    [ValidateSet(1, 3, 4, 6)]
     [int]$PackagePartitionCount = 1
 )
 
@@ -85,11 +86,20 @@ function Get-ChangedSourceLine {
         $base = @(Invoke-ChangedGit merge-base HEAD $upstream)[0]
     }
     Write-Host "Comparing with $base."
+    # Match the preflight plan. Renames and deletions need not have a
+    # destination header in the line diff below.
+    foreach ($path in Invoke-ChangedGit diff --name-only --no-renames $base -- 'src/*.cs') {
+        if ($path -match '^src/([^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests))/') {
+            [void]$crossSuites.Add("src/$($Matches[1])/$($Matches[1]).csproj")
+        }
+    }
     $file = $null
     foreach ($line in Invoke-ChangedGit diff --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ $base -- 'src/*.cs') {
         if ($line.StartsWith('+++ ', [StringComparison]::Ordinal)) {
             $file = if ($line.StartsWith('+++ b/', [StringComparison]::Ordinal)) { $line.Substring(6).TrimEnd("`t") } else { $null }
-            if ($file -match '^src/[^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests)/') { $file = $null }
+            if ($file -match '^src/([^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests))/') {
+                $file = $null
+            }
         }
         elseif ($null -ne $file -and $line -match '^@@ -\S+ \+(\d+)(?:,(\d+))? @@') {
             $first = [int]$Matches[1]
@@ -100,6 +110,7 @@ function Get-ChangedSourceLine {
 }
 
 if ($Part -eq 'Changed') {
+    $crossSuites = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $changedLines = @(Get-ChangedSourceLine)
     if ($changedLines.Count -eq 0) {
         Write-Host 'No C# source lines under src/ changed.'
@@ -113,6 +124,21 @@ if ($Part -eq 'Changed') {
                     if (Test-Path -LiteralPath (Join-Path $repositoryRoot $candidate) -PathType Leaf) { $candidate }
                 }
             })
+        # A regression can exercise another project's code, including
+        # projects without a same-named suite. Keep all normal targets.
+        foreach ($suite in ($crossSuites | Sort-Object)) {
+            if ($changedTargets -contains $suite) { continue }
+            $path = Join-Path $repositoryRoot $suite
+            if (-not (Test-Path -LiteralPath $path)) { continue }
+            $projectXml = [xml](Get-Content -LiteralPath $path -Raw)
+            foreach ($reference in $projectXml.SelectNodes('//ProjectReference[@Include]')) {
+                $dependency = [IO.Path]::GetFileNameWithoutExtension($reference.GetAttribute('Include').Replace('\', '/'))
+                if ($changedProjects -ccontains $dependency) {
+                    $changedTargets += $suite
+                    break
+                }
+            }
+        }
         if ($changedTargets.Count -eq 0) {
             throw "No test project is named after $($changedProjects -join ', '); pass -Target <test project>."
         }
@@ -232,10 +258,56 @@ if ($Part -ne 'Merge') {
     Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Xml;
 
 public static class SharpProofCoberturaReport
 {
+    // VSTest also copies a collector report into the TRX attachments. Names
+    // and lengths can coincide across hosts, so compare the bytes before
+    // skipping a parse. Keep the buffers independent of the report size.
+    public static IEnumerable<string> DistinctReports(FileInfo[] reports)
+    {
+        var prior = new Dictionary<(string, long), string>();
+        foreach (var report in reports)
+        {
+            var key = (report.Name, report.Length);
+            if (prior.TryGetValue(key, out var path) && SameContents(path, report.FullName)) { continue; }
+            prior[key] = report.FullName;
+            yield return report.FullName;
+        }
+    }
+
+    private static bool SameContents(string first, string second)
+    {
+        using var left = File.OpenRead(first);
+        using var right = File.OpenRead(second);
+        var a = new byte[32768];
+        var b = new byte[a.Length];
+        while (true)
+        {
+            var count = left.Read(a);
+            if (count != right.Read(b) || !a.AsSpan(0, count).SequenceEqual(b.AsSpan(0, count))) { return false; }
+            if (count == 0) { return true; }
+        }
+    }
+
+    // Keep Sort-Object's case-insensitive ordering, but sort references to the
+    // existing keys and stream each row without building a second set of strings.
+    public static void Write(string path, HashSet<string> seen, HashSet<string> hit)
+    {
+        var keys = new string[seen.Count];
+        seen.CopyTo(keys);
+        Array.Sort(keys, StringComparer.CurrentCultureIgnoreCase);
+        using var writer = new StreamWriter(path, false, new UTF8Encoding(false));
+        foreach (var key in keys)
+        {
+            writer.Write(key);
+            writer.WriteLine(hit.Contains(key) ? "\t1" : "\t0");
+        }
+    }
+
     // Adds one report's lines under sourcePrefix + "src/", and those that ran,
     // keyed by the path after sourcePrefix. A class lists its lines again
     // under each method; only the class's own list is read.
@@ -278,12 +350,11 @@ public static class SharpProofCoberturaReport
     $sourcePrefix = $repositoryRoot.Replace('\', '/').TrimEnd('/') + '/'
     $seenLines = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $hitLines = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($report in $reports) {
-        [SharpProofCoberturaReport]::Read($report.FullName, $sourcePrefix, $seenLines, $hitLines)
+    foreach ($path in [SharpProofCoberturaReport]::DistinctReports([IO.FileInfo[]]$reports)) {
+        [SharpProofCoberturaReport]::Read($path, $sourcePrefix, $seenLines, $hitLines)
     }
     if ($seenLines.Count -eq 0) { throw 'Coverage collection produced no source lines.' }
-    $lines = @($seenLines | Sort-Object | ForEach-Object { $_ + "`t" + [int]$hitLines.Contains($_) })
-    [IO.File]::WriteAllLines((Join-Path $results 'lines.tsv'), [string[]]$lines, [Text.UTF8Encoding]::new($false))
+    [SharpProofCoberturaReport]::Write((Join-Path $results 'lines.tsv'), $seenLines, $hitLines)
     # lines.tsv is all that is read from here on. Remove the reports, about a
     # gigabyte of them, so the task does not copy them out of the container.
     foreach ($report in $reports) { Remove-Item -LiteralPath $report.FullName -Force }
@@ -309,36 +380,86 @@ if ($Part -eq 'Changed') {
 if ($Part -notin @('All', 'Merge')) { return }
 
 # Merge every shard's line hits by repository-relative file and line.
-$covered = [Collections.Generic.Dictionary[string, bool]]::new([StringComparer]::Ordinal)
 $shards = @(Get-ChildItem -LiteralPath $results -Recurse -Filter 'lines.tsv' -File)
 if ($shards.Count -eq 0) { throw "No coverage shards (lines.tsv) were found under $results." }
-foreach ($shard in $shards) {
-    foreach ($entry in [IO.File]::ReadLines($shard.FullName)) {
-        $key, $hit = $entry.Split("`t")
-        $covered[$key] = $hit -eq '1' -or ($covered.ContainsKey($key) -and $covered[$key])
+
+# Keep per-line work out of the PowerShell pipeline. Only project totals and
+# uncovered lines need to cross back into PowerShell for reporting.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+public sealed class SharpProofCoverageMerge
+{
+    public sealed class Project
+    {
+        public int Count;
+        public int Hits;
+    }
+
+    public readonly Dictionary<string, Project> Projects = new(StringComparer.CurrentCultureIgnoreCase);
+    public readonly List<string> Uncovered = new();
+    public int Count;
+    public int Hits;
+
+    public SharpProofCoverageMerge(string[] shards)
+    {
+        var covered = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var shard in shards)
+        {
+            foreach (var entry in File.ReadLines(shard))
+            {
+                int tab = entry.IndexOf('\t');
+                var key = entry.Substring(0, tab);
+                if (entry.AsSpan(tab + 1).SequenceEqual("1"))
+                    covered[key] = true;
+                else
+                    covered.TryAdd(key, false);
+            }
+        }
+
+        Count = covered.Count;
+        foreach (var line in covered)
+        {
+            int start = line.Key.IndexOf('/') + 1;
+            var name = line.Key.Substring(start, line.Key.IndexOf('/', start) - start);
+            if (!Projects.TryGetValue(name, out var project))
+                Projects.Add(name, project = new Project());
+            project.Count++;
+            if (line.Value)
+            {
+                project.Hits++;
+                Hits++;
+            }
+            else
+            {
+                Uncovered.Add(line.Key);
+            }
+        }
     }
 }
+'@
+$coverage = [SharpProofCoverageMerge]::new([string[]]$shards.FullName)
 
 $summary = [Text.StringBuilder]::new()
 [void]$summary.Append("# Line coverage`n`n| Project | Covered | Lines | Percent |`n| --- | ---: | ---: | ---: |`n")
-$projects = $covered.GetEnumerator() | Group-Object { $_.Key.Split('/')[1] } | Sort-Object Name
-foreach ($project in $projects) {
-    $hits = @($project.Group | Where-Object { $_.Value }).Count
+foreach ($name in ($coverage.Projects.Keys | Sort-Object)) {
+    $project = $coverage.Projects[$name]
     [void]$summary.AppendFormat([Globalization.CultureInfo]::InvariantCulture,
-        "| {0} | {1} | {2} | {3:N2} |`n", $project.Name, $hits, $project.Count, 100.0 * $hits / $project.Count)
+        "| {0} | {1} | {2} | {3:N2} |`n", $name, $project.Hits, $project.Count, 100.0 * $project.Hits / $project.Count)
 }
-$totalHits = @($covered.Values | Where-Object { $_ }).Count
-$totalPercent = 100.0 * $totalHits / $covered.Count
+$totalPercent = 100.0 * $coverage.Hits / $coverage.Count
 [void]$summary.AppendFormat([Globalization.CultureInfo]::InvariantCulture,
-    "| **Total** | {0} | {1} | {2:N2} |`n", $totalHits, $covered.Count, $totalPercent)
+    "| **Total** | {0} | {1} | {2:N2} |`n", $coverage.Hits, $coverage.Count, $totalPercent)
 [IO.File]::WriteAllText((Join-Path $results 'summary.md'), $summary.ToString(), [Text.UTF8Encoding]::new($false))
 Write-Host $summary.ToString()
 # Every line no shard covered, so a run below the floor says what to cover.
-$uncovered = @($covered.GetEnumerator() | Where-Object { -not $_.Value } | ForEach-Object { $_.Key } | Sort-Object)
+$uncovered = @($coverage.Uncovered | Sort-Object)
 [IO.File]::WriteAllLines((Join-Path $results 'uncovered-lines.txt'), $uncovered, [Text.UTF8Encoding]::new($false))
 if ($totalPercent -lt $MinimumLinePercent) {
     Write-Host ('{0} lines are uncovered; the files with the most (all of them are in uncovered-lines.txt):' -f $uncovered.Count)
     $uncovered | Group-Object { $_.Substring(0, $_.LastIndexOf(':')) } | Sort-Object Count -Descending | Select-Object -First 25 |
         ForEach-Object { Write-Host ('  {0,5}  {1}' -f $_.Count, $_.Name) }
-    throw ('Line coverage {0:N2}% ({1} of {2} lines) is below the {3}% floor.' -f $totalPercent, $totalHits, $covered.Count, $MinimumLinePercent)
+    throw ('Line coverage {0:N2}% ({1} of {2} lines) is below the {3}% floor.' -f $totalPercent, $coverage.Hits, $coverage.Count, $MinimumLinePercent)
 }

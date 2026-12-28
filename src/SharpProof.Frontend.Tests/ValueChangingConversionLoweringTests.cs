@@ -15,6 +15,9 @@ public sealed class ValueChangingConversionLoweringTests
     [TestCase("decimal Target(double x) => (decimal)x;")]
     [TestCase("float Target(double x) => (float)x;")]
     [TestCase("double Target(decimal x) => (double)x;")]
+    [TestCase("int Target(double? x) => (int)x;")]
+    [TestCase("int? Target(double x) => (int?)x;")]
+    [TestCase("int Target(decimal? x) => (int)(x * x);")]
     public void ValueChangingConversionsLower(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -23,11 +26,9 @@ public sealed class ValueChangingConversionLoweringTests
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
-    // A lifted conversion, a native integer and an operand that does not lower stay refused.
-    [TestCase("int Target(double? x) => (int)x;")]
-    [TestCase("int? Target(double x) => (int?)x;")]
+    // A native integer and an operand that does not lower stay refused.
     [TestCase("int Target(nint x) => (int)x;")]
-    [TestCase("int Target(decimal? x) => (int)(x * x);")]
+    [TestCase("int Target(nint x) => (int)(x + 1);")]
     public void OtherConversionsStayUnsupported(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

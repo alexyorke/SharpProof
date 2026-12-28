@@ -18,4 +18,10 @@ internal static partial class LauncherPresentation
         }
         return variable;
     }
+
+    internal static string FormatModelValue(WorkerModelValue modelValue)
+    {
+        ArgumentNullException.ThrowIfNull(modelValue);
+        return WorkerModelValueFormatter.Format(modelValue);
+    }
 }

@@ -9,7 +9,7 @@ param(
 
     [ValidateRange(0, 5)][int]$PackagePartition = 0,
 
-    [ValidateSet(1, 6)][int]$PackagePartitionCount = 1,
+    [ValidateSet(1, 3, 4, 6)][int]$PackagePartitionCount = 1,
 
     [switch]$NoBuild,
 
@@ -434,20 +434,71 @@ foreach ($priorTimingPath in $(if ($Fast) {
     }
 }
 
+$caseSeconds = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'package-test-seconds.json') -Raw |
+    ConvertFrom-Json -AsHashtable
+$workerClass =
+'SharpProof.Package.Test.WorkerMsBuildIntegrationTests'
+$packageLayoutClass =
+'SharpProof.Package.Test.PackageLayoutSmokeTests'
+$verifierDefaultsClass =
+'SharpProof.Package.Test.VerifierPackageDefaultsTests'
+if ($priorMethodMillisecondsBuilder.Count -eq 0) {
+    $workerPrefix = $workerClass + '.'
+    foreach ($entry in $caseSeconds.GetEnumerator()) {
+        $key = [string]$entry.Key
+        if ($key.StartsWith($workerPrefix, [StringComparison]::Ordinal)) {
+            $methodName = $key.Substring($workerPrefix.Length)
+            Set-SharpProofTimingEstimate -Estimates $priorMethodMillisecondsBuilder -Name $methodName -Milliseconds ([long]$entry.Value * 1000L)
+        }
+    }
+}
+if ($priorPackageLayoutMethodMillisecondsBuilder.Count -eq 0) {
+    $layoutPrefix = $packageLayoutClass + '.'
+    foreach ($entry in $caseSeconds.GetEnumerator()) {
+        $key = [string]$entry.Key
+        if ($key.StartsWith($layoutPrefix, [StringComparison]::Ordinal)) {
+            $methodName = $key.Substring($layoutPrefix.Length)
+            Set-SharpProofTimingEstimate -Estimates $priorPackageLayoutMethodMillisecondsBuilder -Name $methodName -Milliseconds ([long]$entry.Value * 1000L)
+        }
+    }
+}
+
 $priorMethodMilliseconds = $priorMethodMillisecondsBuilder.ToImmutable()
 $priorPackageLayoutMethodMilliseconds = $priorPackageLayoutMethodMillisecondsBuilder.ToImmutable()
 $priorFilterMilliseconds = $priorFilterMillisecondsBuilder.ToImmutable()
 
+$packageManifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'package-projects.json') -Raw |
+    ConvertFrom-Json
+$packageProductProjects = [Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@($packageManifest.projects | ForEach-Object { ([string]$_).Replace('\', '/') }))
+
 try {
     if (-not $NoBuild -and -not $ReuseTestHarness) {
-        Invoke-SharpProofTimedPhase -Name 'restore' `
-            -Timings $phaseTimings -RecordOnFailure -Action {
-            Invoke-SharpProofRequiredDotnet `
-                -Arguments @(
-                'restore', 'SharpProof.slnx', '--locked-mode',
-                '/nodeReuse:false') `
-                -TimeoutSeconds $TimeoutSeconds `
-                -Quiet:$Quiet
+        $restoreProjects = [Collections.Immutable.ImmutableHashSet]::CreateBuilder[string]([StringComparer]::Ordinal)
+        [void]$restoreProjects.Add('src/SharpProof.Package.IntegrationTests/SharpProof.Package.IntegrationTests.csproj')
+        foreach ($project in $packageProductProjects) { [void]$restoreProjects.Add($project) }
+        $packageRestoreFilter = Join-Path $repositoryRoot ('.sharpproof-package-restore-' + [Guid]::NewGuid().ToString('N') + '.slnf')
+        try {
+            ([ordered]@{
+                solution = ([ordered]@{
+                        path     = 'SharpProof.slnx'
+                        projects = [Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@($restoreProjects.ToImmutable() | Sort-Object -CaseSensitive))
+                    }).AsReadOnly()
+            }).AsReadOnly() | ConvertTo-Json -Depth 4 |
+                Set-Content -LiteralPath $packageRestoreFilter -Encoding utf8NoBOM
+            Invoke-SharpProofTimedPhase -Name 'restore' `
+                -Timings $phaseTimings -RecordOnFailure -Action {
+                Invoke-SharpProofRequiredDotnet `
+                    -Arguments @(
+                    'restore', $packageRestoreFilter, '--locked-mode',
+                    '/nodeReuse:false') `
+                    -TimeoutSeconds $TimeoutSeconds `
+                    -Quiet:$Quiet
+            }
+        }
+        finally {
+            if (Test-Path -LiteralPath $packageRestoreFilter) {
+                Remove-Item -LiteralPath $packageRestoreFilter -Force
+            }
         }
     }
 
@@ -513,25 +564,34 @@ try {
         & (Join-Path $PSScriptRoot 'Export-SharpProofEmbeddedSymbols.ps1') -RepositoryRoot $repositoryRoot -Configuration Release
     }
     if ([string]::IsNullOrWhiteSpace($PackageSource)) {
-        Invoke-SharpProofTimedPhase -Name 'pack' `
-            -Timings $phaseTimings -RecordOnFailure -Action {
-            Invoke-SharpProofRequiredDotnet `
-                -Arguments @(
-                'pack', 'SharpProof.slnx', '-c', 'Release',
-                '--no-restore', '--no-build', '--nologo',
-                '/nodeReuse:false', '--output', $feed,
-                '/p:GeneratePackageOnBuild=false') `
-                -TimeoutSeconds $TimeoutSeconds `
-                -Quiet:$Quiet
+        $packagePackFilter = Join-Path $repositoryRoot ('.sharpproof-package-pack-' + [Guid]::NewGuid().ToString('N') + '.slnf')
+        try {
+            ([ordered]@{
+                solution = ([ordered]@{
+                        path     = 'SharpProof.slnx'
+                        projects = $packageProductProjects
+                    }).AsReadOnly()
+            }).AsReadOnly() | ConvertTo-Json -Depth 4 |
+                Set-Content -LiteralPath $packagePackFilter -Encoding utf8NoBOM
+            Invoke-SharpProofTimedPhase -Name 'pack' `
+                -Timings $phaseTimings -RecordOnFailure -Action {
+                Invoke-SharpProofRequiredDotnet `
+                    -Arguments @(
+                    'pack', $packagePackFilter, '-c', 'Release',
+                    '--no-restore', '--no-build', '--nologo',
+                    '/nodeReuse:false', '--output', $feed,
+                    '/p:GeneratePackageOnBuild=false') `
+                    -TimeoutSeconds $TimeoutSeconds `
+                    -Quiet:$Quiet
+            }
+        }
+        finally {
+            if (Test-Path -LiteralPath $packagePackFilter) {
+                Remove-Item -LiteralPath $packagePackFilter -Force
+            }
         }
     }
 
-    $workerClass =
-    'SharpProof.Package.Test.WorkerMsBuildIntegrationTests'
-    $packageLayoutClass =
-    'SharpProof.Package.Test.PackageLayoutSmokeTests'
-    $verifierDefaultsClass =
-    'SharpProof.Package.Test.VerifierPackageDefaultsTests'
     function Get-SharpProofHistoricalFilterMilliseconds {
         param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$Filter)
 
@@ -559,6 +619,8 @@ try {
     }
 
     $shardBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
+    $partitionEvidence = ''
+    $partitionDiscoveredTestsPath = ''
     if (-not $useDefaultShardPlan) {
         $shardBuilder.Add(([ordered]@{
                     Name                  = 'selected'
@@ -578,19 +640,39 @@ try {
                 -ProjectPath $testProject `
                 -Configuration $Configuration
         }
-        $discoveredMethods = Get-DiscoveredTestMethods `
-            -Assembly $testAssembly `
-            -ClassNames @($workerClass, $packageLayoutClass, $verifierDefaultsClass) `
-            -MinimumCounts ([ordered]@{
+        $discoveryMinimumCounts = ([ordered]@{
                 $workerClass           = 40
                 $packageLayoutClass    = 15
                 $verifierDefaultsClass = 4
-            }).AsReadOnly() `
-            -Descriptions ([ordered]@{
+            }).AsReadOnly()
+        $discoveryDescriptions = ([ordered]@{
                 $workerClass           = 'Worker MSBuild integration'
                 $packageLayoutClass    = 'package-layout'
                 $verifierDefaultsClass = 'verifier-package defaults'
             }).AsReadOnly()
+        if ($PackagePartitionCount -gt 1) {
+            # Run NUnit XML + FQN discovery once and reuse the listing for both
+            # class-method bucketing and partition planning.
+            $partitionEvidence = if ($coverageEnabled) { Join-Path $resolvedCoverageResults 'partition-evidence' } else { Join-Path $repositoryRoot "artifacts/package-partitions/$PackagePartition" }
+            [IO.Directory]::CreateDirectory($partitionEvidence) | Out-Null
+            $settings = Join-Path $partitionEvidence 'discovery.runsettings'
+            '<RunSettings><NUnit><DumpXmlTestDiscovery>true</DumpXmlTestDiscovery></NUnit></RunSettings>' | Set-Content -LiteralPath $settings -Encoding utf8NoBOM
+            $partitionDiscoveredTestsPath = Join-Path $partitionEvidence 'discovered-tests.txt'
+            Invoke-SharpProofRequiredDotnet -Arguments @('vstest', $testAssembly, '/ListFullyQualifiedTests', ('/Settings:' + $settings), ('/ListTestsTargetPath:' + $partitionDiscoveredTestsPath)) -TimeoutSeconds $TimeoutSeconds -Quiet:$Quiet | Out-Host
+            Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $testAssembly) ('Dump/D_' + [IO.Path]::GetFileName($testAssembly) + '.dump')) -Destination (Join-Path $partitionEvidence 'discovery.dump')
+            $discoveredMethods = Get-SharpProofPackageMethodsFromDiscovery `
+                -FullyQualifiedNames @(Get-Content -LiteralPath $partitionDiscoveredTestsPath) `
+                -ClassNames @($workerClass, $packageLayoutClass, $verifierDefaultsClass) `
+                -MinimumCounts $discoveryMinimumCounts `
+                -Descriptions $discoveryDescriptions
+        }
+        else {
+            $discoveredMethods = Get-DiscoveredTestMethods `
+                -Assembly $testAssembly `
+                -ClassNames @($workerClass, $packageLayoutClass, $verifierDefaultsClass) `
+                -MinimumCounts $discoveryMinimumCounts `
+                -Descriptions $discoveryDescriptions
+        }
         $workerMethods = $discoveredMethods[$workerClass]
         $threeTargetWorkerMethod =
         'ThreeTargetAbsoluteSarifSurvivesSerialInitialAndParallelIncrementalAndCleanBuilds'
@@ -687,15 +769,21 @@ try {
             -HistoricalMilliseconds $priorPackageLayoutMethodMilliseconds `
             -DefaultMilliseconds $defaultPackageLayoutMethodMilliseconds `
             -BucketCount $packageLayoutBucketCount
+        $coreFixtures = @(
+            'CompilerProbeInputConsistencyTests', 'CompilerProbeSnapshotTests', 'SarifProjectionTests',
+            'CallPreconditionReportingTests', 'VerifierDiagnosticTransportTests', 'LauncherArgumentTests',
+            'LauncherWorkflowTests', 'LauncherResultPresentationTests', 'RefutedContractDiagnosticTests',
+            'RuntimeEnvironmentIsolationTests', 'StampContractsExportTests', 'OutOfProcessTaskBridgeTests',
+            'CrossPlatformConsumerCompatibilityTests', 'BuildTaskLocalizationTests',
+            'VerificationPublicationNullArgumentTests', 'PublicationRuntimeProtectionTests'
+        ) -join '|'
         New-Variable -Name fixtureClasses -Option Constant -Value (
             [System.Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
                     'CompilerCaptureFreshnessControlTests',
                     'CompilerCaptureFreshnessRegressionTests',
-                    'CompilerProbeInputConsistencyTests|CompilerProbeSnapshotTests|SarifProjectionTests|CallPreconditionReportingTests|VerifierDiagnosticTransportTests|LauncherArgumentTests|LauncherWorkflowTests|LauncherResultPresentationTests|RefutedContractDiagnosticTests|RuntimeEnvironmentIsolationTests|StampContractsExportTests',
+                    $coreFixtures,
                     'NaNPublicBuildWorkflowAuditTests',
                     'VerifierPackageDefaultsTests',
-                    'VerificationPublicationNullArgumentTests',
-                    'PublicationRuntimeProtectionTests',
                     'FinalCompilationProbeTests')))
         $plannedFixtureBuilder = [Collections.Immutable.ImmutableHashSet]::CreateBuilder[string](
             [StringComparer]::Ordinal)
@@ -737,6 +825,12 @@ try {
             $classFilters = [Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@($classNames | ForEach-Object {
                         "FullyQualifiedName~SharpProof.Package.Test.$_"
                     }))
+            # Run the linked guard test with the small core fixtures. Its
+            # namespace differs, but it needs no separate discovery or host.
+            $isCore = $fixtureClass -ceq $coreFixtures
+            if ($isCore) {
+                $classFilters = $classFilters.Add('FullyQualifiedName~SharpProof.TestSupport.ParameterGuardContractTests')
+            }
             $filter = $classFilters -join '|'
             $estimatedMilliseconds =
             Get-SharpProofHistoricalFilterMilliseconds $filter
@@ -754,9 +848,8 @@ try {
                             } | Measure-Object -Sum).Sum)
             }
             # Keep the shard directory short enough for TRX and coverage
-            # output paths on Linux filesystems. The first fixture groups
-            # several small classes, so its filter is intentionally long.
-            $fixtureName = if ($classNames.Count -gt 1) {
+            # output paths on Linux filesystems.
+            $fixtureName = if ($isCore) {
                 'fixture-core'
             }
             else {
@@ -779,12 +872,6 @@ try {
                         ChildPool             = $fixtureClass -ceq 'FinalCompilationProbeTests'
                     }).AsReadOnly())
         }
-        $shardBuilder.Add(([ordered]@{
-                    Name                  = 'fixture-parameter-guards'
-                    Filter                = Get-SharpProofPackageShardFilter 'FullyQualifiedName~SharpProof.TestSupport.ParameterGuardContractTests'
-                    EstimatedMilliseconds = 1L
-                    Slots                 = 1
-                }).AsReadOnly())
         $buildTaskFilter = 'FullyQualifiedName~SharpProof.Package.Test.BuildTaskTests'
         $shardBuilder.Add(([ordered]@{
                     Name                  = 'postflight-buildtask'
@@ -867,46 +954,41 @@ try {
             -Configuration $Configuration
     }
 
-    $partitionEvidence = ''
     if ($PackagePartitionCount -gt 1) {
-        $testAssembly = Get-SharpProofTestAssemblyPath -ProjectPath $testProject -Configuration $Configuration
-        $partitionEvidence = if ($coverageEnabled) { Join-Path $resolvedCoverageResults 'partition-evidence' } else { Join-Path $repositoryRoot "artifacts/package-partitions/$PackagePartition" }
-        [IO.Directory]::CreateDirectory($partitionEvidence) | Out-Null
-        $settings = Join-Path $partitionEvidence 'discovery.runsettings'
-        '<RunSettings><NUnit><DumpXmlTestDiscovery>true</DumpXmlTestDiscovery></NUnit></RunSettings>' | Set-Content -LiteralPath $settings -Encoding utf8NoBOM
-        Invoke-SharpProofRequiredDotnet -Arguments @('vstest', $testAssembly, '/ListFullyQualifiedTests', ('/Settings:' + $settings), ('/ListTestsTargetPath:' + (Join-Path $partitionEvidence 'discovered-tests.txt'))) -TimeoutSeconds $TimeoutSeconds -Quiet:$Quiet | Out-Host
-        Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $testAssembly) ('Dump/D_' + [IO.Path]::GetFileName($testAssembly) + '.dump')) -Destination (Join-Path $partitionEvidence 'discovery.dump')
         $universe = @(Read-SharpProofPackageDiscovery -Dump (Join-Path $partitionEvidence 'discovery.dump') -Filter $TestFilter)
-        $partitionFilters = @(Get-SharpProofPackagePartitionFilters -Cases $universe -Partition $PackagePartition -Count $PackagePartitionCount)
+        $partitionFilters = @(Get-SharpProofPackagePartitionFilters -Cases $universe -Partition $PackagePartition -Count $PackagePartitionCount -Seconds $caseSeconds)
         if ($partitionFilters.Count -eq 0) { throw 'Package partition selected no cases.' }
         $partitionFilter = $partitionFilters -join '|'
-        # List every shard's share of the partition at once; one listing is a
-        # second of mostly testhost startup, and they ran one after another.
-        $listings = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-        foreach ($shard in $shardBuilder) {
-            $listings.Add(([ordered]@{
-                        Name    = $shard.Name
-                        Filter  = "($($shard.Filter))&($partitionFilter)"
-                        Listing = Join-Path $partitionEvidence ($shard.Name + '.txt')
-                    }).AsReadOnly())
+        # Ask VSTest to resolve the exact and parameterized cases once for
+        # this partition, then share that listing across the shard plan.
+        $partitionListing = Join-Path $partitionEvidence 'partition.fqn'
+        $listingFilter = Get-SharpProofPackageShardFilter $partitionFilter
+        Invoke-SharpProofRequiredDotnet -Arguments @(
+            'vstest', $testAssembly, '/ListFullyQualifiedTests',
+            ('/ListTestsTargetPath:' + $partitionListing), ('/TestCaseFilter:' + $listingFilter)
+        ) -TimeoutSeconds $TimeoutSeconds -Quiet | Out-Host
+        $listings = Get-SharpProofPackageShardListings `
+            -Names ([IO.File]::ReadAllLines($partitionListing)) `
+            -Shards $shardBuilder.ToArray() -CategoryFilter $TestFilter
+        $millisecondsByName = [Collections.Generic.Dictionary[string, long]]::new([StringComparer]::Ordinal)
+        foreach ($case in $universe) {
+            $millisecondsByName[$case.name] = Get-SharpProofPackageCaseMilliseconds $caseSeconds $case.method $case.name
         }
-        $prepareListing = {
-            param([object]$entry)
-            return ([ordered]@{
-                    Arguments = @('vstest', $testAssembly, '/ListFullyQualifiedTests', ('/ListTestsTargetPath:' + $entry.Listing), ('/TestCaseFilter:' + $entry.Filter))
-                }).AsReadOnly()
-        }.GetNewClosure()
-        $listingRun = Invoke-SharpProofParallelDotnetTests -Tests $listings.ToImmutable() -RepositoryRoot $repositoryRoot `
-            -Parallelism $parallelism -TimeoutSeconds $TimeoutSeconds -Prepare $prepareListing -Label 'Package listing' -Quiet
-        if ($listingRun.Failures.Length -ne 0) { throw "Package partition listing failed: $($listingRun.Failures -join ' ')" }
         $partitionShards = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-        for ($index = 0; $index -lt $shardBuilder.Count; $index++) {
-            $shard = $shardBuilder[$index]
-            $caseCount = @(Get-Content -LiteralPath $listings[$index].Listing).Count
+        foreach ($shard in $shardBuilder) {
+            $listed = $listings[$shard.Name]
+            [IO.File]::WriteAllLines((Join-Path $partitionEvidence ($shard.Name + '.txt')), $listed)
+            $caseCount = $listed.Count
             if ($caseCount -eq 0) { continue }
             $copy = [ordered]@{}
             foreach ($entry in $shard.GetEnumerator()) { $copy[$entry.Key] = $entry.Value }
-            $copy['Filter'] = $listings[$index].Filter
+            $copy['Filter'] = "($($shard.Filter))&($partitionFilter)"
+            # Use the same weights as the partitioner when ordering these shards.
+            $estimate = 0L
+            foreach ($name in $listed) {
+                $estimate += if ($millisecondsByName.ContainsKey($name)) { $millisecondsByName[$name] } else { 1000L }
+            }
+            $copy['EstimatedMilliseconds'] = $estimate
             # A partition often holds one or two cases of a fixture whose slots
             # reserve a four-worker NUnit pool; such a shard would otherwise wait
             # for an idle container and then run nearly alone.
@@ -921,29 +1003,11 @@ try {
         $shards = $shardBuilder.ToImmutable()
     }
 
-    # Start high-resource shards first so reserved lanes overlap their tails
-    # instead of leaving the containment process as the final wave.
-    $orderedShardBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-    foreach ($orderedShard in ($shards | Sort-Object `
-            @{ Expression     = {
-                    $slots = if ((($_ -is [Collections.IDictionary] -and $_.Keys -contains 'Slots') -or ($_ -isnot [Collections.IDictionary] -and $_.PSObject.Properties.Name -contains 'Slots'))) {
-                        [long]$_.Slots
-                    }
-                    elseif ((($_ -is [Collections.IDictionary] -and $_.Keys -contains 'Exclusive') -or ($_ -isnot [Collections.IDictionary] -and $_.PSObject.Properties.Name -contains 'Exclusive')) -and
-                        [bool]$_.Exclusive) {
-                        [long]$parallelism
-                    }
-                    else {
-                        1L
-                    }
-                    [long]$_.EstimatedMilliseconds * $slots
-                }; Descending = $true
-            }, `
-            @{ Expression = { [long]$_.EstimatedMilliseconds }; Descending = $true }, `
-            @{ Expression = { [string]$_.Name }; Descending = $false }) ) {
-        $orderedShardBuilder.Add($orderedShard)
+    $orderedShards = $shards
+    if ($shards.Length -gt 1) {
+        $orderedShards = [Collections.Immutable.ImmutableArray]::CreateRange[object](
+            [object[]]@(Get-SharpProofOrderedPackageShards -Shards $shards -Parallelism $parallelism -Partitioned:($PackagePartitionCount -gt 1)))
     }
-    $orderedShards = $orderedShardBuilder.ToImmutable()
     $testPhase = [Diagnostics.Stopwatch]::StartNew()
     $preparePackageTest = {
         param([object]$shard)
@@ -953,10 +1017,9 @@ try {
         [bool]$shard.Exclusive
         $environmentBuilder = [Collections.Immutable.ImmutableDictionary]::CreateBuilder[string, object]([StringComparer]::OrdinalIgnoreCase)
         $environmentBuilder.Add('SHARPPROOF_PACKAGE_SOURCE', $feed)
-        # Consumer workspaces use distinct compiler pipes. Bound their lifetime
-        # to each compilation instead of retaining one idle server per workspace
-        # across the package campaign, including uninstrumented runs.
-        $environmentBuilder.Add('UseSharedCompilation', 'false')
+        # Each fixture reuses a single per-process VBCSCompiler pipe and shuts
+        # it down deterministically in PackagedProductFeedLifecycle teardown,
+        # avoiding both cold compiler startups and lingering per-workspace servers.
         $isolatedOutput = ''
         if ($coverageEnabled) {
             $isolatedOutput = New-SharpProofIsolatedTestOutput `
@@ -1004,6 +1067,18 @@ try {
             -Enabled $coverageEnabled `
             -Settings $resolvedCoverageSettings
         $arguments = $coverageArguments
+        if ((Test-SharpProofConcurrencyCoordinationEnabled) -and
+            (Get-SharpProofActiveLeaseCount -Kind 'job') -ge 2) {
+            $shardWorkerSlots = if ((($shard -is [Collections.IDictionary] -and $shard.Keys -contains 'Slots') -or ($shard -isnot [Collections.IDictionary] -and $shard.PSObject.Properties.Name -contains 'Slots'))) {
+                [Math]::Min(4, [Math]::Max(1, [int]$shard.Slots))
+            }
+            else {
+                [Math]::Min(4, [Math]::Max(1, $parallelism))
+            }
+            $arguments = Add-SharpProofNUnitWorkerArguments `
+                -Arguments ([string[]]@($coverageArguments)) `
+                -Workers $shardWorkerSlots
+        }
         return ([ordered]@{
                 Arguments   = $arguments
                 Environment = $environmentBuilder.ToImmutable()

@@ -11,20 +11,23 @@ internal static class AdvisoryRequiresDiagnostics
     // A call site reached both in a local function's own body and inlined
     // into its caller is reported once.
     internal static AnalyzerSemanticOutcome Analyze(IMethodSymbol method, SyntaxNode declaration, AnalyzerSession session,
-        Action<Diagnostic> reportDiagnostic, CancellationToken cancellationToken, (AdvisoryLoweredBody? Body, string? Gap)? lowered = null)
+        Action<Diagnostic> reportDiagnostic, CancellationToken cancellationToken,
+        (AdvisoryLoweredBody? Body, string? Gap)? lowered = null,
+        ImmutableArray<IOperation> /* SPINT001: all values valid - default falls back to SemanticModel.GetOperation */ operationBlocks = default)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         reportDiagnostic = RepositoryParameterGuard.NotNull(reportDiagnostic, nameof(reportDiagnostic));
         if (session.Compilation is not CSharpCompilation compilation)
         { return AnalyzerSemanticOutcome.NotApplicable; }
-        var reported = ImmutableHashSet.CreateBuilder<(Location Location, string Message)>();
+        if (lowered == null && !session.MayReachCallPrecondition(method, declaration, cancellationToken, operationBlocks))
+        { return AnalyzerSemanticOutcome.NotApplicable; }
+        // Multiple roots may inline this call site, including on different threads.
         var report = reportDiagnostic;
         reportDiagnostic = diagnostic =>
         {
             diagnostic = RepositoryParameterGuard.NotNull(diagnostic, nameof(diagnostic));
-            var identity = (diagnostic.Location, diagnostic.GetMessage(CultureInfo.InvariantCulture));
-            if (reported.Add(identity))
+            if (session.TryReportCallDiagnostic(diagnostic))
             {
                 report(diagnostic);
             }
@@ -91,26 +94,19 @@ internal static class AdvisoryRequiresDiagnostics
 
     private static ImmutableArray<IrVarId> Variables(IrProgram program)
     {
-        var variables = ImmutableHashSet.CreateBuilder<IrVarId>();
-        var terms = ImmutableStack<IrTerm>.Empty;
-        foreach (var instruction in program.Blocks.SelectMany(static block => block.Instructions))
+        var variables = new HashSet<IrVarId>();
+        var visited = new HashSet<IrId>();
+        var pending = new Stack<IrTerm>();
+        foreach (var block in program.Blocks)
         {
-            variables.UnionWith(IrInstructionFacts.WrittenVariables(instruction));
-            foreach (var term in IrInstructionFacts.ReadTerms(instruction))
-            { terms = terms.Push(term); }
+            foreach (var instruction in block.Instructions)
+            {
+                variables.UnionWith(IrInstructionFacts.WrittenVariables(instruction));
+                foreach (var term in IrInstructionFacts.ReadTerms(instruction))
+                { IrTraversal.CollectVariablesInto(term, variables, visited, pending); }
+            }
         }
-        var visited = ImmutableHashSet.CreateBuilder<IrId>();
-        while (!terms.IsEmpty)
-        {
-            var term = terms.Peek();
-            terms = terms.Pop();
-            if (!visited.Add(term.Id))
-            { continue; }
-            if (term is IrVariableTerm variable)
-            { variables.Add(variable.Variable); }
-            terms = IrTraversal.PushChildren(term, terms);
-        }
-        return [.. variables.ToImmutable().OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))];
+        return [.. variables.OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))];
     }
 
     // The marker names its callee by identity. The call-site syntax can bind

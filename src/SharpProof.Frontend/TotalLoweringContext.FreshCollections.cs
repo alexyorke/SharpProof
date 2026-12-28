@@ -14,14 +14,41 @@ internal sealed partial class TotalLoweringContext
         internal GraphFacts(ControlFlowGraph graph)
         {
             graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-            Original = [.. graph.OriginalOperation.DescendantsAndSelf()];
-            Flow = [.. graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? ImmutableArray<IOperation>.Empty : ImmutableArray.Create(block.BranchValue)))
-                .SelectMany(operation => operation.DescendantsAndSelf())];
+            var originalBuilder = ImmutableArray.CreateBuilder<IOperation>();
+            CollectOperations(graph.OriginalOperation, originalBuilder);
+            Original = originalBuilder.ToImmutable();
+            var flowBuilder = ImmutableArray.CreateBuilder<IOperation>();
+            var invocations = 0;
+            for (var index = 0; index < graph.Blocks.Length; index++)
+            {
+                var block = graph.Blocks[index];
+                for (var opIndex = 0; opIndex < block.Operations.Length; opIndex++)
+                { CollectFlowOperations(block.Operations[opIndex], flowBuilder, ref invocations); }
+                if (block.BranchValue != null)
+                { CollectFlowOperations(block.BranchValue, flowBuilder, ref invocations); }
+            }
+            Flow = flowBuilder.ToImmutable();
             All = Original.AddRange(Flow);
             Bases = BasesOf(All);
             StoreTargets = StoreTargetCapturesOf(graph);
             BlockOrder = BlockOrderOf(graph);
-            Invocations = Flow.Count(static operation => operation is IInvocationOperation);
+            Invocations = invocations;
+        }
+
+        private static void CollectOperations(IOperation operation, ImmutableArray<IOperation>.Builder destination)
+        {
+            destination.Add(operation);
+            foreach (var child in operation.ChildOperations)
+            { CollectOperations(child, destination); }
+        }
+
+        private static void CollectFlowOperations(IOperation operation, ImmutableArray<IOperation>.Builder destination, ref int invocations)
+        {
+            destination.Add(operation);
+            if (operation is IInvocationOperation)
+            { invocations++; }
+            foreach (var child in operation.ChildOperations)
+            { CollectFlowOperations(child, destination, ref invocations); }
         }
 
         // The calls in the blocks, each of which keeps room to run unexpanded.
@@ -91,9 +118,10 @@ internal sealed partial class TotalLoweringContext
 
     private static (ImmutableArray<BasicBlock> Selected, int Steps) BlockOrderOf(ControlFlowGraph graph)
     {
-        var visited = new HashSet<BasicBlock>();
-        var order = new List<BasicBlock>();
-        var pending = new Stack<(BasicBlock Block, bool Exit)>();
+        var count = graph.Blocks.Length;
+        var visited = new bool[count];
+        var order = new List<BasicBlock>(count);
+        var pending = new Stack<(BasicBlock Block, bool Exit)>(count);
         pending.Push((graph.Blocks[0], false));
         var steps = 0;
         while (pending.Count != 0)
@@ -107,22 +135,28 @@ internal sealed partial class TotalLoweringContext
             }
             // Ordinary scalar cycles remain owned original IR. The worker
             // derives loop proof/search encodings; region cycles stay closed.
-            if (!visited.Add(block))
+            if (visited[block.Ordinal])
             { continue; }
+            visited[block.Ordinal] = true;
             pending.Push((block, true));
             // LIFO reproduces the old fall-through-then-conditional DFS order.
-            foreach (var branch in ImmutableArray.Create(block.ConditionalSuccessor, block.FallThroughSuccessor))
-            {
-                if (branch == null)
-                { continue; }
-                if (!branch.FinallyRegions.IsEmpty || branch.Semantics is not (ControlFlowBranchSemantics.Regular or ControlFlowBranchSemantics.Return))
-                { return (default, steps); }
-                if (branch.Destination is { } destination)
-                { pending.Push((destination, false)); }
-            }
+            if (!PushBranch(block.ConditionalSuccessor, pending) ||
+                !PushBranch(block.FallThroughSuccessor, pending))
+            { return (default, steps); }
         }
         order.Reverse();
         return ([.. order], steps);
+
+        static bool PushBranch(ControlFlowBranch? branch, Stack<(BasicBlock Block, bool Exit)> stack)
+        {
+            if (branch == null)
+            { return true; }
+            if (!branch.FinallyRegions.IsEmpty || branch.Semantics is not (ControlFlowBranchSemantics.Regular or ControlFlowBranchSemantics.Return))
+            { return false; }
+            if (branch.Destination is { } destination)
+            { stack.Push((destination, false)); }
+            return true;
+        }
     }
 
     // Only the presence of possible inputs depends on the graph alone.
@@ -136,31 +170,50 @@ internal sealed partial class TotalLoweringContext
     {
         bool arrays = false, dictionaries = false, hashSets = false, lists = false;
         bool comparers = false, capturedReceiver = false;
+        bool hasNull = false, hasRefNull = false, hasHashSetType = false, hasComparerType = false;
         foreach (var operation in all)
         {
-            arrays |= operation.Type is IArrayTypeSymbol { IsSZArray: true } array && CSharpOperationSemantics.IsScalar(array.ElementType);
+            var type = operation.Type;
+            arrays |= type is IArrayTypeSymbol { IsSZArray: true } array && CSharpOperationSemantics.IsScalar(array.ElementType);
             dictionaries |= CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation);
-            hashSets |= CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation) ||
-                operation.Type?.IsReferenceType == true && operation.ConstantValue is { HasValue: true, Value: null };
+            hashSets |= CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation);
             lists |= CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation);
-            comparers |= operation.ConstantValue is { HasValue: true, Value: null } ||
-                CSharpOperationSemantics.DefaultComparerElement(operation) != null;
+            comparers |= CSharpOperationSemantics.DefaultComparerElement(operation) != null;
             capturedReceiver |= operation is IInvocationOperation { Instance: IFlowCaptureReferenceOperation };
+            if (operation.ConstantValue is { HasValue: true, Value: null })
+            {
+                hasNull = true;
+                hasRefNull |= type?.IsReferenceType == true;
+            }
+            if (type is INamedTypeSymbol named)
+            {
+                hasHashSetType |= named is { Name: "HashSet" or "ICollection", Arity: 1 };
+                hasComparerType |= named is { Name: "Comparer", Arity: 1 };
+            }
         }
+        hashSets |= hasRefNull && hasHashSetType;
+        comparers |= hasNull && hasComparerType;
         return (arrays, dictionaries, hashSets, lists, comparers, capturedReceiver);
     }
 
     private void TrackFreshCollections(ControlFlowGraph graph, bool lists, bool dictionaryOrigins = false, bool hashSetOrigins = false)
     {
         var identityOnly = lists || dictionaryOrigins || hashSetOrigins;
-        var tracked = hashSetOrigins ? _defaultHashSetOrigins : lists ? _exactLists : dictionaryOrigins ? _defaultDictionaryOrigins : _defaultDictionaries;
-        var trackedCaptures = hashSetOrigins ? _defaultHashSetOriginCaptures : lists ? _exactListCaptures : dictionaryOrigins ? _defaultDictionaryOriginCaptures : _defaultDictionaryCaptures;
+        var existingTracked = hashSetOrigins ? _defaultHashSetOrigins : lists ? _exactLists : dictionaryOrigins ? _defaultDictionaryOrigins : _defaultDictionaries;
         // Every proof ends at a base case or, by identity, at a parameter the
         // caller already proved. Without either, the pass would track nothing.
         var bases = TrackingBases(graph);
         if (!(hashSetOrigins ? bases.HashSets : lists ? bases.Lists : bases.Dictionaries) &&
-            !(identityOnly && tracked.Count != 0 && tracked.Any(static symbol => symbol is IParameterSymbol)))
+            !(identityOnly && existingTracked != null && existingTracked.Count != 0 && existingTracked.Any(static symbol => symbol is IParameterSymbol)))
         { return; }
+        var tracked = hashSetOrigins ? (_defaultHashSetOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))
+            : lists ? (_exactLists ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))
+            : dictionaryOrigins ? (_defaultDictionaryOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))
+            : (_defaultDictionaries ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default));
+        var trackedCaptures = hashSetOrigins ? (_defaultHashSetOriginCaptures ??= [])
+            : lists ? (_exactListCaptures ??= [])
+            : dictionaryOrigins ? (_defaultDictionaryOriginCaptures ??= [])
+            : (_defaultDictionaryCaptures ??= []);
         var definitions = ImmutableDictionary.CreateBuilder<ISymbol, ImmutableArray<IOperation>.Builder>(SymbolEqualityComparer.Default);
         var captures = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IOperation>.Builder>();
         var definitionOrder = ImmutableArray.CreateBuilder<ISymbol>();
@@ -171,15 +224,24 @@ internal sealed partial class TotalLoweringContext
         var escapedCaptures = ImmutableQueue<CaptureId>.Empty;
         foreach (var operation in FactsOf(graph).All)
         {
-            if (operation is ISimpleAssignmentOperation assignment && Symbol(assignment.Target) is { } target)
+            // A ??= can supply another implementation or publish a local.
+            // Its flow graph writes through a capture, so keep the source target.
+            if (operation is IAssignmentOperation assignment &&
+                assignment is ISimpleAssignmentOperation or ICoalesceAssignmentOperation)
             {
-                if (!definitions.TryGetValue(target, out var values))
+                if (Symbol(assignment.Target) is { } target)
                 {
-                    values = ImmutableArray.CreateBuilder<IOperation>();
-                    definitions.AddUnique(target, values);
-                    definitionOrder.Add(target);
+                    if (!definitions.TryGetValue(target, out var values))
+                    {
+                        values = ImmutableArray.CreateBuilder<IOperation>();
+                        definitions.AddUnique(target, values);
+                        definitionOrder.Add(target);
+                    }
+                    values.Add(assignment.Value);
                 }
-                values.Add(assignment.Value);
+                else if (!identityOnly && assignment.Target is not IFlowCaptureReferenceOperation &&
+                    !CSharpOperationSemantics.IsScalar(assignment.Value.Type))
+                { Exclude(assignment.Value); }
             }
             if (operation is IFlowCaptureOperation capture)
             {
@@ -199,16 +261,16 @@ internal sealed partial class TotalLoweringContext
             { Exclude(argument.Value); }
             if (operation is ISimpleAssignmentOperation { IsRef: true } referenceAssignment)
             { Exclude(referenceAssignment.Value); }
+            if (operation is IConditionalOperation { IsRef: true } conditional)
+            { Exclude(conditional); }
             if (operation is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer })
             { Exclude(initializer.Value); }
-            if (!identityOnly && operation is ISimpleAssignmentOperation publication && Symbol(publication.Target) == null &&
-                publication.Target is not IFlowCaptureReferenceOperation && !CSharpOperationSemantics.IsScalar(publication.Value.Type))
-            { Exclude(publication.Value); }
             if (operation is IDeconstructionAssignmentOperation deconstruction)
             {
                 Exclude(deconstruction.Target);
-                // A `Deconstruct` method receives the value and may keep it.
-                if (deconstruction.Value.Type?.IsTupleType != true)
+                // A tuple can introduce aliases outside the tracked definitions.
+                // Keep allocation lineage, but relinquish exclusive ownership.
+                if (!identityOnly || deconstruction.Value.Type?.IsTupleType != true)
                 { Exclude(deconstruction.Value); }
             }
             if (operation is IAnonymousFunctionOperation || operation is ILocalFunctionOperation local &&

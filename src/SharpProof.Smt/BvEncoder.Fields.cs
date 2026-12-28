@@ -5,8 +5,8 @@ namespace SharpProof.Smt;
 // condition.
 internal sealed partial class BvEncoder
 {
-    private readonly ImmutableDictionary<IrMemberId, FuncDecl>.Builder _fields = ImmutableDictionary.CreateBuilder<IrMemberId, FuncDecl>();
-    private readonly ImmutableList<KeyValuePair<IrMemberId, FuncDecl>>.Builder _fieldOrder = ImmutableList.CreateBuilder<KeyValuePair<IrMemberId, FuncDecl>>();
+    private readonly Dictionary<IrMemberId, FuncDecl> _fields = [];
+    private readonly List<KeyValuePair<IrMemberId, FuncDecl>> _fieldOrder = [];
     private readonly ImmutableDictionary<IrMemberId, ImmutableList<(IrOpaqueTerm Read, Expr Owner, Expr? Key)>.Builder>.Builder _fieldReads = ImmutableDictionary.CreateBuilder<IrMemberId, ImmutableList<(IrOpaqueTerm Read, Expr Owner, Expr? Key)>.Builder>();
 
     private Expr EncodeFieldRead(IrOpaqueTerm read, SmtQueryResourceMeter meter)
@@ -28,7 +28,7 @@ internal sealed partial class BvEncoder
                 using var keySort = IsInteger(key) ? context.MkBitVecSort((uint)key.Width) : throw new UnsupportedIrEncodingException();
                 field = context.MkFuncDecl("field" + read.Member.Value.ToString(CultureInfo.InvariantCulture), [ReferenceSort, keySort], result);
             }
-            _fields.AddUnique(read.Member, field);
+            _fields.Add(read.Member, field);
             _fieldOrder.Add(new(read.Member, field));
         }
         var keyValue = read.Arguments.IsEmpty ? null : Encode(read.Arguments[0], meter);
@@ -50,11 +50,11 @@ internal sealed partial class BvEncoder
     private void FillObjectState(IrObjectState state, Expr reference, Model model, SmtQueryResourceMeter meter,
         Func<IrTypeId, Expr, IrValue?> decode)
     {
-        foreach (var field in _fieldOrder.ToImmutable())
+        foreach (var field in _fieldOrder)
         {
             meter.Consume();
-            var observations = ImmutableArray.CreateBuilder<(IrOpaqueTerm Read, Expr Owner, Expr? Key)>();
-            foreach (var observed in _fieldReads[field.Key].ToImmutable())
+            var observations = new List<(IrOpaqueTerm Read, Expr Owner, Expr? Key)>();
+            foreach (var observed in _fieldReads[field.Key])
             {
                 meter.Consume();
                 using var observedOwner = model.Evaluate(observed.Owner, true);
@@ -102,7 +102,7 @@ internal sealed partial class BvEncoder
 
     private void DisposeFields()
     {
-        foreach (var field in _fieldOrder.ToImmutable().Select(static field => field.Value))
-        { field.Dispose(); }
+        foreach (var field in _fieldOrder)
+        { field.Value.Dispose(); }
     }
 }

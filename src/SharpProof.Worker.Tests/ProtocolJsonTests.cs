@@ -22,14 +22,29 @@ internal sealed class ProtocolJsonTests
     public void ImmutableWireArrayRejectsNonArrayAndIncompleteReaderTokens(bool incomplete)
     {
         var options = WorkerProtocolJson.SharedOptions;
-        var converter = (System.Text.Json.Serialization.JsonConverter<ImmutableArray<int>>)
+        var intConverter = (System.Text.Json.Serialization.JsonConverter<ImmutableArray<int>>)
             new ProtocolArrayJsonConverter().CreateConverter(typeof(ImmutableArray<int>), options);
+        var stringConverter = (System.Text.Json.Serialization.JsonConverter<ImmutableArray<string>>)
+            new ProtocolArrayJsonConverter().CreateConverter(typeof(ImmutableArray<string>), options);
         Assert.Throws<JsonException>((Action)(() =>
         {
             var input = incomplete ? "["u8 : "0"u8;
             var reader = new Utf8JsonReader(input, isFinalBlock: !incomplete, state: default);
             Assert.That(reader.Read(), Is.True);
-            _ = converter.Read(ref reader, typeof(ImmutableArray<int>), options);
+            _ = intConverter.Read(ref reader, typeof(ImmutableArray<int>), options);
+        }));
+        Assert.Throws<JsonException>((Action)(() =>
+        {
+            var input = incomplete ? "["u8 : "0"u8;
+            var reader = new Utf8JsonReader(input, isFinalBlock: !incomplete, state: default);
+            Assert.That(reader.Read(), Is.True);
+            _ = stringConverter.Read(ref reader, typeof(ImmutableArray<string>), options);
+        }));
+        Assert.Throws<JsonException>((Action)(() =>
+        {
+            var reader = new Utf8JsonReader("[\"bad\"]"u8, isFinalBlock: true, state: default);
+            Assert.That(reader.Read(), Is.True);
+            _ = intConverter.Read(ref reader, typeof(ImmutableArray<int>), options);
         }));
     }
 

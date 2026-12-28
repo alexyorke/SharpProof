@@ -416,7 +416,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             obligation = RepositoryParameterGuard.ValidateInitialized(obligation, obligation.Value is null, nameof(obligation), "Value must be initialized.");
             var marker = _builder.Assign(block, site, _context.Temporary(factory.BooleanType, name),
                 factory.Binary(IrBinaryOperator.AndAlso, obligation.Safe, obligation.Value));
-            _callPreconditions.AddUnique(marker, obligation);
+            AddCallPrecondition(marker, obligation);
         }
     }
 
@@ -456,7 +456,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             { throw new RegionIncompleteException(); }
             var marker = _builder.Assign(block, site, _context.Temporary(_context.Factory.BooleanType, name),
                 _context.Factory.Binary(IrBinaryOperator.AndAlso, safe, value));
-            _callPreconditions.AddUnique(marker, new(identity, ordinal, clause.ClauseSite, value, safe, clause));
+            AddCallPrecondition(marker, new(identity, ordinal, clause.ClauseSite, value, safe, clause));
         }
     }
 }

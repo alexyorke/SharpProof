@@ -36,7 +36,13 @@ internal sealed class LinuxHostContract
         using var catalog = ReadToolchain();
         var root = catalog.RootElement;
         var z3 = root.GetProperty("z3");
-        var native = rid == "linux-arm64" ? z3.GetProperty("linuxArm64") : z3;
+        var native = rid switch
+        {
+            "linux-arm64" => z3.GetProperty("linuxArm64"),
+            "linux-musl-x64" => z3.GetProperty("linuxMuslX64"),
+            "linux-musl-arm64" => z3.GetProperty("linuxMuslArm64"),
+            _ => z3
+        };
         var pin = ReadPin(native, "libraryBytes", "librarySha256");
         return new ContainerContractInfo(1, rid, "host", z3.GetProperty("version").GetString()!,
             pin.Bytes, pin.Sha256, root.GetProperty("support").GetProperty("verifierPackageId").GetString()!);
@@ -63,12 +69,16 @@ internal sealed class LinuxHostContract
     private FileStream OpenZ3LibraryRequired()
     {
         var contract = ValidateRequired();
-        var tools = GetPackageToolsDirectory();
+        var (tools, runtimeFolder) = GetPackageToolsDirectory();
         using var catalog = ReadToolchain();
         var managedPin = ReadPin(catalog.RootElement.GetProperty("z3"), "managedAssemblyBytes", "managedAssemblySha256");
-        using var managed = OpenVerifiedPayload(Path.Combine(tools, "net10", "Microsoft.Z3.dll"), managedPin, "managed");
-        return OpenVerifiedPayload(Path.Combine(tools, "native", contract.Platform, "libz3.so"),
-            (contract.Z3LibraryBytes, contract.Z3LibrarySha256), "native");
+        using var managed = OpenVerifiedPayload(PackageAssemblyResolver.ResolveManagedZ3Path(tools, runtimeFolder), managedPin, "managed");
+        return NativePayloadCache.OpenVerifiedNativeLibrary(
+            Path.Combine(tools, "native", contract.Platform, "libz3.so"),
+            contract.Z3LibraryBytes,
+            contract.Z3LibrarySha256,
+            missingMessage: "The SharpProof Linux Z3 native payload is missing.",
+            digestMismatchMessage: "The SharpProof Linux Z3 native payload does not match its pinned digest.");
     }
 
     private string RequireRuntimeIdentifier()
@@ -78,32 +88,39 @@ internal sealed class LinuxHostContract
             throw new PlatformNotSupportedException(
                 "SharpProof native Linux verification requires matching host and process architecture.");
         }
-        var rid = processArchitecture switch
+        var isMusl = runtimeIdentifier.Contains("musl", StringComparison.Ordinal) ||
+            runtimeIdentifier.StartsWith("alpine", StringComparison.Ordinal);
+        var (glibcRid, muslRid, suffix) = processArchitecture switch
         {
-            Architecture.X64 => "linux-x64",
-            Architecture.Arm64 => "linux-arm64",
+            Architecture.X64 => ("linux-x64", "linux-musl-x64", "-x64"),
+            Architecture.Arm64 => ("linux-arm64", "linux-musl-arm64", "-arm64"),
             _ => throw new PlatformNotSupportedException("SharpProof native Linux verification requires ARM64 or x64.")
         };
-        if (runtimeIdentifier != rid)
+        if (runtimeIdentifier == glibcRid)
         {
-            throw new PlatformNotSupportedException(
-                "SharpProof native Linux verification requires the glibc linux-x64 or linux-arm64 runtime.");
+            return glibcRid;
         }
-        return rid;
+        if (isMusl && (runtimeIdentifier == muslRid || runtimeIdentifier.EndsWith(suffix, StringComparison.Ordinal)))
+        {
+            return muslRid;
+        }
+        throw new PlatformNotSupportedException(
+            "SharpProof native Linux verification requires the glibc or musl linux-x64/linux-arm64 runtime.");
     }
 
-    private string GetPackageToolsDirectory()
+    private (string ToolsDirectory, string RuntimeFolder) GetPackageToolsDirectory()
     {
         if (!Path.IsPathFullyQualified(assemblyLocation))
         {
             throw new InvalidDataException("The SharpProof Linux host assembly has no absolute package path.");
         }
         var directory = Path.GetDirectoryName(PublicationLease.CanonicalMember(assemblyLocation))!;
-        if (Path.GetFileName(directory) != "net10" || Path.GetFileName(Path.GetDirectoryName(directory)) != "tools")
+        var runtimeFolder = Path.GetFileName(directory);
+        if (runtimeFolder is not ("net6" or "net8" or "net10") || Path.GetFileName(Path.GetDirectoryName(directory)) != "tools")
         {
             throw new InvalidDataException("The SharpProof Linux host assembly is outside its package runtime closure.");
         }
-        return Path.GetDirectoryName(directory)!;
+        return (Path.GetDirectoryName(directory)!, runtimeFolder);
     }
 
     private static (long Bytes, string Sha256) ReadPin(JsonElement element, string sizeProperty, string digestProperty)
@@ -124,8 +141,9 @@ internal sealed class LinuxHostContract
         try
         {
             stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var sha = SHA256.Create();
             if (stream.Length != pin.Bytes ||
-                !string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)), pin.Sha256, StringComparison.Ordinal))
+                !string.Equals(Convert.ToHexString(sha.ComputeHash(stream)), pin.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("The SharpProof Linux Z3 " + kind + " payload does not match its pinned digest.");
             }

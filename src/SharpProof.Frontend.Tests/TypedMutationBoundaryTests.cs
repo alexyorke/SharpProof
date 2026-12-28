@@ -103,15 +103,26 @@ public sealed class TypedMutationBoundaryTests
 
     [TestCase("new int?[] { null }")]
     [TestCase("new int?[] { default(int?) }")]
-    [TestCase("[null]")]
-    public void NullableConstantArrayInitializerAbstainsWithoutCrashing(string initializer)
+    public void NullableConstantArrayInitializerPreservesLength(string initializer)
     {
         System.ArgumentNullException.ThrowIfNull(initializer);
         using var subject = TypedProgramSubject.Create("int Target() { int?[] values = " + initializer + "; return values.Length; }");
         Assert.That(subject.Invoke([]), Is.EqualTo(1));
-        FrontendProgramLoweringResult? lowered = null;
-        Assert.DoesNotThrow((Action)(() => lowered = subject.LowerSourceCalls(false, opaqueCalls: true)));
-        Assert.That(lowered!.IsExact, Is.False);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void NullableArrayCollectionExpressionLowersWithItsLength()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() { int?[] values = [null]; return values.Length; }");
+        Assert.That(subject.Invoke([]), Is.EqualTo(1));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("public int Value;")]

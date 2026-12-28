@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "NewLife.Cube.Core": {
+        "type": "Direct",
+        "requested": "[6.17.2026.1202, )",
+        "resolved": "6.17.2026.1202",
+        "contentHash": "uTMsfZXn3LLVTngrh3Y08+9tXBEzsMxJqwdJYhDa4YxysFC4167z9zBv4p1PPGsqrKDXRNvkc3I7RjPPEzKSwQ==",
+        "dependencies": {
+          "NewLife.AI": "1.8.2026.1202",
+          "NewLife.Core": "12.1.2026.1201",
+          "NewLife.IP": "2.6.2026.1024",
+          "NewLife.Office": "1.6.2026.1201",
+          "NewLife.Remoting": "4.1.2026.1201",
+          "NewLife.Stardust.Extensions": "3.11.2026.1201",
+          "NewLife.XCode": "12.4.2026.1201"
+        }
+      },
+      "NewLife.AI": {
+        "type": "Transitive",
+        "resolved": "1.8.2026.1202",
+        "contentHash": "L6Nceb+di39i78FP0e1XnfvSo7epAcx6DCSghR9jODkd/MTFkA0xA4K+mxlxt4uckdQW+JItq+Z9FG9uGgpMqA==",
+        "dependencies": {
+          "NewLife.Core": "12.1.2026.1201"
+        }
+      },
+      "NewLife.Core": {
+        "type": "Transitive",
+        "resolved": "12.1.2026.1201",
+        "contentHash": "YkSAxue8wifnX/nPA6Dm6TrtbfsIGuOk+kWtykZgbq1H670Mldl/bLTnqmff8153CFPFTwYxNwYaCx2ydfgJgQ=="
+      },
+      "NewLife.IP": {
+        "type": "Transitive",
+        "resolved": "2.6.2026.1024",
+        "contentHash": "/cnmvyDTJetjM4tSzkpme4tR+nkkmbzff07mvwTkzeAEoG4uER9kZxHkb3P2FdpFXBRsSGX4GH7mSX98ntK3hQ==",
+        "dependencies": {
+          "NewLife.Core": "12.0.2026.1024"
+        }
+      },
+      "NewLife.Office": {
+        "type": "Transitive",
+        "resolved": "1.6.2026.1201",
+        "contentHash": "XiUh+YkM5trQhoSzaDfru5B1SHCEiezVEtrI9xgJTzAsMnNLil4VP4cWw4tqHKid5AYDNqwGK8KIJ5BK3s8A3g==",
+        "dependencies": {
+          "NewLife.Core": "12.1.2026.1201"
+        }
+      },
+      "NewLife.Remoting": {
+        "type": "Transitive",
+        "resolved": "4.1.2026.1201",
+        "contentHash": "cqqhjhNy+N+wPZuf110eIY6IjhWE+ymH9lXTJnDU0Qa5JOG5svcbunGwpU4ABPPA5vfYUcxYytVoGBxz0HFoDQ==",
+        "dependencies": {
+          "NewLife.Core": "12.1.2026.1201"
+        }
+      },
+      "NewLife.Stardust": {
+        "type": "Transitive",
+        "resolved": "3.11.2026.1201",
+        "contentHash": "TeNjjJZg4wRpTYODDNo3Mw1xl+X8vzSKB0T1TnqdaLi3MF6LKsYIGAOjLYjGhDMcVX5PSG3uBJV3g3jGqwWOWQ==",
+        "dependencies": {
+          "NewLife.Core": "12.1.2026.1201",
+          "NewLife.Remoting": "4.1.2026.1201"
+        }
+      },
+      "NewLife.Stardust.Extensions": {
+        "type": "Transitive",
+        "resolved": "3.11.2026.1201",
+        "contentHash": "+cIi3/1vubEnIOM6pEeoy9vNlUFlP3eUKFGxBkmv5YZ0y+gp3qolOa0YIyQqR0p3p1c2MGWHUlSYtJjqdQH50w==",
+        "dependencies": {
+          "NewLife.Stardust": "3.11.2026.1201"
+        }
+      },
+      "NewLife.XCode": {
+        "type": "Transitive",
+        "resolved": "12.4.2026.1201",
+        "contentHash": "op3pWP83gF0CJLMrNLW2DdOVS2LshI4qZNs5QmfFxQQczKUrjcqKeoLl2WESzcZmxuTBDvQJRwl4ltx2s+Zeyg==",
+        "dependencies": {
+          "NewLife.Core": "12.1.2026.1201"
+        }
+      },
+      "hisdata": {
+        "type": "Project",
+        "dependencies": {
+          "NewLife.XCode": "[12.4.2026.1201, )"
+        }
+      }
+    }
+  }
+}

@@ -1,25 +1,37 @@
-using System.Numerics;
-
 namespace SharpProof.Worker;
 
 // Passive scalar SSA: every constraint is derived from the owned original
 // instruction, and every predecessor equation is guarded by its own edge.
 internal sealed class PassiveCallableVcBuilder
 {
+    // A successful dereference cannot have used the null arm of an "as"
+    // conversion. Both verification and replay follow the non-null owner.
+    internal static IrTerm WriteOwner(IrTerm value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        while (true)
+        {
+            if (value is IrCastTerm cast)
+            { value = cast.Operand; }
+            else if (value is IrConditionalTerm { WhenFalse: IrNullTerm } conditional)
+            { value = conditional.WhenTrue; }
+            else
+            { return value; }
+        }
+    }
+
     internal const int MaximumSteps = 4096;
     [SuppressMessage("Design", "CA1032", Justification = "Private construction control flow has no public exception contract.")]
     private sealed class ConstructionLimitException : Exception;
-    private sealed record Edge(IrTerm Reach, ImmutableDictionary<IrVarId, IrTerm> State, IrTerm? PendingException)
+    private sealed record Edge(IrTerm Reach, Dictionary<IrVarId, IrTerm> State, IrTerm? PendingException)
     {
         public IrTerm Reach { get; init; } = Reach ?? throw new System.ArgumentNullException(nameof(Reach));
-        public ImmutableDictionary<IrVarId, IrTerm> State { get; init; } = State ?? throw new System.ArgumentNullException(nameof(State));
+        public Dictionary<IrVarId, IrTerm> State { get; init; } = State ?? throw new System.ArgumentNullException(nameof(State));
     }
-    private sealed record Exit(IrTerm Reach, ImmutableDictionary<IrVarId, IrTerm> State, IrTerm? Value, Heap Contents, IrBlockId Block)
+    private sealed record Exit(IrTerm Reach, Dictionary<IrVarId, IrTerm> State, IrTerm? Value, int HeapStoreCount, int BlockIndex)
     {
         public IrTerm Reach { get; init; } = Reach ?? throw new System.ArgumentNullException(nameof(Reach));
-        public ImmutableDictionary<IrVarId, IrTerm> State { get; init; } = State ?? throw new System.ArgumentNullException(nameof(State));
-        public Heap Contents { get; init; } = Contents ?? throw new System.ArgumentNullException(nameof(Contents));
-        public IrBlockId Block { get; init; } = Block.IsDefault ? throw new System.ArgumentException("Block must be initialized.", nameof(Block)) : Block;
+        public Dictionary<IrVarId, IrTerm> State { get; init; } = State ?? throw new System.ArgumentNullException(nameof(State));
     }
     // The element and field stores made so far in program order, each under
     // its reach, over the entry contents; forgotten contents are unknown after
@@ -32,9 +44,9 @@ internal sealed class PassiveCallableVcBuilder
     // A store with no value represents a fresh object's scalar field defaults.
     // A missing target represents a heap invalidation at its exact reach and
     // program position; untaken branches cannot erase another path's contents.
-    private sealed record Heap(ImmutableArray<(IrTerm Reach, IrTerm? Target, IrTerm? Index, IrMemberId? Field, IrTerm? Value, bool ElementsOnly, IrBlockId Block, IrTerm? Length)> Stores)
+    private readonly record struct HeapStore(IrTerm Reach, IrTerm? Target, IrTerm? Index, IrMemberId? Field, IrTerm? Value, bool ElementsOnly, int BlockIndex, IrTerm? Length)
     {
-        public ImmutableArray<(IrTerm Reach, IrTerm? Target, IrTerm? Index, IrMemberId? Field, IrTerm? Value, bool ElementsOnly, IrBlockId Block, IrTerm? Length)> Stores { get; init; } = Stores.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Stores)) : Stores;
+        public IrTerm Reach { get; init; } = Reach ?? throw new ArgumentNullException(nameof(Reach));
     }
     private readonly PassiveCallableCandidate _candidate;
     private readonly IrFactory _factory;
@@ -43,33 +55,35 @@ internal sealed class PassiveCallableVcBuilder
     private readonly IrProgram _program;
     private readonly ImmutableHashSet<IrInstructionId> _stops;
     private readonly ImmutableArray<Assumption>.Builder _facts = ImmutableArray.CreateBuilder<Assumption>();
-    private readonly ImmutableDictionary<IrBlockId, BigInteger>.Builder _blockAncestors = ImmutableDictionary.CreateBuilder<IrBlockId, BigInteger>();
-    private IrBlockId _activeBlock;
-    private readonly ImmutableDictionary<IrId, IrTerm>.Builder _entryFieldReferences = ImmutableDictionary.CreateBuilder<IrId, IrTerm>();
-    private readonly ImmutableArray<IrId>.Builder _entryFieldReferenceOrder = ImmutableArray.CreateBuilder<IrId>();
-    private readonly ImmutableArray<(IrTerm Reach, IrTerm Value, OperationId Site)>.Builder _freshReferences = ImmutableArray.CreateBuilder<(IrTerm Reach, IrTerm Value, OperationId Site)>();
-    private readonly ImmutableDictionary<ProofJustification, string>.Builder _labels = ImmutableDictionary.CreateBuilder<ProofJustification, string>();
-    private readonly ImmutableDictionary<ProofJustification, OperationId>.Builder _assumes = ImmutableDictionary.CreateBuilder<ProofJustification, OperationId>();
-    private readonly ImmutableArray<IrVarId>.Builder _model = ImmutableArray.CreateBuilder<IrVarId>();
+    private readonly Dictionary<IrBlockId, int> _blockIndices = [];
+    private ulong[] _blockAncestors = [];
+    private int _ancestorWordsPerBlock;
+    private int _activeBlockIndex;
+    private readonly Dictionary<IrId, IrTerm> _entryFieldReferences = [];
+    private readonly List<IrId> _entryFieldReferenceOrder = [];
+    private readonly List<(IrTerm Reach, IrTerm Value, OperationId Site)> _freshReferences = [];
+    private readonly Dictionary<ProofJustification, string> _labels = [];
+    private readonly Dictionary<ProofJustification, OperationId> _assumes = [];
+    private readonly List<IrVarId> _model = [];
     // The model's value for each approximated havoc, and when its path reaches it.
     private readonly ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)>.Builder _havocChoices =
         ImmutableArray.CreateBuilder<(IrTerm Reach, IrVarId Variable, IrVarId Choice)>();
     internal ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)> HavocChoices => _havocChoices.ToImmutable();
-    private readonly ImmutableDictionary<IrBlockId, ImmutableArray<Edge>.Builder>.Builder _incoming = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableArray<Edge>.Builder>();
-    private readonly ImmutableArray<Exit>.Builder _returns = ImmutableArray.CreateBuilder<Exit>();
+    private readonly Dictionary<IrBlockId, List<Edge>> _incoming = [];
+    private readonly List<Exit> _returns = [];
     private readonly ImmutableArray<(IrTerm Reach, IrTerm Kind)>.Builder _exceptions = ImmutableArray.CreateBuilder<(IrTerm Reach, IrTerm Kind)>();
     private readonly ImmutableArray<(IrTerm Reach, OperationId Site)>.Builder _allocations = ImmutableArray.CreateBuilder<(IrTerm Reach, OperationId Site)>();
     private readonly ImmutableArray<(IrTerm Reach, OperationId Site, IrWriteRegion Region, bool Receiver, int FactCount)>.Builder _writes = ImmutableArray.CreateBuilder<(IrTerm Reach, OperationId Site, IrWriteRegion Region, bool Receiver, int FactCount)>();
     private readonly ImmutableArray<(IrTerm Reach, OperationId Site)>.Builder _locks = ImmutableArray.CreateBuilder<(IrTerm Reach, OperationId Site)>();
     private readonly ImmutableArray<(int Ordinal, IrTerm Reach, IrTerm Predicate, ImmutableArray<Assumption> Facts)>.Builder _callPreconditions = ImmutableArray.CreateBuilder<(int Ordinal, IrTerm Reach, IrTerm Predicate, ImmutableArray<Assumption> Facts)>();
-    private readonly ImmutableDictionary<IrInstructionId, int> _callMarkers;
+    private readonly Dictionary<IrInstructionId, int> _callMarkers;
     private readonly ImmutableDictionary<IrInstructionId, int> _checkpointMarkers;
     private readonly ImmutableDictionary<IrInstructionId, ImmutableArray<IrThrowInstruction>> _pendingThrows;
     private readonly ImmutableArray<(int Ordinal, IrTerm Reach, IrTerm Predicate, ImmutableArray<Assumption> Facts)>.Builder _checkpoints = ImmutableArray.CreateBuilder<(int Ordinal, IrTerm Reach, IrTerm Predicate, ImmutableArray<Assumption> Facts)>();
     internal ImmutableArray<(int Ordinal, IrTerm Reach, IrTerm Predicate, ImmutableArray<Assumption> Facts)> Checkpoints =>
         _checkpoints.ToImmutable();
     private readonly ImmutableArray<IrTerm>.Builder _potentialExceptionAllocations = ImmutableArray.CreateBuilder<IrTerm>();
-    private readonly ImmutableArray<IrTerm>.Builder _rangeGuards = ImmutableArray.CreateBuilder<IrTerm>();
+    private readonly List<IrTerm> _rangeGuards = [];
     // Opaque calls: each may allocate, write and synchronize.
     private readonly ImmutableArray<(IrTerm Reach, IrOpaqueCallEffects Effects)>.Builder _opaqueCalls = ImmutableArray.CreateBuilder<(IrTerm Reach, IrOpaqueCallEffects Effects)>();
     // Approximated field and element reads.
@@ -79,14 +93,14 @@ internal sealed class PassiveCallableVcBuilder
     // Static field reads, which observable purity excludes.
     private readonly ImmutableArray<IrTerm>.Builder _ambientReads = ImmutableArray.CreateBuilder<IrTerm>();
     internal ImmutableArray<IrTerm> AmbientReads => _ambientReads.ToImmutable();
-    private readonly ImmutableArray<(IrTerm Predicate, OperationId Site)>.Builder _exceptionFacts = ImmutableArray.CreateBuilder<(IrTerm Predicate, OperationId Site)>();
-    private readonly ImmutableDictionary<IrVarId, IrVarId>.Builder _oldInputs = ImmutableDictionary.CreateBuilder<IrVarId, IrVarId>();
-    private readonly ImmutableDictionary<IrVarId, IrVarId>.Builder _inputBindings = ImmutableDictionary.CreateBuilder<IrVarId, IrVarId>();
+    private readonly List<(IrTerm Predicate, OperationId Site)> _exceptionFacts = [];
+    private readonly Dictionary<IrVarId, IrVarId> _oldInputs = [];
+    private readonly Dictionary<IrVarId, IrVarId> _inputBindings = [];
     private int _fresh;
     private bool _hasStringConcat;
     // Some string is used as an object, so the identity of a computed one shows.
     private bool _observesStringIdentity;
-    private Heap _heap = new([]);
+    private readonly List<HeapStore> _heapStores = [];
     private bool _hasUnmodeledStringAllocations;
     private readonly CancellationToken _cancellationToken;
     private int _remainingWork = MaximumSteps * WorkerBudgets.DefaultMaximumExpressionDepth;
@@ -123,8 +137,8 @@ internal sealed class PassiveCallableVcBuilder
     internal bool HasUnmodeledAllocations => _hasUnmodeledStringAllocations;
     internal ImmutableArray<Assumption> Facts => _facts.ToImmutable();
     internal ImmutableArray<IrVarId> Model => [.. _model.Distinct()];
-    internal ImmutableDictionary<ProofJustification, string> Labels => _labels.ToImmutable();
-    internal ImmutableDictionary<ProofJustification, OperationId> Assumes => _assumes.ToImmutable();
+    internal ImmutableDictionary<ProofJustification, string> Labels => _labels.ToImmutableDictionary();
+    internal ImmutableDictionary<ProofJustification, OperationId> Assumes => _assumes.ToImmutableDictionary();
 
     private PassiveCallableVcBuilder(PassiveCallableCandidate candidate, CancellationToken cancellationToken,
         PassiveLoopCutter.Encoding? encoding = null)
@@ -136,10 +150,22 @@ internal sealed class PassiveCallableVcBuilder
         _program = encoding?.Program ?? candidate.Program;
         _sequenceReaders = IrSequenceReads.Readers(_program, cancellationToken);
         _stops = encoding?.Stops ?? [];
-        var originalMarkers = candidate.CallPreconditions.Select((clause, ordinal) => ((clause.Value is null || clause.Safe is null || clause.Marker.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(clause)) : ((clause.Marker, Ordinal: ordinal))))
-            .ToImmutableDictionary(row => row.Marker, row => row.Ordinal);
-        _callMarkers = encoding == null ? originalMarkers : encoding.CallMarkers
-            .ToImmutableDictionary(row => row.Key, row => originalMarkers[row.Value]);
+        var originalMarkers = new Dictionary<IrInstructionId, int>(candidate.CallPreconditions.Length);
+        for (var ordinal = 0; ordinal < candidate.CallPreconditions.Length; ordinal++)
+        {
+            var clause = candidate.CallPreconditions[ordinal];
+            originalMarkers.Add(clause.Value is null || clause.Safe is null || clause.Marker.IsDefault
+                ? throw new ArgumentException("Value must be initialized.", nameof(candidate))
+                : clause.Marker, ordinal);
+        }
+        if (encoding == null)
+        { _callMarkers = originalMarkers; }
+        else
+        {
+            _callMarkers = new Dictionary<IrInstructionId, int>(encoding.CallMarkers.Count);
+            foreach (var row in encoding.CallMarkers)
+            { _callMarkers.Add(row.Key, originalMarkers[row.Value]); }
+        }
         _checkpointMarkers = encoding?.Checkpoints ?? ImmutableDictionary<IrInstructionId, int>.Empty;
         _pendingThrows = encoding?.PendingThrows ?? ImmutableDictionary<IrInstructionId, ImmutableArray<IrThrowInstruction>>.Empty;
         _cancellationToken = cancellationToken;
@@ -217,37 +243,57 @@ internal sealed class PassiveCallableVcBuilder
                 instruction is IrAssumeInstruction assume && HasStringConcat(assume.Condition));
         var order = IrBlockOrder.TryCreateAcyclicOrder(program, amount => { Spend(amount); return true; }, out var failure);
         if (failure != IrAcyclicOrderFailure.None ||
-            _candidate.Result is { } result && !Scalar(_factory.GetVariableInfo(result).Type) ||
+            _candidate.Result is { } result && (!Scalar(_factory.GetVariableInfo(result).Type) ||
+                !Scalar(_factory.GetVariableInfo(result).Type, arrayDepth: 1) && !program.HasFreshArrayResult(result)) ||
             _candidate.Requires.Any(clause => !Term(clause.Value, entryFields: true) || !Term(clause.Safe, entryFields: true)) ||
             _candidate.Ensures.Any(clause => !Term(clause.Value) || !Term(clause.Safe)))
         { return null; }
         if (HasStringObservationAfterWrite(program, order))
         { return null; }
         var instructions = 0;
-        foreach (var blockId in order)
+        for (var blockIndex = 0; blockIndex < order.Length; blockIndex++)
         {
             Spend();
+            var blockId = order[blockIndex];
+            _blockIndices.Add(blockId, blockIndex);
             instructions += program.GetBlock(blockId).Instructions.Length;
             if (instructions > MaximumSteps)
             { throw new ConstructionLimitException(); }
         }
         // A store on a sibling CFG path cannot affect this block's reads.
         // Bitsets retain graph reachability without expanding path predicates.
-        foreach (var blockId in order)
+        _ancestorWordsPerBlock = (order.Length >> 6) + 1;
+        _blockAncestors = new ulong[order.Length * _ancestorWordsPerBlock];
+        for (var blockIndex = 0; blockIndex < order.Length; blockIndex++)
         {
             Spend();
-            var ancestors = _blockAncestors.GetValueOrDefault(blockId) | (BigInteger.One << blockId.Value);
-            _blockAncestors[blockId] = ancestors;
+            var blockId = order[blockIndex];
+            var rowOffset = blockIndex * _ancestorWordsPerBlock;
+            _blockAncestors[rowOffset + (blockIndex >> 6)] |= 1UL << (blockIndex & 63);
             // The acyclic-order check already validated each reachable terminator.
             var successors = IrInstructionFacts.TryGetSuccessors(program.GetBlock(blockId).Terminator).GetValueOrDefault();
-            foreach (var successor in ImmutableArray.Create(successors.First, successors.Second))
+            if (successors.First is { } first)
             {
-                if (successor is { } target)
-                { _blockAncestors[target] = _blockAncestors.GetValueOrDefault(target) | ancestors; }
+                var targetOffset = _blockIndices[first] * _ancestorWordsPerBlock;
+                for (var word = 0; word < _ancestorWordsPerBlock; word++)
+                { _blockAncestors[targetOffset + word] |= _blockAncestors[rowOffset + word]; }
+            }
+            if (successors.Second is { } second)
+            {
+                var targetOffset = _blockIndices[second] * _ancestorWordsPerBlock;
+                for (var word = 0; word < _ancestorWordsPerBlock; word++)
+                { _blockAncestors[targetOffset + word] |= _blockAncestors[rowOffset + word]; }
             }
         }
         var entry = program.GetBlock(program.Entry).Instructions[0].Operation;
-        var initial = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
+        var initial = new Dictionary<IrVarId, IrTerm>(_candidate.Parameters.Length * 2);
+        // Effect ownership follows the path by which the target was obtained.
+        // An argument can equal this at run time and still be an argument write.
+        var origins = new Dictionary<IrId, (IrTerm? ReceiverPath, bool OnlyInputs)>();
+        (IrTerm? ReceiverPath, bool OnlyInputs) Origin(IrTerm owner)
+        {
+            return origins.GetValueOrDefault(WriteOwner(owner).Id);
+        }
         foreach (var parameter in _candidate.Parameters)
         {
             Spend();
@@ -255,9 +301,14 @@ internal sealed class PassiveCallableVcBuilder
             { return null; }
             initial[parameter.Entry] = _factory.Variable(parameter.Entry);
             initial[parameter.Current] = _factory.Variable(parameter.Entry);
-            _oldInputs.AddUnique(parameter.Old, parameter.Entry);
-            _inputBindings.AddUnique(parameter.Entry, parameter.Entry);
-            _inputBindings.AddUnique(parameter.Current, parameter.Entry);
+            if (_factory.GetTypeInfo(initial[parameter.Entry].Type).Kind == IrTypeKind.Reference)
+            {
+                var receiver = _candidate.HasReceiver && parameter.Entry == _candidate.Parameters[^1].Entry;
+                origins.Add(initial[parameter.Entry].Id, (receiver ? _factory.Boolean(true) : null, true));
+            }
+            _oldInputs.Add(parameter.Old, parameter.Entry);
+            _inputBindings.Add(parameter.Entry, parameter.Entry);
+            _inputBindings.Add(parameter.Current, parameter.Entry);
             _model.Add(parameter.Entry);
             _model.Add(parameter.Current);
             // Replay initializes original current storage from this model
@@ -265,39 +316,61 @@ internal sealed class PassiveCallableVcBuilder
             Fact(Equal(_factory.Variable(parameter.Current), _factory.Variable(parameter.Entry)), entry, "input");
         }
 
-        var entryEdges = ImmutableArray.CreateBuilder<Edge>();
-        entryEdges.Add(new(_factory.Boolean(true), initial.ToImmutable(), null));
-        _incoming.AddUnique(program.Entry, entryEdges);
-        foreach (var blockId in order)
+        _incoming.Add(program.Entry, [new(_factory.Boolean(true), initial, null)]);
+        var freshSeen = new HashSet<IrId>();
+        for (var blockIndex = 0; blockIndex < order.Length; blockIndex++)
         {
             Spend();
-            _activeBlock = blockId;
+            var blockId = order[blockIndex];
+            _activeBlockIndex = blockIndex;
             var block = program.GetBlock(blockId);
             var site = block.Instructions[0].Operation;
             var predecessors = _incoming[blockId];
             IrTerm reach = Fresh(_factory.BooleanType);
-            Fact(Equal(reach, Disjoin(predecessors.Select(edge => edge.Reach))), site, "reach");
-            var state = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
-            var stateOrder = ImmutableArray.CreateBuilder<IrVarId>();
+            Fact(Equal(reach, DisjoinEdges(predecessors)), site, "reach");
+            var firstState = predecessors[0].State;
+            var state = new Dictionary<IrVarId, IrTerm>(firstState.Count);
+            var stateOrder = new List<IrVarId>(firstState.Count);
             void SetState(IrVarId variable, IrTerm replacement)
             {
                 if (!state.ContainsKey(variable))
                 { stateOrder.Add(variable); }
                 state[variable] = replacement;
             }
-            foreach (var variable in predecessors[0].State.Keys.OrderBy(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value)))
+            var candidateVariables = new IrVarId[firstState.Count];
+            var candidatePosition = 0;
+            foreach (var variable in firstState.Keys)
+            { candidateVariables[candidatePosition++] = variable; }
+            Array.Sort(candidateVariables, static (left, right) => left.Value.CompareTo(right.Value));
+            for (var variableIndex = 0; variableIndex < candidateVariables.Length; variableIndex++)
             {
+                var variable = candidateVariables[variableIndex];
                 Spend(predecessors.Count);
-                if (predecessors.Any(edge => !edge.State.ContainsKey(variable)))
-                { continue; }
-                var incomingValue = predecessors[0].State[variable];
-                if (predecessors.All(edge => edge.State[variable].Id == incomingValue.Id))
+                var incomingValue = firstState[variable];
+                var allPresent = true;
+                var allSame = true;
+                for (var predIndex = 1; predIndex < predecessors.Count; predIndex++)
                 {
-                    state.AddUnique(variable, incomingValue);
+                    if (!predecessors[predIndex].State.TryGetValue(variable, out var predValue))
+                    { allPresent = false; break; }
+                    if (predValue.Id != incomingValue.Id)
+                    { allSame = false; }
+                }
+                if (!allPresent)
+                { continue; }
+                if (allSame)
+                {
+                    state.Add(variable, incomingValue);
                     stateOrder.Add(variable);
                     continue;
                 }
-                if (predecessors.Any(edge => HasStringConcat(edge.State[variable])))
+                var anyConcat = false;
+                for (var predIndex = 0; predIndex < predecessors.Count; predIndex++)
+                {
+                    if (HasStringConcat(predecessors[predIndex].State[variable]))
+                    { anyConcat = true; break; }
+                }
+                if (anyConcat)
                 {
                     // As at the assignment, keep a concatenation's value
                     // expression: SAT replay cannot reproduce the identity of a
@@ -305,14 +378,29 @@ internal sealed class PassiveCallableVcBuilder
                     var merged = predecessors[^1].State[variable];
                     for (var index = predecessors.Count - 2; index >= 0; index--)
                     { merged = _factory.Conditional(predecessors[index].Reach, predecessors[index].State[variable], merged); }
-                    state.AddUnique(variable, merged);
+                    state.Add(variable, merged);
                     stateOrder.Add(variable);
                     continue;
                 }
                 var phi = Fresh(_factory.GetVariableInfo(variable).Type);
-                foreach (var predecessor in predecessors)
-                { Fact(Guard(predecessor.Reach, Equal(phi, predecessor.State[variable])), site, "phi"); }
-                state.AddUnique(variable, phi);
+                IrTerm? receiverPath = null;
+                var onlyInputs = true;
+                for (var predIndex = 0; predIndex < predecessors.Count; predIndex++)
+                {
+                    var predecessor = predecessors[predIndex];
+                    var incoming = predecessor.State[variable];
+                    Fact(Guard(predecessor.Reach, Equal(phi, incoming)), site, "phi");
+                    var origin = Origin(incoming);
+                    onlyInputs &= origin.OnlyInputs;
+                    if (origin.ReceiverPath is { } path)
+                    {
+                        var viaReceiver = And(predecessor.Reach, path);
+                        receiverPath = receiverPath == null ? viaReceiver : Or(receiverPath, viaReceiver);
+                    }
+                }
+                if (receiverPath != null || onlyInputs)
+                { origins.Add(phi.Id, (receiverPath, onlyInputs)); }
+                state.Add(variable, phi);
                 stateOrder.Add(variable);
             }
             IrTerm? pendingException = null;
@@ -364,9 +452,9 @@ internal sealed class PassiveCallableVcBuilder
                             { Fact(Guard(reach, _factory.TypeTest(allocated, runtimeType, exact: true)), allocation.Operation, "allocation-runtime-type"); }
                             if (_factory.GetTypeInfo(allocation.AllocatedType).Kind == IrTypeKind.Reference)
                             {
-                                Spend(_heap.Stores.Length);
+                                Spend(_heapStores.Count);
                                 var owner = allocated.Type == _factory.ObjectType ? allocated : _factory.Cast(_factory.ObjectType, allocated);
-                                _heap = _heap with { Stores = _heap.Stores.Add((reach, owner, null, null, null, false, blockId, null)) };
+                                _heapStores.Add(new(reach, owner, null, null, null, false, blockIndex, null));
                             }
                             if (arrayLength != null)
                             { Fact(Guard(reach, Equal(_factory.Length(allocated), arrayLength)), allocation.Operation, "array-length"); }
@@ -381,8 +469,8 @@ internal sealed class PassiveCallableVcBuilder
                                     : elementInfo.Kind == IrTypeKind.Integer ? _factory.Integer(elementType, 0L) : null;
                                 if (zero != null)
                                 {
-                                    Spend(_heap.Stores.Length);
-                                    _heap = _heap with { Stores = _heap.Stores.Add((reach, allocated, null, null, zero, false, blockId, null)) };
+                                    Spend(_heapStores.Count);
+                                    _heapStores.Add(new(reach, allocated, null, null, zero, false, blockIndex, null));
                                 }
                             }
                             // The sequence encoder observes only scalar elements.
@@ -395,21 +483,32 @@ internal sealed class PassiveCallableVcBuilder
                                     allocation.InitialValues[index])), allocation.Operation, "array-initializer");
                                 // Initialization occurs after earlier heap invalidations.
                                 // Keep it in the ordered overlay, like an element store.
-                                Spend(_heap.Stores.Length);
-                                _heap = _heap with { Stores = _heap.Stores.Add((reach, allocated, _factory.Integer(index), null, allocation.InitialValues[index], false, blockId, null)) };
+                                Spend(_heapStores.Count);
+                                _heapStores.Add(new(reach, allocated, _factory.Integer(index), null, allocation.InitialValues[index], false, blockIndex, null));
                             }
                             var referenceObject = _factory.GetTypeInfo(allocated.Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence;
                             if (referenceObject)
                             { _freshReferences.Add((reach, allocated, allocation.Operation)); }
                             // Entry field values denote objects that existed before
                             // this allocation, even when no local holds them.
-                            foreach (var existing in stateOrder.Select((IrVarId variable /* SPINT001: all values valid - retain dictionary key storage semantics */) => state[variable]).Concat(_entryFieldReferenceOrder.Select((IrId id /* SPINT001: all values valid - retain dictionary key storage semantics */) => _entryFieldReferences[id])).Where(value => !stringAllocation && (value.Type == allocated.Type || referenceObject &&
-                                _factory.GetTypeInfo(value.Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String)).Distinct())
+                            if (!stringAllocation)
                             {
-                                Spend();
+                                freshSeen.Clear();
                                 var freshOwner = referenceObject && allocated.Type != _factory.ObjectType ? _factory.Cast(_factory.ObjectType, allocated) : allocated;
-                                var existingOwner = referenceObject && existing.Type != _factory.ObjectType ? _factory.Cast(_factory.ObjectType, existing) : existing;
-                                Fact(Guard(And(reach, EntryOwnerExists(existing)), Not(Equal(freshOwner, existingOwner))), allocation.Operation, "allocation-fresh");
+                                void EmitFreshness(IrTerm existing)
+                                {
+                                    if (!freshSeen.Add(existing.Id) ||
+                                        !(existing.Type == allocated.Type || referenceObject &&
+                                            _factory.GetTypeInfo(existing.Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String))
+                                    { return; }
+                                    Spend();
+                                    var existingOwner = referenceObject && existing.Type != _factory.ObjectType ? _factory.Cast(_factory.ObjectType, existing) : existing;
+                                    Fact(Guard(And(reach, EntryOwnerExists(existing)), Not(Equal(freshOwner, existingOwner))), allocation.Operation, "allocation-fresh");
+                                }
+                                for (var stateIdx = 0; stateIdx < stateOrder.Count; stateIdx++)
+                                { EmitFreshness(state[stateOrder[stateIdx]]); }
+                                for (var fieldIdx = 0; fieldIdx < _entryFieldReferenceOrder.Count; fieldIdx++)
+                                { EmitFreshness(_entryFieldReferences[_entryFieldReferenceOrder[fieldIdx]]); }
                             }
                             SetState(allocatedTarget, allocated);
                         }
@@ -420,13 +519,27 @@ internal sealed class PassiveCallableVcBuilder
                         _locks.Add((reach, synchronization.Operation));
                         break;
                     case IrWriteInstruction write:
-                        var receiverWrite = false;
-                        if (write is { Target: { } stored, Value: { } storedValue })
+                        IrTerm? receiverWrite = null;
+                        var region = write.Region;
+                        IrTerm? storedTarget = null;
+                        if (write.Target is { } stored && (write.IsStore || region == IrWriteRegion.Field) &&
+                            !TryRewrite(stored, state, out storedTarget))
+                        { return null; }
+                        if (storedTarget != null && region is IrWriteRegion.Field or IrWriteRegion.Parameter)
+                        {
+                            var owner = Origin(storedTarget);
+                            receiverWrite = owner.ReceiverPath;
+                            // The receiver can be known even when the field's
+                            // value is unmodeled. A callee parameter alone
+                            // cannot establish that it was an entry argument.
+                            region = owner.OnlyInputs && receiverWrite is not IrBooleanTerm { Value: true }
+                                ? IrWriteRegion.Parameter : IrWriteRegion.Field;
+                        }
+                        if (storedTarget != null && write.Value is { } storedValue)
                         {
                             IrTerm? storedPosition = null;
                             IrTerm? storedLength = null;
-                            if (!TryRewrite(stored, state, out var storedTarget) ||
-                                write.Index is { } storedIndex && !TryRewrite(storedIndex, state, out storedPosition) ||
+                            if (write.Index is { } storedIndex && !TryRewrite(storedIndex, state, out storedPosition) ||
                                 write.Length is { } rangeLength && !TryRewrite(rangeLength, state, out storedLength) ||
                                 !TryRewrite(storedValue, state, out var storedElement))
                             { return null; }
@@ -445,25 +558,23 @@ internal sealed class PassiveCallableVcBuilder
                                 _rangeGuards.Add(Guard(reach, validRange));
                                 _opaqueCalls.Add((And(reach, Not(validRange)), IrOpaqueCallEffects.All));
                             }
-                            // An inlined callee's receiver may be a caller argument.
-                            // Compare the rewritten owner with this callable's entry receiver.
-                            if ((write.Region is IrWriteRegion.Field or IrWriteRegion.Parameter) && write.Field != null && _candidate.HasReceiver)
-                            {
-                                var receiver = _factory.Variable(_candidate.Parameters[^1].Entry);
-                                receiverWrite = storedTarget.Id == _factory.Cast(_factory.ObjectType, receiver).Id;
-                            }
-                            Spend(_heap.Stores.Length);
-                            _heap = _heap with { Stores = _heap.Stores.Add((reach, storedTarget, storedPosition, write.Field, storedElement, false, blockId, storedLength)) };
+                            Spend(_heapStores.Count);
+                            _heapStores.Add(new(reach, storedTarget, storedPosition, write.Field, storedElement, false, blockIndex, storedLength));
                         }
                         else if (write.Region == IrWriteRegion.Element)
-                        { _heap = _heap with { Stores = _heap.Stores.Add((reach, null, null, null, null, true, blockId, null)) }; }
+                        { _heapStores.Add(new(reach, null, null, null, null, true, blockIndex, null)); }
                         else if (write.Region is IrWriteRegion.Field or IrWriteRegion.Parameter or IrWriteRegion.Unknown)
-                        { _heap = _heap with { Stores = _heap.Stores.Add((reach, null, null, null, null, false, blockId, null)) }; }
+                        { _heapStores.Add(new(reach, null, null, null, null, false, blockIndex, null)); }
                         if (!IrWriteSites.IsLoopCell(_factory, write))
                         {
-                            _writes.Add((reach, write.Operation,
-                                IrWriteSites.IsObservable(_factory, write) ? write.Region : IrWriteRegion.Local,
-                                receiverWrite, _facts.Count));
+                            region = IrWriteSites.IsObservable(_factory, write) ? region : IrWriteRegion.Local;
+                            if (receiverWrite is null or IrBooleanTerm { Value: true })
+                            { _writes.Add((reach, write.Operation, region, receiverWrite != null, _facts.Count)); }
+                            else
+                            {
+                                _writes.Add((And(reach, receiverWrite), write.Operation, region, true, _facts.Count));
+                                _writes.Add((And(reach, Not(receiverWrite)), write.Operation, region, false, _facts.Count));
+                            }
                         }
                         break;
                     case IrCallInstruction call:
@@ -479,7 +590,7 @@ internal sealed class PassiveCallableVcBuilder
                         { _inductiveRootCalls.Add(_opaqueCalls.Count); }
                         _opaqueCalls.Add((reach, effects));
                         if ((effects & IrOpaqueCallEffects.Writes) != 0)
-                        { _heap = _heap with { Stores = _heap.Stores.Add((reach, null, null, null, null, false, blockId, null)) }; }
+                        { _heapStores.Add(new(reach, null, null, null, null, false, blockIndex, null)); }
                         break;
                     case IrAssignInstruction assign:
                         if (_inputBindings.TryGetValue(assign.Target, out var assignedInput) && assignedInput == assign.Target ||
@@ -531,6 +642,12 @@ internal sealed class PassiveCallableVcBuilder
                         }
                         var assigned = Fresh(_factory.GetVariableInfo(assign.Target).Type);
                         Fact(Guard(reach, Equal(assigned, value)), assign.Operation, "write");
+                        if (value is IrCastTerm or IrConditionalTerm)
+                        {
+                            var assignedOrigin = Origin(value);
+                            if (assignedOrigin.OnlyInputs || assignedOrigin.ReceiverPath != null)
+                            { origins.Add(assigned.Id, assignedOrigin); }
+                        }
                         // Rewritten array reads already denote a fixed heap snapshot.
                         // Forward those atoms and one arithmetic term of frozen operands
                         // to avoid bit-blasting duplicate arithmetic circuits. A
@@ -549,7 +666,7 @@ internal sealed class PassiveCallableVcBuilder
                     case IrHavocInstruction havoc:
                         if (havoc.HavocKind is IrHavocKind.Memory or IrHavocKind.VariablesAndMemory &&
                             havoc.Origin == IrHavocOrigin.Approximation)
-                        { _heap = _heap with { Stores = _heap.Stores.Add((reach, null, null, null, null, false, blockId, null)) }; }
+                        { _heapStores.Add(new(reach, null, null, null, null, false, blockIndex, null)); }
                         else if (havoc.HavocKind != IrHavocKind.Variables ||
                             havoc.Origin is not (IrHavocOrigin.Input or IrHavocOrigin.Approximation))
                         { return null; }
@@ -641,7 +758,7 @@ internal sealed class PassiveCallableVcBuilder
                             : returnedValue != null)
                         { return null; }
                         Spend(state.Count);
-                        _returns.Add(new(reach, state.ToImmutable(), returnedValue, _heap, blockId));
+                        _returns.Add(new(reach, new Dictionary<IrVarId, IrTerm>(state), returnedValue, _heapStores.Count, blockIndex));
                         break;
                     default:
                         return null;
@@ -653,20 +770,20 @@ internal sealed class PassiveCallableVcBuilder
         {
             Spend();
             var assumption = new Assumption(_factory, And(clause.Safe, clause.Value), new LoweredJustification(clause.Operation));
-            _labels.AddUnique(assumption.Justification, "requires:" + entryAssumptions.Count.ToString(CultureInfo.InvariantCulture));
+            _labels.Add(assumption.Justification, "requires:" + entryAssumptions.Count.ToString(CultureInfo.InvariantCulture));
             entryAssumptions.Add(assumption);
         }
         if (_candidate.HasReceiver)
         {
             var receiver = ReceiverAssumption(_factory, _candidate.Parameters[_candidate.Parameters.Length - 1].Entry, entry);
-            _labels.AddUnique(receiver.Justification, ReceiverLabel);
+            _labels.Add(receiver.Justification, ReceiverLabel);
             entryAssumptions.Add(receiver);
         }
         foreach (var constraint in _candidate.EntryConstraints)
         {
             Spend();
             var assumption = new Assumption(_factory, constraint, new LoweredJustification(_factory.CreateOperation("disjoint-input")));
-            _labels.AddUnique(assumption.Justification, "input:disjoint:" + entryAssumptions.Count.ToString(CultureInfo.InvariantCulture));
+            _labels.Add(assumption.Justification, "input:disjoint:" + entryAssumptions.Count.ToString(CultureInfo.InvariantCulture));
             entryAssumptions.Add(assumption);
         }
         var goals = ImmutableArray.CreateBuilder<IrTerm>();
@@ -677,8 +794,8 @@ internal sealed class PassiveCallableVcBuilder
             foreach (var returned in _returns)
             {
                 Spend();
-                if (!TryRewrite(clause.Value, returned.State, out var value, returned, postcondition: true, returned.Contents) ||
-                    !TryRewrite(clause.Safe, returned.State, out var safe, returned, postcondition: true, returned.Contents))
+                if (!TryRewrite(clause.Value, returned.State, out var value, returned, postcondition: true, returned.HeapStoreCount) ||
+                    !TryRewrite(clause.Safe, returned.State, out var safe, returned, postcondition: true, returned.HeapStoreCount))
                 { return null; }
                 goal = And(goal, Guard(returned.Reach, And(safe, value)));
             }
@@ -714,7 +831,7 @@ internal sealed class PassiveCallableVcBuilder
         return ExplicitSiteCode + _explicitSites.IndexOf(thrown.Operation);
     }
 
-    private void AddEdge(IrBlockId destination, IrTerm condition, ImmutableDictionary<IrVarId, IrTerm>.Builder state,
+    private void AddEdge(IrBlockId destination, IrTerm condition, Dictionary<IrVarId, IrTerm> state,
         IrTerm? pendingException, OperationId site)
     {
         RepositoryParameterGuard.ThrowIfInvalid(destination.IsDefault, nameof(destination));
@@ -723,8 +840,8 @@ internal sealed class PassiveCallableVcBuilder
         var edge = Fresh(_factory.BooleanType);
         Fact(Equal(edge, condition), site, "edge");
         if (!_incoming.TryGetValue(destination, out var predecessors))
-        { _incoming.AddUnique(destination, predecessors = ImmutableArray.CreateBuilder<Edge>()); }
-        predecessors.Add(new(edge, state.ToImmutable(), pendingException));
+        { _incoming.Add(destination, predecessors = []); }
+        predecessors.Add(new(edge, new Dictionary<IrVarId, IrTerm>(state), pendingException));
     }
 
     private IrVariableTerm Fresh(IrTypeId type)
@@ -742,21 +859,23 @@ internal sealed class PassiveCallableVcBuilder
         Spend();
         ProofJustification justification = userAssume
             ? new UserAssumedJustification(new SourceLocationId(site.Value)) : new LoweredJustification(site);
-        _labels.AddUnique(justification, kind + ":" + _facts.Count.ToString(CultureInfo.InvariantCulture));
+        _labels.Add(justification, kind + ":" + _facts.Count.ToString(CultureInfo.InvariantCulture));
         if (userAssume)
-        { _assumes.AddUnique(justification, site); }
+        { _assumes.Add(justification, site); }
         _facts.Add(new(_factory, predicate, justification));
     }
 
-    private bool TryRewrite(IrTerm root, IReadOnlyDictionary<IrVarId, IrTerm> state, out IrTerm value,
-        Exit? returned = null, bool postcondition = false, Heap? heap = null)
+    private bool TryRewrite(IrTerm root, Dictionary<IrVarId, IrTerm> state, out IrTerm value,
+        Exit? returned = null, bool postcondition = false, int? heapStoreCount = null)
     {
-        heap ??= _heap;
-        var readAncestors = _blockAncestors[returned?.Block ?? _activeBlock];
+        var storeCount = heapStoreCount ?? _heapStores.Count;
+        var readAncestorsOffset = (returned?.BlockIndex ?? _activeBlockIndex) * _ancestorWordsPerBlock;
         if (!Term(root))
         { value = null!; return false; }
-        var substitutions = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
-        foreach (var variable in IrTraversal.CollectVariables(root))
+        var substitutions = new Dictionary<IrVarId, IrTerm>();
+        var variables = new HashSet<IrVarId>();
+        IrTraversal.CollectVariablesInto(root, variables, [], []);
+        foreach (var variable in variables)
         {
             Spend();
             IrTerm? replacement;
@@ -768,7 +887,7 @@ internal sealed class PassiveCallableVcBuilder
             { state.TryGetValue(variable, out replacement); }
             if (replacement == null)
             { value = null!; return false; }
-            substitutions.AddUnique(variable, replacement);
+            substitutions.Add(variable, replacement);
         }
         var consistent = true;
         var snapshotSelectors = ImmutableDictionary<IrId, IrTerm>.Empty;
@@ -790,7 +909,7 @@ internal sealed class PassiveCallableVcBuilder
             { return null; }
             var field = (IrOpaqueTerm)original;
             var receiver = rewritten(field.Receiver!);
-            Spend(heap.Stores.Length);
+            Spend(storeCount);
             // A read through an Old snapshot sees the objects as the callable
             // entered, including direct owned body reads.
             var key = field.Arguments.IsEmpty ? null : rewritten(field.Arguments[0]);
@@ -814,9 +933,10 @@ internal sealed class PassiveCallableVcBuilder
             if (snapshot is IrBooleanTerm { Value: true })
             { return entry; }
             IrTerm read = entry;
-            foreach (var store in heap.Stores)
+            for (var storeIndex = 0; storeIndex < storeCount; storeIndex++)
             {
-                if ((readAncestors & (BigInteger.One << store.Block.Value)).IsZero)
+                var store = _heapStores[storeIndex];
+                if ((_blockAncestors[readAncestorsOffset + (store.BlockIndex >> 6)] & (1UL << (store.BlockIndex & 63))) == 0)
                 { continue; }
                 if (store.Target == null)
                 {
@@ -826,7 +946,7 @@ internal sealed class PassiveCallableVcBuilder
                 }
                 if (store.Field != field.Member && store.Value != null)
                 {
-                    if (store.Field is { } other && MayShareCollectionStorage(other, field.Member))
+                    if (store.Field is { } other && MayShareStorage(other, field.Member))
                     {
                         // Receivers of different types cannot be compared, so the model is incomplete.
                         var comparable = store.Target.Type == receiver.Type;
@@ -861,14 +981,15 @@ internal sealed class PassiveCallableVcBuilder
         }
         IrTerm ElementRead(IrSequenceAccessTerm original, IrTerm sequence, IrTerm index, IrTerm snapshot)
         {
-            Spend(heap.Stores.Length);
+            Spend(storeCount);
             // An old value reads the arrays as the callable entered.
             if (snapshot is IrBooleanTerm { Value: true })
             { return _factory.SequenceAccess(sequence, index); }
             IrTerm read = _factory.SequenceAccess(sequence, index);
-            foreach (var store in heap.Stores)
+            for (var storeIndex = 0; storeIndex < storeCount; storeIndex++)
             {
-                if ((readAncestors & (BigInteger.One << store.Block.Value)).IsZero)
+                var store = _heapStores[storeIndex];
+                if ((_blockAncestors[readAncestorsOffset + (store.BlockIndex >> 6)] & (1UL << (store.BlockIndex & 63))) == 0)
                 { continue; }
                 if (store.Target == null)
                 {
@@ -888,9 +1009,9 @@ internal sealed class PassiveCallableVcBuilder
                 var matches = crossView
                     ? Equal(_factory.Cast(_factory.ObjectType, sequence), _factory.Cast(_factory.ObjectType, store.Target))
                     : Equal(sequence, store.Target);
-                if (store.Index is { } storeIndex)
+                if (store.Index is { } storeIndexTerm)
                 {
-                    if (Position(storeIndex) is not { } stored || Position(index) is not { } position)
+                    if (Position(storeIndexTerm) is not { } stored || Position(index) is not { } position)
                     { consistent = false; continue; }
                     matches = And(matches, store.Length is { } length
                         ? And(_factory.Binary(IrBinaryOperator.GreaterThanOrEqual, position, stored),
@@ -909,7 +1030,7 @@ internal sealed class PassiveCallableVcBuilder
                 : _factory.GetTypeInfo(index.Type) is { Kind: IrTypeKind.Integer, Width: > 0 and < 32 } ? _factory.Cast(_factory.IntegerType, index)
                 : null;
         }
-        value = IrSubstitution.SubstituteWithReads(_factory, root, substitutions.ToImmutable(), Read);
+        value = IrSubstitution.SubstituteWithReads(_factory, root, substitutions, Read);
         return consistent;
     }
 
@@ -933,7 +1054,7 @@ internal sealed class PassiveCallableVcBuilder
                 term is IrSequenceAccessTerm && _factory.GetTypeInfo(term.Type).Kind is not (IrTypeKind.Boolean or IrTypeKind.Integer) ||
                 term is IrCastTerm cast && _factory.GetTypeInfo(cast.Operand.Type).Kind != IrTypeKind.Integer &&
                     !(cast.Type == _factory.ObjectType && _factory.GetTypeInfo(cast.Operand.Type).Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
-                        _factory.GetTypeInfo(cast.Operand.Type).Kind == IrTypeKind.Reference && _factory.GetTypeInfo(cast.Type).Kind == IrTypeKind.Reference) ||
+                        _factory.GetTypeInfo(cast.Operand.Type).Kind == IrTypeKind.Reference && _factory.GetTypeInfo(cast.Type).Kind is IrTypeKind.Reference or IrTypeKind.String) ||
                 term is IrBinaryTerm binary && _factory.GetTypeInfo(binary.Left.Type).Kind == IrTypeKind.String &&
                     (binary.Operator is not (IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or IrBinaryOperator.StringConcat or
                         IrBinaryOperator.StringEquals) ||
@@ -1045,13 +1166,15 @@ internal sealed class PassiveCallableVcBuilder
 
     // Collection contents have one member per element type, but List<T> and
     // List<int> can be one object. Two closed instantiations cannot.
-    private bool MayShareCollectionStorage(IrMemberId first, IrMemberId second)
+    private bool MayShareStorage(IrMemberId first, IrMemberId second)
     {
         RepositoryParameterGuard.ThrowIfInvalid(first.IsDefault, nameof(first));
         RepositoryParameterGuard.ThrowIfInvalid(second.IsDefault, nameof(second));
         var left = _factory.GetMemberInfo(first);
         var right = _factory.GetMemberInfo(second);
-        return left.Name == right.Name && IrFieldSites.IsCollectionStorage(_factory, first) &&
+        // A generic declaration can have distinct IR value types that
+        // coincide at run time. Forget the value on the aliasing path.
+        return (left.Identity == right.Identity || left.Name == right.Name && IrFieldSites.IsCollectionStorage(_factory, first)) &&
             left.ParameterTypes.Length == right.ParameterTypes.Length && MayUnify(left.ReturnType, right.ReturnType) &&
             left.ParameterTypes.Zip(right.ParameterTypes).All(pair => MayUnify(pair.First, pair.Second));
     }
@@ -1076,14 +1199,13 @@ internal sealed class PassiveCallableVcBuilder
                     _factory.TryGetClosedClassReferenceBase(type, out _)));
     }
 
-    private bool Scalar(IrTypeId type)
+    private bool Scalar(IrTypeId type, int arrayDepth = 2)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         var info = _factory.GetTypeInfo(type);
         return type == _factory.BooleanType || info is { Kind: IrTypeKind.Integer, Width: 8 or 16 or 32 or 64 } ||
             info.Kind == IrTypeKind.Reference || type == _factory.StringType || info.Kind == IrTypeKind.Sequence &&
-                info.ElementType is { } element && (_factory.GetTypeInfo(element).Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.Reference ||
-                    element == _factory.ObjectType || element == _factory.StringType);
+                arrayDepth > 0 && info.ElementType is { } element && Scalar(element, arrayDepth - 1);
     }
     private IrTerm Equal(IrTerm left, IrTerm right)
     { return _factory.Binary(IrBinaryOperator.Equal, left, right); }
@@ -1135,6 +1257,11 @@ internal sealed class PassiveCallableVcBuilder
             ? Not(Equal(owner, _factory.Null(owner.Type)))
             : _factory.Boolean(true);
     }
-    private IrTerm Disjoin(IEnumerable<IrTerm> values)
-    { return values.Aggregate((IrTerm)_factory.Boolean(false), Or); }
+    private IrTerm DisjoinEdges(List<Edge> edges)
+    {
+        IrTerm result = _factory.Boolean(false);
+        for (var index = 0; index < edges.Count; index++)
+        { result = Or(result, edges[index].Reach); }
+        return result;
+    }
 }

@@ -21,8 +21,12 @@ namespace SharpProof.Package.Test;
 [Parallelizable(ParallelScope.Children)]
 public sealed partial class PackageLayoutSmokeTests
 {
-    private static ImmutableDictionary<string, string>
-        s_sharedCompilationServerIds = ImmutableDictionary.Create<string, string>(StringComparer.Ordinal);
+    private static readonly string s_sharedCompilationServerId =
+        SharedCompilerServer.Register(
+            "sharpproof-package-layout-" +
+            typeof(PackageLayoutSmokeTests).Assembly.ManifestModule
+                .ModuleVersionId.ToString("N") + "-" +
+            Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private static readonly string[] s_nativeResourceMetricNames = ["LoopBodyEntries", "ArrayAllocations", "AllocatedElements"];
 
@@ -84,10 +88,29 @@ public sealed partial class PackageLayoutSmokeTests
         "System.Text.Json.dll"
     ];
 
+    private static readonly ImmutableArray<string> ExpectedLocalizedCultures = [
+        "cs",
+        "de",
+        "es",
+        "fr",
+        "it",
+        "ja",
+        "ko",
+        "pl",
+        "pt-BR",
+        "ru",
+        "tr",
+        "zh-Hans",
+        "zh-Hant"
+    ];
+
     private static readonly ImmutableArray<string> ExpectedConditionalAnalyzerEntries = [
         "tools/analyzers/dotnet/cs/SharpProof.Analyzer.dll",
+        .. ExpectedLocalizedCultures.Select(static culture => "tools/analyzers/dotnet/cs/" + culture + "/SharpProof.Analyzer.resources.dll"),
         "tools/analyzers/dotnet/cs/SharpProof.CodeFixes.dll",
+        .. ExpectedLocalizedCultures.Select(static culture => "tools/analyzers/dotnet/cs/" + culture + "/SharpProof.CodeFixes.resources.dll"),
         "tools/collector/SharpProof.CompilerCollector.dll",
+        .. ExpectedLocalizedCultures.Select(static culture => "tools/collector/" + culture + "/SharpProof.CompilerCollector.resources.dll"),
         "tools/shared/netstandard2.0/Microsoft.Bcl.AsyncInterfaces.dll",
         "tools/shared/netstandard2.0/SharpProof.Compiler.Semantics.dll",
         "tools/shared/netstandard2.0/SharpProof.CompilerArtifact.dll",
@@ -109,28 +132,33 @@ public sealed partial class PackageLayoutSmokeTests
         "tools/shared/netstandard2.0/System.Threading.Tasks.Extensions.dll"
     ];
 
+    private static readonly ImmutableArray<string> ExpectedSharedWorkerEntries = [
+        "tools/shared/worker/Microsoft.Z3.dll",
+        "tools/shared/worker/SharpProof.Smt.dll"
+    ];
+
     private static readonly ImmutableArray<string> ExpectedToolEntries = [
-        "tools/net10/Microsoft.Z3.dll",
         "tools/net10/SharpProof.BuildTasks.deps.json",
         "tools/net10/SharpProof.BuildTasks.dll",
-        "tools/net10/SharpProof.CompilerArtifact.dll",
+        .. ExpectedLocalizedCultures.Select(static culture => "tools/net10/" + culture + "/SharpProof.BuildTasks.resources.dll"),
         "tools/net10/SharpProof.Host.dll",
-        "tools/net10/SharpProof.Ir.dll",
-        "tools/net10/SharpProof.Smt.dll",
-        "tools/net10/SharpProof.Specs.dll",
         "tools/net10/SharpProof.Worker.deps.json",
         "tools/net10/SharpProof.Worker.dll",
-        "tools/net10/SharpProof.Worker.Protocol.dll",
         "tools/net10/SharpProof.Worker.runtimeconfig.json"
     ];
 
     private static readonly ImmutableArray<string> ExpectedNativeZ3Entries = [
-        "tools/native/linux-x64/libz3.so",
-        "tools/native/linux-arm64/libz3.so",
-        "tools/native/win-x64/libz3.dll",
-        "tools/native/win-arm64/libz3.dll",
-        "tools/native/osx-arm64/libz3.dylib",
-        "tools/native/osx-x64/libz3.dylib"
+        "tools/native/linux-x64/libz3.so.br",
+        "tools/native/linux-arm64/libz3.so.br",
+        "tools/native/linux-musl-x64/libz3.so.br",
+        "tools/native/linux-musl-arm64/libz3.so.br",
+        "tools/native/freebsd-x64/libz3.so.br",
+        "tools/native/freebsd-arm64/libz3.so.br",
+        "tools/native/win-x64/libz3.dll.br",
+        "tools/native/win-arm64/libz3.dll.br",
+        "tools/native/win-x86/libz3.dll.br",
+        "tools/native/osx-arm64/libz3.dylib.br",
+        "tools/native/osx-x64/libz3.dylib.br"
     ];
     private static readonly ImmutableArray<string> ExpectedDependencyAttributes = [
         "id",
