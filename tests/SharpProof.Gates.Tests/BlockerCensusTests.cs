@@ -838,14 +838,27 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
-    [Test]
-    public void SelectManyLambdaReturnsItsFreshStringArrayAsAnEnumerable()
+    [TestCase("s => new[] { \"--set\", s.Title }")]
+    [TestCase("s => new[] { s.Display?.Title, s.Display?.Description, s.ScopeDisplay?.Title, s.ScopeDisplay?.Description }")]
+    public void SelectManyLambdaReturnsItsFreshStringArrayAsAnEnumerable(string lambdaSource)
     {
-        const string source = """
+        ArgumentNullException.ThrowIfNull(lambdaSource);
+        var source = $$"""
             using System.Linq;
+            public class Display
+            {
+                public string Title { get; set; }
+                public string Description { get; set; }
+            }
+            public class Policy
+            {
+                public string Title { get; set; }
+                public Display Display { get; set; }
+                public Display ScopeDisplay { get; set; }
+            }
             public static class C
             {
-                public static string[] M(string[] data) => data.SelectMany(s => new[] { "--set", s }).ToArray();
+                public static string[] M(Policy[] data) => data.SelectMany({{lambdaSource}}).ToArray();
             }
             """;
         var (compilation, declaration) = Compile(source);
