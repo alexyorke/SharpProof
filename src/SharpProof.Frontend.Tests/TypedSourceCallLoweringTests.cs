@@ -1360,6 +1360,22 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(in source);")]
+    [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(source.Slice(1));")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, byte[] destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, System.Span<byte> destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
+    [TestCase("System.SequencePosition? Target(System.Buffers.ReadOnlySequence<int> source) => System.Buffers.BuffersExtensions.PositionOf(in source, 1);")]
+    public void ReadOnlySequenceExtensionsRetainBufferEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Last();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("bool Target(System.ReadOnlySpan<byte> input, out int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> input, ref int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32LittleEndian(input, out value);", true)]
     [TestCase("int Target(System.ReadOnlySpan<byte> input) { int value = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value); } catch { return value; } return value; }", true)]
