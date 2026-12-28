@@ -14,7 +14,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // is admitted: a struct receiver is a place, and holding its value would
     // store into a copy. A property whose setter is compiler-implemented is
     // left to the backing-field paths, which model it. The operator itself
-    // must be the language's own, on integers or booleans, as it is for a
+    // must be the language's own, on integers, booleans or admitted nullable increments, as it is for a
     // field. Only the body being verified is admitted: a callee that holds one
     // stays an unknown call, as it was, so expanding it cannot spend work that
     // a later call needs.
@@ -31,11 +31,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         // A string `+=` also takes an indexer.
         var appends = compound != null && CSharpOperationSemantics.IsStringAppend(compound);
+        var lifted = increment != null && IsLiftedIncrement(increment);
         if (appends
             ? !HasPlainArguments(target.Arguments)
-            : !target.Arguments.IsEmpty || !IsLanguageOperator(increment, compound) ||
+            : !target.Arguments.IsEmpty || !lifted && (!IsLanguageOperator(increment, compound) ||
                 !CSharpOperationSemantics.IsScalar(property.Type) ||
-                _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean))
+                _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean)))
         { return null; }
         var receiver = target.Instance;
         var held = false;
@@ -66,7 +67,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return Approximate(operation, read.Continuation, read.Classification.Abstention); }
             var old = Pin(target, read.Value, read.Continuation);
             TotalBodyValue next;
-            if (increment != null)
+            if (increment is { IsLifted: true })
+            { next = LiftedMemberIncrement(increment, old, read.Continuation); }
+            else if (increment != null)
             {
                 var rule = IncrementRule(increment, old, read.Continuation);
                 next = ApplyClassifiedRule(operation, rule, read.Continuation);
