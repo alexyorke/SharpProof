@@ -99,7 +99,7 @@ function Get-SharpProofCiLanes {
     return @(
         'build',
         'worker-a4', 'worker-b', 'projects', 'gates-corpus-b', 'gates-shards',
-        'package-0', 'package-1', 'package-2', 'package-3',
+        'package-0', 'package-1', 'package-2',
         'self-apply', 'repository'
     )
 }
