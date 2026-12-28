@@ -1429,6 +1429,13 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, byte[] destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
     [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, System.Span<byte> destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
     [TestCase("System.SequencePosition? Target(System.Buffers.ReadOnlySequence<int> source) => System.Buffers.BuffersExtensions.PositionOf(in source, 1);")]
+    [TestCase("string Target(System.Buffers.ReadOnlySequence<byte> source, System.Text.Encoding enc) => System.Text.EncodingExtensions.GetString(enc, source);")]
+    [TestCase("string Target(System.Buffers.ReadOnlySequence<byte> source) => System.Text.EncodingExtensions.GetString(System.Text.Encoding.UTF8, source.Slice(2));")]
+    [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<char> source) => System.Text.EncodingExtensions.GetBytes(System.Text.Encoding.UTF8, in source);")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, System.Span<char> destination) => System.Text.EncodingExtensions.GetChars(System.Text.Encoding.UTF8, in source, destination);")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<char> source, System.Span<byte> destination) => System.Text.EncodingExtensions.GetBytes(System.Text.Encoding.UTF8, in source, destination);")]
+    [TestCase("long Target(System.Buffers.ReadOnlySequence<byte> source, System.Buffers.IBufferWriter<char> destination) => System.Text.EncodingExtensions.GetChars(System.Text.Encoding.UTF8, source, destination);")]
+    [TestCase("long Target(System.Buffers.ReadOnlySequence<char> source, System.Buffers.IBufferWriter<byte> destination) => System.Text.EncodingExtensions.GetBytes(System.Text.Encoding.UTF8, source, destination);")]
     public void ReadOnlySequenceExtensionsRetainBufferEffects(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
