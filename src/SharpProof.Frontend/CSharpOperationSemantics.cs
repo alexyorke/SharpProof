@@ -24,7 +24,42 @@ internal static partial class CSharpOperationSemantics
 {
     internal static bool IsScalar(ITypeSymbol? type)
     {
-        return type != null && (type.SpecialType == SpecialType.System_Boolean || TryGetScalarInteger(type.SpecialType, out _));
+        return type != null && (type.SpecialType == SpecialType.System_Boolean || TryGetScalarInteger(ScalarSpecialType(type), out _));
+    }
+
+    // An enum value is its underlying integer: comparisons, bitwise operators
+    // and conversions act on that integer. Boxing (a boxed enum is not a boxed
+    // integer), enum arithmetic and increments are refused where they occur.
+    internal static SpecialType ScalarSpecialType(ITypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } ? underlying.SpecialType : type.SpecialType;
+    }
+
+    // `E + U`, `U + E`, `E - U` and `E - E` over an int, uint, long or ulong
+    // underlying type: `(E)((U)x + y)` is the underlying arithmetic at that
+    // width, checked or not as the context is.
+    internal static bool IsWideEnumArithmetic(BinaryOperatorKind kind, ITypeSymbol? left, ITypeSymbol? right)
+    {
+        if (kind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract) || left == null || right == null ||
+            !(IsEnum(left) || IsEnum(right)) || !IsScalar(left) || !IsScalar(right) ||
+            kind == BinaryOperatorKind.Add && IsEnum(left) && IsEnum(right))
+        { return false; }
+        var underlying = ScalarSpecialType(left);
+        return underlying == ScalarSpecialType(right) && IsWideEnumUnderlying(underlying);
+    }
+
+    internal static bool IsWideEnum(ITypeSymbol? type)
+    { return type != null && IsEnum(type) && IsWideEnumUnderlying(ScalarSpecialType(type)); }
+
+    private static bool IsWideEnumUnderlying(SpecialType underlying)
+    {
+        return underlying is SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
+    }
+
+    internal static bool IsEnum(ITypeSymbol? type)
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Enum };
     }
 
     internal static IrTypeId? MapType(IrFactory factory, SpecialType type)
@@ -43,14 +78,15 @@ internal static partial class CSharpOperationSemantics
         { return factory.String(text); }
         if (type == null)
         { throw new ArgumentNullException(nameof(type), "A non-null literal requires its type."); }
-        var mapped = MapType(factory, type.SpecialType)
+        var mapped = MapType(factory, ScalarSpecialType(type))
             ?? throw new InvalidOperationException("The literal type has no scalar IR domain.");
         return type.SpecialType == SpecialType.System_Boolean ? factory.Boolean(value is true)
             : value is ulong unsigned ? factory.Integer(mapped, unsigned)
             : factory.Integer(mapped, value == null ? 0 : value is char character ? character : Convert.ToInt64(value, CultureInfo.InvariantCulture));
     }
 
-    internal static TotalScalarRule Apply(IrFactory factory, IOperation operation, ImmutableArray<IrTerm> operands)
+    internal static TotalScalarRule Apply(IrFactory factory, IOperation operation, ImmutableArray<IrTerm> operands,
+        bool? checkOverflow = null)
     {
         if (ReferenceRule(factory, operation, operands) is { } reference)
         { return reference; }
@@ -59,12 +95,20 @@ internal static partial class CSharpOperationSemantics
             return Fail(factory, FrontendAbstention.UnsupportedType);
         }
         var value = operands[0];
-        var target = MapType(factory, operation.Type!.SpecialType)!.Value;
+        var target = MapType(factory, ScalarSpecialType(operation.Type!))!.Value;
         if (operation is IConversionOperation conversion)
         {
             if (conversion.OperatorMethod != null)
             {
                 return Fail(factory, FrontendAbstention.UserDefinedOperator);
+            }
+            // Roslyn reports IsChecked for numeric conversions only. An
+            // enumeration conversion converts the underlying integers and
+            // faults like them in a checked context.
+            if (IsEnum(conversion.Type) || IsEnum(conversion.Operand.Type))
+            {
+                return CheckedContext(conversion, checkOverflow ?? conversion.SemanticModel?.Compilation.Options.CheckOverflow) is { } isChecked
+                    ? ConvertInteger(factory, value, target, isChecked) : Fail(factory, FrontendAbstention.UnsupportedOperationKind);
             }
             return ConvertInteger(factory, value, target, conversion.IsChecked);
         }
@@ -73,6 +117,17 @@ internal static partial class CSharpOperationSemantics
             if (unary.OperatorMethod != null || unary.IsLifted)
             {
                 return Fail(factory, unary.IsLifted ? FrontendAbstention.LiftedOperator : FrontendAbstention.UserDefinedOperator);
+            }
+            if (IsEnum(unary.Operand.Type))
+            {
+                // `~e` is `(E)~(U)e`: the complement at the underlying width,
+                // also for a byte, sbyte, short or ushort enum.
+                var info = factory.GetTypeInfo(value.Type);
+                // No other unary operator is defined on an enumeration.
+                return unary.OperatorKind == UnaryOperatorKind.BitwiseNegation && value.Type == target && info.Kind == IrTypeKind.Integer
+                    ? Exact(factory.Binary(IrBinaryOperator.BitwiseXor, value,
+                        factory.IntegerBits(value.Type, info.Width == 64 ? ulong.MaxValue : (1UL << info.Width) - 1)))
+                    : Fail(factory, FrontendAbstention.UnsupportedOperationKind);
             }
             return ApplyUnaryScalar(factory, unary.OperatorKind, unary.IsChecked, value, target);
         }
@@ -85,16 +140,34 @@ internal static partial class CSharpOperationSemantics
             return Fail(factory, binary.IsLifted ? FrontendAbstention.LiftedOperator : FrontendAbstention.UserDefinedOperator);
         }
         var right = operands[1];
-        if (IsShift(binary.OperatorKind))
-        { return Shift(factory, binary.OperatorKind, value, right); }
-        if (value.Type != right.Type || !TryBinary(binary.OperatorKind, out var kind))
+        // Enum addition and subtraction are modeled only at a 32- or 64-bit
+        // underlying width, where no promotion or narrowing intervenes.
+        if ((IsEnum(binary.LeftOperand.Type) || IsEnum(binary.RightOperand.Type)) &&
+            binary.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.LessThan or
+                BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or
+                BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr) &&
+            !IsWideEnumArithmetic(binary.OperatorKind, binary.LeftOperand.Type, binary.RightOperand.Type))
+        { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
+        return ApplyBinaryScalar(factory, binary.OperatorKind, binary.IsChecked, value, right);
+    }
+
+    // A built-in binary operator on two scalar values of its operand type;
+    // lifted operators apply it to the underlying values.
+    internal static TotalScalarRule ApplyBinaryScalar(IrFactory factory, BinaryOperatorKind operatorKind, bool isChecked, IrTerm value, IrTerm right)
+    {
+        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        right = RepositoryParameterGuard.NotNull(right, nameof(right));
+        if (IsShift(operatorKind))
+        { return Shift(factory, operatorKind, value, right); }
+        if (value.Type != right.Type || !TryBinary(operatorKind, out var kind))
         {
             return Fail(factory, FrontendAbstention.UnsupportedOperationKind);
         }
         if (IsBitwise(kind))
         { return Bitwise(factory, kind, value, right); }
         if (kind is IrBinaryOperator.Add or IrBinaryOperator.Subtract or IrBinaryOperator.Multiply)
-        { return IntegerArithmetic(factory, kind, value, right, binary.IsChecked); }
+        { return IntegerArithmetic(factory, kind, value, right, isChecked); }
         if (kind is IrBinaryOperator.Divide or IrBinaryOperator.Remainder)
         { return DivideOrRemainder(factory, kind, value, right); }
         return new(factory.Binary(kind, value, right), [], FrontendSubsetClassification.Exact);
@@ -116,6 +189,8 @@ internal static partial class CSharpOperationSemantics
         {
             return Fail(factory, FrontendAbstention.UnsupportedOperationKind);
         }
+        if (!factory.CanCast(target, value))
+        { return Fail(factory, FrontendAbstention.UnsupportedType); }
         var promoted = value.Type == target ? value : factory.Cast(target, value);
         if (kind == UnaryOperatorKind.Plus)
         { return Exact(promoted); }
@@ -159,17 +234,14 @@ internal static partial class CSharpOperationSemantics
     private static IrIntegerTerm Number(IrFactory factory, IrTypeId type, BigInteger value)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         return value > long.MaxValue ? factory.Integer(type, (ulong)value) : factory.Integer(type, (long)value);
     }
     private static TotalScalarRule Exact(IrTerm value)
     {
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return new(value, [], FrontendSubsetClassification.Exact);
     }
     private static TotalScalarRule Fail(IrFactory factory, FrontendAbstention reason)
     {
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         return new(factory.Boolean(false), [], FrontendSubsetClassification.Abstain(reason));
     }
 }

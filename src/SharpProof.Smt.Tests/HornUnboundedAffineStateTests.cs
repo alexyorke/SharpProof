@@ -9,7 +9,7 @@ public sealed class HornUnboundedAffineStateTests
     [Test]
     public async Task ArbitraryAffineInputsStayRelatedAcrossAnUnboundedWrappedStep()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var first = factory.CreateVariable("first", factory.IntegerType);
         var second = factory.CreateVariable("second", factory.IntegerType);
         var x = factory.Variable(first);
@@ -22,8 +22,10 @@ public sealed class HornUnboundedAffineStateTests
         var atom = factory.PureOpaque(relation, null, x, y);
         var nextX = factory.Binary(IrBinaryOperator.Add, x, factory.Integer(1));
         var nextY = factory.Binary(IrBinaryOperator.Add, y, factor);
-        var states = new Dictionary<IrMemberId, ImmutableArray<IrTerm>> { [relation] = [x, y] };
-        VerificationQuery[] clauses =
+        var statesBuilder = ImmutableDictionary.CreateBuilder<IrMemberId, ImmutableArray<IrTerm>>();
+        statesBuilder[relation] = [x, y];
+        var states = statesBuilder.ToImmutable();
+        ImmutableArray<VerificationQuery> clauses =
         [
             Query(factory, [affine], atom),
             Query(factory, [atom], factory.PureOpaque(relation, null, nextX, nextY)),
@@ -46,8 +48,8 @@ public sealed class HornUnboundedAffineStateTests
         System.ArgumentNullException.ThrowIfNull(assumptions);
         System.ArgumentNullException.ThrowIfNull(factory);
         System.ArgumentNullException.ThrowIfNull(goal);
-        return new(factory, assumptions.Select(predicate => predicate is null ? throw new System.ArgumentNullException(nameof(predicate)) : (new Assumption(factory, predicate,
-            new LoweredJustification(factory.CreateOperation())))),
+        return new(factory, assumptions.Select(predicate => new Assumption(factory, predicate,
+            new LoweredJustification(factory.CreateOperation()))),
             new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)));
     }
 }

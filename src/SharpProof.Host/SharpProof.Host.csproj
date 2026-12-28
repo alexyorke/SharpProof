@@ -1,15 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net6.0;net8.0;net10.0</TargetFrameworks>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
   </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net6.0'">
+    <PackageReference Include="System.Collections.Immutable" />
+  </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\..\eng\container\toolchain.json"
                       LogicalName="SharpProof.Host.toolchain.json" />
   </ItemGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="SharpProof.Package.Test" />
+    <InternalsVisibleTo Include="SharpProof.Package.IntegrationTests" />
     <InternalsVisibleTo Include="SharpProof.BuildTasks" />
     <InternalsVisibleTo Include="SharpProof.Worker" />
-    <InternalsVisibleTo Include="SharpProof.Worker.Test" />
+    <InternalsVisibleTo Include="SharpProof.Worker.Tests" />
+    <InternalsVisibleTo Include="SharpProof.Fuzz" />
+    <InternalsVisibleTo Include="SharpProof.Gates" />
+    <InternalsVisibleTo Include="SharpProof.Gates.Tests" />
+    <InternalsVisibleTo Include="SharpProof.Smt.Tests" />
+    <!-- Child process compiled at test time against this assembly. -->
+    <InternalsVisibleTo Include="SharpProof.Smt.DispatchChild" />
   </ItemGroup>
 </Project>

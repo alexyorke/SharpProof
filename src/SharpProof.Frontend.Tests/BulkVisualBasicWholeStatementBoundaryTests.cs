@@ -28,7 +28,7 @@ public sealed class BulkVisualBasicWholeStatementBoundaryTests
         var tree = VisualBasicSyntaxTree.ParseText(source, path: name + ".vb");
         var compilation = VisualBasicCompilation.Create("WholeStatement_" + name, [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         var runtime = new System.Runtime.Loader.AssemblyLoadContext(name, isCollectible: true);
@@ -39,10 +39,10 @@ public sealed class BulkVisualBasicWholeStatementBoundaryTests
             var model = compilation.GetSemanticModel(tree);
             var graph = ControlFlowGraph.Create(tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single(), model)!;
             var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-            var factory = new IrFactory(IrExecutionSemantics.Total);
+            var factory = new IrFactory();
             var context = new TotalLoweringContext(factory, target);
             Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
-            var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+            var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
             Assert.That(lowered.IsExact, Is.EqualTo(exact));
             Assert.That(lowered.ConstructionLimitExceeded, Is.False);
             if (exact)

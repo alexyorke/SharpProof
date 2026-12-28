@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -5,13 +6,14 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
 public sealed class CompilerScalarSignatureProviderTests
 {
-    private byte[] _image = [];
+    private ImmutableArray<byte> _image = [];
 
     [OneTimeSetUp]
     public void CompileOrdinarySignatureFixture()
@@ -84,7 +86,7 @@ public sealed class CompilerScalarSignatureProviderTests
     public void GenuineMethodSignaturesClassifyAcceptedAndRejectedTypes(string name, SpecialType expected)
     {
         System.ArgumentNullException.ThrowIfNull(name);
-        using var pe = new PEReader(new MemoryStream(_image, writable: false));
+        using var pe = new PEReader(_image);
         var reader = pe.GetMetadataReader();
         var method = FindMethod(reader, name);
         var signature = method.DecodeSignature(new CompilerScalarSignatureProvider(), genericContext: null);
@@ -101,7 +103,7 @@ public sealed class CompilerScalarSignatureProviderTests
     public void GenuineReferenceReturnsRemainOutsideTheScalarSubset(string name)
     {
         System.ArgumentNullException.ThrowIfNull(name);
-        using var pe = new PEReader(new MemoryStream(_image, writable: false));
+        using var pe = new PEReader(_image);
         var reader = pe.GetMetadataReader();
         var signature = FindMethod(reader, name).DecodeSignature(
             new CompilerScalarSignatureProvider(), genericContext: null);
@@ -115,7 +117,7 @@ public sealed class CompilerScalarSignatureProviderTests
     [Test]
     public void GenuinePinnedLocalsRemainOutsideTheScalarSubset()
     {
-        using var pe = new PEReader(new MemoryStream(_image, writable: false));
+        using var pe = new PEReader(_image);
         var reader = pe.GetMetadataReader();
         var method = FindMethod(reader, "Pinned");
         var body = pe.GetMethodBody(method.RelativeVirtualAddress);
@@ -128,7 +130,7 @@ public sealed class CompilerScalarSignatureProviderTests
     [Test]
     public void GenuineConstructedTypeSpecificationRemainsOutsideTheScalarSubset()
     {
-        using var pe = new PEReader(new MemoryStream(_image, writable: false));
+        using var pe = new PEReader(_image);
         var reader = pe.GetMetadataReader();
         var count = reader.GetTableRowCount(TableIndex.TypeSpec);
         var provider = new CompilerScalarSignatureProvider();

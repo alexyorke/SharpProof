@@ -1,18 +1,33 @@
+using System.Reflection.Metadata;
+
 namespace SharpProof.Frontend;
 
 internal sealed class ContractApiShapeValidator
 {
     private readonly INamedTypeSymbol? _conditionalAttribute;
     private readonly ContractApiMetadataNameMatcher _metadataNames;
+    private readonly MetadataReader? _contractMetadata;
+    private readonly ImmutableHashSet<string>? _referencedAssemblyNames;
 
-    internal ContractApiShapeValidator(INamedTypeSymbol? conditionalAttribute, ContractApiMetadataNameMatcher metadataNames)
+    // contractMetadata is the authenticated metadata of the attributes assembly, or null when it
+    // could not be read. referencedAssemblyNames is the set of assemblies the compilation references,
+    // or null to disable the metadata fallback. Only an unbound ConditionalAttribute depends on either.
+    internal ContractApiShapeValidator(
+        INamedTypeSymbol? conditionalAttribute,
+        ContractApiMetadataNameMatcher metadataNames,
+        MetadataReader? contractMetadata,
+        ImmutableHashSet<string>? referencedAssemblyNames = null)
     {
         metadataNames = RepositoryParameterGuard.NotNull(metadataNames, nameof(metadataNames));
         _conditionalAttribute = conditionalAttribute;
         _metadataNames = metadataNames;
+        _contractMetadata = contractMetadata;
+        _referencedAssemblyNames = referencedAssemblyNames;
     }
 
-    internal (IMethodSymbol Result, IMethodSymbol Old)? TryResolve(
+    // ValueAtReturn is optional, so a contract API that predates it still
+    // resolves; its postconditions just cannot name an out parameter.
+    internal (IMethodSymbol Result, IMethodSymbol Old, IMethodSymbol? ValueAtReturn)? TryResolve(
         INamedTypeSymbol contract)
     {
         if (contract is not
@@ -37,8 +52,13 @@ internal sealed class ContractApiShapeValidator
             contract,
             ContractApiMetadata.OldMethodName,
             parameterCount: 1);
+        var valueAtReturn = GetSingleGenericIdentityMethod(
+            contract,
+            ContractApiMetadata.ValueAtReturnMethodName,
+            parameterCount: 1,
+            RefKind.Out);
         return result is { } resultMethod && old is { } oldMethod
-            ? (resultMethod, oldMethod)
+            ? (resultMethod, oldMethod, valueAtReturn)
             : null;
     }
 
@@ -46,8 +66,6 @@ internal sealed class ContractApiShapeValidator
         INamedTypeSymbol contract,
         string name)
     {
-        name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        contract = RepositoryParameterGuard.NotNull(contract, nameof(contract));
         return GetSingleMethod(contract, name) is
         {
             MethodKind: MethodKind.Ordinary,
@@ -70,7 +88,6 @@ internal sealed class ContractApiShapeValidator
 
     private bool HasOnlyElidingConditionalAttribute(IMethodSymbol method)
     {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (_conditionalAttribute == null)
         {
             return false;
@@ -91,11 +108,33 @@ internal sealed class ContractApiShapeValidator
             attribute ??= candidate;
         }
 
-        return count == 1 &&
-            SymbolEqualityComparer.Default.Equals(
-                attribute!.AttributeClass?.OriginalDefinition,
+        var attributeClass = attribute?.AttributeClass;
+        if (count != 1 || attributeClass is null)
+        {
+            return false;
+        }
+
+        if (attributeClass.TypeKind == TypeKind.Error)
+        {
+            // The compilation cannot bind the attribute through the core assembly it names, so Roslyn
+            // gives it no constructor arguments. The authenticated metadata of the attributes assembly
+            // supplies the symbol only when the compilation references that core assembly. Without the
+            // reference the attribute cannot be bound at all, so the metadata must not stand in for it.
+            return _contractMetadata is { } metadata &&
+                _referencedAssemblyNames is { } referencedAssemblyNames &&
+                ContractApiConditionalMetadata.TryReadSingleConditionalSymbol(
+                    metadata,
+                    ContractApiMetadata.Contract,
+                    method.Name,
+                    referencedAssemblyNames,
+                    out var symbol) &&
+                symbol == ContractApiCatalog.ConditionalSymbol;
+        }
+
+        return SymbolEqualityComparer.Default.Equals(
+                attributeClass.OriginalDefinition,
                 _conditionalAttribute.OriginalDefinition) &&
-            attribute.ConstructorArguments.Length == 1 &&
+            attribute!.ConstructorArguments.Length == 1 &&
             attribute.ConstructorArguments[0] is
             {
                 Kind: TypedConstantKind.Primitive,
@@ -105,7 +144,6 @@ internal sealed class ContractApiShapeValidator
 
     private static bool HasConditionalSymbol(INamedTypeSymbol contract)
     {
-        contract = RepositoryParameterGuard.NotNull(contract, nameof(contract));
         var members = contract.GetMembers("ConditionalSymbol");
         return members.Length == 1 &&
             members[0] is IFieldSymbol
@@ -121,7 +159,8 @@ internal sealed class ContractApiShapeValidator
     private static IMethodSymbol? GetSingleGenericIdentityMethod(
         INamedTypeSymbol contract,
         string name,
-        int parameterCount)
+        int parameterCount,
+        RefKind parameterRefKind = RefKind.None)
     {
         if (GetSingleMethod(contract, name) is not
             {
@@ -139,11 +178,11 @@ internal sealed class ContractApiShapeValidator
                 method.TypeParameters[0]) ||
             (parameterCount != 0 && (method.Parameters[0] is not
             {
-                RefKind: RefKind.None,
-                ScopedKind: ScopedKind.None,
                 IsParams: false,
                 IsOptional: false
-            } parameter ||
+            } parameter || parameter.RefKind != parameterRefKind ||
+            // An out parameter is implicitly scoped.
+            parameter.ScopedKind != (parameterRefKind == RefKind.Out ? ScopedKind.ScopedRef : ScopedKind.None) ||
             !SymbolEqualityComparer.Default.Equals(
                 parameter.Type,
                 method.TypeParameters[0]))))
@@ -158,8 +197,6 @@ internal sealed class ContractApiShapeValidator
         INamedTypeSymbol contract,
         string name)
     {
-        name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        contract = RepositoryParameterGuard.NotNull(contract, nameof(contract));
         IMethodSymbol? member = null;
         var count = 0;
         foreach (var candidate in contract.GetMembers(name))
@@ -182,7 +219,6 @@ internal sealed class ContractApiShapeValidator
     private static bool HasUnconstrainedTypeParameter(
         ITypeParameterSymbol parameter)
     {
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         return !parameter.HasConstructorConstraint &&
             !parameter.HasReferenceTypeConstraint &&
             !parameter.HasValueTypeConstraint &&

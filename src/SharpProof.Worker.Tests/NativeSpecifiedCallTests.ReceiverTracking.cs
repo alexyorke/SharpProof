@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -9,7 +10,7 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class NativeSpecifiedCallTests
+internal sealed partial class NativeSpecifiedCallTests
 {
     [TestCase("System.Collections.Generic.IList<int> alias = values; return alias[0];")]
     [TestCase("System.Collections.Generic.IList<int> alias = values; System.Collections.Generic.IList<int> second = alias; return second[0];")]
@@ -91,23 +92,23 @@ public sealed partial class NativeSpecifiedCallTests
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var target = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(syntax => syntax is null ? throw new System.ArgumentNullException(nameof(syntax)) : (syntax.Identifier.ValueText == "Target"));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+            .Single(syntax => syntax.Identifier.ValueText == "Target");
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(target)!);
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(
+        var lowered = RoslynProgramLowering.LowerCandidate(
             ControlFlowGraph.Create(target, model)!, context,
             frame =>
             {
                 System.ArgumentNullException.ThrowIfNull(frame);
-                var binding = new SharpProof.Contracts.ContractBinder(compilation, factory).BindTotalRequires(frame,
+                var binding = new SharpProof.Compiler.Semantics.TotalContractBinder(compilation, factory).BindTotalRequires(frame,
                     cancellationToken: TestContext.CurrentContext.CancellationToken);
                 Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
                 return binding.IsSuccess;
             }, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true, pinElementReads: true);
         Assert.That(lowered.IsExact, Is.True);
-        Assert.That(lowered.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrCallInstruction>()
-            .All(call => call is null ? throw new System.ArgumentNullException(nameof(call)) : (factory.GetOperationInfo(call.Operation).Description is { } description &&
-                factory.GetString(description).Contains(":bounds", StringComparison.Ordinal))), Is.True,
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>()
+            .All(call => factory.GetOperationInfo(call.Operation).Description is { } description &&
+                factory.GetString(description).Contains(":bounds", StringComparison.Ordinal)), Is.True,
             "The generic Swap body must inline; its collection calls cannot fall back to opaque dispatch.");
         using var emitted = new MemoryStream();
         var emission = compilation.Emit(emitted, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -118,11 +119,11 @@ public sealed partial class NativeSpecifiedCallTests
         {
             var assembly = load.LoadFromStream(emitted);
             var runtime = assembly.GetType("C")!.GetMethod("Target")!.CreateDelegate<Func<int[]?, int, int, int, int>>();
-            foreach (var values in new int[]?[] { null, [], [17], [11, 23], [-1, 0, 7] })
+            foreach (var values in ImmutableArray.Create<int[]?>(null, [], [17], [11, 23], [-1, 0, 7]))
             {
-                foreach (var first in new[] { -1, 0, 1, values?.Length ?? 0 })
+                foreach (var first in ImmutableArray.Create(-1, 0, 1, values?.Length ?? 0))
                 {
-                    foreach (var second in new[] { -1, 0, 1, values?.Length ?? 0 })
+                    foreach (var second in ImmutableArray.Create(-1, 0, 1, values?.Length ?? 0))
                     {
                         for (var read = 0; read < Math.Max(1, values?.Length ?? 0); read++)
                         {
@@ -135,14 +136,8 @@ public sealed partial class NativeSpecifiedCallTests
                             var parameters = context.Parameters;
                             var type = factory.GetVariableInfo(parameters[0].Entry).Type;
                             var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                                new Dictionary<ScopedIrId<IrVariableTag>, IrValue>
-                                {
-                                    [parameters[0].Entry] = values == null ? factory.CreateNullValue(type) :
-                                        factory.CreateSequenceValue(type, values.Select(value => factory.CreateIntegerValue(value))),
-                                    [parameters[1].Entry] = factory.CreateIntegerValue(first),
-                                    [parameters[2].Entry] = factory.CreateIntegerValue(second),
-                                    [parameters[3].Entry] = factory.CreateIntegerValue(read)
-                                }, 100000, new IrProgramReplayOptions(_ => factory.CreateBooleanValue(false)));
+                                ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty.SetItem(parameters[0].Entry, values == null ? factory.CreateNullValue(type) :
+                                        factory.CreateSequenceValue(type, values.Select(value => factory.CreateIntegerValue(value)))).SetItem(parameters[1].Entry, factory.CreateIntegerValue(first)).SetItem(parameters[2].Entry, factory.CreateIntegerValue(second)).SetItem(parameters[3].Entry, factory.CreateIntegerValue(read)), 100000, new IrProgramReplayOptions(_ => factory.CreateBooleanValue(false)));
                             Assert.That(replay.Status, Is.EqualTo(fault == null ? IrProgramExecutionStatus.Returned : IrProgramExecutionStatus.Exception));
                             if (fault == null)
                             {
@@ -220,7 +215,7 @@ public sealed partial class NativeSpecifiedCallTests
     private static async Task<string> CorpusSwapDeclaration()
     {
         using var document = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
-            TestRepository.FindRoot(), "src/SharpProof.Gates/Corpus/oss-methods.json"), TestContext.CurrentContext.CancellationToken));
+            TestRepository.FindRoot(), "tests/SharpProof.Gates/Corpus/oss-methods.json"), TestContext.CurrentContext.CancellationToken));
         var method = document.RootElement.GetProperty("methods").EnumerateArray().Single(item => item.GetProperty("id").GetString() == "OSS0002");
         var file = document.RootElement.GetProperty("files").EnumerateArray().Single(item =>
             item.GetProperty("sourceId").GetString() == method.GetProperty("sourceId").GetString() &&

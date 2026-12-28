@@ -1,40 +1,110 @@
 namespace SharpProof.Ir;
 
-public sealed class IrFactory
+internal sealed class IrFactory
 {
     private static long s_nextScope;
     private readonly object _gate = new();
-    private readonly Dictionary<ExternalIdentityBucketKey, ExternalIdentityBucket> _externalIdentityBuckets = new(ExternalIdentityBucketKeyComparer.Instance);
-    private readonly Dictionary<string, IrStringId> _stringIds = new(StringComparer.Ordinal);
-    private readonly List<string> _strings = [];
-    private readonly Dictionary<(IrTypeKind Kind, int Identity, int ElementType, int Width, bool Signed), IrTypeId> _typeIds = [];
-    private readonly List<IrTypeInfo> _types = [];
-    private readonly HashSet<IrTypeId> _closedSealedReferenceTypes = [];
-    private readonly List<IrVariableInfo> _variables = [];
+    // Every table below is read and written only under _gate and is never
+    // enumerated in an order-dependent way, so hashed and array-backed
+    // collections give the same results as persistent ones, in O(1).
+    private readonly Dictionary<ExternalIdentityBucketKey, ExternalIdentityBucket> _externalIdentityBuckets = new(16, ExternalIdentityBucketKeyComparer.Instance);
+    private readonly Dictionary<string, IrStringId> _stringIds = new(32, StringComparer.Ordinal);
+    private readonly List<string> _strings = new(32);
+    private readonly Dictionary<(IrTypeKind Kind, int Identity, int ElementType, int Width, bool Signed), IrTypeId> _typeIds = new(16);
+    private readonly List<IrTypeInfo> _types = new(16);
+    private IrTypeId _int8Type;
+    private IrTypeId _uint8Type;
+    private IrTypeId _int16Type;
+    private IrTypeId _uint16Type;
+    private IrTypeId _uint32Type;
+    private IrTypeId _int64Type;
+    private IrTypeId _uint64Type;
+    private IrBooleanTerm? _falseTerm;
+    private IrBooleanTerm? _trueTerm;
+    private HashSet<IrTypeId>? _closedSealedReferenceTypes;
+    // Types of modeled struct values this factory's programs construct. The
+    // producer reads it to keep allocation-sensitive claims Unknown; it is not
+    // part of the portable program.
+    private HashSet<IrTypeId>? _valueStructTypes;
+    // Runtime types: the exact type of each object an allocation records,
+    // in registration order (a type's tag is its position plus one), and,
+    // per runtime type and reference type, whether one converts to the other
+    // at run time. An absent pair is not known.
+    private List<IrTypeId>? _runtimeTypes;
+    private Dictionary<(IrTypeId Runtime, IrTypeId Target), bool>? _runtimeConversions;
+    private Dictionary<OperationId, IrTypeId>? _allocationRuntimeTypes;
+    private bool _hasTypeTests;
+    private readonly List<IrVariableInfo> _variables = new(16);
+    // The term of each variable, by the variable's number. Variables are most of
+    // a lowering's terms, and an entry of _termIds is seven times the size.
+    private readonly List<IrVariableTerm?> _variableTerms = new(16);
     private readonly Dictionary<StructuralKey, IrMemberId> _memberIds = new(StructuralKeyComparer.Instance);
     private readonly List<IrMemberInfo> _members = [];
-    private readonly List<IrOperationInfo> _operations = [];
-    private readonly Dictionary<StructuralKey, IrTerm> _termIds = new(StructuralKeyComparer.Instance);
-    private readonly List<IrTerm> _terms = [];
-    private readonly Dictionary<IrTypeId, IrValue> _emptyArrays = [];
+    private readonly List<IrOperationInfo> _operations = new(16);
+    private readonly Dictionary<StructuralKey, IrTerm> _termIds = new(32, StructuralKeyComparer.Instance);
+    private readonly List<IrTerm> _terms = new(32);
+    private Dictionary<IrTypeId, IrValue>? _emptyArrays;
+    private Dictionary<IrTypeId, IrTypeId?>? _closedClassReferenceBases;
+    private HashSet<IrTypeId>? _interfaceReferenceTypes;
+    private Dictionary<IrTypeId, HashSet<IrTypeId>>? _implementedReferenceInterfaces;
+    private HashSet<IrTypeId>? _delegateReferenceTypes;
+    private Dictionary<IrTypeId, ImmutableArray<ResourceStorageKind>>? _closureFrameTypes;
+    private Dictionary<IrTypeId, ImmutableArray<ResourceStorageKind>>? _objectStorageTypes;
     private readonly long _scope;
+    private bool _threadSafe;
     private int _identityCount;
+    private long _stringEvaluations;
+    internal object? RuntimeTypeRelationsState;
 
-    public IrFactory() : this(IrExecutionSemantics.Legacy) { }
-
-    public IrFactory(IrExecutionSemantics semantics)
+    public IrFactory()
+        : this(singleThreaded: false)
     {
-        Semantics = ArgumentNullGuard.RequireDefined(semantics, nameof(semantics));
-        _scope = Interlocked.Increment(ref s_nextScope);
-        BooleanType = CreateBuiltInType("bool", IrBooleanTypeShape.Instance);
-        IntegerType = semantics == IrExecutionSemantics.Total
-            ? GetOrCreateIntegerType(32, signed: true)
-            : CreateBuiltInType("int", IrIntegerTypeShape.Instance);
-        StringType = CreateBuiltInType("string", IrNullableTypeShape.String);
-        ObjectType = CreateBuiltInType("object", IrNullableTypeShape.Reference);
     }
 
-    public IrExecutionSemantics Semantics { get; }
+    internal IrFactory(bool singleThreaded)
+    {
+        _scope = Interlocked.Increment(ref s_nextScope);
+        BooleanType = CreateBuiltInType("bool", IrBooleanTypeShape.Instance);
+        IntegerType = CreateIntegerTypeCore(32, signed: true);
+        StringType = CreateBuiltInType("string", IrNullableTypeShape.String);
+        ObjectType = CreateBuiltInType("object", IrNullableTypeShape.Reference);
+        _threadSafe = !singleThreaded;
+    }
+
+    internal void EnableThreadSafety()
+    {
+        Volatile.Write(ref _threadSafe, true);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private GateScope EnterGate()
+    {
+        return new GateScope(_threadSafe ? _gate : null);
+    }
+
+    private readonly ref struct GateScope
+    {
+        private readonly object? _gate;
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        internal GateScope(object? gate)
+        {
+            _gate = gate;
+            if (gate != null)
+            {
+                Monitor.Enter(gate);
+            }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public void Dispose()
+        {
+            if (_gate != null)
+            {
+                Monitor.Exit(_gate);
+            }
+        }
+    }
 
     public IrTypeId BooleanType
     {
@@ -55,35 +125,64 @@ public sealed class IrFactory
 
     public IrTypeId GetOrCreateIntegerType(int width, bool signed)
     {
+        if (width == 32 && signed && !IntegerType.IsDefault)
+        {
+            return IntegerType;
+        }
         if (width is not (8 or 16 or 32 or 64))
         {
             throw new ArgumentOutOfRangeException(nameof(width), "Integer widths are 8, 16, 32, or 64 bits.");
         }
-        lock (_gate)
+        using (EnterGate())
         {
-            var key = (IrTypeKind.Integer, -1, -1, width, signed);
-            if (_typeIds.TryGetValue(key, out var existing))
-            {
-                return existing;
-            }
-            var name = (width, signed) switch
-            {
-                (8, true) => "sbyte",
-                (8, false) => "byte",
-                (16, true) => "short",
-                (16, false) => "ushort",
-                (32, true) => "int",
-                (32, false) => "uint",
-                (64, true) => "long",
-                _ => "ulong"
-            };
-            return CreateTypeCore(key, name, IrIntegerTypeShape.Instance, null);
+            return CreateIntegerTypeCore(width, signed);
+        }
+    }
+
+    private IrTypeId CreateIntegerTypeCore(int width, bool signed)
+    {
+        ref var cached = ref GetIntegerTypeSlot(width, signed);
+        if (!cached.IsDefault)
+        {
+            return cached;
+        }
+        var key = (IrTypeKind.Integer, -1, -1, width, signed);
+        var name = (width, signed) switch
+        {
+            (8, true) => "sbyte",
+            (8, false) => "byte",
+            (16, true) => "short",
+            (16, false) => "ushort",
+            (32, true) => "int",
+            (32, false) => "uint",
+            (64, true) => "long",
+            _ => "ulong"
+        };
+        var created = CreateTypeCore(key, name, IrIntegerTypeShape.Instance, null);
+        cached = created;
+        return created;
+    }
+
+    private IrTypeId _int32Slot;
+
+    private ref IrTypeId GetIntegerTypeSlot(int width, bool signed)
+    {
+        switch (width)
+        {
+            case 8:
+                return ref signed ? ref _int8Type : ref _uint8Type;
+            case 16:
+                return ref signed ? ref _int16Type : ref _uint16Type;
+            case 32:
+                return ref signed ? ref _int32Slot : ref _uint32Type;
+            default:
+                return ref signed ? ref _int64Type : ref _uint64Type;
         }
     }
 
     public IrIdentityId CreateIdentity()
     {
-        lock (_gate)
+        using (EnterGate())
         {
             return CreateIdentityCore();
         }
@@ -105,66 +204,58 @@ public sealed class IrFactory
             typeof(T),
             comparer,
             valueHashCode);
-        ExternalIdentityBucket<T> bucket;
-        lock (_gate)
-        {
-            if (_externalIdentityBuckets.TryGetValue(
-                    bucketKey,
-                    out var existingBucket))
-            {
-                bucket = existingBucket as ExternalIdentityBucket<T> ??
-                    throw new InvalidOperationException("External identity bucket has an unexpected type.");
-            }
-            else
-            {
-                bucket = new ExternalIdentityBucket<T>();
-                _externalIdentityBuckets.Add(bucketKey, bucket);
-            }
-        }
-
+        // A bucket's entries are an immutable snapshot, read outside the lock because the
+        // comparer may call back into the factory. A hit, the usual case, takes the lock once.
         var comparedCount = 0;
         while (true)
         {
-            ExternalIdentityEntry<T>[] candidates;
-            lock (_gate)
+            ImmutableList<ExternalIdentityEntry<T>> candidates;
+            using (EnterGate())
             {
-                var candidateCount = bucket.Entries.Count - comparedCount;
-                candidates = new ExternalIdentityEntry<T>[candidateCount];
-                bucket.Entries.CopyTo(
-                    comparedCount,
-                    candidates,
-                    0,
-                    candidateCount);
+                candidates = ExternalIdentityEntries<T>(bucketKey);
             }
 
-            foreach (var candidate in candidates)
+            for (; comparedCount < candidates.Count; comparedCount++)
             {
+                var candidate = candidates[comparedCount];
                 if (comparer.Equals(candidate.Value, identity))
                 {
                     return candidate.Id;
                 }
             }
 
-            comparedCount += candidates.Length;
-            lock (_gate)
+            using (EnterGate())
             {
-                if (bucket.Entries.Count != comparedCount)
+                var entries = ExternalIdentityEntries<T>(bucketKey);
+                if (entries.Count != comparedCount)
                 {
                     continue;
                 }
 
                 var id = CreateIdentityCore();
-                bucket.Entries.Add(new ExternalIdentityEntry<T>(identity, id));
+                _externalIdentityBuckets[bucketKey] =
+                    new ExternalIdentityBucket<T>(entries.Add(new ExternalIdentityEntry<T>(identity, id)));
                 return id;
             }
         }
+    }
+
+    private ImmutableList<ExternalIdentityEntry<T>> ExternalIdentityEntries<T>(ExternalIdentityBucketKey key) where T : notnull
+    {
+        if (!_externalIdentityBuckets.TryGetValue(key, out var bucket))
+        {
+            return ImmutableList<ExternalIdentityEntry<T>>.Empty;
+        }
+
+        return (bucket as ExternalIdentityBucket<T> ??
+            throw new InvalidOperationException("External identity bucket has an unexpected type.")).Entries;
     }
 
     public IrStringId InternString(string value)
     {
         ArgumentNullGuard.NotNull(value, nameof(value));
 
-        lock (_gate)
+        using (EnterGate())
         {
             return InternStringCore(value);
         }
@@ -173,7 +264,7 @@ public sealed class IrFactory
     public string GetString(IrStringId id)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-        lock (_gate)
+        using (EnterGate())
         {
             return GetScoped(id.Scope, id.Value, _strings, nameof(id));
         }
@@ -182,38 +273,317 @@ public sealed class IrFactory
     public IrTypeId GetOrCreateReferenceType(IrIdentityId identity, string displayName)
     {
         ValidateName(displayName, nameof(displayName));
-        lock (_gate)
+        using (EnterGate())
         {
             EnsureScope(identity.Scope, nameof(identity));
             return GetOrCreateTypeCore(identity, displayName, IrNullableTypeShape.Reference, null);
         }
     }
 
+    internal void RegisterRuntimeType(IrTypeId type)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        using (EnterGate())
+        {
+            if (GetTypeInfoCore(type, nameof(type)).Kind is not (IrTypeKind.Reference or IrTypeKind.Sequence))
+            { throw new ArgumentException("A runtime type is a reference or sequence type.", nameof(type)); }
+            var types = _runtimeTypes ??= [];
+            if (!types.Contains(type))
+            { types.Add(type); }
+        }
+    }
+
+    internal ImmutableArray<IrTypeId> RuntimeTypes
+    {
+        get
+        {
+            using (EnterGate())
+            {
+                return _runtimeTypes == null ? [] : [.. _runtimeTypes];
+            }
+        }
+    }
+
+    // The positive tag of a registered runtime type, or 0.
+    internal int RuntimeTypeTag(IrTypeId type)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        using (EnterGate())
+        {
+            return _runtimeTypes == null ? 0 : _runtimeTypes.IndexOf(type) + 1;
+        }
+    }
+
+    internal void RegisterRuntimeConversion(IrTypeId runtime, IrTypeId target, bool converts)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(runtime.IsDefault, nameof(runtime));
+        RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
+        using (EnterGate())
+        {
+            if (_runtimeTypes == null || !_runtimeTypes.Contains(runtime))
+            { throw new ArgumentException("A runtime conversion starts at a registered runtime type.", nameof(runtime)); }
+            GetTypeInfoCore(target, nameof(target));
+            var conversions = _runtimeConversions ??= [];
+            if (conversions.TryGetValue((runtime, target), out var existing) && existing != converts)
+            { throw new ArgumentException("A runtime conversion was registered with both answers.", nameof(converts)); }
+            conversions[(runtime, target)] = converts;
+        }
+    }
+
+    internal bool TryGetRuntimeConversion(IrTypeId runtime, IrTypeId target, out bool converts)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(runtime.IsDefault, nameof(runtime));
+        RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
+        using (EnterGate())
+        {
+            if (_runtimeConversions != null)
+            { return _runtimeConversions.TryGetValue((runtime, target), out converts); }
+            converts = false;
+            return false;
+        }
+    }
+
+    internal ImmutableArray<(IrTypeId Target, bool Converts)> GetRuntimeConversions(IrTypeId runtime)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(runtime.IsDefault, nameof(runtime));
+        using (EnterGate())
+        {
+            return _runtimeConversions == null ? [] : [.. _runtimeConversions.Where(pair => pair.Key.Runtime == runtime)
+                .Select(pair => (pair.Key.Target, pair.Value))];
+        }
+    }
+
+    // The object an allocation at this operation creates has exactly this
+    // runtime type. Operation ids are unique per instruction.
+    internal void RegisterAllocationRuntimeType(OperationId operation, IrTypeId runtime)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
+        RepositoryParameterGuard.ThrowIfInvalid(runtime.IsDefault, nameof(runtime));
+        using (EnterGate())
+        {
+            GetOperationInfoCore(operation, nameof(operation));
+            if (_runtimeTypes == null || !_runtimeTypes.Contains(runtime))
+            { throw new ArgumentException("An allocation's runtime type must be registered.", nameof(runtime)); }
+            (_allocationRuntimeTypes ??= [])[operation] = runtime;
+        }
+    }
+
+    internal bool TryGetAllocationRuntimeType(OperationId operation, out IrTypeId runtime)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
+        using (EnterGate())
+        {
+            if (_allocationRuntimeTypes != null)
+            { return _allocationRuntimeTypes.TryGetValue(operation, out runtime); }
+            runtime = default;
+            return false;
+        }
+    }
+
+    internal void RegisterValueStructType(IrTypeId type)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        using (EnterGate())
+        {
+            (_valueStructTypes ??= []).Add(type);
+        }
+    }
+
+    internal bool IsValueStructType(IrTypeId type)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        using (EnterGate())
+        {
+            return _valueStructTypes != null && _valueStructTypes.Contains(type);
+        }
+    }
+
     internal void RegisterClosedSealedReferenceType(IrTypeId type)
     {
-        lock (_gate)
+        using (EnterGate())
         {
-            if (Semantics != IrExecutionSemantics.Total || type == ObjectType ||
-                GetTypeInfoCore(type, nameof(type)).Kind != IrTypeKind.Reference)
+            if (type == ObjectType ||
+                GetTypeInfoCore(type, nameof(type)).Kind != IrTypeKind.Reference || _closureFrameTypes?.ContainsKey(type) == true)
             { throw new ArgumentException("A certificate requires a Total nominal reference type.", nameof(type)); }
-            _closedSealedReferenceTypes.Add(type);
+            (_closedSealedReferenceTypes ??= []).Add(type);
         }
     }
 
     internal bool IsClosedSealedReferenceType(IrTypeId type)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        lock (_gate)
+        using (EnterGate())
         {
             GetTypeInfoCore(type, nameof(type));
-            return _closedSealedReferenceTypes.Contains(type);
+            return _closedSealedReferenceTypes != null && _closedSealedReferenceTypes.Contains(type);
+        }
+    }
+
+    internal void RegisterObjectStorageType(IrTypeId type, ImmutableArray<ResourceStorageKind> fields)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        RepositoryParameterGuard.RequireInitialized(fields.IsDefault, nameof(fields), "Array must be initialized.");
+        ResourceAllocationShape.Object(fields);
+        using (EnterGate())
+        {
+            if (type == ObjectType ||
+                GetTypeInfoCore(type, nameof(type)).Kind != IrTypeKind.Reference ||
+                _closedClassReferenceBases == null || !_closedClassReferenceBases.TryGetValue(type, out var parent) || parent.HasValue ||
+                _interfaceReferenceTypes?.Contains(type) == true || _delegateReferenceTypes?.Contains(type) == true ||
+                _closureFrameTypes?.ContainsKey(type) == true)
+            { throw new ArgumentException("Object storage requires a Total direct nominal class.", nameof(type)); }
+            var storage = _objectStorageTypes ??= [];
+            if (storage.TryGetValue(type, out var previous) && !previous.SequenceEqual(fields))
+            { throw new ArgumentException("An object type cannot change its complete field storage.", nameof(fields)); }
+            storage[type] = fields;
+        }
+    }
+
+    internal bool TryGetObjectStorageType(IrTypeId type, out ImmutableArray<ResourceStorageKind> fields)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        using (EnterGate())
+        {
+            GetTypeInfoCore(type, nameof(type));
+            if (_objectStorageTypes != null)
+            { return _objectStorageTypes.TryGetValue(type, out fields); }
+            fields = default;
+            return false;
+        }
+    }
+
+    internal void RegisterClosureFrameType(IrTypeId type, ImmutableArray<ResourceStorageKind> fields)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        RepositoryParameterGuard.RequireInitialized(fields.IsDefault, nameof(fields), "Array must be initialized.");
+        ResourceAllocationShape.Object(fields);
+        using (EnterGate())
+        {
+            if (fields.IsEmpty || type == ObjectType ||
+                GetTypeInfoCore(type, nameof(type)).Kind != IrTypeKind.Reference || _closedSealedReferenceTypes?.Contains(type) == true || _implementedReferenceInterfaces?.ContainsKey(type) == true ||
+                _interfaceReferenceTypes?.Contains(type) == true || _closedClassReferenceBases?.ContainsKey(type) == true || _delegateReferenceTypes?.Contains(type) == true)
+            { throw new ArgumentException("A closure frame requires a Total nominal frame and nonempty storage fields.", nameof(type)); }
+            var frames = _closureFrameTypes ??= [];
+            if (frames.TryGetValue(type, out var previous) && !previous.SequenceEqual(fields))
+            { throw new ArgumentException("A closure frame cannot change storage fields.", nameof(fields)); }
+            frames[type] = fields;
+        }
+    }
+
+    internal bool TryGetClosureFrameType(IrTypeId type, out ImmutableArray<ResourceStorageKind> fields)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        using (EnterGate())
+        {
+            GetTypeInfoCore(type, nameof(type));
+            if (_closureFrameTypes != null)
+            { return _closureFrameTypes.TryGetValue(type, out fields); }
+            fields = default;
+            return false;
+        }
+    }
+
+    internal void RegisterDelegateReferenceType(IrTypeId type)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        using (EnterGate())
+        {
+            if (type == ObjectType ||
+                GetTypeInfoCore(type, nameof(type)).Kind != IrTypeKind.Reference ||
+                _interfaceReferenceTypes?.Contains(type) == true || _closedClassReferenceBases?.ContainsKey(type) == true || _closureFrameTypes?.ContainsKey(type) == true)
+            { throw new ArgumentException("A delegate certificate requires a Total nominal delegate type.", nameof(type)); }
+            (_delegateReferenceTypes ??= []).Add(type);
+        }
+    }
+
+    internal bool IsDelegateReferenceType(IrTypeId type)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        using (EnterGate())
+        {
+            GetTypeInfoCore(type, nameof(type));
+            return _delegateReferenceTypes != null && _delegateReferenceTypes.Contains(type);
+        }
+    }
+
+    internal void RegisterClosedClassReferenceType(IrTypeId type, IrTypeId? baseType)
+    {
+        using (EnterGate())
+        {
+            if (type == ObjectType ||
+                GetTypeInfoCore(type, nameof(type)).Kind != IrTypeKind.Reference || _interfaceReferenceTypes?.Contains(type) == true || _delegateReferenceTypes?.Contains(type) == true || _closureFrameTypes?.ContainsKey(type) == true ||
+                baseType.HasValue && (baseType == type || baseType == ObjectType ||
+                    _closedClassReferenceBases == null || !_closedClassReferenceBases.ContainsKey(baseType.Value)))
+            { throw new ArgumentException("A class certificate requires a nominal type and a certified base.", nameof(type)); }
+            var bases = _closedClassReferenceBases ??= [];
+            if (bases.TryGetValue(type, out var previous) && previous != baseType)
+            { throw new ArgumentException("A class certificate cannot change its base.", nameof(baseType)); }
+            bases[type] = baseType;
+        }
+    }
+
+    internal bool TryGetClosedClassReferenceBase(IrTypeId type, out IrTypeId? baseType)
+    {
+        using (EnterGate())
+        {
+            GetTypeInfoCore(type, nameof(type));
+            if (_closedClassReferenceBases != null)
+            { return _closedClassReferenceBases.TryGetValue(type, out baseType); }
+            baseType = null;
+            return false;
+        }
+    }
+
+    internal void RegisterInterfaceReferenceType(IrTypeId type)
+    {
+        using (EnterGate())
+        {
+            if (type == ObjectType ||
+                GetTypeInfoCore(type, nameof(type)).Kind != IrTypeKind.Reference || _closedClassReferenceBases?.ContainsKey(type) == true || _delegateReferenceTypes?.Contains(type) == true || _closureFrameTypes?.ContainsKey(type) == true)
+            { throw new ArgumentException("An interface certificate requires a Total nominal interface.", nameof(type)); }
+            (_interfaceReferenceTypes ??= []).Add(type);
+        }
+    }
+
+    internal bool IsInterfaceReferenceType(IrTypeId type)
+    {
+        using (EnterGate())
+        {
+            GetTypeInfoCore(type, nameof(type));
+            return _interfaceReferenceTypes != null && _interfaceReferenceTypes.Contains(type);
+        }
+    }
+
+    internal void RegisterImplementedReferenceInterface(IrTypeId type, IrTypeId interfaceType)
+    {
+        using (EnterGate())
+        {
+            if (type == ObjectType || type == interfaceType ||
+                GetTypeInfoCore(type, nameof(type)).Kind != IrTypeKind.Reference || _closureFrameTypes?.ContainsKey(type) == true || _interfaceReferenceTypes?.Contains(interfaceType) != true)
+            { throw new ArgumentException("An implemented interface requires certified nominal views.", nameof(interfaceType)); }
+            var map = _implementedReferenceInterfaces ??= [];
+            if (!map.TryGetValue(type, out var interfaces))
+            { map.Add(type, interfaces = []); }
+            interfaces.Add(interfaceType);
+        }
+    }
+
+    internal ImmutableArray<IrTypeId> GetImplementedReferenceInterfaces(IrTypeId type)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        using (EnterGate())
+        {
+            GetTypeInfoCore(type, nameof(type));
+            return _implementedReferenceInterfaces != null && _implementedReferenceInterfaces.TryGetValue(type, out var interfaces)
+                ? [.. interfaces.OrderBy(id => id.IsDefault ? throw new ArgumentException("A type must be initialized.", nameof(id)) : id.Value)]
+                : [];
         }
     }
 
     public IrTypeId GetOrCreateSequenceType(IrTypeId elementType)
     {
         RepositoryParameterGuard.ThrowIfInvalid(elementType.IsDefault, nameof(elementType));
-        lock (_gate)
+        using (EnterGate())
         {
             var element = GetTypeInfoCore(elementType, nameof(elementType));
             var key = (IrTypeKind.Sequence, -1, elementType.Value, 0, false);
@@ -234,7 +604,7 @@ public sealed class IrFactory
     {
         RepositoryParameterGuard.ThrowIfInvalid(elementType.IsDefault, nameof(elementType));
         ValidateName(displayName, nameof(displayName));
-        lock (_gate)
+        using (EnterGate())
         {
             EnsureScope(identity.Scope, nameof(identity));
             GetTypeInfoCore(elementType, nameof(elementType));
@@ -245,7 +615,7 @@ public sealed class IrFactory
     public IrTypeInfo GetTypeInfo(IrTypeId id)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-        lock (_gate)
+        using (EnterGate())
         {
             return GetTypeInfoCore(id, nameof(id));
         }
@@ -255,11 +625,12 @@ public sealed class IrFactory
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         ValidateName(name, nameof(name));
-        lock (_gate)
+        using (EnterGate())
         {
             GetTypeInfoCore(type, nameof(type));
             var id = new IrVarId(_scope, _variables.Count);
             _variables.Add(new IrVariableInfo(id, InternStringCore(name), type));
+            _variableTerms.Add(null);
             return id;
         }
     }
@@ -270,24 +641,33 @@ public sealed class IrFactory
         {
             throw new System.ArgumentException("Variable ID is not owned by this factory.", nameof(id));
         }
-        lock (_gate)
+        using (EnterGate())
         {
             return GetVariableInfoCore(id, nameof(id));
         }
     }
 
-    public IrMemberId GetOrCreateMember(IrIdentityId identity, IrTypeId declaringType, string name, IrTypeId returnType, bool isStatic,
+    public IrMemberId GetOrCreateMember(IrIdentityId identity /* SPINT001: all values valid - GetOrCreateMemberSnapshot validates the identity scope under the factory gate */, IrTypeId declaringType, string name /* SPINT001: all values valid - GetOrCreateMemberSnapshot validates names after parameter types to preserve guard ordering */, IrTypeId returnType, bool isStatic,
         params IrTypeId[] parameterTypes)
     {
         RepositoryParameterGuard.ThrowIfInvalid(declaringType.IsDefault, nameof(declaringType));
         RepositoryParameterGuard.ThrowIfInvalid(returnType.IsDefault, nameof(returnType));
         ArgumentNullGuard.NotNull(parameterTypes, nameof(parameterTypes));
-        var parameters = ImmutableArray.CreateRange(parameterTypes);
+        return GetOrCreateMemberSnapshot(identity, declaringType, name, returnType, isStatic, ImmutableArray.CreateRange(parameterTypes));
+    }
+
+    internal IrMemberId GetOrCreateMemberSnapshot(IrIdentityId identity, IrTypeId declaringType, string name, IrTypeId returnType, bool isStatic,
+        ImmutableArray<IrTypeId> parameterTypes)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(declaringType.IsDefault, nameof(declaringType));
+        RepositoryParameterGuard.ThrowIfInvalid(returnType.IsDefault, nameof(returnType));
+        RepositoryParameterGuard.RequireInitialized(parameterTypes.IsDefault, nameof(parameterTypes), "Array must be initialized.");
+        var parameters = parameterTypes;
         var parameterIds = ImmutableArray.CreateRange(
             parameters.Select(static parameter => parameter.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(parameter)) : (parameter.Value)));
         ValidateName(name, nameof(name));
 
-        lock (_gate)
+        using (EnterGate())
         {
             EnsureScope(identity.Scope, nameof(identity));
             GetTypeInfoCore(declaringType, nameof(declaringType));
@@ -316,7 +696,7 @@ public sealed class IrFactory
     public IrMemberInfo GetMemberInfo(IrMemberId id)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-        lock (_gate)
+        using (EnterGate())
         {
             return GetMemberInfoCore(id, nameof(id));
         }
@@ -324,11 +704,15 @@ public sealed class IrFactory
 
     public OperationId CreateOperation(string? description = null, IrSourceSpan? sourceSpan = null)
     {
-        lock (_gate)
+        return CreateOperation(new IrOperationLabel(description), sourceSpan);
+    }
+
+    internal OperationId CreateOperation(IrOperationLabel /* SPINT001: all values valid - the default label describes nothing */ label, IrSourceSpan? sourceSpan = null)
+    {
+        using (EnterGate())
         {
             var id = new OperationId(_scope, _operations.Count);
-            var descriptionId = string.IsNullOrWhiteSpace(description) ? (IrStringId?)null : InternStringCore(description!);
-            _operations.Add(new IrOperationInfo(id, descriptionId, sourceSpan));
+            _operations.Add(new IrOperationInfo(this, id, label, sourceSpan));
             return id;
         }
     }
@@ -336,7 +720,7 @@ public sealed class IrFactory
     public IrOperationInfo GetOperationInfo(OperationId id)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-        lock (_gate)
+        using (EnterGate())
         {
             return GetOperationInfoCore(id, nameof(id));
         }
@@ -345,7 +729,7 @@ public sealed class IrFactory
     public IrTerm GetTerm(IrId id)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-        lock (_gate)
+        using (EnterGate())
         {
             return GetScoped(id.Scope, id.Value, _terms, nameof(id));
         }
@@ -394,7 +778,7 @@ public sealed class IrFactory
 
     public IrValue CreateNullValue(IrTypeId type)
     {
-        lock (_gate)
+        using (EnterGate())
         {
             RequireNullableTypeCore(type, nameof(type));
 
@@ -406,7 +790,7 @@ public sealed class IrFactory
     {
         ArgumentNullGuard.NotNull(identity, nameof(identity));
 
-        lock (_gate)
+        using (EnterGate())
         {
             if (GetTypeInfoCore(type, nameof(type)).Kind != IrTypeKind.Reference)
             {
@@ -423,7 +807,7 @@ public sealed class IrFactory
         ArgumentNullGuard.NotNull(elements, nameof(elements));
 
         IrTypeId elementType;
-        lock (_gate)
+        using (EnterGate())
         {
             var info = GetTypeInfoCore(type, nameof(type));
             if (info.Kind != IrTypeKind.Sequence || info.ElementType == null)
@@ -455,12 +839,20 @@ public sealed class IrFactory
 
     public IrBooleanTerm Boolean(bool value)
     {
-        lock (_gate)
+        var cached = value ? Volatile.Read(ref _trueTerm) : Volatile.Read(ref _falseTerm);
+        if (cached != null)
         {
-            return Intern(
+            return cached;
+        }
+        using (EnterGate())
+        {
+            ref var slot = ref value ? ref _trueTerm : ref _falseTerm;
+            var created = slot ?? Intern(
                 new StructuralKey(IrTermKind.Boolean, BooleanType.Value, value ? 1 : 0),
                 (BooleanType, value),
                 static (id, state) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : (new IrBooleanTerm(id, state.BooleanType, state.value)));
+            Volatile.Write(ref slot, created);
+            return created;
         }
     }
 
@@ -487,10 +879,10 @@ public sealed class IrFactory
         return IntegerCore(type, IrInteger.FromBits(GetTypeInfo(type), bits));
     }
 
-    private IrIntegerTerm IntegerCore(IrTypeId type, IrInteger value /* SPINT001: all values valid - every integer payload, including default zero, is representable */)
+    private IrIntegerTerm IntegerCore(IrTypeId type, IrInteger value)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        lock (_gate)
+        using (EnterGate())
         {
             return Intern(
                 new StructuralKey(IrTermKind.Integer, type.Value, number: unchecked((long)value.Bits)),
@@ -509,7 +901,7 @@ public sealed class IrFactory
                 nameof(value));
         }
 
-        lock (_gate)
+        using (EnterGate())
         {
             var stringId = InternStringCore(value);
             return Intern(
@@ -521,7 +913,7 @@ public sealed class IrFactory
 
     public IrNullTerm Null(IrTypeId type)
     {
-        lock (_gate)
+        using (EnterGate())
         {
             RequireNullableTypeCore(type, nameof(type));
             return NullCore(type);
@@ -530,9 +922,9 @@ public sealed class IrFactory
 
     public IrEmptyArrayTerm EmptyArray(IrTypeId type)
     {
-        lock (_gate)
+        using (EnterGate())
         {
-            if (Semantics != IrExecutionSemantics.Total || GetTypeInfo(type).Kind != IrTypeKind.Sequence)
+            if (GetTypeInfo(type).Kind != IrTypeKind.Sequence)
             { throw new ArgumentException("An empty array requires a Total sequence type.", nameof(type)); }
             return Intern(new StructuralKey(IrTermKind.EmptyArray, type.Value), type,
                 static (id, valueType) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : valueType.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(valueType)) : (new IrEmptyArrayTerm(id, valueType)));
@@ -542,11 +934,12 @@ public sealed class IrFactory
     public IrValue CreateEmptyArrayValue(IrTypeId type)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        lock (_gate)
+        using (EnterGate())
         {
             EmptyArray(type);
-            if (!_emptyArrays.TryGetValue(type, out var value))
-            { _emptyArrays.Add(type, value = CreateSequenceValue(type, Array.Empty<IrValue>())); }
+            var map = _emptyArrays ??= [];
+            if (!map.TryGetValue(type, out var value))
+            { map.Add(type, value = CreateSequenceValue(type, ImmutableArray<IrValue>.Empty)); }
             return value;
         }
     }
@@ -554,13 +947,17 @@ public sealed class IrFactory
     public IrVariableTerm Variable(IrVarId variable)
     {
         RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable));
-        lock (_gate)
+        using (EnterGate())
         {
             var info = GetVariableInfoCore(variable, nameof(variable));
-            return Intern(
-                new StructuralKey(IrTermKind.Variable, info.Type.Value, variable.Value),
-                (info.Type, variable),
-                static (id, state) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : (new IrVariableTerm(id, state.Type, state.variable)));
+            if (_variableTerms[variable.Value] is { } existing)
+            {
+                return existing;
+            }
+            var term = new IrVariableTerm(new IrId(_scope, _terms.Count), info.Type, variable);
+            _variableTerms[variable.Value] = term;
+            _terms.Add(term);
+            return term;
         }
     }
 
@@ -568,7 +965,7 @@ public sealed class IrFactory
     {
         RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
         ArgumentNullGuard.NotNull(arguments, nameof(arguments));
-        return Opaque(member, receiver, arguments, IrOpaquePurity.Pure, default);
+        return Opaque(member, receiver, ImmutableArray.CreateRange(arguments), IrOpaquePurity.Pure, default);
     }
 
     public IrOpaqueTerm ImpureOpaque(OperationId operation, IrMemberId member, IrTerm? receiver, params IrTerm[] arguments)
@@ -576,6 +973,21 @@ public sealed class IrFactory
         RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
         RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
         ArgumentNullGuard.NotNull(arguments, nameof(arguments));
+        return Opaque(member, receiver, ImmutableArray.CreateRange(arguments), IrOpaquePurity.Impure, operation);
+    }
+
+    internal IrOpaqueTerm PureOpaqueSnapshot(IrMemberId member, IrTerm? receiver, ImmutableArray<IrTerm> arguments)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
+        RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
+        return Opaque(member, receiver, arguments, IrOpaquePurity.Pure, default);
+    }
+
+    internal IrOpaqueTerm ImpureOpaqueSnapshot(OperationId operation, IrMemberId member, IrTerm? receiver, ImmutableArray<IrTerm> arguments)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
+        RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
+        RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         return Opaque(member, receiver, arguments, IrOpaquePurity.Impure, operation);
     }
 
@@ -583,7 +995,7 @@ public sealed class IrFactory
     {
         ArgumentNullGuard.NotNull(operand, nameof(operand));
 
-        lock (_gate)
+        using (EnterGate())
         {
             EnsureTermCore(operand, nameof(operand));
             var semantics = IrOperatorCatalog.Get(@operator);
@@ -627,7 +1039,7 @@ public sealed class IrFactory
         ArgumentNullGuard.NotNull(left, nameof(left));
         ArgumentNullGuard.NotNull(right, nameof(right));
 
-        lock (_gate)
+        using (EnterGate())
         {
             EnsureTermCore(left, nameof(left));
             EnsureTermCore(right, nameof(right));
@@ -656,13 +1068,46 @@ public sealed class IrFactory
         }
     }
 
+    // The concatenation of `left` and `right` as evaluation `allocation` of
+    // this factory made it, or as a new one.
+    internal IrTerm StringConcatEvaluation(IrTerm left, IrTerm right, long allocation = 0)
+    {
+        left = RepositoryParameterGuard.NotNull(left, nameof(left));
+        right = RepositoryParameterGuard.NotNull(right, nameof(right));
+
+        using (EnterGate())
+        {
+            EnsureTermCore(left, nameof(left));
+            EnsureTermCore(right, nameof(right));
+            var semantics = IrOperatorCatalog.Get(IrBinaryOperator.StringConcat);
+            var resultType = IrTermServices.ValidateBinaryAndGetResultType(
+                this,
+                IrBinaryOperator.StringConcat,
+                semantics.Operand,
+                semantics.Result,
+                left,
+                right);
+            var evaluation = allocation != 0 ? allocation : ++_stringEvaluations;
+            var content = RewriteBinary(IrBinaryOperator.StringConcat,
+                left is IrBinaryTerm { Content: { } leftContent } ? leftContent : left,
+                right is IrBinaryTerm { Content: { } rightContent } ? rightContent : right);
+            return Intern(
+                new StructuralKey(IrTermKind.Binary, resultType.Value, semantics.Key,
+                    second: left.Id.Value, third: right.Id.Value, number: evaluation),
+                (resultType, left, right, evaluation, content),
+                static (id, state) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : (new IrBinaryTerm(
+                    id, state.resultType, IrBinaryOperator.StringConcat, state.left, state.right)
+                { Allocation = state.evaluation, Content = state.content }));
+        }
+    }
+
     public IrTerm Conditional(IrTerm condition, IrTerm whenTrue, IrTerm whenFalse)
     {
         ArgumentNullGuard.NotNull(condition, nameof(condition));
         ArgumentNullGuard.NotNull(whenTrue, nameof(whenTrue));
         ArgumentNullGuard.NotNull(whenFalse, nameof(whenFalse));
 
-        lock (_gate)
+        using (EnterGate())
         {
             EnsureTermCore(condition, nameof(condition));
             EnsureTermCore(whenTrue, nameof(whenTrue));
@@ -697,7 +1142,7 @@ public sealed class IrFactory
     {
         ArgumentNullGuard.NotNull(operand, nameof(operand));
 
-        lock (_gate)
+        using (EnterGate())
         {
             var target = GetTypeInfoCore(targetType, nameof(targetType));
             EnsureTermCore(operand, nameof(operand));
@@ -750,11 +1195,41 @@ public sealed class IrFactory
         }
     }
 
+    // Reports whether Cast accepts this operand and target, without throwing. The guards mirror
+    // Cast's, so a caller that must not crash on an unsupported cast can abstain instead.
+    public bool CanCast(IrTypeId targetType, IrTerm operand)
+    {
+        ArgumentNullGuard.NotNull(operand, nameof(operand));
+
+        using (EnterGate())
+        {
+            var target = GetTypeInfoCore(targetType, nameof(targetType));
+            EnsureTermCore(operand, nameof(operand));
+            if (operand.Type == targetType)
+            {
+                return true;
+            }
+
+            var source = GetTypeInfoCore(operand.Type, nameof(operand));
+            if (source.Kind == IrTypeKind.Integer && target.Kind == IrTypeKind.Integer &&
+                source.Width != 0 && target.Width != 0)
+            {
+                return true;
+            }
+
+            var isUnboxing =
+                source.Kind == IrTypeKind.Reference &&
+                target.Kind is IrTypeKind.Boolean or IrTypeKind.Integer;
+            return IrOperatorCatalog.IsNullable(source.Kind) &&
+                (IrOperatorCatalog.IsNullable(target.Kind) || isUnboxing);
+        }
+    }
+
     public IrTerm Length(IrTerm value)
     {
         ArgumentNullGuard.NotNull(value, nameof(value));
 
-        lock (_gate)
+        using (EnterGate())
         {
             EnsureTermCore(value, nameof(value));
             var info = GetTypeInfoCore(value.Type, nameof(value));
@@ -777,12 +1252,44 @@ public sealed class IrFactory
         }
     }
 
+    // Whether any type test term exists in this factory.
+    internal bool HasTypeTests
+    {
+        get
+        {
+            using (EnterGate())
+            {
+                return _hasTypeTests;
+            }
+        }
+    }
+
+    public IrTerm TypeTest(IrTerm value, IrTypeId tested, bool exact)
+    {
+        ArgumentNullGuard.NotNull(value, nameof(value));
+        using (EnterGate())
+        {
+            _hasTypeTests = true;
+            EnsureTermCore(value, nameof(value));
+            if (GetTypeInfoCore(value.Type, nameof(value)).Kind is not (IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String) ||
+                GetTypeInfoCore(tested, nameof(tested)).Kind is not (IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String))
+            { throw new ArgumentException("A type test reads a reference, array or string against a reference or sequence type.", nameof(value)); }
+            if (value is IrNullTerm)
+            { return Boolean(false); }
+            return Intern(
+                new StructuralKey(IrTermKind.TypeTest, BooleanType.Value, first: value.Id.Value, second: tested.Value, third: exact ? 1 : 0),
+                (value, tested, exact, BooleanType),
+                static (id, state) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id))
+                    : new IrTypeTestTerm(id, state.BooleanType, state.value, state.tested, state.exact));
+        }
+    }
+
     public IrTerm SequenceAccess(IrTerm sequence, IrTerm index)
     {
         ArgumentNullGuard.NotNull(sequence, nameof(sequence));
         ArgumentNullGuard.NotNull(index, nameof(index));
 
-        lock (_gate)
+        using (EnterGate())
         {
             var elementType = IrTermServices.ValidateSequenceTerms(
                 this,
@@ -804,7 +1311,7 @@ public sealed class IrFactory
     internal void EnsureTerm(IrTerm term, string parameterName)
     {
         ArgumentNullGuard.NotNull(term, parameterName);
-        lock (_gate)
+        using (EnterGate())
         {
             EnsureTermCore(term, parameterName);
         }
@@ -833,7 +1340,7 @@ public sealed class IrFactory
         IrTerm sequence, IrTerm index, string sequenceMessage, string indexMessage,
         string sequenceParameter, string indexParameter)
     {
-        lock (_gate)
+        using (EnterGate())
         {
             return IrTermServices.ValidateSequenceTerms(
                 this,
@@ -847,12 +1354,13 @@ public sealed class IrFactory
     }
 
     internal void ValidateCallShape(
-        IrMemberInfo member, IrTerm? receiver, IReadOnlyList<IrTerm> arguments,
+        IrMemberInfo member, IrTerm? receiver, ImmutableArray<IrTerm> arguments,
         string parameterName)
     {
         ArgumentNullGuard.NotNull(member, nameof(member));
-        ArgumentNullGuard.NotNull(arguments, nameof(arguments));
-        lock (_gate)
+        if (arguments.IsDefault)
+        { throw new ArgumentNullException(nameof(arguments)); }
+        using (EnterGate())
         {
             IrTermServices.ValidateCallShape(
                 this,
@@ -864,21 +1372,24 @@ public sealed class IrFactory
         }
     }
 
-    private IrOpaqueTerm Opaque(IrMemberId member, IrTerm? receiver, IrTerm[] arguments, IrOpaquePurity purity, OperationId operation)
+    internal IrOpaqueTerm RebuildOpaque(IrMemberId member, IrTerm? receiver, ImmutableArray<IrTerm> arguments, IrOpaquePurity purity, OperationId operation)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
+        RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
+        var normalizedPurity = purity == IrOpaquePurity.Pure ? IrOpaquePurity.Pure : IrOpaquePurity.Impure;
+        RepositoryParameterGuard.ThrowIfInvalid(normalizedPurity == IrOpaquePurity.Impure && operation.IsDefault, nameof(operation));
+        return Opaque(member, receiver, arguments, normalizedPurity, normalizedPurity == IrOpaquePurity.Pure ? default : operation);
+    }
+
+    private IrOpaqueTerm Opaque(IrMemberId member, IrTerm? receiver, ImmutableArray<IrTerm> arguments, IrOpaquePurity purity, OperationId operation)
     {
         RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
         // Pure opaque terms use the default operation ID as an intentional sentinel.
         RepositoryParameterGuard.ThrowIfInvalid(purity == IrOpaquePurity.Impure && operation.IsDefault, nameof(operation));
-        ArgumentNullGuard.NotNull(arguments, nameof(arguments));
-        var argumentBuilder =
-            ImmutableArray.CreateBuilder<IrTerm>(arguments.Length);
-        foreach (var argument in arguments)
-        {
-            argumentBuilder.Add(argument);
-        }
-        var immutableArguments = argumentBuilder.MoveToImmutable();
+        RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
+        var immutableArguments = arguments;
 
-        lock (_gate)
+        using (EnterGate())
         {
             var memberInfo = GetMemberInfoCore(member, nameof(member));
             IrTermServices.ValidateCallShape(
@@ -892,19 +1403,14 @@ public sealed class IrFactory
             {
                 GetOperationInfoCore(operation, nameof(operation));
             }
-            var childIdBuilder =
-                ImmutableArray.CreateBuilder<int>(immutableArguments.Length + 1);
-            childIdBuilder.Add(receiver?.Id.Value ?? -1);
-            foreach (var argument in immutableArguments)
-            {
-                childIdBuilder.Add(argument.Id.Value);
-            }
+            var childIds = ImmutableArray.Create(receiver?.Id.Value ?? -1).AddRange(
+                immutableArguments.Select(static (IrTerm /* SPINT001: all values valid - call-shape validation rejects null arguments before interning */ argument) => argument.Id.Value));
 
             return Intern(new StructuralKey(
                     IrTermKind.Opaque, memberInfo.ReturnType.Value, member.Value,
                     IrOperatorCatalog.GetPurityKey(purity),
                     operation.IsDefault ? -1 : operation.Value,
-                    children: childIdBuilder.MoveToImmutable()),
+                    children: childIds),
                 (memberInfo.ReturnType, member, receiver, immutableArguments, purity, operation),
                 static (id, state) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : (new IrOpaqueTerm(
                     id, state.ReturnType, state.member, state.receiver,
@@ -914,7 +1420,6 @@ public sealed class IrFactory
 
     private static void ValidateName(string? value, string parameterName)
     {
-        parameterName = RepositoryParameterGuard.NotNull(parameterName, nameof(parameterName));
         if (string.IsNullOrWhiteSpace(value))
         {
             throw new ArgumentException("A non-empty name is required.", parameterName);
@@ -947,16 +1452,12 @@ public sealed class IrFactory
 
     private IrTypeId CreateBuiltInType(string name, IrTypeShape shape)
     {
-        name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        shape = RepositoryParameterGuard.NotNull(shape, nameof(shape));
         return GetOrCreateTypeCore(CreateIdentityCore(), name, shape, null);
     }
 
     private IrTypeId GetOrCreateTypeCore(IrIdentityId identity, string name, IrTypeShape shape, IrTypeId? elementType)
     {
         RepositoryParameterGuard.ThrowIfInvalid(identity.IsDefault, nameof(identity));
-        name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        shape = RepositoryParameterGuard.NotNull(shape, nameof(shape));
         var key = (shape.Kind, identity.IsDefault ? -1 : identity.Value, elementType?.Value ?? -1,
             0, shape.Kind == IrTypeKind.Integer);
         if (_typeIds.TryGetValue(key, out var existing))
@@ -973,8 +1474,6 @@ public sealed class IrFactory
         IrTypeShape shape,
         IrTypeId? elementType)
     {
-        name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        shape = RepositoryParameterGuard.NotNull(shape, nameof(shape));
         var nameId = InternStringCore(name);
         var id = new IrTypeId(_scope, _types.Count);
         _typeIds.Add(key, id);
@@ -985,7 +1484,6 @@ public sealed class IrFactory
     private IrTypeInfo GetTypeInfoCore(IrTypeId id, string parameterName)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-        parameterName = RepositoryParameterGuard.NotNull(parameterName, nameof(parameterName));
         return GetScoped(id.Scope, id.Value, _types, parameterName);
     }
 
@@ -1010,27 +1508,23 @@ public sealed class IrFactory
     private IrVariableInfo GetVariableInfoCore(IrVarId id, string name)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-        name = RepositoryParameterGuard.NotNull(name, nameof(name));
         return GetScoped(id.Scope, id.Value, _variables, name);
     }
 
     private IrMemberInfo GetMemberInfoCore(IrMemberId id, string parameterName)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-        parameterName = RepositoryParameterGuard.NotNull(parameterName, nameof(parameterName));
         return GetScoped(id.Scope, id.Value, _members, parameterName);
     }
 
     private IrOperationInfo GetOperationInfoCore(OperationId id, string parameterName)
     {
         RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-        parameterName = RepositoryParameterGuard.NotNull(parameterName, nameof(parameterName));
         return GetScoped(id.Scope, id.Value, _operations, parameterName);
     }
 
     private void EnsureTermCore(IrTerm term, string parameterName)
     {
-        parameterName = RepositoryParameterGuard.NotNull(parameterName, nameof(parameterName));
         if (term.Id.Scope != _scope ||
             term.Id.Value < 0 ||
             term.Id.Value >= _terms.Count ||
@@ -1042,7 +1536,6 @@ public sealed class IrFactory
 
     private void EnsureScope(long scope, string parameterName)
     {
-        parameterName = RepositoryParameterGuard.NotNull(parameterName, nameof(parameterName));
         if (scope != _scope)
         {
             throw new ArgumentException("The identifier belongs to a different IR factory.", parameterName);
@@ -1051,11 +1544,10 @@ public sealed class IrFactory
 
     private T Intern<TState, T>(
         StructuralKey key,
-        TState state /* SPINT001: all values valid - opaque caller state is forwarded unchanged and permits every value */,
+        TState state,
         Func<IrId, TState, T> create)
         where T : IrTerm
     {
-        create = RepositoryParameterGuard.NotNull(create, nameof(create));
         if (_termIds.TryGetValue(key, out var existing))
         {
             return existing as T ??
@@ -1069,7 +1561,7 @@ public sealed class IrFactory
         return term;
     }
 
-    private T GetScoped<T>(long scope, int value, IReadOnlyList<T> items, string parameterName)
+    private T GetScoped<T>(long scope, int value, List<T> items, string parameterName)
     {
         EnsureScope(scope, parameterName);
         return items[ArgumentNullGuard.RequireIndex(
@@ -1080,12 +1572,9 @@ public sealed class IrFactory
 
     private abstract class ExternalIdentityBucket;
 
-    private sealed class ExternalIdentityBucket<T> : ExternalIdentityBucket where T : notnull
+    private sealed class ExternalIdentityBucket<T>(ImmutableList<ExternalIdentityEntry<T>> entries) : ExternalIdentityBucket where T : notnull
     {
-        public List<ExternalIdentityEntry<T>> Entries
-        {
-            get;
-        } = [];
+        public ImmutableList<ExternalIdentityEntry<T>> Entries { get; } = ArgumentNullGuard.NotNull(entries, nameof(entries));
     }
 
     private sealed class ExternalIdentityEntry<T>(T value, IrIdentityId id) where T : notnull

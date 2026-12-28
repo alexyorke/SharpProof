@@ -6,10 +6,118 @@ using static SharpProof.Testing.ApiSpecTestFacets;
 namespace SharpProof.Specs.Test;
 
 [TestFixture]
-public sealed class ApiSpecInstantiationCoverageTests
+internal sealed class ApiSpecInstantiationCoverageTests
 {
     private static readonly SpecEvidence Evidence =
         new(SpecEvidenceKind.Observed, "instantiation-coverage");
+
+    [TestCase(64, true, long.MaxValue)]
+    [TestCase(64, true, 0L)]
+    [TestCase(32, false, (long)uint.MaxValue)]
+    [TestCase(16, true, (long)short.MinValue)]
+    [TestCase(8, false, (long)byte.MaxValue)]
+    public void IntegerLiteralsMatchTheWidthAndSignednessOfTheirPeer(
+        int width, bool signed, long value)
+    {
+        var parameter = Variable(SpecVariableRole.Parameter, 0, IrTypeKind.Integer);
+        var literal = Integer(value);
+        var template = CreateTemplate(true, null, [IrTypeKind.Integer], null, [
+            Equal(parameter, literal),
+            Binary(IrBinaryOperator.LessThanOrEqual, literal, parameter, IrTypeKind.Boolean)
+        ]);
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateIntegerType(width, signed);
+        var variable = factory.Variable(factory.CreateVariable("input", type));
+        var result = ApiSpecInstantiator.InstantiatePostconditions(template, factory,
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty.Add(template.Parameters[0], variable));
+
+        Assert.That(result.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded), result.Failure?.Detail);
+        var expected = factory.Integer(type, value);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(((IrBinaryTerm)result.Postconditions[0]).Right, Is.SameAs(expected));
+            Assert.That(((IrBinaryTerm)result.Postconditions[1]).Left, Is.SameAs(expected));
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ClosedIntegerArithmeticPreservesTheValidatedInt64Result(bool conditional)
+    {
+        SpecTermDeclaration maximum = Integer(int.MaxValue);
+        if (conditional)
+        {
+            maximum = new SpecConditionalDeclaration(new SpecBooleanDeclaration(true), maximum,
+                Variable(SpecVariableRole.Parameter, 0, IrTypeKind.Integer), IrTypeKind.Integer);
+        }
+        var sum = Binary(IrBinaryOperator.Add, maximum, Integer(1), IrTypeKind.Integer);
+        var template = CreateTemplate(true, null, [IrTypeKind.Integer], null, [
+            Binary(IrBinaryOperator.GreaterThan, sum, Integer(int.MaxValue), IrTypeKind.Boolean)
+        ]);
+        var factory = new IrFactory();
+        if (conditional)
+        {
+            var missing = ApiSpecInstantiator.InstantiatePostconditions(template, factory,
+                ImmutableDictionary<SpecVarId, IrTerm>.Empty);
+            AssertFailure(missing, SpecInstantiationFailureKind.MissingSubstitution);
+        }
+        var result = ApiSpecInstantiator.InstantiatePostconditions(template, factory,
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty.Add(template.Parameters[0], factory.Integer(0)));
+
+        Assert.That(result.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
+        Assert.That(new IrInterpreter(factory).Evaluate(result.Postconditions.Single()).Value!.Boolean, Is.True);
+    }
+
+    [Test]
+    public void ConditionalIntegerConstantsTakeTheirTypeFromTheConcreteBranch()
+    {
+        var flag = Variable(SpecVariableRole.Parameter, 0, IrTypeKind.Boolean);
+        var parameter = Variable(SpecVariableRole.Parameter, 1, IrTypeKind.Integer);
+        var sum = Binary(IrBinaryOperator.Add, Integer(240), Integer(15), IrTypeKind.Integer);
+        var constants = new SpecConditionalDeclaration(flag, Integer(0), sum, IrTypeKind.Integer);
+        var choice = new SpecConditionalDeclaration(flag, constants, parameter, IrTypeKind.Integer);
+        var template = CreateTemplate(true, null, [IrTypeKind.Boolean, IrTypeKind.Integer], null, [
+            Equal(Integer(0), choice)
+        ]);
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateIntegerType(8, signed: false);
+        var guard = factory.Variable(factory.CreateVariable("guard", factory.BooleanType));
+        var input = factory.Variable(factory.CreateVariable("input", type));
+        var result = ApiSpecInstantiator.InstantiatePostconditions(template, factory,
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty
+                .Add(template.Parameters[0], guard)
+                .Add(template.Parameters[1], input));
+
+        Assert.That(result.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded), result.Failure?.Detail);
+        var expectedConstants = factory.Conditional(guard, factory.Integer(type, 0), factory.Integer(type, 255));
+        var expectedChoice = factory.Conditional(guard, expectedConstants, input);
+        Assert.That(result.Postconditions.Single(), Is.SameAs(
+            factory.Binary(IrBinaryOperator.Equal, factory.Integer(type, 0), expectedChoice)));
+    }
+
+    [Test]
+    public void IntegerContextDoesNotTruncateConstantsOrCoerceSubstitutions()
+    {
+        var first = Variable(SpecVariableRole.Parameter, 0, IrTypeKind.Integer);
+        var second = Variable(SpecVariableRole.Parameter, 1, IrTypeKind.Integer);
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateIntegerType(8, signed: false);
+        var sum = Binary(IrBinaryOperator.Add, Integer(255), Integer(1), IrTypeKind.Integer);
+        SpecTermDeclaration[] operands = [Integer(-1), Integer(256), sum, second];
+        foreach (var operand in operands)
+        {
+            var template = CreateTemplate(true, null, [IrTypeKind.Integer, IrTypeKind.Integer], null,
+                [Equal(first, operand)]);
+            var result = ApiSpecInstantiator.InstantiatePostconditions(template, factory,
+                ImmutableDictionary<SpecVarId, IrTerm>.Empty
+                    .Add(template.Parameters[0], factory.Integer(type, 0))
+                    .Add(template.Parameters[1], factory.Integer(0)));
+
+            AssertFailure(result, operand == second
+                ? SpecInstantiationFailureKind.TypeMismatch
+                : SpecInstantiationFailureKind.InvalidExpression);
+        }
+    }
 
     [Test]
     public void EveryTotalExpressionShapeInstantiatesIntoDestinationIr()
@@ -42,87 +150,61 @@ public sealed class ApiSpecInstantiationCoverageTests
             SpecVariableRole.Result,
             -1,
             IrTypeKind.Boolean);
-        var postconditions = new List<SpecTermDeclaration> {
-            result,
-            new SpecBooleanDeclaration(true),
-            new SpecUnaryDeclaration(
+        var postconditions = ImmutableArray.Create<SpecTermDeclaration>(result, new SpecBooleanDeclaration(true), new SpecUnaryDeclaration(
                 IrUnaryOperator.Not,
                 new SpecBooleanDeclaration(false),
-                IrTypeKind.Boolean),
-            Equal(
+                IrTypeKind.Boolean), Equal(
                 new SpecUnaryDeclaration(
                     IrUnaryOperator.Negate,
                     new SpecIntegerDeclaration(7),
                     IrTypeKind.Integer),
-                new SpecIntegerDeclaration(-7)),
-            Equal(Binary(
+                new SpecIntegerDeclaration(-7)), Equal(Binary(
                 IrBinaryOperator.Add,
                 Integer(2),
                 Integer(3),
-                IrTypeKind.Integer), Integer(5)),
-            Equal(Binary(
+                IrTypeKind.Integer), Integer(5)), Equal(Binary(
                 IrBinaryOperator.Subtract,
                 Integer(7),
                 Integer(2),
-                IrTypeKind.Integer), Integer(5)),
-            Equal(Binary(
+                IrTypeKind.Integer), Integer(5)), Equal(Binary(
                 IrBinaryOperator.Multiply,
                 Integer(4),
                 Integer(3),
-                IrTypeKind.Integer), Integer(12)),
-            Equal(Binary(
+                IrTypeKind.Integer), Integer(12)), Equal(Binary(
                 IrBinaryOperator.Divide,
                 Integer(12),
                 Integer(4),
-                IrTypeKind.Integer), Integer(3)),
-            Equal(Binary(
+                IrTypeKind.Integer), Integer(3)), Equal(Binary(
                 IrBinaryOperator.Remainder,
                 Integer(14),
                 Integer(4),
-                IrTypeKind.Integer), Integer(2)),
-            Binary(
+                IrTypeKind.Integer), Integer(2)), Binary(
                 IrBinaryOperator.AndAlso,
                 new SpecBooleanDeclaration(true),
                 boolean,
-                IrTypeKind.Boolean),
-            Binary(
+                IrTypeKind.Boolean), Binary(
                 IrBinaryOperator.OrElse,
                 new SpecBooleanDeclaration(false),
                 boolean,
-                IrTypeKind.Boolean),
-            Equal(integer, integer),
-            Binary(
+                IrTypeKind.Boolean), Equal(integer, integer), Binary(
                 IrBinaryOperator.NotEqual,
                 Integer(1),
                 Integer(2),
-                IrTypeKind.Boolean),
-            Compare(IrBinaryOperator.LessThan, 1, 2),
-            Compare(IrBinaryOperator.LessThanOrEqual, 2, 2),
-            Compare(IrBinaryOperator.GreaterThan, 2, 1),
-            Compare(IrBinaryOperator.GreaterThanOrEqual, 2, 2),
-            Equal(Binary(
+                IrTypeKind.Boolean), Compare(IrBinaryOperator.LessThan, 1, 2), Compare(IrBinaryOperator.LessThanOrEqual, 2, 2), Compare(IrBinaryOperator.GreaterThan, 2, 1), Compare(IrBinaryOperator.GreaterThanOrEqual, 2, 2), Equal(Binary(
                 IrBinaryOperator.StringConcat,
                 new SpecStringDeclaration("sharp"),
                 new SpecStringDeclaration("proof"),
-                IrTypeKind.String), new SpecStringDeclaration("sharpproof")),
-            new SpecConditionalDeclaration(
+                IrTypeKind.String), new SpecStringDeclaration("sharpproof")), new SpecConditionalDeclaration(
                 boolean,
                 new SpecBooleanDeclaration(true),
                 new SpecBooleanDeclaration(false),
-                IrTypeKind.Boolean),
-            Equal(
+                IrTypeKind.Boolean), Equal(
                 new SpecLengthDeclaration(receiver),
-                new SpecIntegerDeclaration(3)),
-            Equal(
+                new SpecIntegerDeclaration(3)), Equal(
                 new SpecNullDeclaration(IrTypeKind.String),
-                new SpecNullDeclaration(IrTypeKind.String)),
-            Equal(
+                new SpecNullDeclaration(IrTypeKind.String)), Equal(
                 new SpecNullDeclaration(IrTypeKind.Reference),
-                new SpecNullDeclaration(IrTypeKind.Reference)),
-            Equal(text, text),
-            Equal(reference, reference),
-            Equal(sequence, sequence)
-        };
+                new SpecNullDeclaration(IrTypeKind.Reference)), Equal(text, text), Equal(reference, reference), Equal(sequence, sequence));
         var template = CreateTemplate(
             isStatic: false,
             receiverType: IrTypeKind.String,
@@ -138,22 +220,13 @@ public sealed class ApiSpecInstantiationCoverageTests
         var factory = new IrFactory();
         var sequenceType =
             factory.GetOrCreateSequenceType(factory.IntegerType);
-        var substitutions = new Dictionary<SpecVarId, IrTerm>
-        {
-            [template.Receiver!.Value] = factory.String("abc"),
-            [template.Parameters[0]] = factory.Boolean(true),
-            [template.Parameters[1]] = factory.Integer(42),
-            [template.Parameters[2]] = factory.String("value"),
-            [template.Parameters[3]] = factory.Variable(
+        var substitutions = ImmutableDictionary<SpecVarId, IrTerm>.Empty.SetItem(template.Receiver!.Value, factory.String("abc")).SetItem(template.Parameters[0], factory.Boolean(true)).SetItem(template.Parameters[1], factory.Integer(42)).SetItem(template.Parameters[2], factory.String("value")).SetItem(template.Parameters[3], factory.Variable(
                 factory.CreateVariable(
                     "reference",
-                    factory.ObjectType)),
-            [template.Parameters[4]] = factory.Variable(
+                    factory.ObjectType))).SetItem(template.Parameters[4], factory.Variable(
                 factory.CreateVariable(
                     "sequence",
-                    sequenceType)),
-            [template.Result!.Value] = factory.Boolean(true)
-        };
+                    sequenceType))).SetItem(template.Result!.Value, factory.Boolean(true));
 
         var instantiated =
             ApiSpecInstantiator.InstantiatePostconditions(
@@ -169,10 +242,10 @@ public sealed class ApiSpecInstantiationCoverageTests
             Assert.That(instantiated.Failure, Is.Null);
             Assert.That(
                 instantiated.Postconditions,
-                Has.Length.EqualTo(postconditions.Count));
+                Has.Length.EqualTo(postconditions.Length));
             Assert.That(
                 instantiated.Postconditions.Select(
-                    term => term is null ? throw new System.ArgumentNullException(nameof(term)) : (factory.GetTypeInfo(term.Type).Kind)),
+                    term => factory.GetTypeInfo(term.Type).Kind),
                 Is.All.EqualTo(IrTypeKind.Boolean));
         }
     }
@@ -200,8 +273,7 @@ public sealed class ApiSpecInstantiationCoverageTests
         var factory = new IrFactory();
         var foreignFactory = new IrFactory();
 
-        var cases = new[]
-        {
+        var cases = ImmutableArray.Create(
             (
                 Variable: template.Parameters.Single(),
                 Value: (IrTerm)null!,
@@ -218,7 +290,7 @@ public sealed class ApiSpecInstantiationCoverageTests
                 Variable: template.Parameters.Single(),
                 Value: (IrTerm)factory.Boolean(false),
                 Failure: SpecInstantiationFailureKind.TypeMismatch)
-        };
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -228,10 +300,7 @@ public sealed class ApiSpecInstantiationCoverageTests
                     ApiSpecInstantiator.InstantiatePostconditions(
                         template,
                         factory,
-                        new Dictionary<SpecVarId, IrTerm>
-                        {
-                            [testCase.Variable] = testCase.Value
-                        });
+                        ImmutableDictionary<SpecVarId, IrTerm>.Empty.SetItem(testCase.Variable, testCase.Value));
                 AssertFailure(instantiated, testCase.Failure);
             }
         }
@@ -255,7 +324,7 @@ public sealed class ApiSpecInstantiationCoverageTests
         var factory = new IrFactory();
         var validated = factory.Integer(0);
         var foreignFactory = new IrFactory();
-        IrTerm?[] lookupValues = [
+        ImmutableArray<IrTerm?> lookupValues = [
             foreignFactory.Integer(0),
             factory.Boolean(false),
             null
@@ -324,10 +393,7 @@ public sealed class ApiSpecInstantiationCoverageTests
         var missing = ApiSpecInstantiator.InstantiatePostconditions(
             template, factory, ImmutableDictionary<SpecVarId, IrTerm>.Empty);
         var supplied = ApiSpecInstantiator.InstantiatePostconditions(
-            template, factory, new Dictionary<SpecVarId, IrTerm>
-            {
-                [template.Parameters.Single()] = factory.Boolean(true)
-            });
+            template, factory, ImmutableDictionary<SpecVarId, IrTerm>.Empty.SetItem(template.Parameters.Single(), factory.Boolean(true)));
 
         using (Assert.EnterMultipleScope())
         {
@@ -370,20 +436,21 @@ public sealed class ApiSpecInstantiationCoverageTests
         SpecInstantiationResult Instantiate(bool includeOuter, bool includeInner,
             bool includePeer)
         {
-            var substitutions = new Dictionary<SpecVarId, IrTerm>();
+            var substitutionsBuilder = ImmutableDictionary.CreateBuilder<SpecVarId, IrTerm>();
             if (includeOuter)
             {
-                substitutions[template.Parameters[0]] = outerValue;
+                substitutionsBuilder[template.Parameters[0]] = outerValue;
             }
             if (includeInner)
             {
-                substitutions[template.Parameters[1]] = innerValue;
+                substitutionsBuilder[template.Parameters[1]] = innerValue;
             }
             if (includePeer)
             {
-                substitutions[template.Parameters[2]] = reference;
+                substitutionsBuilder[template.Parameters[2]] = reference;
             }
 
+            var substitutions = substitutionsBuilder.ToImmutable();
             return ApiSpecInstantiator.InstantiatePostconditions(
                 template, factory, substitutions);
         }
@@ -451,7 +518,7 @@ public sealed class ApiSpecInstantiationCoverageTests
         var instantiated = ApiSpecInstantiator.InstantiatePostconditions(
             template,
             factory,
-            new Dictionary<SpecVarId, IrTerm> { [id] = replacement });
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty.SetItem(id, replacement));
 
         Assert.That(instantiated.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
         var binary = instantiated.Postconditions.Single() as IrBinaryTerm;
@@ -485,23 +552,15 @@ public sealed class ApiSpecInstantiationCoverageTests
         var compatible = ApiSpecInstantiator.InstantiatePostconditions(
             template,
             factory,
-            new Dictionary<SpecVarId, IrTerm>
-            {
-                [template.Parameters[0]] = factory.Variable(
-                    factory.CreateVariable("left", compatibleType)),
-                [template.Parameters[1]] = factory.Variable(
-                    factory.CreateVariable("right", compatibleType))
-            });
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty.SetItem(template.Parameters[0], factory.Variable(
+                    factory.CreateVariable("left", compatibleType))).SetItem(template.Parameters[1], factory.Variable(
+                    factory.CreateVariable("right", compatibleType))));
         var incompatible = ApiSpecInstantiator.InstantiatePostconditions(
             template,
             factory,
-            new Dictionary<SpecVarId, IrTerm>
-            {
-                [template.Parameters[0]] = factory.Variable(
-                    factory.CreateVariable("leftOther", compatibleType)),
-                [template.Parameters[1]] = factory.Variable(
-                    factory.CreateVariable("rightOther", incompatibleType))
-            });
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty.SetItem(template.Parameters[0], factory.Variable(
+                    factory.CreateVariable("leftOther", compatibleType))).SetItem(template.Parameters[1], factory.Variable(
+                    factory.CreateVariable("rightOther", incompatibleType))));
 
         Assert.That(compatible.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
         AssertFailure(incompatible, SpecInstantiationFailureKind.TypeMismatch);
@@ -539,11 +598,8 @@ public sealed class ApiSpecInstantiationCoverageTests
         var instantiated = ApiSpecInstantiator.InstantiatePostconditions(
             template,
             factory,
-            new Dictionary<SpecVarId, IrTerm>
-            {
-                [template.Parameters.Single()] = factory.Variable(
-                    factory.CreateVariable("value", exactType))
-            });
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty.SetItem(template.Parameters.Single(), factory.Variable(
+                    factory.CreateVariable("value", exactType))));
 
         Assert.That(instantiated.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
         var binary = instantiated.Postconditions.Single() as IrBinaryTerm;
@@ -574,7 +630,7 @@ public sealed class ApiSpecInstantiationCoverageTests
         IrTerm enumeratedValue,
         IrTerm? lookupValue /* SPINT001: all values valid - the test dictionary deliberately forwards null to exercise caller validation */) : IReadOnlyDictionary<SpecVarId, IrTerm>
     {
-        private IrTerm _guarded_enumeratedValue = enumeratedValue ?? throw new System.ArgumentNullException(nameof(enumeratedValue));
+        private readonly IrTerm _guarded_enumeratedValue = enumeratedValue ?? throw new System.ArgumentNullException(nameof(enumeratedValue));
         public IrTerm this[SpecVarId requestedKey] =>
             requestedKey == key
                 ? lookupValue!
@@ -645,9 +701,9 @@ public sealed class ApiSpecInstantiationCoverageTests
             NeutralFacets(Evidence),
             [.. postconditions.Select(
                 condition =>
-                    condition is null ? throw new System.ArgumentNullException(nameof(condition)) : (new SpecPostconditionDeclaration(
+                    new SpecPostconditionDeclaration(
                         condition,
-                        Evidence)))]);
+                        Evidence))]);
         return ApiSpecTable.Create([declaration]).Templates.Single();
     }
 

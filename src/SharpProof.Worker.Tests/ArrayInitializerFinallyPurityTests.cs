@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -5,6 +6,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.Attributes;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -13,7 +15,7 @@ namespace SharpProof.Worker.Test;
 // a finally write on both the normal return and the index-throwing path.
 [TestFixture]
 [NonParallelizable]
-public sealed class ArrayInitializerFinallyPurityTests
+internal sealed class ArrayInitializerFinallyPurityTests
 {
     private const string DynamicArray = "new[] { y, -2, 3, 5 }[y & 7]";
 
@@ -81,23 +83,58 @@ public sealed class ArrayInitializerFinallyPurityTests
     }
 
     [Test]
-    public async Task SideEffectingInitializerRemainsUnsupported()
+    public async Task LocalIncrementInAnInitializerKeepsPurity()
     {
         var source = Source("new[] { y++, -2, 3, 5 }[y & 7]", "_ = y;");
         Assert.That(RunClr(source, 0), Is.EqualTo(new Observation(-2, null, 0, 0)));
         var claim = await Verify(source);
-        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
     [Test]
-    public async Task ThrowingInitializerRemainsUnsupported()
+    public async Task ThrowingInitializerElementRefutesNoThrow()
     {
         var source = Source("new[] { 10 / y, -2, 3, 5 }[y & 7]", "_ = y;", "[DoesNotThrow]");
         Assert.That(RunClr(source, 0).Exception, Is.EqualTo(typeof(DivideByZeroException).FullName));
         var claim = await Verify(source);
-        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
+    }
+
+    // The first element stores the old value and the second reads the new one.
+    [TestCase("a[0]", "Contract.Old(x)", 7, WorkerClaimOutcome.Proven)]
+    [TestCase("a[1]", "unchecked(Contract.Old(x) + 1)", 8, WorkerClaimOutcome.Proven)]
+    [TestCase("a[1]", "Contract.Old(x)", 8, WorkerClaimOutcome.Refuted)]
+    public async Task InitializerElementsRunInOrder(string expression, string expectedResult, int runtime,
+        WorkerClaimOutcome expected)
+    {
+        var source = Source(expression, "_ = y;", "",
+            "Contract.Ensures(Contract.Result<int>() == " + expectedResult + "); int y = x; int[] a = new[] { y++, y };");
+        Assert.That(RunClr(source, 7), Is.EqualTo(new Observation(runtime, null, 0, 0)));
+        var claim = await Verify(source);
+        Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
+    }
+
+    [TestCase("new[] { Helper(y), 2 }[0]", WorkerClaimOutcome.Proven)]
+    [TestCase("new[] { y, State = y }[0]", WorkerClaimOutcome.Refuted)]
+    public async Task InitializerElementCallsAndWritesCountForPurity(string expression, WorkerClaimOutcome expected)
+    {
+        var source = Source(expression, "_ = y;");
+        Assert.That(RunClr(source, 7).Writes, Is.Zero);
+        var claim = await Verify(source);
+        Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
+    }
+
+    // A returned value array holds exactly the elements it was built from.
+    [TestCase("new[] { x, 2 }", "Contract.Result<int[]>().Length == 2", WorkerClaimOutcome.Proven)]
+    [TestCase("new[] { x, 2 }", "Contract.Result<int[]>()[0] == Contract.Old(x)", WorkerClaimOutcome.Proven)]
+    [TestCase("new[] { x, 2 }", "Contract.Result<int[]>()[0] == 0", WorkerClaimOutcome.Refuted)]
+    [TestCase("[x, 2]", "Contract.Result<int[]>()[1] == 2", WorkerClaimOutcome.Proven)]
+    [TestCase("[x, 2]", "Contract.Result<int[]>().Length == 1", WorkerClaimOutcome.Refuted)]
+    public async Task ReturnedArrayElementsAreExact(string expression, string ensures, WorkerClaimOutcome expected)
+    {
+        var claim = await Verify("using SharpProof.Attributes; public static class C { " +
+            "public static int[] Target(int x) { Contract.Ensures(" + ensures + "); return " + expression + "; } }");
+        Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
     private sealed record Observation(int? Value, string? Exception, int State, int Writes);
@@ -122,7 +159,7 @@ public sealed class ArrayInitializerFinallyPurityTests
     private static CSharpCompilation Compile(string source, bool contractsEnabled)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        string[] symbols = contractsEnabled ? [Contract.ConditionalSymbol] : [];
+        ImmutableArray<string> symbols = contractsEnabled ? [Contract.ConditionalSymbol] : [];
         var tree = CSharpSyntaxTree.ParseText(source,
             new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: symbols),
             "/project/Subject.cs");
@@ -137,7 +174,7 @@ public sealed class ArrayInitializerFinallyPurityTests
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source, contractsEnabled: false);
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emit = compilation.Emit(image);
         Assert.That(emit.Success, Is.True, string.Join(" | ", emit.Diagnostics));
@@ -171,17 +208,18 @@ public sealed class ArrayInitializerFinallyPurityTests
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = Compile(source, contractsEnabled: true);
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
             WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth,
             TestContext.CurrentContext.CancellationToken);
         using var project = new ShadowTestProject(artifact);
+        artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
-        return response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (artifact.Manifest.Claims.Any(item =>
-            item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.ClaimId == result.ClaimId && item.CallableId.Contains("Target", StringComparison.Ordinal)))));
+        return response.ClaimResults.Single(result => artifact.Manifest.Claims.Any(item =>
+            item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.ClaimId == result.ClaimId && item.CallableId.Contains("Target", StringComparison.Ordinal))));
     }
 }

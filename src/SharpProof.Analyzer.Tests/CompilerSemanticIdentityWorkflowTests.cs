@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
@@ -72,7 +74,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     [Test]
     public void SeparateCompilerGeneratedQueryMethodsDoNotAliasOneSiblingRole()
     {
-        static string[] Fingerprints(string parameter, string rangeVariable)
+        static ImmutableArray<string> Fingerprints(string parameter, string rangeVariable)
         {
             System.ArgumentNullException.ThrowIfNull(parameter);
             System.ArgumentNullException.ThrowIfNull(rangeVariable);
@@ -121,29 +123,30 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                     }
                 }
                 """, []);
-            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
             var ensures = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-                .Single(invocation => invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (invocation.Expression.ToString() == "Contract.Ensures"));
+                .Single(invocation => invocation.Expression.ToString() == "Contract.Ensures");
             var operation = (IInvocationOperation)model.GetOperation(ensures)!;
             var foundAnonymousParameter = false;
-            var pending = new Stack<IOperation>();
-            pending.Push(operation);
-            while (pending.Count != 0)
+            var pending = ImmutableStack<IOperation>.Empty;
+            pending = pending.Push(operation);
+            while (!pending.IsEmpty)
             {
-                var current = pending.Pop();
+                var current = pending.Peek();
+                pending = pending.Pop();
                 if (current is IParameterReferenceOperation parameterReference &&
                     parameterReference.Parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } owner)
                 {
                     foundAnonymousParameter = true;
-                    var declarations = owner.DeclaringSyntaxReferences.Select(reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.GetSyntax().GetType().Name));
+                    var declarations = owner.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax().GetType().Name);
                     TestContext.Out.WriteLine($"Compiler-owned query parameter: implicit={owner.IsImplicitlyDeclared}, declarations={string.Join(",", declarations)}");
                 }
                 foreach (var child in current.ChildOperations)
                 {
-                    pending.Push(child);
+                    pending = pending.Push(child);
                 }
             }
             Assert.That(foundAnonymousParameter, Is.True, "The actual SDK predicate must contain an anonymous-function-owned parameter.");
@@ -361,12 +364,12 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                 }
                 """, [], filePath: "query-valued-selector.cs");
             Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+                diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var image = AnalyzerTestHost.EmitImage(compilation);
             var runtime = new System.Runtime.Loader.AssemblyLoadContext("QueryValueControl", isCollectible: true);
             try
             {
-                using var stream = new MemoryStream(image, writable: false);
+                using var stream = new MemoryStream((image).ToArray(), writable: false);
                 var method = runtime.LoadFromStream(stream).GetType("QueryValueControl", throwOnError: true)!
                     .GetMethod("Root")!;
                 using (Assert.EnterMultipleScope())
@@ -391,7 +394,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
     [Test]
     public void QueryValuedSelectorSiblingsKeepDistinctRolesAcrossRenames()
     {
-        static string[] Fingerprints(string parameter, string outer, string inner)
+        static ImmutableArray<string> Fingerprints(string parameter, string outer, string inner)
         {
             System.ArgumentNullException.ThrowIfNull(inner);
             System.ArgumentNullException.ThrowIfNull(outer);
@@ -411,12 +414,12 @@ public sealed class CompilerSemanticIdentityWorkflowTests
                 }
                 """, [], filePath: "query-valued-selector-roles.cs");
             Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+                diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var image = AnalyzerTestHost.EmitImage(compilation);
             var runtime = new System.Runtime.Loader.AssemblyLoadContext("DistinctQueryRoleControl", isCollectible: true);
             try
             {
-                using var stream = new MemoryStream(image, writable: false);
+                using var stream = new MemoryStream((image).ToArray(), writable: false);
                 var method = runtime.LoadFromStream(stream).GetType("DistinctQueryRoleControl", throwOnError: true)!
                     .GetMethod("Root")!;
                 using (Assert.EnterMultipleScope())
@@ -435,29 +438,29 @@ public sealed class CompilerSemanticIdentityWorkflowTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first, Has.Length.EqualTo(2));
-            Assert.That(first.Select(static fingerprint => fingerprint is null ? throw new System.ArgumentNullException(nameof(fingerprint)) : (fingerprint.Length)), Is.All.EqualTo(64));
+            Assert.That(first.Select(static fingerprint => fingerprint.Length), Is.All.EqualTo(64));
             Assert.That(first, Is.Unique);
             Assert.That(Fingerprints("renamedValue", "renamedOuter", "renamedInner"), Is.EqualTo(first));
         }
     }
-    private static string[] InvocationFingerprints(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
+    private static ImmutableArray<string> InvocationFingerprints(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         return tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Select(syntax => syntax is null ? throw new System.ArgumentNullException(nameof(syntax)) : ((IInvocationOperation)model.GetOperation(syntax)!))
-            .Where(invocation => invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (invocation.TargetMethod.Name == "Ensures"))
+            .Select(syntax => (IInvocationOperation)model.GetOperation(syntax)!)
+            .Where(invocation => invocation.TargetMethod.Name == "Ensures")
             .Select(invocation =>
             {
                 System.ArgumentNullException.ThrowIfNull(invocation);
                 var method = (IMethodSymbol)model.GetEnclosingSymbol(invocation.Syntax.SpanStart)!;
                 return SemanticClaimIdentity.CreateInvocationFingerprint(invocation, method, method,
                     usesCompanion: false);
-            }).ToArray();
+            }).ToImmutableArray();
     }
 
     [Test]
@@ -492,7 +495,7 @@ public sealed class CompilerSemanticIdentityWorkflowTests
             }
             """, []);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var local = tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();

@@ -1,8 +1,9 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -27,10 +28,10 @@ public sealed class WorkerVcDivisionPrecisionTests
     {
         System.ArgumentNullException.ThrowIfNull(kind);
         var source = kind == "constant"
-            ? WorkerVcShadowSourceGateTests.Universe.Single(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Name == "general-division-budget")).Source
+            ? WorkerVcShadowSourceGateTests.Universe.Single(item => item.Name == "general-division-budget").Source
             : VariableSource;
-        var trials = new List<DivisionTrial>();
-        string[] structure = [];
+        var trialBuilder = ImmutableArray.CreateBuilder<DivisionTrial>();
+        ImmutableArray<string> structure = [];
         for (var trial = 0; trial < 3; trial++)
         {
             var endToEnd = Stopwatch.StartNew();
@@ -47,7 +48,7 @@ public sealed class WorkerVcDivisionPrecisionTests
             if (trial == 0)
             {
                 var printer = new IrPrinter(plan.Factory);
-                structure = [.. query.Assumptions.Select(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (printer.Print(assumption.Predicate))),
+                structure = [.. query.Assumptions.Select(assumption => printer.Print(assumption.Predicate)),
                     "goal: " + printer.Print(query.Goal.Predicate)];
             }
             var workerWatch = Stopwatch.StartNew();
@@ -66,7 +67,7 @@ public sealed class WorkerVcDivisionPrecisionTests
             Assert.That(ensures.Reason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
-            trials.Add(new(entry, normal, ensures, solver.ConsumedResourceCount, query.Assumptions.Length, query.ModelVariables.Length,
+            trialBuilder.Add(new(entry, normal, ensures, solver.ConsumedResourceCount, query.Assumptions.Length, query.ModelVariables.Length,
                 standaloneMilliseconds, workerWatch.Elapsed.TotalMilliseconds - workerSetupMilliseconds, workerWatch.Elapsed.TotalMilliseconds,
                 result.Outcome, result.Reason));
 
@@ -80,6 +81,7 @@ public sealed class WorkerVcDivisionPrecisionTests
                     solver.ConsumedResourceCount - startResources, watch.Elapsed.TotalMilliseconds);
             }
         }
+        var trials = trialBuilder.ToImmutable();
         var capture = Environment.GetEnvironmentVariable("SHARPPROOF_DIVISION_CAPTURE");
         if (capture is "baseline" or "improved")
         {
@@ -118,16 +120,16 @@ public sealed class WorkerVcDivisionPrecisionTests
         Assert.That(response.Errors, Is.Empty);
         var posts = Postconditions(response);
         Assert.That(posts, Has.Length.EqualTo(2));
-        Assert.That(posts.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)), Is.All.EqualTo(WorkerClaimOutcome.Proven));
-        Assert.That(posts.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)), Is.All.EqualTo(WorkerClaimReason.None));
+        Assert.That(posts.Select(result => result.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Proven));
+        Assert.That(posts.Select(result => result.Reason), Is.All.EqualTo(WorkerClaimReason.None));
     }
 
-    private static WorkerClaimResult[] Postconditions(WorkerVerifyResponse response)
+    private static ImmutableArray<WorkerClaimResult> Postconditions(WorkerVerifyResponse response)
     {
         System.ArgumentNullException.ThrowIfNull(response);
-        var ids = response.Manifest.Claims.Where(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == WorkerClaimKind.Postcondition))
-            .Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)).ToHashSet(StringComparer.Ordinal);
-        return response.ClaimResults.Where(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (ids.Contains(result.ClaimId))).ToArray();
+        var ids = response.Manifest.Claims.Where(claim => claim.Kind == WorkerClaimKind.Postcondition)
+            .Select(claim => claim.ClaimId).ToImmutableHashSet(StringComparer.Ordinal);
+        return response.ClaimResults.Where(result => ids.Contains(result.ClaimId)).ToImmutableArray();
     }
 
     private sealed record DivisionQuery(string Outcome, WorkerClaimReason Reason, long Resources, double Milliseconds)

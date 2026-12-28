@@ -11,6 +11,9 @@ internal sealed partial class PassiveLoopCutter
     private readonly Dictionary<IrBlockId, List<IrBlockId>> _predecessors = [];
     private readonly HashSet<(IrBlockId From, IrBlockId To)> _backEdges = [];
     private readonly Dictionary<IrBlockId, HashSet<IrBlockId>> _loops = [];
+    private readonly Dictionary<IrBlockId, List<IrBlockId>> _loopOrders = [];
+    private readonly List<IrBlockId> _loopHeaderOrder = [];
+    private readonly List<IrBlockId> _reachableOrder = [];
     private readonly HashSet<IrBlockId> _reachable = [];
     private readonly List<IrBlockId> _finished = [];
     private readonly Dictionary<IrBlockId, ImmutableArray<IrVarId>> _havoc = [];
@@ -97,7 +100,7 @@ internal sealed partial class PassiveLoopCutter
             return cutter.FindLoops()
                 ? [.. cutter._loops.OrderBy(loop => loop.Key.Value).Select(loop =>
                     new Loop(loop.Key, [.. loop.Value], cutter._havoc[loop.Key], cutter._cells[loop.Key] is { } cells
-                        ? [.. cells.Select(cell => cell is null ? throw new System.ArgumentNullException(nameof(cell)) : ((IrTerm)candidate.Factory.PureOpaque(cell.Field, cell.Target)))]
+                        ? [.. cells.Select(cell => (IrTerm)candidate.Factory.PureOpaque(cell.Field, cell.Target))]
                         : []))]
                 : [];
         }
@@ -116,7 +119,7 @@ internal sealed partial class PassiveLoopCutter
         { throw new ArgumentException("Invariants must be initialized.", nameof(invariants)); }
         var cutter = new PassiveLoopCutter(candidate, cancellation) { _invariants = invariants };
         try
-        { return cutter.FindLoops() && invariants.All(invariant => invariant is null ? throw new System.ArgumentNullException(nameof(invariant)) : (cutter._loops.ContainsKey(invariant.Header))) ? cutter.Encode(unroll: false) : null; }
+        { return cutter.FindLoops() && invariants.All(invariant => cutter._loops.ContainsKey(invariant.Header)) ? cutter.Encode(unroll: false) : null; }
         catch (ConstructionLimitException)
         { return null; }
     }
@@ -137,6 +140,7 @@ internal sealed partial class PassiveLoopCutter
             { active.Remove(block); _finished.Add(block); continue; }
             if (!_reachable.Add(block))
             { continue; }
+            _reachableOrder.Add(block);
             active.Add(block);
             stack.Push((block, true));
             foreach (var target in Targets(_candidate.Program.GetBlock(block).Terminator))
@@ -153,7 +157,7 @@ internal sealed partial class PassiveLoopCutter
         }
         if (_backEdges.Count == 0)
         { return false; }
-        foreach (var block in _reachable)
+        foreach (var block in _reachableOrder)
         {
             foreach (var instruction in _candidate.Program.GetBlock(block).Instructions)
             {
@@ -166,14 +170,16 @@ internal sealed partial class PassiveLoopCutter
         }
         if (!FindExceptionComponents())
         { return false; }
+        var seen = new HashSet<IrBlockId>();
+        var pending = new Stack<IrBlockId>();
         foreach (var (latch, header) in _backEdges.OrderBy(edge => edge.To.Value).ThenBy(edge => edge.From.Value))
         {
             if (_exceptionComponents.ContainsKey(header))
             { continue; }
             // A natural header must dominate its latch. Bounded reachability
             // with that header removed detects an irreducible entry.
-            var seen = new HashSet<IrBlockId>();
-            var pending = new Stack<IrBlockId>();
+            seen.Clear();
+            pending.Clear();
             pending.Push(_candidate.Program.Entry);
             while (pending.Count != 0)
             {
@@ -187,7 +193,13 @@ internal sealed partial class PassiveLoopCutter
                 { Spend(); pending.Push(target); }
             }
             if (!_loops.TryGetValue(header, out var nodes))
-            { _loops.Add(header, nodes = [header]); }
+            {
+                nodes = [header];
+                _loops.Add(header, nodes);
+                _loopOrders.Add(header, [header]);
+                _loopHeaderOrder.Add(header);
+            }
+            var nodeOrder = _loopOrders[header];
             pending.Push(latch);
             while (pending.Count != 0)
             {
@@ -195,37 +207,98 @@ internal sealed partial class PassiveLoopCutter
                 var block = pending.Pop();
                 if (block == header || !nodes.Add(block))
                 { continue; }
+                nodeOrder.Add(block);
                 foreach (var predecessor in _predecessors[block])
                 { Spend(); pending.Push(predecessor); }
             }
         }
-        var inputs = _candidate.Parameters.SelectMany(parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (new[] { parameter.Entry, parameter.Current, parameter.Old }))).ToHashSet();
-        foreach (var (header, nodes) in _loops)
+        var inputs = _candidate.Parameters.SelectMany(parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (ImmutableArray.Create(parameter.Entry, parameter.Current, parameter.Old)))).ToImmutableHashSet();
+        foreach (var header in _loopHeaderOrder)
         {
+            var nodeOrder = _loopOrders[header];
             Spend();
-            var written = WrittenVariables(nodes);
+            var written = WrittenVariables(nodeOrder);
             _havoc.Add(header, written);
-            var instructions = nodes.SelectMany(node => node.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(node)) : (_candidate.Program.GetBlock(node).Instructions)).ToArray();
+            var instructions = nodeOrder.SelectMany(node => node.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(node)) : (_candidate.Program.GetBlock(node).Instructions)).ToImmutableArray();
             Spend(instructions.Length);
-            // A variable the loop only ever sets to one unwritten input is that
-            // input wherever the loop reads it.
+            // A copy of one unwritten input can name a stable cell, but only
+            // after every path to that store assigned it.
             var copies = new Dictionary<IrVarId, IrTerm>();
             foreach (var group in instructions.SelectMany(IrInstructionFacts.WrittenVariables).Distinct()
-                .Select(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : ((Variable: variable, Writers: instructions.Where(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (IrInstructionFacts.WrittenVariables(instruction).Contains(variable))).ToArray()))))
+                .Select(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : ((Variable: variable, Writers: instructions.Where(instruction => IrInstructionFacts.WrittenVariables(instruction).Contains(variable)).ToImmutableArray()))))
             {
                 Spend(group.Writers.Length);
-                if (group.Writers.All(writer => writer is null ? throw new System.ArgumentNullException(nameof(writer)) : (writer is IrAssignInstruction { Value: IrVariableTerm source } &&
-                        inputs.Contains(source.Variable) && !written.Contains(source.Variable))) &&
-                    group.Writers.Select(writer => writer is null ? throw new System.ArgumentNullException(nameof(writer)) : (((IrVariableTerm)((IrAssignInstruction)writer).Value).Variable)).Distinct().Count() == 1)
+                if (group.Writers.All(writer => writer is IrAssignInstruction { Value: IrVariableTerm source } &&
+                        inputs.Contains(source.Variable) && !written.Contains(source.Variable)) &&
+                    group.Writers.Select(writer => ((IrVariableTerm)((IrAssignInstruction)writer).Value).Variable).Distinct().Count() == 1)
                 { copies.Add(group.Variable, ((IrAssignInstruction)group.Writers[0]).Value); }
+            }
+            var allCopies = copies.Keys.ToImmutableHashSet();
+            var generatedCopies = new Dictionary<IrBlockId, ImmutableHashSet<IrVarId>>(nodeOrder.Count);
+            var copiesAtEntry = new Dictionary<IrBlockId, ImmutableHashSet<IrVarId>>(nodeOrder.Count);
+            var copiesAtExit = new Dictionary<IrBlockId, ImmutableHashSet<IrVarId>>(nodeOrder.Count);
+            foreach (var node in nodeOrder)
+            {
+                var generated = ImmutableHashSet.CreateBuilder<IrVarId>();
+                foreach (var instruction in _candidate.Program.GetBlock(node).Instructions)
+                {
+                    Spend();
+                    if (instruction is IrAssignInstruction assignment && copies.ContainsKey(assignment.Target))
+                    { generated.Add(assignment.Target); }
+                }
+                generatedCopies.Add(node, generated.ToImmutable());
+                copiesAtExit.Add(node, allCopies);
+            }
+            // Must analysis: a copy is available only if every path from this
+            // iteration's header assigned it. The header starts empty even if
+            // a back edge carries a copy from a previous iteration.
+            bool changed;
+            do
+            {
+                changed = false;
+                foreach (var node in nodeOrder)
+                {
+                    Spend(allCopies.Count + 1);
+                    var available = node == header ? ImmutableHashSet<IrVarId>.Empty : allCopies;
+                    if (node != header)
+                    {
+                        foreach (var predecessor in _predecessors[node])
+                        {
+                            Spend(allCopies.Count + 1);
+                            available = copiesAtExit.TryGetValue(predecessor, out var previous)
+                                ? available.Intersect(previous) : ImmutableHashSet<IrVarId>.Empty;
+                        }
+                    }
+                    copiesAtEntry[node] = available;
+                    var next = available.Union(generatedCopies[node]);
+                    if (!next.SetEquals(copiesAtExit[node]))
+                    {
+                        copiesAtExit[node] = next;
+                        changed = true;
+                    }
+                }
+            } while (changed);
+            var copiesBeforeStore = new Dictionary<IrInstructionId, Dictionary<IrVarId, IrTerm>>();
+            foreach (var node in nodeOrder)
+            {
+                var available = new Dictionary<IrVarId, IrTerm>();
+                foreach (var variable in copiesAtEntry[node])
+                { available.Add(variable, copies[variable]); }
+                foreach (var instruction in _candidate.Program.GetBlock(node).Instructions)
+                {
+                    Spend();
+                    if (instruction is IrAssignInstruction assignment && copies.TryGetValue(assignment.Target, out var source))
+                    { available[assignment.Target] = source; }
+                    if (instruction is IrWriteInstruction store)
+                    { copiesBeforeStore.Add(store.Id, new Dictionary<IrVarId, IrTerm>(available)); }
+                }
             }
             // Calls and memory havocs can change every cell. A fixed cell's
             // address must also remain stable when a guard selects its owner.
-            List<Cell>? cells = instructions.Any(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction is IrCallInstruction ||
-                instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory })) ? null : [];
+            ImmutableArray<Cell>.Builder? cells = instructions.Any(instruction => instruction is IrCallInstruction ||
+                instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory }) ? null : ImmutableArray.CreateBuilder<Cell>();
             bool StableAddress(IrTerm target)
             {
-                System.ArgumentNullException.ThrowIfNull(target);
                 return !IrTraversal.Any(target, term =>
                 {
                     System.ArgumentNullException.ThrowIfNull(term);
@@ -235,7 +308,7 @@ internal sealed partial class PassiveLoopCutter
                 });
             }
             foreach (var write in cells == null ? [] : instructions.OfType<IrWriteInstruction>()
-                .Where(write => write is null ? throw new System.ArgumentNullException(nameof(write)) : (write.Region is IrWriteRegion.Element or IrWriteRegion.Field or IrWriteRegion.Parameter or IrWriteRegion.Unknown)))
+                .Where(write => write.Region is IrWriteRegion.Element or IrWriteRegion.Field or IrWriteRegion.Parameter or IrWriteRegion.Unknown))
             {
                 if (write.Region == IrWriteRegion.Element)
                 {
@@ -243,13 +316,13 @@ internal sealed partial class PassiveLoopCutter
                     continue;
                 }
                 var target = write.IsFieldStore && write.Target is not null && write.Value is not null
-                    ? IrSubstitution.Substitute(_candidate.Factory, write.Target, copies) : null;
+                    ? IrSubstitution.Substitute(_candidate.Factory, write.Target, copiesBeforeStore[write.Id]) : null;
                 if (target == null || write.Index != null || !StableAddress(target))
                 { cells = null; break; }
-                if (!cells!.Any(cell => cell is null ? throw new System.ArgumentNullException(nameof(cell)) : (cell.Target.Id == target.Id && cell.Field == write.Field!.Value)))
+                if (!cells!.Any(cell => cell.Target.Id == target.Id && cell.Field == write.Field!.Value))
                 { cells!.Add(new(target, write.Field!.Value, write)); }
             }
-            _cells.Add(header, cells == null ? null : [.. cells]);
+            _cells.Add(header, cells == null ? null : cells.ToImmutable());
         }
         return true;
     }
@@ -263,12 +336,13 @@ internal sealed partial class PassiveLoopCutter
         var callMarkers = ImmutableDictionary.CreateBuilder<IrInstructionId, IrInstructionId>();
         var checkpoints = ImmutableDictionary.CreateBuilder<IrInstructionId, int>();
         var pendingThrows = ImmutableDictionary.CreateBuilder<IrInstructionId, ImmutableArray<IrThrowInstruction>>();
-        var originalMarkers = _candidate.CallPreconditions.Select(clause => clause.Marker).ToHashSet();
+        var originalMarkers = new HashSet<IrInstructionId>();
+        foreach (var clause in _candidate.CallPreconditions)
+        { originalMarkers.Add(clause.Marker); }
         var instructions = 0;
         var allocatedBlocks = 0;
         IrBlockId CreateBlock(string name)
         {
-            System.ArgumentNullException.ThrowIfNull(name);
             Spend();
             if (++allocatedBlocks > PassiveCallableVcBuilder.MaximumSteps)
             { throw new ConstructionLimitException(); }
@@ -303,10 +377,11 @@ internal sealed partial class PassiveLoopCutter
                 // A loop that stores only to fixed fields and to elements
                 // forgets those; any other heap store forgets all heap contents.
                 var cells = _cells[original];
-                var memory = cells == null;
+                RepositoryParameterGuard.ThrowIfMissing(cells is { IsDefault: true }, nameof(cells));
+                var memory = cells is null;
                 var values = cells is { } stored
-                    ? [.. stored.Select(cell => cell is null ? throw new System.ArgumentNullException(nameof(cell)) : (_candidate.Factory.CreateVariable("loop:cell", cell.Store.Value!.Type)))]
-                    : Array.Empty<IrVarId>();
+                    ? stored.Select(cell => _candidate.Factory.CreateVariable("loop:cell", cell.Store.Value!.Type)).ToImmutableArray()
+                    : ImmutableArray<IrVarId>.Empty;
                 if (writes.Length != 0 || memory || values.Length != 0)
                 {
                     Spend(writes.Length + values.Length);
@@ -319,21 +394,19 @@ internal sealed partial class PassiveLoopCutter
                 {
                     Count();
                     var cell = cells!.Value[ordinal];
-                    builder.FieldStore(encoded, _candidate.Factory.CreateOperation(IrWriteSites.LoopCellPrefix +
-                        original.Value.ToString(CultureInfo.InvariantCulture), _candidate.Factory.GetOperationInfo(cell.Store.Operation).SourceSpan),
+                    builder.FieldStore(encoded, _candidate.Factory.CreateOperation(IrWriteSites.LoopCell(original.Value), _candidate.Factory.GetOperationInfo(cell.Store.Operation).SourceSpan),
                         cell.Store.Region == IrWriteRegion.Parameter ? IrWriteRegion.Parameter : IrWriteRegion.Field, cell.Target, cell.Field,
                         _candidate.Factory.Variable(values[ordinal]));
                 }
                 if (!memory && _storesElements.Contains(original))
                 {
                     Count();
-                    builder.Write(encoded, _candidate.Factory.CreateOperation(IrWriteSites.LoopCellPrefix +
-                        original.Value.ToString(CultureInfo.InvariantCulture)), IrWriteRegion.Element);
+                    builder.Write(encoded, _candidate.Factory.CreateOperation(IrWriteSites.LoopCell(original.Value)), IrWriteRegion.Element);
                 }
             }
             if (!unroll)
             {
-                foreach (var invariant in _invariants.Where(invariant => invariant is null ? throw new System.ArgumentNullException(nameof(invariant)) : (invariant.Header == original)))
+                foreach (var invariant in _invariants.Where(invariant => invariant.Header == original))
                 {
                     Count();
                     builder.Assume(encoded, source.Instructions[0].Operation, invariant.Condition);
@@ -351,13 +424,16 @@ internal sealed partial class PassiveLoopCutter
                         builder.Lock(encoded, synchronization.Operation, synchronization.Receiver);
                         break;
                     case IrCallInstruction call:
-                        builder.Call(encoded, call.Operation, call.Target, call.Member, call.Receiver, [.. call.Arguments]);
+                        builder.CallSnapshot(encoded, call.Operation, call.Target, call.Member, call.Receiver, call.Arguments);
                         break;
                     case IrWriteInstruction { Target: { } stored, Field: null, Index: { } index, Value: { } value } write:
-                        builder.ElementStore(encoded, write.Operation, stored, index, value);
+                        builder.ElementStore(encoded, write.Operation, stored, index, value, write.Length);
                         break;
                     case IrWriteInstruction { Target: { } receiver, Field: { } field, Value: { } value } write:
                         builder.FieldStore(encoded, write.Operation, write.Region, receiver, field, value, write.Index);
+                        break;
+                    case IrWriteInstruction { Target: { } named, Value: null } write:
+                        builder.Write(encoded, write.Operation, write.Region, named);
                         break;
                     case IrWriteInstruction write:
                         builder.Write(encoded, write.Operation, write.Region);
@@ -421,7 +497,7 @@ internal sealed partial class PassiveLoopCutter
         IrBlockId Checked(IrBlockId header, OperationId site, IrBlockId target)
         {
             RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
-            if (unroll || !_invariants.Any(invariant => invariant is null ? throw new System.ArgumentNullException(nameof(invariant)) : (invariant.Header == header)))
+            if (unroll || !_invariants.Any(invariant => invariant.Header == header))
             { return target; }
             var check = CreateBlock("loop:invariant");
             Check(check, header, site);
@@ -456,7 +532,6 @@ internal sealed partial class PassiveLoopCutter
             // that skipped operation/effect sites execute. Each original body
             // stays shared, and no pending exception is synthesized here.
             RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-            System.ArgumentNullException.ThrowIfNull(component);
             var length = component.Blocks.Length;
             var missingOriginalBlocks = 0;
             foreach (var original in component.Blocks)
@@ -514,7 +589,6 @@ internal sealed partial class PassiveLoopCutter
 
     private static IEnumerable<IrBlockId> Targets(IrInstruction terminator)
     {
-        System.ArgumentNullException.ThrowIfNull(terminator);
         if (terminator is IrBranchInstruction branch)
         { yield return branch.WhenTrue; yield return branch.WhenFalse; }
         else if (terminator is IrGotoInstruction go)

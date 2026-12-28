@@ -8,10 +8,14 @@ internal static class FinalCompilationCollector
         TargetFrameworkOption = "build_property._SharpProofCompilationTargetFramework",
         CaptureRequestOption = "build_property._SharpProofCompilerCaptureRequestPath",
         ProjectDirectoryOption = "build_property._SharpProofProjectDirectory",
+        ContractsExportOption = "build_property._SharpProofContractsExportPath",
+        ContractsExportMetadata = "build_metadata.AdditionalFiles.SharpProofContractsExport",
         SpecificationPacksOption =
             "build_property.SharpProofSpecificationPacks",
         MaximumExpressionDepthOption =
-            "build_property.SharpProofVerifyMaximumExpressionDepth";
+            "build_property.SharpProofVerifyMaximumExpressionDepth",
+        TrustExceptionMessagesOption =
+            "build_property.SharpProofTrustExceptionMessages";
     internal static void Collect(CompilationAnalysisContext context, CompilerConfiguration configuration)
     {
         try
@@ -53,6 +57,16 @@ internal static class FinalCompilationCollector
             var serialized = Create(context, options, configuration);
             context.CancellationToken.ThrowIfCancellationRequested();
             AtomicFile.WriteUtf8(path, serialized);
+            // This project's own export is written before the capture is
+            // marked complete: the stamp step trusts only a completed capture.
+            var exportPath = Get(options, ContractsExportOption);
+            if (!string.IsNullOrWhiteSpace(exportPath) && context.Compilation is CSharpCompilation exporting)
+            {
+                var export = CompilerContractsExportProducer.Create(exporting, Get(options, TargetFrameworkOption),
+                    context.CancellationToken);
+                context.CancellationToken.ThrowIfCancellationRequested();
+                AtomicFile.WriteUtf8(exportPath, CompilerContractsExportJson.Serialize(export));
+            }
             if (invocation != null)
             {
                 context.CancellationToken.ThrowIfCancellationRequested();
@@ -84,14 +98,27 @@ internal static class FinalCompilationCollector
         CompilationAnalysisContext context,
         AnalyzerConfigOptions options, CompilerConfiguration configuration)
     {
-        configuration = RepositoryParameterGuard.NotNull(configuration, nameof(configuration));
         var compilation = context.Compilation as CSharpCompilation ??
             throw new InvalidOperationException("compilation must be a C# compilation");
         var targetFramework = Get(options, TargetFrameworkOption);
         var features = configuration.Features == SharpProofFeatures.Effects ? WorkerFeatureSet.Effects :
             configuration.Features == SharpProofFeatures.Contracts ? WorkerFeatureSet.Contracts : WorkerFeatureSet.All;
-        var discovery = new ClaimManifestBuilder(
-            compilation, features, context.CancellationToken).Build();
+        // Exports of referenced projects arrive as additional files that the
+        // MSBuild targets mark with dedicated item metadata.
+        ImmutableArray<AdditionalText> exportFiles = [.. context.Options.AdditionalFiles.Where(file =>
+            context.Options.AnalyzerConfigOptionsProvider.GetOptions(file).TryGetValue(ContractsExportMetadata, out var marked) &&
+            string.Equals(marked, "true", StringComparison.OrdinalIgnoreCase))];
+        var exports = CompilerContractExports.Load(compilation, exportFiles, Get(options, ProjectDirectoryOption),
+            context.CancellationToken);
+        var trust = Get(options, TrustExceptionMessagesOption);
+        if (!string.IsNullOrEmpty(trust) && !bool.TryParse(trust, out _))
+        { throw new InvalidOperationException("SharpProofTrustExceptionMessages must be true or false."); }
+        var builder = new ClaimManifestBuilder(compilation, features, context.CancellationToken)
+        {
+            ContractExports = exports,
+            TrustExceptionMessages = string.Equals(trust, "true", StringComparison.OrdinalIgnoreCase)
+        };
+        var discovery = builder.Build();
         if (!int.TryParse(
                 Get(options, MaximumExpressionDepthOption),
                 System.Globalization.NumberStyles.None,
@@ -108,7 +135,8 @@ internal static class FinalCompilationCollector
             targetFramework, features, discovery, maximumExpressionDepth,
             context.CancellationToken,
             context.Options.AdditionalFiles,
-            ParseSpecificationPacks(Get(options, SpecificationPacksOption)));
+            ParseSpecificationPacks(Get(options, SpecificationPacksOption)),
+            contractExports: exports);
         return CompilerManifestArtifactJson.SerializeProducerValidated(artifact, context.CancellationToken);
     }
 
@@ -120,8 +148,8 @@ internal static class FinalCompilationCollector
             return [];
         }
 
-        var packs = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var packs = ImmutableArray.CreateBuilder<string>();
+        var seen = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
         foreach (var valuePart in value.Split([';'], StringSplitOptions.None))
         {
             var pack = valuePart.Trim();
@@ -131,23 +159,21 @@ internal static class FinalCompilationCollector
                     "SharpProofSpecificationPacks must contain a pack identifier.");
             }
 
-            if (!seen.Add(pack))
+            if (seen.Contains(pack))
             {
                 throw new InvalidOperationException(
                     "SharpProofSpecificationPacks must not contain duplicate identifiers.");
             }
 
+            seen.Add(pack);
             packs.Add(pack);
         }
 
-        packs.Sort(StringComparer.Ordinal);
-        return [.. packs];
+        return [.. packs.ToImmutable().OrderBy(static pack => pack, StringComparer.Ordinal)];
     }
 
     private static string Get(AnalyzerConfigOptions options, string key)
     {
-        key = RepositoryParameterGuard.NotNull(key, nameof(key));
-        options = RepositoryParameterGuard.NotNull(options, nameof(options));
         return options.TryGetValue(key, out var value) ? value : string.Empty;
     }
 }

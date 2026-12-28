@@ -4,13 +4,14 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
-using SharpProof.Verify;
+using SharpProof.CompilerCollector;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class Wave8ExceptionInitializationStoreTests
+internal sealed class Wave8ExceptionInitializationStoreTests
 {
     [TestCase("cctor-boxing", WorkerClaimOutcome.Proven)]
     [TestCase("module-boxing", WorkerClaimOutcome.Proven)]
@@ -21,7 +22,7 @@ public sealed class Wave8ExceptionInitializationStoreTests
     [TestCase("module-empty-return", WorkerClaimOutcome.Proven)]
     public async Task BodyStoresRespectTheirActualConversionAndRuntimeInitialization(string scenario, WorkerClaimOutcome expected)
     {
-        var compilation = TestCompilation.Create("Wave8InitializationStores", ("Subject.cs", Source(scenario)));
+        var compilation = TestCompilation.CreateExact("Wave8InitializationStores", [("Subject.cs", Source(scenario))]);
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Debug));
         Assert.That(compilation.Options.NullableContextOptions, Is.EqualTo(NullableContextOptions.Enable));
         Assert.That(((CSharpParseOptions)compilation.SyntaxTrees.Single().Options).LanguageVersion, Is.EqualTo(LanguageVersion.CSharp12));
@@ -30,13 +31,14 @@ public sealed class Wave8ExceptionInitializationStoreTests
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var native = await NativeExceptionEffectVerifier.VerifyAsync(preparations.Single(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.EffectClaims.Length != 0)), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var native = await NativeExceptionEffectVerifier.VerifyAsync(preparations.Single(item => item.EffectClaims.Length != 0), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         await TestContext.Out.WriteLineAsync($"{scenario}: native={native.Outcome?.GetType().Name}/{native.Reason}");
         if (expected == WorkerClaimOutcome.Proven)
         { Assert.That(native.Outcome, Is.TypeOf<ProvenOutcome>()); }
         else
         { Assert.That(native.Outcome, Is.Null); }
         using var project = new ShadowTestProject(artifact);
+        artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

@@ -2,13 +2,14 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
-using SharpProof.Verify;
+using SharpProof.CompilerCollector;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class Wave8ExceptionInitializationBoundaryTests
+internal sealed class Wave8ExceptionInitializationBoundaryTests
 {
     [TestCase("module-fault", false)]
     [TestCase("module-fault", true)]
@@ -16,6 +17,10 @@ public sealed class Wave8ExceptionInitializationBoundaryTests
     [TestCase("constructor-fault", true)]
     [TestCase("field-initializer-fault", false)]
     [TestCase("field-initializer-fault", true)]
+    [TestCase("instance-field-initializer-fault", false)]
+    [TestCase("instance-field-initializer-fault", true)]
+    [TestCase("cross-type-explicit-cctor-field-fault", false)]
+    [TestCase("cross-type-explicit-cctor-field-fault", true)]
     public async Task AuthoredInitializationFaultCannotBecomeCompleteExceptionProof(string scenario, bool published)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
@@ -36,7 +41,8 @@ public sealed class Wave8ExceptionInitializationBoundaryTests
     [TestCase("mutable-constant", WorkerClaimOutcome.Proven)]
     [TestCase("callee-mutable-constant", WorkerClaimOutcome.Proven)]
     [TestCase("readonly-object", WorkerClaimOutcome.Proven)]
-    [TestCase("callee-empty-explicit", WorkerClaimOutcome.Unknown)]
+    [TestCase("callee-empty-explicit", WorkerClaimOutcome.Proven)]
+    [TestCase("callee-calling-explicit", WorkerClaimOutcome.Unknown)]
     [TestCase("base-constructor-fault", WorkerClaimOutcome.Unknown)]
     [TestCase("static-derived-base-fault", WorkerClaimOutcome.Proven)]
     [TestCase("instance-safe-initializer", WorkerClaimOutcome.Proven)]
@@ -62,12 +68,15 @@ public sealed class Wave8ExceptionInitializationBoundaryTests
             "module-fault" => "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { throw new System.InvalidOperationException(\"module\"); } } public static class Subject { " + target + " }",
             "constructor-fault" => "public class Subject { static Subject() { throw new System.InvalidOperationException(\"constructor entry\"); } [DoesNotThrow] public Subject() { } }",
             "field-initializer-fault" => "public static class Subject { public static readonly int State = Fail(); static int Fail() { throw new System.InvalidOperationException(\"field initializer\"); } [DoesNotThrow] public static int Target() { return State; } }",
+            "instance-field-initializer-fault" => "public class Subject { public static readonly int State = Fail(); static int Fail() { throw new System.InvalidOperationException(\"instance field initializer\"); } [DoesNotThrow] public int Target() { return State; } }",
+            "cross-type-explicit-cctor-field-fault" => "public static class Other { public static readonly int State; static Other() { throw new System.InvalidOperationException(\"other cctor\"); } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.State; } }",
             "module-empty" => "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { } } public static class Subject { " + target + " }",
             "module-constant-write" => "public static class Boot { [System.Runtime.CompilerServices.ModuleInitializer] public static void Init() { Subject.State = 1; } } public static class Subject { public static int State; " + target + " }",
             "mutable-constant" => "public static class Subject { public static int State = 1; " + target + " }",
             "callee-mutable-constant" => "public static class Other { public static int State = 1; public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
             "readonly-object" => "public static class Subject { public static readonly object State = new object(); " + target + " }",
             "callee-empty-explicit" => "public static class Other { static Other() { } public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
+            "callee-calling-explicit" => "public static class Other { static Other() { System.Console.WriteLine(); } public static int Helper() { return 7; } } public static class Subject { [DoesNotThrow] public static int Target() { return Other.Helper(); } }",
             "base-constructor-fault" => "public class Base { static Base() { throw new System.InvalidOperationException(\"base\"); } public Base() { } } public class Subject : Base { [DoesNotThrow] public Subject() { } }",
             "static-derived-base-fault" => "public class Base { static Base() { throw new System.InvalidOperationException(\"unused base\"); } } public class Subject : Base { " + target + " }",
             "instance-safe-initializer" => "public class Subject { public static int State; static Subject() { State = 1; } [DoesNotThrow] public int Target() { return 7; } }",
@@ -79,7 +88,7 @@ public sealed class Wave8ExceptionInitializationBoundaryTests
     private static CompilerManifestArtifact CreateAndRun(string scenario)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
-        var compilation = TestCompilation.Create("Wave8InitializationBoundary", ("Subject.cs", Source(scenario)));
+        var compilation = TestCompilation.CreateExact("Wave8InitializationBoundary", [("Subject.cs", Source(scenario))]);
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Debug));
         Assert.That(compilation.Options.NullableContextOptions, Is.EqualTo(NullableContextOptions.Enable));
         Assert.That(((CSharpParseOptions)compilation.SyntaxTrees.Single().Options).LanguageVersion, Is.EqualTo(LanguageVersion.CSharp12));
@@ -96,10 +105,10 @@ public sealed class Wave8ExceptionInitializationBoundaryTests
             {
                 if (scenario is "constructor-fault" or "base-constructor-fault")
                 { return type.GetConstructor(Type.EmptyTypes)!.Invoke(null); }
-                var receiver = scenario == "instance-safe-initializer" ? Activator.CreateInstance(type) : null;
+                var receiver = scenario is "instance-safe-initializer" or "instance-field-initializer-fault" ? Activator.CreateInstance(type) : null;
                 return type.GetMethod("Target")!.Invoke(receiver, null);
             }
-            if (scenario is "module-fault" or "constructor-fault" or "field-initializer-fault" or "base-constructor-fault")
+            if (scenario is "module-fault" or "constructor-fault" or "field-initializer-fault" or "instance-field-initializer-fault" or "cross-type-explicit-cctor-field-fault" or "base-constructor-fault")
             {
                 var error = Assert.Throws<System.Reflection.TargetInvocationException>(new Action(() => Invoke()));
                 Assert.That(error!.InnerException, Is.TypeOf<TypeInitializationException>());
@@ -121,13 +130,14 @@ public sealed class Wave8ExceptionInitializationBoundaryTests
     {
         System.ArgumentNullException.ThrowIfNull(artifact);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return preparations.Single(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.EffectClaims.Length != 0));
+        return preparations.Single(item => item.EffectClaims.Length != 0);
     }
 
     private static async Task<WorkerClaimOutcome> Publish(CompilerManifestArtifact artifact)
     {
         System.ArgumentNullException.ThrowIfNull(artifact);
         using var project = new ShadowTestProject(artifact);
+        artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

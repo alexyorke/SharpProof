@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Analyzer.Test;
@@ -53,7 +55,7 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
             }
             """, [], filePath: "nested-generic-predicate.cs");
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
 
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
@@ -64,10 +66,10 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
         var lambdaSyntax = rootSyntax.DescendantNodes().OfType<ParenthesizedLambdaExpressionSyntax>().Single();
         var lambda = (IAnonymousFunctionOperation)model.GetOperation(lambdaSyntax)!;
         var clauseSyntax = rootSyntax.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Single(static syntax => syntax is null ? throw new System.ArgumentNullException(nameof(syntax)) : (syntax.Expression.ToString() == "Contract.Ensures"));
+            .Single(static syntax => syntax.Expression.ToString() == "Contract.Ensures");
         var clause = (IInvocationOperation)model.GetOperation(clauseSyntax)!;
         var references = clause.Arguments.Single().Value.DescendantsAndSelf()
-            .OfType<IParameterReferenceOperation>().ToArray();
+            .OfType<IParameterReferenceOperation>().ToImmutableArray();
         Assert.That(references, Has.Length.EqualTo(1));
         var reference = references.Single();
         Assert.That(reference.Type, Is.InstanceOf<ITypeParameterSymbol>());
@@ -90,7 +92,7 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("NestedGenericPredicateControl", isCollectible: true);
         try
         {
-            using var stream = new MemoryStream(image, writable: false);
+            using var stream = new MemoryStream((image).ToArray(), writable: false);
             var subject = runtime.LoadFromStream(stream).GetType("Subject", throwOnError: true)!;
             var observed = subject.GetField("Observed")!;
             Assert.That(observed.GetValue(null), Is.EqualTo(!expectedResult));
@@ -112,13 +114,13 @@ public sealed class CompilerNestedGenericPredicateIdentityTests
         {
             Assert.That(claim.SourceOperation, Is.Not.Null);
             Assert.That(claim.SourceOperation!.Syntax.Span, Is.EqualTo(clauseSyntax.Span));
-            Assert.That(claim.Placement, Is.EqualTo(SharpProof.Contracts.ContractClausePlacement.ValidPrologue));
+            Assert.That(claim.Placement, Is.EqualTo(SharpProof.Compiler.Semantics.ContractClausePlacement.ValidPrologue));
             Assert.That(claim.Entry.Kind, Is.EqualTo(WorkerClaimKind.Postcondition));
             Assert.That(claim.Entry.Evidence, Is.EqualTo(WorkerClaimEvidence.DirectClause));
             Assert.That(claim.Entry.Ordinal, Is.Zero);
             Assert.That(claim.Entry.ClaimId, Is.EqualTo(SemanticClaimIdentity.Create(
                 compilation.AssemblyName!, target.Entry.CallableId, fingerprint, duplicateRank: 0)));
-            Assert.That(discovery.Manifest.Claims.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.ClaimId)),
+            Assert.That(discovery.Manifest.Claims.Select(static entry => entry.ClaimId),
                 Does.Contain(claim.Entry.ClaimId));
         }
         return (fingerprint, claim.Entry.ClaimId);

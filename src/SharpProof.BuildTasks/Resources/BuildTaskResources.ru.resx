@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>Недопустимые входные данные средства запуска SharpProof: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>Средство проверки SharpProof не завершило работу после принудительного завершения; процесс был оставлен.</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>Средство проверки SharpProof оставило дочерний процесс, удерживающий его вывод; вывод был отброшен.</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>Не удалось опубликовать результат рабочего процесса SharpProof.</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>Не удалось запустить средство проверки SharpProof: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>Выходные пути SharpProof должны различаться.</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>Выходные пути SharpProof не должны совпадать с входными путями.</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>Пути вывода, ввода, кэша и рабочего процесса SharpProof должны различаться.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>Пути публикации SharpProof не должны совпадать с выходными файлами компилятора.</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>Путь захвата компилятора SharpProof не должен совпадать с путями публикации или вызова.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>Пути публикации и захвата SharpProof не должны совпадать с входными файлами компилятора.</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>Одноразовый номер захвата компилятора SharpProof должен быть новым GUID.</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>Проверка SharpProof не опубликовала допустимый актуальный результат: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>Экспорт контрактов SharpProof '{0}' превышает ограничение по размеру и не был проштампован.</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>Экспорт контрактов SharpProof '{0}' имеет неизвестную схему и не был проштампован.</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>Адаптер задач SharpProof net472 не смог найти каталог своего пакета.</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>Адаптер задач SharpProof net472 не нашёл SharpProof.Worker.dll рядом с tools/net472.</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof не удалось запустить dotnet или встроенный автономный рабочий процесс для выполнения задачи '{0}'. Установите среду выполнения .NET 6/8/9/10 или задайте SHARPPROOF_BUNDLED_WORKER_PATH.</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>Внепроцессная задача SharpProof '{0}' завершилась с ошибкой (код выхода {1}). {2} {3}</value>
+  </data>
+</root>

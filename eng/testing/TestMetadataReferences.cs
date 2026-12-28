@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 #if !SHARPPROOF_PLATFORM_REFERENCES_ONLY
+using System.Globalization;
+using System.Runtime.InteropServices;
 using SharpProof.Attributes;
 #endif
 
@@ -11,7 +13,7 @@ internal static class TestMetadataReferences
 
     internal static ImmutableArray<MetadataReference> SortedPlatform { get; } =
         [.. Platform.OrderBy(
-            static reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.Display ?? string.Empty),
+            static reference => reference.Display ?? string.Empty,
             StringComparer.Ordinal)];
 
     internal static ImmutableArray<MetadataReference> SortedDistinctPlatform { get; } =
@@ -22,24 +24,47 @@ internal static class TestMetadataReferences
         WithAdditionalPaths([typeof(Contract).Assembly.Location], sort: false);
 
     internal static ImmutableArray<MetadataReference> WithoutSharpProof { get; } =
-        [.. Platform.Where(static reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (!string.Equals(
+        [.. Platform.Where(static reference => !string.Equals(
             Path.GetFileNameWithoutExtension(reference.Display),
             "SharpProof.Attributes",
-            StringComparison.OrdinalIgnoreCase)))];
+            StringComparison.OrdinalIgnoreCase))];
 
     internal static ImmutableArray<MetadataReference> CoreLibraryOnly { get; } =
         [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)];
+
+    // The running runtime's reference pack and SharpProof.Attributes, which is
+    // what a real build references. The compiler collector compares every
+    // referenced file on each capture, and the pack is less than a tenth of the
+    // size of the loaded implementation assemblies.
+    internal static ImmutableArray<MetadataReference> ReferencePackWithSharpProof =>
+        s_referencePack.Value;
+
+    private static readonly Lazy<ImmutableArray<MetadataReference>> s_referencePack =
+        new(CreateReferencePack);
+
+    private static ImmutableArray<MetadataReference> CreateReferencePack()
+    {
+        var major = Environment.Version.Major.ToString(CultureInfo.InvariantCulture);
+        var dotnetRoot = new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory())
+            .Parent!.Parent!.Parent!.FullName;
+        var pack = Directory.GetDirectories(
+                Path.Combine(dotnetRoot, "packs", "Microsoft.NETCore.App.Ref"), major + ".*")
+            .OrderBy(static path => path, StringComparer.Ordinal)
+            .Last();
+        return [.. Directory.GetFiles(Path.Combine(pack, "ref", "net" + major + ".0"), "*.dll")
+            .OrderBy(static path => path, StringComparer.Ordinal)
+            .Append(typeof(Contract).Assembly.Location)
+            .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path))];
+    }
 
     internal static ImmutableArray<MetadataReference> ForFileNames(
         IEnumerable<string> fileNames,
         bool sort)
     {
         System.ArgumentNullException.ThrowIfNull(fileNames);
-        var names = new HashSet<string>(
-            fileNames,
-            StringComparer.OrdinalIgnoreCase);
+        var names = fileNames.ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
         IEnumerable<string> paths = Platform
-            .Select(static reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.Display))
+            .Select(static reference => reference.Display)
             .Where(path => path != null &&
                 names.Contains(Path.GetFileName(path)!))
             .Select(static path => path!);
@@ -47,11 +72,11 @@ internal static class TestMetadataReferences
             .Distinct(StringComparer.OrdinalIgnoreCase);
         if (sort)
         {
-            paths = paths.OrderBy(static path => path is null ? throw new System.ArgumentNullException(nameof(path)) : (path), StringComparer.Ordinal);
+            paths = paths.OrderBy(static path => path, StringComparer.Ordinal);
         }
 
         return [.. paths.Select(static path =>
-            path is null ? throw new System.ArgumentNullException(nameof(path)) : ((MetadataReference)MetadataReference.CreateFromFile(path)))];
+            (MetadataReference)MetadataReference.CreateFromFile(path))];
     }
 #endif
 
@@ -61,16 +86,16 @@ internal static class TestMetadataReferences
     {
         System.ArgumentNullException.ThrowIfNull(additionalPaths);
         IEnumerable<string> paths = Platform
-            .Select(static reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.Display!))
+            .Select(static reference => reference.Display!)
             .Concat(additionalPaths)
             .Distinct(StringComparer.OrdinalIgnoreCase);
         if (sort)
         {
-            paths = paths.OrderBy(static path => path is null ? throw new System.ArgumentNullException(nameof(path)) : (path), StringComparer.OrdinalIgnoreCase);
+            paths = paths.OrderBy(static path => path, StringComparer.OrdinalIgnoreCase);
         }
 
         return [.. paths.Select(static path =>
-            path is null ? throw new System.ArgumentNullException(nameof(path)) : ((MetadataReference)MetadataReference.CreateFromFile(path)))];
+            (MetadataReference)MetadataReference.CreateFromFile(path))];
     }
 
     private static ImmutableArray<MetadataReference> CreatePlatformReferences()
@@ -81,7 +106,7 @@ internal static class TestMetadataReferences
                 "Trusted platform assemblies are unavailable.");
         return [.. trustedPlatformAssemblies
             .Split(Path.PathSeparator)
-            .Select(static path => path is null ? throw new System.ArgumentNullException(nameof(path)) : (MetadataReference.CreateFromFile(path)))];
+            .Select(static path => MetadataReference.CreateFromFile(path))];
     }
 
 }

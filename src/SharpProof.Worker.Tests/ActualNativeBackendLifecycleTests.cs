@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Host;
 using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
@@ -30,7 +31,7 @@ public sealed class ActualNativeBackendLifecycleTests
     [TestCase(true)]
     public async Task SuppliedActualNativeBackendLifecyclePreservesProofOrTypedFailure(bool disposed)
     {
-        var compilation = TestCompilation.Create("NativeBackendLifecycle", ("Subject.cs", Source));
+        var compilation = TestCompilation.CreateExact("NativeBackendLifecycle", [("Subject.cs", Source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var emittedImage = new MemoryStream();
         var emitted = compilation.Emit(emittedImage);
@@ -39,6 +40,7 @@ public sealed class ActualNativeBackendLifecycleTests
             WorkerFeatureSet.All, new ClaimManifestBuilder(compilation).Build(),
             WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        artifact = project.Artifact;
         Assert.That(project.Request.Cache.Enabled, Is.False);
         Assert.That(project.Request.Budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(project.Request.Budgets.MethodRlimit, Is.EqualTo(20_000_000));
@@ -60,8 +62,8 @@ public sealed class ActualNativeBackendLifecycleTests
             var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
             Assert.That(response.CallableResults, Has.Length.EqualTo(1));
             Assert.That(response.ClaimResults, Has.Length.EqualTo(1));
-            Assert.That(response.Manifest.Claims.Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)),
-                Is.EqualTo(response.ClaimResults.Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
+            Assert.That(response.Manifest.Claims.Select(claim => claim.ClaimId),
+                Is.EqualTo(response.ClaimResults.Select(claim => claim.ClaimId)));
             Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Disabled));
             Assert.That(response.Summary.CacheHit, Is.False);
             var callable = response.CallableResults.Single();

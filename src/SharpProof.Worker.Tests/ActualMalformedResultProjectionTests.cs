@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -16,7 +18,7 @@ public sealed class ActualMalformedResultProjectionTests
         using var otherWorker = SharpProofWorker.Create(other.Request.Budgets);
         var actual = await firstWorker.VerifyAsync(first.Request, first.Snapshot, TestContext.CurrentContext.CancellationToken);
         var otherActual = await otherWorker.VerifyAsync(other.Request, other.Snapshot, TestContext.CurrentContext.CancellationToken);
-        foreach (var response in new[] { actual, otherActual })
+        foreach (var response in ImmutableArray.Create(actual, otherActual))
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.None));
@@ -34,7 +36,7 @@ public sealed class ActualMalformedResultProjectionTests
         // Neither response is mutated or enrolled as evidence for the other target.
         var rejected = WorkerProtocolJson.Validate(actual, otherHash, other.Snapshot.CompilerManifest.Manifest);
         Assert.That(rejected.IsValid, Is.False);
-        Assert.That(rejected.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)), Does.Contain("response.input_mismatch"));
+        Assert.That(rejected.Errors.Select(error => error.Code), Does.Contain("response.input_mismatch"));
         Assert.That(WorkerProtocolJson.SerializeCanonicalResponse(actual), Is.EqualTo(actualJson));
         var projected = SharpProofWorker.ProjectMalformedResults(other.Snapshot.Callables);
         Assert.That(projected.Callables, Has.Length.EqualTo(other.Snapshot.Callables.Length));
@@ -42,7 +44,7 @@ public sealed class ActualMalformedResultProjectionTests
         {
             Assert.That(callable.Coverage, Is.EqualTo(WorkerCallableCoverage.Incomplete));
             Assert.That(callable.Reason, Is.EqualTo(WorkerCallableCoverageReason.MissingClaimResult));
-            Assert.That(other.Snapshot.Callables.Any(target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Entry.CallableId == callable.CallableId)), Is.True);
+            Assert.That(other.Snapshot.Callables.Any(target => target.Entry.CallableId == callable.CallableId), Is.True);
         }
         Assert.That(projected.Claims, Has.Length.EqualTo(other.Snapshot.CompilerManifest.Manifest.Claims.Length));
         foreach (var claim in projected.Claims)
@@ -52,7 +54,7 @@ public sealed class ActualMalformedResultProjectionTests
             Assert.That(claim.ProofCore, Is.Empty);
             Assert.That(claim.Model, Is.Empty);
             Assert.That(claim.EffectWitness, Is.Null);
-            Assert.That(claim.Assumptions.All(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (!assumption.Used)), Is.True);
+            Assert.That(claim.Assumptions.All(assumption => !assumption.Used), Is.True);
         }
         Assert.That(WorkerResultAssembler.TryProjectRunState(projected.Callables, projected.Claims,
             rejected.Errors, out var status, out var failure), Is.True);
@@ -62,7 +64,7 @@ public sealed class ActualMalformedResultProjectionTests
             status, failure, projected.Callables, projected.Claims, other.Request.Budgets, WorkerCacheStatus.Rejected, 0,
             rejected.Errors, WorkerProtocolJson.ComputeRequestHash(other.Request), otherActual.Summary.Versions);
         var validation = WorkerProtocolJson.Validate(fallback, otherHash, other.Snapshot.CompilerManifest.Manifest);
-        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error.Code)));
         var json = WorkerProtocolJson.SerializeCanonicalResponse(fallback);
         var roundTrip = WorkerProtocolJson.DeserializeResponse(json)
             ?? throw new AssertionException("The canonical malformed fallback did not deserialize.");
@@ -77,7 +79,7 @@ public sealed class ActualMalformedResultProjectionTests
         System.ArgumentNullException.ThrowIfNull(typeName);
         var source = "using SharpProof.Attributes; public static class " + typeName +
             " { public static int Target(int value) { Contract.Ensures(Contract.Result<int>() == value); return value; } }";
-        var compilation = TestCompilation.Create(assemblyName, ("Subject.cs", source));
+        var compilation = TestCompilation.CreateExact(assemblyName, [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
@@ -85,6 +87,7 @@ public sealed class ActualMalformedResultProjectionTests
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        artifact = project.Artifact;
         Assert.That(project.Request.Budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(project.Request.Budgets.MethodRlimit, Is.EqualTo(20_000_000));
         Assert.That(project.Request.Budgets.MaximumExpressionDepth, Is.EqualTo(64));

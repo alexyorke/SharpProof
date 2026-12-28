@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -34,6 +35,7 @@ public sealed class ContainerContractTests
 
     [TestCase(Architecture.X64, "win-x64", "windows")]
     [TestCase(Architecture.Arm64, "win-arm64", "windowsArm64")]
+    [TestCase(Architecture.X86, "win-x86", "windowsX86")]
     public void WindowsContractUsesEmbeddedPinnedDllIdentity(Architecture architecture, string rid, string pinProperty)
     {
         ArgumentNullException.ThrowIfNull(rid);
@@ -54,7 +56,16 @@ public sealed class ContainerContractTests
             Assert.That(contract.Z3LibrarySha256, Is.EqualTo(pin.GetProperty("librarySha256").GetString()));
         }
         Assert.Throws<PlatformNotSupportedException>((Action)(() =>
-            ContainerContract.ValidateWindowsRequired(Architecture.X86)));
+            ContainerContract.ValidateWindowsRequired(Architecture.Arm)));
+    }
+
+    [Test]
+    public void HostValidationSupportsWindowsX86Wow64AndFreeBsd()
+    {
+        Assert.That(ContainerContract.ValidateHostRequired(true, false, Architecture.X64, Architecture.X86).Platform, Is.EqualTo("win-x86"));
+        Assert.That(ContainerContract.ValidateHostRequired(true, false, Architecture.X86, Architecture.X86).Platform, Is.EqualTo("win-x86"));
+        Assert.That(ContainerContract.ValidateHostRequired(false, false, true, Architecture.X64, Architecture.X64).Platform, Is.EqualTo("freebsd-x64"));
+        Assert.That(ContainerContract.ValidateHostRequired(false, false, true, Architecture.Arm64, Architecture.Arm64).Platform, Is.EqualTo("freebsd-arm64"));
     }
     [Test]
     public void OpenedContractStreamEnforcesTheActualByteLimit()
@@ -158,20 +169,24 @@ public sealed class ContainerContractTests
             Assert.Throws<InvalidDataException>(
                 (Action)(() => ContainerContract.ValidateRequired()));
 
-            var mutations = new Action<JsonObject>[]
-            {
+            var mutations = ImmutableArray.Create<Action<JsonObject>>(
                 contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["schemaVersion"] = "1"; },
                 contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["schemaVersion"] = 1; },
                 contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["schemaVersion"] = JsonNode.Parse("2147483648"); },
+                contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["schemaVersion"] = 2; },
+                contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["powershellArchiveSha256"] = new string('0', 64); },
                 contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["z3LibraryBytes"] = "invalid"; },
                 contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["z3LibraryBytes"] = JsonNode.Parse("9223372036854775808"); },
-                contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["z3LibraryBytes"] =
-                    contract["z3LibraryBytes"]!.GetValue<long>() + 1; },
+                contract =>
+                {
+                    System.ArgumentNullException.ThrowIfNull(contract);
+                    contract["z3LibraryBytes"] =
+                    contract["z3LibraryBytes"]!.GetValue<long>() + 1;
+                },
                 contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["z3LibrarySha256"] = new string('0', 64); },
                 contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["platform"] = " "; },
-                contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["platform"] = "linux/arm64"; }
-                ,contract => { System.ArgumentNullException.ThrowIfNull(contract); contract.Remove("dotnetTestRuntimeVersion"); }
-            };
+                contract => { System.ArgumentNullException.ThrowIfNull(contract); contract["platform"] = "linux/arm64"; },
+                contract => { System.ArgumentNullException.ThrowIfNull(contract); contract.Remove("dotnetTestRuntimeVersion"); });
             foreach (var mutate in mutations)
             {
                 var contract = JsonNode.Parse(canonicalJson)!.AsObject();
@@ -228,6 +243,7 @@ public sealed class ContainerContractTests
                     ContainerContract.ResolveZ3LibraryRequired()));
 
             var contract = ContainerContract.ValidateRequired();
+            Assert.That(contract.ContractVersion, Is.Positive);
             var library = Path.Combine(
                 root,
                 "z3",

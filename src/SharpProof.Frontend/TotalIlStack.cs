@@ -8,7 +8,7 @@ internal static class TotalIlStack
     // Validate every reachable merge before allocating frame/stack storage.
     // Unknown opcodes also close unreachable code, rather than hiding evidence.
     internal static bool TryValidate(TotalIlBody body, Func<int, bool> spend,
-        out ImmutableArray<TotalIlStackType>?[] shapes)
+        out ImmutableArray<ImmutableArray<TotalIlStackType>?> shapes)
     {
         ArgumentNullGuard.NotNull(body, nameof(body));
         ArgumentNullGuard.NotNull(spend, nameof(spend));
@@ -18,20 +18,21 @@ internal static class TotalIlStack
             body.MaximumStack is < 0 or > 128 || body.Locals.Length > 128 || body.Locals.Any(type => !Supported(type)) ||
             !body.InitializeLocals && !body.Locals.IsEmpty || !spend(code.Length + body.Locals.Length))
         { return false; }
-        shapes = new ImmutableArray<TotalIlStackType>?[code.Length];
+        shapes = ImmutableArray.CreateRange(Enumerable.Repeat<ImmutableArray<TotalIlStackType>?>(null, code.Length));
         foreach (var instruction in code)
         {
             if (!Known(instruction.Code) || !spend(1) ||
                 instruction.Code.StartsWith("B", StringComparison.Ordinal) && (instruction.Target < 0 || instruction.Target >= code.Length))
             { return false; }
         }
-        shapes[0] = [];
-        var pending = new Queue<int>();
-        pending.Enqueue(0);
-        while (pending.Count != 0)
+        var shapeBuilder = shapes.ToBuilder();
+        shapeBuilder[0] = ImmutableArray<TotalIlStackType>.Empty;
+        shapes = shapeBuilder.ToImmutable();
+        var pending = ImmutableQueue<int>.Empty.Enqueue(0);
+        while (!pending.IsEmpty)
         {
-            var index = pending.Dequeue();
-            var stack = shapes[index]!.Value.ToList();
+            pending = pending.Dequeue(out var index);
+            var stack = shapes[index]!.Value.ToBuilder();
             var instruction = code[index];
             if (!spend(stack.Count + 1) || !Transfer(body, instruction, stack) || stack.Count > body.MaximumStack)
             { return false; }
@@ -52,13 +53,13 @@ internal static class TotalIlStack
                     }
                     var joined = merged.ToImmutable();
                     if (!previous.SequenceEqual(joined))
-                    { shapes[target] = joined; pending.Enqueue(target); }
+                    { shapeBuilder[target] = joined; shapes = shapeBuilder.ToImmutable(); pending = pending.Enqueue(target); }
                 }
                 else
-                { shapes[target] = [.. stack]; pending.Enqueue(target); }
+                { shapeBuilder[target] = stack.ToImmutable(); shapes = shapeBuilder.ToImmutable(); pending = pending.Enqueue(target); }
             }
         }
-        return shapes.All(shape => shape != null);
+        return shapes.All(shape => shape is { IsDefault: false });
     }
 
     internal static IEnumerable<int> Successors(ImmutableArray<TotalIlInstruction> code, int index)
@@ -76,9 +77,8 @@ internal static class TotalIlStack
         { yield return index + 1; }
     }
 
-    private static bool Transfer(TotalIlBody body, TotalIlInstruction instruction, List<TotalIlStackType> stack)
+    private static bool Transfer(TotalIlBody body, TotalIlInstruction instruction, ImmutableArray<TotalIlStackType>.Builder stack)
     {
-        instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
         var code = instruction.Code;
         // An operand outside the int range can never name a parameter or local;
         // -1 makes the bounds checks below reject it instead of truncating it.
@@ -124,8 +124,8 @@ internal static class TotalIlStack
             case "Ldarg":
                 if (ordinal < 0 || ordinal >= body.Method.Parameters.Length)
                 { return false; }
-                // Decoder admission has already certified this parameter type.
-                _ = TotalIlStackType.TryFromTypeSymbol(body.Method.Parameters[ordinal].Type, out var parameterType);
+                if (!TotalIlStackType.TryFromTypeSymbol(body.Method.Parameters[ordinal].Type, out var parameterType))
+                { return false; }
                 stack.Add(parameterType);
                 return true;
             case "Ldloc":
@@ -169,10 +169,11 @@ internal static class TotalIlStack
                 { if (!Pop().Accepts(method.Parameters[parameter].Type)) { return false; } }
                 if (!method.ReturnsVoid)
                 {
-                    _ = TotalIlStackType.TryFromTypeSymbol(method.ReturnType, out var returnType);
+                    if (!TotalIlStackType.TryFromTypeSymbol(method.ReturnType, out var returnType))
+                    { return false; }
                     stack.Add(returnType);
                 }
-                return method.ReturnsVoid || stack[stack.Count - 1].IsValid;
+                return true;
             case "Ret":
                 return (body.Method.ReturnsVoid || Pop().Accepts(body.Method.ReturnType)) && stack.Count == 0;
         }
@@ -207,7 +208,6 @@ internal static class TotalIlStack
 
     private static bool Known(string code)
     {
-        code = RepositoryParameterGuard.NotNull(code, nameof(code));
         return code is "Nop" or "Ldarg" or "Starg" or "Ldloc" or "Stloc" or "Ldc_i4" or "Ldc_i8" or "Ldnull" or
             "Dup" or "Pop" or "Neg" or "Not" or "And" or "Or" or "Xor" or "Shl" or "Shr" or "Shr_un" or "Ret" or "Call" or "Br" or "Brtrue" or "Brfalse" or
             "Beq" or "Bne_un" or "Bge" or "Bge_un" or "Bgt" or "Bgt_un" or "Ble" or "Ble_un" or "Blt" or "Blt_un" or

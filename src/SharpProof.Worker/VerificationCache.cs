@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 namespace SharpProof.Worker;
 
 // A content-addressed store of complete worker responses. The key is the
@@ -5,13 +6,14 @@ namespace SharpProof.Worker;
 // API-spec table, protocol version, and budgets, so an entry can be reused
 // verbatim. Writes are atomic renames; eviction is oldest-first. Cache
 // failures never change semantic outcomes: they only turn into misses.
-internal sealed partial class VerificationCache(string directory, long maximumBytes)
+internal sealed partial class VerificationCache(string directory, long maximumBytes, Action<string>? deleteFile = null)
 {
     internal const string CacheFileSuffix = ".sharp-proof-cache.json";
     private readonly string _directory = Path.GetFullPath(
         ArgumentNullGuard.NotNull(directory, nameof(directory)));
     private readonly long _maximumBytes = ArgumentNullGuard.RequirePositive(
         maximumBytes, nameof(maximumBytes));
+    private readonly Action<string> _deleteFile = deleteFile ?? File.Delete;
 
     // Set by the most recent read so the worker can distinguish an
     // operational cache failure from an ordinary miss.
@@ -49,10 +51,11 @@ internal sealed partial class VerificationCache(string directory, long maximumBy
                     CallableResults: { } callables,
                     ClaimResults: { } claims
                 } ||
+                callables.IsDefault || claims.IsDefault ||
                 !string.Equals(entry.InputHash, inputHash, StringComparison.Ordinal) ||
                 !string.Equals(entry.ManifestHash, manifest.Hash, StringComparison.Ordinal) ||
-                callables.Any(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result == null)) ||
-                claims.Any(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result == null)))
+                callables.Any(static (WorkerCallableResult result) => result is null) ||
+                claims.Any(static (WorkerClaimResult result) => result is null))
             {
                 TryDelete(path);
                 return null;
@@ -67,7 +70,7 @@ internal sealed partial class VerificationCache(string directory, long maximumBy
             }
 
             // Validate stored evidence before normalization can repair malformed fields.
-            WorkerProtocolJson.Canonicalize(response);
+            response = WorkerProtocolJson.CanonicalizeCopy(response);
             File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
             return response;
         }
@@ -113,8 +116,7 @@ internal sealed partial class VerificationCache(string directory, long maximumBy
             Directory.CreateDirectory(_directory);
             var path = GetPath(inputHash);
             await AtomicFile.WriteUtf8Async(path, json, cancellationToken).ConfigureAwait(false);
-            EvictOldest(path);
-            return true;
+            return EvictOldest(path);
         }
         catch (Exception exception) when (exception is
             ArgumentException or IOException or UnauthorizedAccessException or
@@ -124,63 +126,78 @@ internal sealed partial class VerificationCache(string directory, long maximumBy
         }
     }
 
-    // The full key includes the artifact, runtime identity, and budgets.
-    // Every valid complete response is reusable, including semantic Unknown
-    // outcomes and effects. Failed, timed-out, and canceled runs are not.
+    // The key includes the artifact, worker and Z3 identities, and budgets.
+    // It does not bind CoreLib or effective resource-key mode. Synchronization
+    // witnesses certified from that runtime context therefore stay uncacheable.
+    // Other complete responses, including semantic Unknown, remain reusable.
     internal static bool IsCacheable(
         WorkerVerifyResponse? response,
         string expectedInputHash,
         WorkerClaimManifest expectedManifest)
     {
-        return WorkerProtocolJson.IsSha256(expectedInputHash) && response is
+        return WorkerProtocolJson.IsSha256(expectedInputHash) && response is not null && !response.Errors.IsDefault && response is
         {
             RunStatus: WorkerRunStatus.Complete,
             FailureReason: WorkerRunFailureReason.None,
             Errors.Length: 0,
-            CallableResults: not null,
-            ClaimResults: not null
+            CallableResults.IsDefault: false,
+            ClaimResults.IsDefault: false
         } &&
         expectedManifest != null &&
         WorkerProtocolJson.ValidateKnownInputHash(
             response,
             expectedInputHash,
-            expectedManifest).IsValid;
+            expectedManifest).IsValid &&
+        response.ClaimResults.All(claim => claim.EffectWitness is not { Kind: "synchronization-lock", Detail: { } detail } ||
+                !detail.StartsWith(IrOpaqueCallSite.ExceptionResourceLockPrefix, StringComparison.Ordinal));
     }
 
-    private void EvictOldest(string protectedPath)
+    private bool EvictOldest(string protectedPath)
     {
-        System.ArgumentNullException.ThrowIfNull(protectedPath);
         var entries = new DirectoryInfo(_directory)
             .EnumerateFiles("*" + CacheFileSuffix, SearchOption.TopDirectoryOnly)
-            .OrderBy(static file => file is null ? throw new System.ArgumentNullException(nameof(file)) : (file.LastWriteTimeUtc))
-            .ThenBy(static file => file is null ? throw new System.ArgumentNullException(nameof(file)) : (file.Name), StringComparer.Ordinal)
-            .ToList();
-        var total = entries.Sum(static file => file is null ? throw new System.ArgumentNullException(nameof(file)) : (file.Length));
+            .Where(static file => file is not null && IsCacheFileName(file.Name))
+            .OrderBy(static file => file.LastWriteTimeUtc)
+            .ThenBy(static file => file.Name, StringComparer.Ordinal)
+            .ToImmutableArray();
+        var total = entries.Sum(static file => file.Length);
         foreach (var file in entries)
         {
             if (total <= _maximumBytes)
             {
-                return;
+                return true;
             }
             if (string.Equals(file.FullName, protectedPath, StringComparison.Ordinal))
             {
                 continue;
             }
-            total -= file.Length;
-            TryDelete(file.FullName);
+            var length = file.Length;
+            if (TryDelete(file.FullName))
+            {
+                total -= length;
+            }
         }
+        return total <= _maximumBytes;
     }
 
-    private static void TryDelete(string path)
+    private static bool IsCacheFileName(string name)
     {
-        System.ArgumentNullException.ThrowIfNull(path);
+        return name.Length == 64 + CacheFileSuffix.Length &&
+            name.EndsWith(CacheFileSuffix, StringComparison.Ordinal) &&
+            WorkerProtocolJson.IsSha256(name.Substring(0, 64));
+    }
+
+    private bool TryDelete(string path)
+    {
         try
         {
-            File.Delete(path);
+            _deleteFile(path);
+            return true;
         }
         catch (Exception exception) when (exception is
             ArgumentException or IOException or UnauthorizedAccessException)
         {
+            return false;
         }
     }
 

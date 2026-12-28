@@ -1,9 +1,11 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
-using SharpProof.Verify;
+using SharpProof.CompilerCollector;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -11,19 +13,32 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class CompilerEntryConstraintBudgetCoverageTests
 {
+    // Past the structural rules' budget, the closed-initializer evaluator,
+    // with its own larger budget, still finds these initializers empty.
     [TestCase("fields-before", 1, 1, true)]
-    [TestCase("fields-before", 2048, 0, true)]
-    [TestCase("fields-after", 2048, 0, true)]
-    [TestCase("fields-after", 4096, 0, false)]
+    [TestCase("fields-before", 2048, 1, true)]
+    [TestCase("fields-after", 2048, 1, true)]
+    [TestCase("fields-after", 4096, 1, true)]
     [TestCase("module", 0, 1, true)]
-    [TestCase("module", 4093, 0, true)]
-    [TestCase("module", 4095, 0, false)]
-    [TestCase("empty-body", 1, 1, false)]
-    [TestCase("empty-body", 4096, 0, false)]
-    [TestCase("constructor-reference", 1, 1, false)]
-    [TestCase("constructor-reference", 4094, 0, false)]
+    // The module-initializer search is exact, so assembly size no longer
+    // drops entry completeness or the exception constraint.
+    [TestCase("module", 4093, 1, true)]
+    [TestCase("module", 4095, 1, true)]
+    // A static constructor with only empty statements stores nothing, so
+    // its entry is effect-free until its statements exhaust the budget.
+    // Constants cost no classification work.
+    [TestCase("empty-body", 1, 1, true)]
+    [TestCase("empty-body", 4096, 1, true)]
+    [TestCase("constructor-reference", 1, 1, true)]
+    [TestCase("constructor-reference", 4094, 1, true)]
+    // A loop that outlasts the evaluator's budget stays an entry effect.
+    [TestCase("long-loop", 1, 0, false)]
+    // Stores into the type's own mutable static are admitted structurally,
+    // as fresh values, until they exhaust the structural budget; the
+    // evaluator does not admit mutable statics.
     [TestCase("value-work", 1, 1, false)]
-    [TestCase("value-work", 1363, 0, false)]
+    [TestCase("value-work", 2046, 1, false)]
+    [TestCase("value-work", 2047, 0, false)]
     [TestCase("type-work", 1, 1, false)]
     [TestCase("type-work", 1362, 0, false)]
     public async Task ActualSourceTraversalRetainsOnlyCompleteEntryExceptionConstraints(
@@ -42,12 +57,13 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
             "module" => root,
             "empty-body" => root + "static Subject() {" + new string(';', count) + "}",
             "constructor-reference" => constants + "static Subject() { }" + root,
+            "long-loop" => root + "static Subject() { var i = 0; while (i < 10000000) { i++; } }",
             "value-work" => "public static int State;" + root + "static Subject() {;" + stores + "}",
             "type-work" => "public static int State;" + root + "static Subject() {" + stores + "Other.State=0;}",
             _ => throw new AssertionException("Unknown source shape")
         };
         var source = "using SharpProof.Attributes;" + extras + "public static class Subject {" + members + "}";
-        var compilation = TestCompilation.Create("EntryTraversalBoundary", ("entry-budget.cs", source));
+        var compilation = TestCompilation.CreateExact("EntryTraversalBoundary", [("entry-budget.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
@@ -68,14 +84,14 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
             Assert.That(owner.StaticConstructors, Is.Empty);
             Assert.That(owner.GetMembers().OfType<IFieldSymbol>().Count(), Is.EqualTo(count));
             Assert.That(owner.GetMembers(), Has.Length.EqualTo(count + 1));
-            Assert.That(Array.IndexOf(owner.GetMembers().ToArray(), method), Is.EqualTo(shape == "fields-before" ? count : 0));
-            Assert.That(owner.GetMembers().OfType<IFieldSymbol>().All(field => field is null ? throw new System.ArgumentNullException(nameof(field)) : (field.IsStatic && !field.IsConst && field.DeclaringSyntaxReferences.Length == 1)), Is.True);
+            Assert.That(owner.GetMembers().IndexOf(method), Is.EqualTo(shape == "fields-before" ? count : 0));
+            Assert.That(owner.GetMembers().OfType<IFieldSymbol>().All(field => field.IsStatic && !field.IsConst && field.DeclaringSyntaxReferences.Length == 1), Is.True);
         }
         else if (shape == "module")
         {
             var types = compilation.Assembly.GlobalNamespace.GetTypeMembers();
             Assert.That(types, Has.Length.EqualTo(count + 1));
-            Assert.That(types.Where(type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (!SymbolEqualityComparer.Default.Equals(type, owner))).All(type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.IsStatic && type.GetMembers().IsEmpty)), Is.True);
+            Assert.That(types.Where(type => !SymbolEqualityComparer.Default.Equals(type, owner)).All(type => type.IsStatic && type.GetMembers().IsEmpty), Is.True);
             Assert.That(owner.GetMembers(), Has.Length.EqualTo(1));
             Assert.That(owner.StaticConstructors, Is.Empty);
         }
@@ -88,11 +104,11 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
             if (shape == "empty-body")
             {
                 Assert.That(constructorSyntax.Body!.Statements, Has.Count.EqualTo(count));
-                Assert.That(constructorSyntax.Body.Statements.All(statement => statement is null ? throw new System.ArgumentNullException(nameof(statement)) : (statement is EmptyStatementSyntax)), Is.True);
+                Assert.That(constructorSyntax.Body.Statements.All(statement => statement is EmptyStatementSyntax), Is.True);
             }
             if (shape == "constructor-reference")
             {
-                Assert.That(owner.GetMembers().Take(count).All(member => member is null ? throw new System.ArgumentNullException(nameof(member)) : (member is IFieldSymbol { IsConst: true })), Is.True);
+                Assert.That(owner.GetMembers().Take(count).All(member => member is IFieldSymbol { IsConst: true }), Is.True);
                 Assert.That(owner.GetMembers()[count], Is.EqualTo(constructor));
                 Assert.That(constructorSyntax.Body!.Statements, Is.Empty);
             }
@@ -102,7 +118,7 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
                 Assert.That(owner.GetMembers()[1], Is.EqualTo(method));
                 Assert.That(owner.GetMembers()[2], Is.EqualTo(constructor));
                 Assert.That(constructorSyntax.Body!.Statements, Has.Count.EqualTo(count + 1));
-                var statements = constructorSyntax.Body.Statements.OfType<ExpressionStatementSyntax>().ToArray();
+                var statements = constructorSyntax.Body.Statements.OfType<ExpressionStatementSyntax>().ToImmutableArray();
                 Assert.That(statements, Has.Length.EqualTo(shape == "type-work" ? count + 1 : count));
                 foreach (var statement in statements)
                 {
@@ -143,7 +159,7 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
         Assert.That(callable.Total, Is.Not.Null);
         var total = callable.Total!;
         Assert.That(total.IsBodyAbstraction, Is.False);
-        Assert.That(total.ValidEffectClaimIds, Is.EqualTo(new[] { claim.ClaimId }));
+        Assert.That(total.ValidEffectClaimIds, Is.EqualTo(ImmutableArray.Create(claim.ClaimId)));
         Assert.That(total.EffectsCompleteAtEntry, Is.EqualTo(expectedEntryEffects));
         Assert.That(total.ExceptionConstraints, Has.Length.EqualTo(expectedConstraints));
         if (expectedConstraints == 1)
@@ -160,6 +176,7 @@ public sealed class CompilerEntryConstraintBudgetCoverageTests
         Assert.That(reachable.CollectionComplete, Is.True);
         Assert.That(artifact.CompilerDiagnostics, Is.Empty);
         using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        artifact = project.Artifact;
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

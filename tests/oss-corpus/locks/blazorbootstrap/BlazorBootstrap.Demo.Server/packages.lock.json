@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net11.0": {
+      "Microsoft.AspNetCore.App.Internal.Assets": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "Mc4ywjacnewbl9TPTfRaBxGpBJudLEHCpJrG4digzG5v32aJkC1PwCDHwSq0nPiuMftMVAqnlhl6nKZpW60Gwg=="
+      },
+      "BlazorExpress.ChartJS": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "EHL3+VQnFweRnpcUo5/LB0ogUtzzlcOfDMDpaH1ohFCAMzL+sXdnVwPukyCL+DBXBrToJHPL5NtNFC1BKCo6rA==",
+        "dependencies": {
+          "BlazorExpress.Core": "0.3.0"
+        }
+      },
+      "BlazorExpress.Core": {
+        "type": "Transitive",
+        "resolved": "0.3.0",
+        "contentHash": "fA2EHo2zJMhbwnJ2EYB5SwbckDBvxzbFoMlo3rZ9NQNXrnX3vYRULrbnDigt/gmPc3Jiu/DH+ZJ1ifWrzKMxNA=="
+      },
+      "Blazor.Bootstrap": {
+        "type": "Project"
+      },
+      "blazorbootstrap.demo.rcl": {
+        "type": "Project",
+        "dependencies": {
+          "Blazor.Bootstrap": "[4.1.0, )",
+          "BlazorExpress.ChartJS": "[2.0.0, )"
+        }
+      }
+    }
+  }
+}

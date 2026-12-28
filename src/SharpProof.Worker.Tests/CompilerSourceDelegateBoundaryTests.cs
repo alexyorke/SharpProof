@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -19,7 +20,7 @@ public sealed class CompilerSourceDelegateBoundaryTests
         var source = "using SharpProof.Attributes; " + declaration +
             " public static class Subject { [DoesNotThrow] public static int Root(int value) { " + delegateType +
             " step = Increment; return step(value); } private static int Increment(int value) => value + 1; }";
-        var compilation = TestCompilation.Create("SourceDelegateBoundary", ("delegate.cs", source));
+        var compilation = TestCompilation.CreateExact("SourceDelegateBoundary", [("delegate.cs", source)]);
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;
@@ -34,7 +35,7 @@ public sealed class CompilerSourceDelegateBoundaryTests
 
         var tree = compilation.SyntaxTrees.Single();
         var syntax = tree.GetRoot();
-        var rootDeclaration = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Root"));
+        var rootDeclaration = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Root");
         var model = compilation.GetSemanticModel(tree);
         var operation = (IMethodBodyOperation)model.GetOperation(rootDeclaration)!;
         var invocation = operation.Descendants().OfType<IInvocationOperation>().Single();
@@ -61,12 +62,12 @@ public sealed class CompilerSourceDelegateBoundaryTests
         Assert.That(artifact.CompilerDiagnostics, Is.Empty);
         var reachable = artifact.ReachableSource!;
         Assert.That(reachable.CollectionComplete, Is.False);
-        var rootBody = reachable.Bodies.Single(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.Start == rootDeclaration.SpanStart && body.Length == rootDeclaration.Span.Length));
+        var rootBody = reachable.Bodies.Single(body => body.Start == rootDeclaration.SpanStart && body.Length == rootDeclaration.Span.Length);
         Assert.That(rootBody.CallsComplete, Is.False);
         if (sourceDelegate)
         {
             var delegateDeclaration = syntax.DescendantNodes().OfType<DelegateDeclarationSyntax>().Single();
-            var delegateBody = reachable.Bodies.Single(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.Start == delegateDeclaration.SpanStart && body.Length == delegateDeclaration.Span.Length));
+            var delegateBody = reachable.Bodies.Single(body => body.Start == delegateDeclaration.SpanStart && body.Length == delegateDeclaration.Span.Length);
             Assert.That(delegateBody.CallsComplete, Is.False);
             Assert.That(rootBody.Callees, Does.Contain(delegateBody.BodyId));
         }

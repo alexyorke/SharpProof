@@ -2,13 +2,12 @@ using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
 using SharpProof.Smt;
-using SharpProof.Verify;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class PassiveCallableVcTests
+internal sealed class PassiveCallableVcTests
 {
     [TestCase(false, false, PassiveCallableFeasibilityKind.Feasible)]
     [TestCase(true, false, PassiveCallableFeasibilityKind.NoModeledNormalReturn)]
@@ -34,7 +33,7 @@ public sealed class PassiveCallableVcTests
         if (result.Kind == PassiveCallableFeasibilityKind.Feasible)
         {
             Assert.That(result.Evidence.Outcome, Is.TypeOf<RefutedOutcome>());
-            Assert.That(result.Evidence.EntryModel.Keys, Is.EqualTo(new[] { subject.Parameter.Entry }));
+            Assert.That(result.Evidence.EntryModel.Keys, Is.EqualTo(ImmutableArray.Create(subject.Parameter.Entry)));
         }
     }
 
@@ -130,11 +129,11 @@ public sealed class PassiveCallableVcTests
         Assert.That((await solver.VerifyEntryAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<RefutedOutcome>());
         var proof = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(proof.Outcome, Is.TypeOf<ProvenOutcome>());
-        Assert.That(proof.BodyAssumptions, Is.EqualTo(new[] { subject.Site }));
-        Assert.That(proof.Core.Any(label => label is null ? throw new System.ArgumentNullException(nameof(label)) : (label.StartsWith("assume:", StringComparison.Ordinal))), Is.True);
+        Assert.That(proof.BodyAssumptions, Is.EqualTo(ImmutableArray.Create(subject.Site)));
+        Assert.That(proof.Core.Any(label => label.StartsWith("assume:", StringComparison.Ordinal)), Is.True);
         var normal = await solver.VerifyFeasibilityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(normal.Kind, Is.EqualTo(PassiveCallableFeasibilityKind.NoModeledNormalReturn));
-        Assert.That(normal.Evidence.BodyAssumptions, Is.EqualTo(new[] { subject.Site }));
+        Assert.That(normal.Evidence.BodyAssumptions, Is.EqualTo(ImmutableArray.Create(subject.Site)));
         Assert.That((await solver.VerifyEntryAsync(cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<RefutedOutcome>());
     }
 
@@ -259,7 +258,7 @@ public sealed class PassiveCallableVcTests
         var second = PassiveSourceSubject.Create(source);
         Assert.Throws<ArgumentException>(new Action(() => PassiveSourceSubject.Enroll(first.Context, second.Binding, first.Lowering)));
         Assert.Throws<ArgumentException>(new Action(() => PassiveSourceSubject.Enroll(first.Context, first.Binding, second.Lowering)));
-        var shared = new IrFactory(IrExecutionSemantics.Total);
+        var shared = new IrFactory();
         const string related = """
             using SharpProof.Attributes;
             public static class Subject {
@@ -290,13 +289,15 @@ public sealed class PassiveCallableVcTests
             "old-entry" => original with { Old = original.Entry },
             _ => original
         };
-        ImmutableArray<PassiveParameterBinding> parameters = [first];
+        var parameterBuilder = ImmutableArray.CreateBuilder<PassiveParameterBinding>();
+        parameterBuilder.Add(first);
         if (alias == "cross-input")
         {
-            parameters = parameters.Add(new(original.Current,
+            parameterBuilder.Add(new(original.Current,
                 subject.Factory.CreateVariable("other-current", subject.Factory.IntegerType),
                 subject.Factory.CreateVariable("other-old", subject.Factory.IntegerType)));
         }
+        var parameters = parameterBuilder.ToImmutable();
         Assert.Throws<ArgumentException>(new Action(() => new PassiveCallableCandidate("aliases", program, parameters,
             alias == "result" ? original.Current : subject.Result, [], [])));
     }
@@ -326,16 +327,16 @@ public sealed class PassiveCallableVcTests
         subject.Builder.Return(block, subject.Site, subject.Factory.Integer(0));
         var plan = Build(subject.Candidate(subject.Factory.Boolean(false)));
         var query = plan.EnsuresQuery(0);
-        Assert.That(query.Assumptions.Select(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Justification)).Distinct().Count(), Is.EqualTo(query.Assumptions.Length));
-        Assert.That(query.Assumptions.Select(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Justification)).OfType<LoweredJustification>()
-            .Select(justification => justification is null ? throw new System.ArgumentNullException(nameof(justification)) : (justification.Operation)).Distinct(),
-            Is.EqualTo(new[] { subject.Site }));
-        Assert.That(query.Assumptions.Select(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Justification)).OfType<UserAssumedJustification>()
+        Assert.That(query.Assumptions.Select(assumption => assumption.Justification).Distinct().Count(), Is.EqualTo(query.Assumptions.Length));
+        Assert.That(query.Assumptions.Select(assumption => assumption.Justification).OfType<LoweredJustification>()
+            .Select(justification => justification.Operation).Distinct(),
+            Is.EqualTo(ImmutableArray.Create(subject.Site)));
+        Assert.That(query.Assumptions.Select(assumption => assumption.Justification).OfType<UserAssumedJustification>()
             .Single().Location, Is.EqualTo(new SourceLocationId(subject.Site.Value)));
         var kernel = new ProofKernel(new ReorderedCoreBackend());
         var proof = (ProvenOutcome)await kernel.VerifyAsync(query, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(plan.CoreLabels(proof), Has.Length.EqualTo(query.Assumptions.Length));
-        Assert.That(plan.UsedBodyAssumptions(proof), Is.EqualTo(new[] { subject.Site }));
+        Assert.That(plan.UsedBodyAssumptions(proof), Is.EqualTo(ImmutableArray.Create(subject.Site)));
         var other = new ScalarSubject();
         var otherBlock = other.Builder.CreateBlock();
         other.Builder.Return(otherBlock, other.Site, other.Factory.Integer(0));
@@ -355,7 +356,7 @@ public sealed class PassiveCallableVcTests
     [TestCase(0, false)]
     public async Task ScalarIdentitySupportsEveryDeclaredType(int width, bool hasSign)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = width == 0 ? factory.BooleanType : factory.GetOrCreateIntegerType(width, hasSign);
         var parameter = new PassiveParameterBinding(factory.CreateVariable("entry", type), factory.CreateVariable("current", type), factory.CreateVariable("old", type));
         var result = factory.CreateVariable("result", type);
@@ -447,7 +448,7 @@ public sealed class PassiveCallableVcTests
     {
         const int parameterCount = 1000;
         const int writes = 2000;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var parameters = Enumerable.Range(0, parameterCount).Select(index => new PassiveParameterBinding(
             factory.CreateVariable("entry:" + index, factory.IntegerType), factory.CreateVariable("current:" + index, factory.IntegerType),
             factory.CreateVariable("old:" + index, factory.IntegerType))).ToImmutableArray();
@@ -572,6 +573,18 @@ public sealed class PassiveCallableVcTests
     }
 
     [Test]
+    public void FieldEffectWithoutAnAssignedReceiverCannotEstablishAnOwner()
+    {
+        var subject = new ScalarSubject();
+        var factory = subject.Factory;
+        var block = subject.Builder.CreateBlock();
+        var receiver = factory.CreateVariable("unassigned", factory.ObjectType);
+        subject.Builder.Write(block, subject.Site, IrWriteRegion.Field, factory.Variable(receiver));
+        subject.Builder.Return(block, subject.Site, factory.Integer(0));
+        AssertClosed(subject.Candidate(factory.Boolean(true)));
+    }
+
+    [Test]
     public async Task EffectReplayIncludesApproximationReadByStore()
     {
         var subject = new ScalarSubject();
@@ -659,13 +672,13 @@ public sealed class PassiveCallableVcTests
         if (restore)
         { Store(7); }
         subject.Builder.Return(block, subject.Site, factory.Integer(0));
-        var requires = new List<PassiveContractClause>
-        { new(factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(owner.Entry), factory.Null(type)), factory.Boolean(true), subject.Site) };
+        var requires = ImmutableArray.CreateBuilder<PassiveContractClause>();
+        requires.Add(new(factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(owner.Entry), factory.Null(type)), factory.Boolean(true), subject.Site));
         if (array)
         { requires.Add(new(factory.Binary(IrBinaryOperator.Equal, factory.Length(factory.Variable(owner.Entry)), factory.Integer(1)), factory.Boolean(true), subject.Site)); }
         var cell = array ? factory.SequenceAccess(factory.Variable(owner.Current), factory.Integer(0))
             : factory.PureOpaque(field, factory.Variable(owner.Current));
-        return new("opaque-heap", subject.Builder.Build(), [owner], subject.Result, [.. requires],
+        return new("opaque-heap", subject.Builder.Build(), [owner], subject.Result, requires.ToImmutable(),
             [new(factory.Binary(IrBinaryOperator.Equal, cell, factory.Integer(nonwriter ? 3 : 5)), factory.Boolean(true), subject.Site)]);
     }
 
@@ -676,27 +689,27 @@ public sealed class PassiveCallableVcTests
     public async Task BodyOldHeapReadsUseOwnedSnapshotRoles(bool array, bool correctClaim)
     {
         var (candidate, inputs) = BodyOldHeapCandidate(array);
-        var returned = candidate.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrReturnInstruction>().Single().Value!.Id;
+        var returned = candidate.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrReturnInstruction>().Single().Value!.Id;
         var actual = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program, inputs);
         Assert.That(actual.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(actual.ReturnValue!.Integer, Is.EqualTo(7));
         Assert.That(actual.ConsumedApproximation, Is.False);
         var plan = Build(candidate);
-        var replay = plan.ReplayEffects(inputs.ToImmutableDictionary(), TestContext.CurrentContext.CancellationToken);
+        var replay = plan.ReplayEffects(inputs, TestContext.CurrentContext.CancellationToken);
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(3));
         Assert.That(replay.ConsumedApproximation, Is.False);
-        Assert.That(plan.ReplayException(inputs.ToImmutableDictionary(), TestContext.CurrentContext.CancellationToken).ReturnValue!.Integer, Is.EqualTo(3));
+        Assert.That(plan.ReplayException(inputs, TestContext.CurrentContext.CancellationToken).ReturnValue!.Integer, Is.EqualTo(3));
         using var solver = new PassiveCallableSolver(plan);
         var result = await solver.VerifyEnsuresAsync(correctClaim ? 1 : 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Outcome, correctClaim ? Is.TypeOf<ProvenOutcome>() : Is.TypeOf<RefutedOutcome>());
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
-        Assert.That(candidate.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrReturnInstruction>().Single().Value!.Id,
+        Assert.That(candidate.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrReturnInstruction>().Single().Value!.Id,
             Is.EqualTo(returned));
         if (!correctClaim)
         { Assert.That(result.EntryModel.All(row => row.Key == candidate.Parameters.Single().Entry), Is.True); }
     }
 
-    internal static (PassiveCallableCandidate Candidate, Dictionary<IrVarId, IrValue> Inputs) BodyOldHeapCandidate(bool array)
+    internal static (PassiveCallableCandidate Candidate, ImmutableDictionary<IrVarId, IrValue> Inputs) BodyOldHeapCandidate(bool array)
     {
         var subject = new ScalarSubject();
         var factory = subject.Factory;
@@ -714,19 +727,17 @@ public sealed class PassiveCallableVcTests
         else
         { subject.Builder.FieldStore(block, subject.Site, IrWriteRegion.Field, factory.Variable(owner.Current), field, factory.Integer(7)); }
         subject.Builder.Return(block, subject.Site, Read(owner.Old));
-        var requires = new List<PassiveContractClause>
-        {
-            new(factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(owner.Entry), factory.Null(type)), factory.Boolean(true), subject.Site),
-            new(factory.Binary(IrBinaryOperator.Equal, Read(owner.Entry), factory.Integer(3)), factory.Boolean(true), subject.Site)
-        };
+        var requires = ImmutableArray.CreateBuilder<PassiveContractClause>();
+        requires.Add(new(factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(owner.Entry), factory.Null(type)), factory.Boolean(true), subject.Site));
+        requires.Add(new(factory.Binary(IrBinaryOperator.Equal, Read(owner.Entry), factory.Integer(3)), factory.Boolean(true), subject.Site));
         if (array)
         { requires.Add(new(factory.Binary(IrBinaryOperator.Equal, factory.Length(factory.Variable(owner.Entry)), factory.Integer(1)), factory.Boolean(true), subject.Site)); }
-        var candidate = new PassiveCallableCandidate("body-snapshot", subject.Builder.Build(), [owner], subject.Result, [.. requires],
+        var candidate = new PassiveCallableCandidate("body-snapshot", subject.Builder.Build(), [owner], subject.Result, requires.ToImmutable(),
             [new(factory.Binary(IrBinaryOperator.Equal, factory.Variable(subject.Result), factory.Integer(7)), factory.Boolean(true), subject.Site),
                 new(factory.Binary(IrBinaryOperator.Equal, factory.Variable(subject.Result), factory.Integer(3)), factory.Boolean(true), subject.Site)]);
         var value = array ? factory.CreateSequenceValue(type, [factory.CreateIntegerValue(3)])
             : factory.CreateReferenceValue(type, new IrObjectState().WithField(field, factory.CreateIntegerValue(3)));
-        return (candidate, new Dictionary<IrVarId, IrValue> { [owner.Entry] = value });
+        return (candidate, ImmutableDictionary<IrVarId, IrValue>.Empty.Add(owner.Entry, value));
     }
 
     [TestCase("allocation", true, false)]
@@ -788,7 +799,7 @@ public sealed class PassiveCallableVcTests
     public void CallMarkersRequireFreshUnreadOwnedTargets(string mutation)
     {
         System.ArgumentNullException.ThrowIfNull(mutation);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock();
         var site = factory.CreateOperation();
@@ -829,7 +840,7 @@ public sealed class PassiveCallableVcTests
     [Test]
     public async Task BoundedCallQueriesCannotRecoverAnUnknownProof()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock();
         var site = factory.CreateOperation();
@@ -863,14 +874,14 @@ public sealed class PassiveCallableVcTests
 
     internal static PassiveCallableCandidate StraightLineCandidate(int blockCount, int parameterCount)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var parameters = Enumerable.Range(0, parameterCount).Select(index => new PassiveParameterBinding(
             factory.CreateVariable("entry:" + index, factory.IntegerType), factory.CreateVariable("current:" + index, factory.IntegerType),
             factory.CreateVariable("old:" + index, factory.IntegerType))).ToImmutableArray();
         var site = factory.CreateOperation();
         var result = factory.CreateVariable("result", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
-        var blocks = Enumerable.Range(0, blockCount).Select(_ => builder.CreateBlock()).ToArray();
+        var blocks = Enumerable.Range(0, blockCount).Select(_ => builder.CreateBlock()).ToImmutableArray();
         for (var index = 0; index < blocks.Length - 1; index++)
         { builder.Goto(blocks[index], site, blocks[index + 1]); }
         builder.Return(blocks[^1], site, factory.Integer(0));
@@ -879,7 +890,7 @@ public sealed class PassiveCallableVcTests
 
     private sealed class FixedModelBackend(BackendModel model) : ISmtBackend
     {
-        private BackendModel _guarded_model = model ?? throw new System.ArgumentNullException(nameof(model));
+        private readonly BackendModel _guarded_model = model ?? throw new System.ArgumentNullException(nameof(model));
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
             System.ArgumentNullException.ThrowIfNull(query);
@@ -915,7 +926,7 @@ public sealed class PassiveCallableVcTests
 
     internal sealed class ScalarSubject
     {
-        internal IrFactory Factory { get; } = new(IrExecutionSemantics.Total);
+        internal IrFactory Factory { get; } = new();
         internal PassiveParameterBinding Parameter { get; }
         internal IrVarId Result { get; }
         internal OperationId Site { get; }
@@ -956,5 +967,45 @@ public sealed class PassiveCallableVcTests
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>());
         Assert.That(result.Outcome, Is.Not.TypeOf<RefutedOutcome>());
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.ResourceLimit));
+    }
+
+    [Test]
+    public async Task LoopCutResourceLimitUsesEarlyPurityPrefixWitnessBeforeLoopSearch()
+    {
+        var subject = new ScalarSubject();
+        var factory = subject.Factory;
+        var entry = subject.Builder.CreateBlock();
+        var header = subject.Builder.CreateBlock();
+        var body = subject.Builder.CreateBlock();
+        var exit = subject.Builder.CreateBlock();
+        var x = subject.Parameter.Current;
+        subject.Builder.Write(entry, subject.Site, IrWriteRegion.Static);
+        var acc = factory.Variable(x);
+        for (var step = 0; step < 12; step++)
+        {
+            var next = factory.CreateVariable("m" + step.ToString(System.Globalization.CultureInfo.InvariantCulture), factory.IntegerType);
+            subject.Builder.Assign(entry, subject.Site, next,
+                factory.Binary(IrBinaryOperator.Multiply, acc, factory.Binary(IrBinaryOperator.Add, acc, factory.Integer(step + 3))));
+            acc = factory.Variable(next);
+        }
+        subject.Builder.Goto(entry, subject.Site, header);
+        subject.Builder.Branch(header, subject.Site,
+            factory.Binary(IrBinaryOperator.GreaterThan, factory.Variable(x), factory.Integer(0)), body, exit);
+        subject.Builder.Assign(body, subject.Site, x,
+            factory.Binary(IrBinaryOperator.Subtract, factory.Variable(x), factory.Integer(1)));
+        subject.Builder.Goto(body, subject.Site, header);
+        subject.Builder.Return(exit, subject.Site, factory.Variable(x));
+        var plan = Build(subject.Candidate(factory.Boolean(true)));
+        Assert.That(plan.LoopSearch, Is.Not.Null);
+        using (var cutSession = new CallableSolverSession(plan.Factory, new IrSmtBackendOptions(20_000)))
+        {
+            var cutResult = await cutSession.CheckAsync(plan.PurityQuery(), TestContext.CurrentContext.CancellationToken);
+            Assert.That(cutResult.Status, Is.EqualTo(BackendCheckStatus.Unknown));
+            Assert.That(cutResult.FailureReason, Is.EqualTo(BackendFailureReason.ResourceLimit));
+        }
+        using var solver = new PassiveCallableSolver(plan, queryRlimit: 20_000, methodRlimit: 500_000);
+        var result = await solver.VerifyPurityAsync(TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>());
+        Assert.That(result.WriteWitness, Is.EqualTo(subject.Site));
     }
 }

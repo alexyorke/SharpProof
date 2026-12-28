@@ -30,7 +30,7 @@ public sealed class VisualBasicDefaultLocalNearbyTests
         var tree = VisualBasicSyntaxTree.ParseText(source, path: name + ".vb");
         var compilation = VisualBasicCompilation.Create("DefaultLocal_" + name, [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty, name);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, name);
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True, name);
         var runtime = new System.Runtime.Loader.AssemblyLoadContext(name, isCollectible: true);
@@ -42,10 +42,10 @@ public sealed class VisualBasicDefaultLocalNearbyTests
             var model = compilation.GetSemanticModel(tree);
             var graph = ControlFlowGraph.Create(tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single(), model)!;
             var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-            var factory = new IrFactory(IrExecutionSemantics.Total);
+            var factory = new IrFactory();
             var context = new TotalLoweringContext(factory, target);
             Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True, name);
-            var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+            var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
             Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
             Assert.That(lowered.ConstructionLimitExceeded, Is.False);
             var replay = new IrProgramInterpreter(factory).Execute(lowered.Program);
@@ -63,7 +63,7 @@ public sealed class VisualBasicDefaultLocalNearbyTests
         var tree = VisualBasicSyntaxTree.ParseText(source, path: "static-local.vb");
         var compilation = VisualBasicCompilation.Create("StaticLocalSubject", [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("StaticLocalSubject", isCollectible: true);
@@ -76,8 +76,8 @@ public sealed class VisualBasicDefaultLocalNearbyTests
             var model = compilation.GetSemanticModel(tree);
             var graph = ControlFlowGraph.Create(tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single(), model)!;
             var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-            var factory = new IrFactory(IrExecutionSemantics.Total);
-            var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, new TotalLoweringContext(factory, target));
+            var factory = new IrFactory();
+            var lowered = RoslynProgramLowering.LowerCandidate(graph, new TotalLoweringContext(factory, target));
             Assert.That(lowered.IsExact, Is.False);
             Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedMutation));
             Assert.That(lowered.ConstructionLimitExceeded, Is.False);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -24,7 +25,7 @@ public sealed class ProtocolExpandedManifestAuditTests
         var decoded = WorkerProtocolJson.DeserializeResponse(json)!;
         Assert.That(decoded.Manifest.Callables.Single().Location.Path.Length,
             Is.EqualTo(WorkerProtocolJson.MaximumJsonBytes / 6 + 1));
-        await TestContext.Out.WriteLineAsync($"compactBytes={Encoding.UTF8.GetByteCount(json)} sha256={WorkerProtocolJson.ComputeSha256(Encoding.UTF8.GetBytes(json))}");
+        await TestContext.Out.WriteLineAsync($"compactBytes={Encoding.UTF8.GetByteCount(json)} sha256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(json)).ToImmutableArray())}");
 
         if (boundary == "launcher")
         {
@@ -48,7 +49,7 @@ public sealed class ProtocolExpandedManifestAuditTests
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(validation.IsValid, Is.False);
-                Assert.That(validation.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)),
+                Assert.That(validation.Errors.Select(static error => error.Code),
                     Does.Contain("manifest.hash_payload_size"));
             }
         }
@@ -70,7 +71,7 @@ public sealed class ProtocolExpandedManifestAuditTests
         Assert.That(validation.IsValid, Is.EqualTo(!invalidHash));
         if (invalidHash)
         {
-            Assert.That(validation.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)), Does.Contain("manifest.hash"));
+            Assert.That(validation.Errors.Select(static error => error.Code), Does.Contain("manifest.hash"));
         }
         using var directory = new TempDirectory("small-expanded-manifest-");
         var path = Path.Combine(directory.FullName, "response.json");

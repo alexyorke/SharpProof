@@ -1,0 +1,359 @@
+using System.Collections.Concurrent;
+
+namespace SharpProof.Compiler.Semantics;
+
+// Classifies a callable's contract clauses (kinds, evidence and failures)
+// without lowering their conditions. TotalContractBinder lowers them to IR.
+internal sealed class ContractBinder
+{
+    private readonly ContractApiSymbols? _api;
+    private readonly ContractIntrinsicValidator _intrinsics;
+    private readonly ContractClauseInventoryBuilder _clauseInventory;
+    private readonly ConcurrentDictionary<IMethodSymbol, ContractBindingResult> _bindings =
+        new(SymbolEqualityComparer.IncludeNullability);
+    private readonly ConcurrentDictionary<IMethodSymbol, ContractBindingResult> _requiresBindings =
+        new(SymbolEqualityComparer.IncludeNullability);
+    private readonly EffectiveContractSourceResolver _contractSources;
+
+    public ContractBinder(
+        Compilation compilation,
+        ContractClauseInventoryBuilder? clauseInventory = null)
+        : this(
+            compilation,
+            clauseInventory,
+            contractSources: null)
+    {
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+    }
+
+    internal static ContractBinder CreateWithContractSources(
+        Compilation compilation,
+        ContractClauseInventoryBuilder clauseInventory,
+        EffectiveContractSourceResolver contractSources)
+    {
+        clauseInventory = RepositoryParameterGuard.NotNull(clauseInventory, nameof(clauseInventory));
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        return new ContractBinder(
+            compilation,
+            clauseInventory,
+            ArgumentNullGuard.NotNull(
+                contractSources,
+                nameof(contractSources)));
+    }
+
+    private ContractBinder(
+        Compilation compilation,
+        ContractClauseInventoryBuilder? clauseInventory,
+        EffectiveContractSourceResolver? contractSources)
+    {
+        compilation = ArgumentNullGuard.NotNull(
+            compilation,
+            nameof(compilation));
+        _api = ContractApiSymbols.TryCreate(compilation);
+        _intrinsics = new ContractIntrinsicValidator(_api);
+        _clauseInventory = clauseInventory ??
+            ContractClauseInventoryBuilder.ForCompilation(compilation);
+        if (contractSources != null)
+        {
+            _contractSources = contractSources;
+        }
+        else if (clauseInventory == null &&
+            EffectiveContractSourceResolver.TryGetForCompilation(compilation, out var cachedSources))
+        {
+            _contractSources = cachedSources;
+        }
+        else
+        {
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes));
+            _contractSources = clauseInventory == null
+                ? EffectiveContractSourceResolver.ForCompilation(compilation, cancellation.Token)
+                : new EffectiveContractSourceResolver(
+                    compilation,
+                    clauseInventory, cancellation.Token);
+        }
+    }
+
+    internal ContractApiSymbols? Api => _api;
+
+    internal ContractIntrinsicValidator Intrinsics => _intrinsics;
+
+    internal EffectiveContractSourceResolver ContractSources => _contractSources;
+
+    public ContractBindingResult Bind(
+        IMethodSymbol target,
+        IOperation? implementationBody = null)
+    {
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes));
+        return Bind(target, implementationBody, cancellation.Token);
+    }
+
+    public ContractBindingResult Bind(IMethodSymbol target, CancellationToken cancellationToken)
+    {
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        return Bind(target, null, cancellationToken);
+    }
+
+    public ContractBindingResult Bind(
+        IMethodSymbol target,
+        IOperation? implementationBody,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        target = ArgumentNullGuard.NotNull(target, nameof(target));
+        return BindCached(
+            target,
+            implementationBody,
+            requiresOnly: false,
+            cache: _bindings,
+            cancellationToken: cancellationToken);
+    }
+
+    public ContractBindingResult BindRequires(
+        IMethodSymbol target,
+        IOperation? implementationBody = null)
+    {
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes));
+        return BindRequires(target, implementationBody, cancellation.Token);
+    }
+
+    public ContractBindingResult BindRequires(
+        IMethodSymbol target,
+        IOperation? implementationBody,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        target = ArgumentNullGuard.NotNull(target, nameof(target));
+        return BindCached(
+            target,
+            implementationBody,
+            requiresOnly: true,
+            cache: _requiresBindings,
+            cancellationToken: cancellationToken);
+    }
+
+    public ContractBindingResult BindRequires(
+        IMethodSymbol target,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        target = ArgumentNullGuard.NotNull(target, nameof(target));
+        return BindCached(
+            target,
+            implementationBody: null,
+            requiresOnly: true,
+            cache: _requiresBindings,
+            cancellationToken: cancellationToken);
+    }
+
+    public ContractClauseInventory GetClauseInventory(IMethodSymbol target)
+    {
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes));
+        return GetClauseInventory(target, cancellation.Token);
+    }
+
+    public ContractClauseInventory GetClauseInventory(IMethodSymbol target,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        target = ArgumentNullGuard.NotNull(target, nameof(target));
+        return _clauseInventory.Create(target, null, cancellationToken);
+    }
+
+    private ContractBindingResult BindCached(
+        IMethodSymbol target,
+        IOperation? implementationBody,
+        bool requiresOnly,
+        ConcurrentDictionary<IMethodSymbol, ContractBindingResult> cache,
+        CancellationToken cancellationToken)
+    {
+        return implementationBody == null
+            ? cache.GetOrAdd(
+                target,
+                value => BindCore(value, null, requiresOnly, cancellationToken))
+            : BindCore(target, implementationBody, requiresOnly, cancellationToken);
+    }
+
+    private ContractBindingResult BindCore(
+        IMethodSymbol target,
+        IOperation? implementationBody,
+        bool requiresOnly,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_api == null)
+        {
+            return ContractBindingResult.Fail(ContractBindingFailure.ContractApiUnavailable);
+        }
+
+        if (target.MethodKind is not (
+                MethodKind.Ordinary or
+                MethodKind.Constructor or
+                MethodKind.StaticConstructor or
+                MethodKind.PropertyGet or
+                MethodKind.PropertySet or
+                MethodKind.EventAdd or
+                MethodKind.EventRemove or
+                MethodKind.LocalFunction or
+                MethodKind.ExplicitInterfaceImplementation or
+                MethodKind.UserDefinedOperator or
+                MethodKind.Conversion))
+        {
+            return ContractBindingResult.Fail(ContractBindingFailure.UnsupportedTarget);
+        }
+
+        var resolution = _contractSources.Resolve(
+            target,
+            implementationBody,
+            cancellationToken);
+        if (resolution.DirectInventory.HasRejectedContractApiUsage &&
+            resolution.DirectInventory.ImplementationBody == null &&
+            resolution.DirectInventory.Clauses.IsEmpty)
+        {
+            return ContractBindingResult.Fail(
+                ContractBindingFailure.UnsupportedTarget);
+        }
+        var directIntrinsicsValidated = false;
+        if (!resolution.HasValidDirectClause &&
+            target.MethodKind == MethodKind.Ordinary)
+        {
+            var directFailure = resolution.DirectInventory.IntrinsicFailure(_intrinsics, requiresOnly);
+            if (directFailure != ContractBindingFailure.None)
+            {
+                return ContractBindingResult.Fail(directFailure);
+            }
+
+            directIntrinsicsValidated = true;
+        }
+        if (resolution.Failure != ContractBindingFailure.None &&
+            (!requiresOnly ||
+             resolution.Failure != ContractBindingFailure.InvalidClausePlacement ||
+             HasRequiresPlacementErrors(resolution.Inventory)))
+        {
+            return ContractBindingResult.Fail(resolution.Failure);
+        }
+
+        var source = resolution.Source;
+        var usesCompanion = resolution.UsesCompanion;
+        var clauses = ImmutableArray.CreateBuilder<BoundContractClause>();
+        var invocationFailure = ClassifyInvocations(
+            resolution, requiresOnly, directIntrinsicsValidated && !usesCompanion, clauses);
+        if (invocationFailure != ContractBindingFailure.None)
+        {
+            return ContractBindingResult.Fail(invocationFailure);
+        }
+
+        var attributeFailure = ClassifyClosedAttributes(target, requiresOnly, clauses);
+        if (attributeFailure != ContractBindingFailure.None)
+        {
+            return ContractBindingResult.Fail(attributeFailure);
+        }
+
+        return ContractBindingResult.Success(new BoundMethodContracts(
+            target, source, clauses.ToImmutable(), usesCompanion));
+    }
+
+    internal static bool HasRequiresPlacementErrors(
+        ContractClauseInventory inventory)
+    {
+        inventory = RepositoryParameterGuard.NotNull(inventory, nameof(inventory));
+        return inventory.Clauses.Any(static clause =>
+            clause.Kind == BoundContractKind.Requires &&
+            !clause.IsValid &&
+            clause.Placement != ContractClausePlacement.NestedCallable);
+    }
+
+    // Classifies the valid contract invocations without lowering their
+    // conditions; the Total binder owns expression semantics.
+    private ContractBindingFailure ClassifyInvocations(
+        EffectiveContractSourceResolution resolution,
+        bool requiresOnly,
+        bool intrinsicsAlreadyValidated,
+        ImmutableArray<BoundContractClause>.Builder clauses)
+    {
+        var inventory = resolution.Inventory;
+        if (inventory.HasFastEmptyOwnedBody(inventory.Callable, out _))
+        {
+            return ContractBindingFailure.None;
+        }
+        var body = inventory.ImplementationBody;
+        if (body == null)
+        {
+            return ContractBindingFailure.None;
+        }
+        var failure = intrinsicsAlreadyValidated
+            ? ContractBindingFailure.None
+            : inventory.IntrinsicFailure(_intrinsics, requiresOnly);
+        var selected = inventory.Clauses.Where(occurrence => occurrence is { IsValid: true } &&
+            (!requiresOnly || occurrence.Kind == BoundContractKind.Requires)).ToImmutableArray();
+        // The intrinsic these resolved as takes one Boolean, so any other shape is not that intrinsic.
+        failure = failure != ContractBindingFailure.None || selected.All(static occurrence =>
+                occurrence.Invocation.Arguments.Length == 1 &&
+                occurrence.Invocation.Arguments[0].Value.Type?.SpecialType == SpecialType.System_Boolean)
+            ? failure : ContractBindingFailure.InvalidIntrinsicSignature;
+        if (failure != ContractBindingFailure.None)
+        {
+            return failure;
+        }
+        var instanceCompanion = resolution.UsesCompanion && !resolution.DirectInventory.Callable.IsStatic
+            ? resolution.Source : null;
+        foreach (var occurrence in selected)
+        {
+            var condition = occurrence.Invocation.Arguments[0].Value;
+            clauses.Add(new BoundContractClause(
+                occurrence.Kind,
+                resolution.UsesCompanion ? BoundContractEvidence.Companion : BoundContractEvidence.CompilerBoundInvocation,
+                ContractStructuralKey.Create(condition, instanceCompanion, resolution.Source.ContainingType)));
+        }
+        return ContractBindingFailure.None;
+    }
+
+    private ContractBindingFailure ClassifyClosedAttributes(
+        IMethodSymbol target,
+        bool requiresOnly,
+        ImmutableArray<BoundContractClause>.Builder clauses)
+    {
+        foreach (var site in ClosedContractAttributeValidator.EnumerateValueSites(
+                     target,
+                     includeReturn: !requiresOnly))
+        {
+            var siteKey = site.IsReturn
+                ? "return"
+                : "p" + site.ParameterIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var attribute in site.Attributes)
+            {
+                if (_api!.Selections.IsRejectedClosedContract(attribute))
+                {
+                    return ContractBindingFailure.InvalidClosedAttribute;
+                }
+                var validation = ClosedContractAttributeValidator.Validate(
+                    attribute, site.Type, site.RefKind, _api.Selections, includeUnsigned64: false);
+                if (!validation.IsRecognized)
+                {
+                    continue;
+                }
+                if (!validation.IsValid || (site.IsReturn && target.ReturnsVoid))
+                {
+                    return ContractBindingFailure.InvalidClosedAttribute;
+                }
+                clauses.Add(new BoundContractClause(
+                    site.IsReturn ? BoundContractKind.Ensures : BoundContractKind.Requires,
+                    BoundContractEvidence.ClosedAttribute,
+                    "attribute:" + siteKey + ":" + AttributeKey(attribute)));
+            }
+        }
+        return ContractBindingFailure.None;
+    }
+
+    private static string AttributeKey(AttributeData attribute)
+    {
+        return attribute.AttributeClass?.GetDocumentationCommentId() + "(" +
+            string.Join(",", attribute.ConstructorArguments.Select(static argument =>
+            {
+                RepositoryParameterGuard.RequireInitialized(argument.IsNull && argument.Kind == TypedConstantKind.Error, nameof(argument), "Attribute arguments must be valid.");
+                return argument.ToCSharpString();
+            })) + ")";
+    }
+}

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -11,13 +12,114 @@ namespace SharpProof.Tool.Test;
 public sealed class ToolApplicationTests
 {
     [Test]
+    [NonParallelizable]
+    public async Task ConsoleScopeDisposalDoesNotWaitForRegisteredCancellationCallbacks()
+    {
+        using var scope = new ConsoleCancellationScope();
+        var handler = (ConsoleCancelEventHandler)typeof(ConsoleCancellationScope)
+            .GetField("_handler", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scope)!;
+        var eventArgs = (ConsoleCancelEventArgs)Activator.CreateInstance(typeof(ConsoleCancelEventArgs),
+            BindingFlags.Instance | BindingFlags.NonPublic, binder: null,
+            args: [ConsoleSpecialKey.ControlC], culture: CultureInfo.InvariantCulture)!;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        using var registration = scope.Token.Register(() =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(30)))
+            {
+                throw new TimeoutException("The cancellation test callback was not released.");
+            }
+        });
+        var cancel = Task.Run(() => handler(null, eventArgs));
+        Task? disposal = null;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
+            disposal = Task.Run(scope.Dispose);
+            await disposal.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
+            // A captured late event must be ignored even while the first callback is still active.
+            Assert.DoesNotThrow((Action)(() => handler(null, eventArgs)));
+            Assert.DoesNotThrow((Action)scope.Dispose);
+        }
+        finally
+        {
+            // Release before joining either task so the old blocking implementation fails boundedly.
+            release.Set();
+            await (disposal is null ? cancel : Task.WhenAll(cancel, disposal)).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        Assert.Throws<ObjectDisposedException>((Action)(() =>
+        {
+            _ = scope.Token;
+        }));
+        Assert.DoesNotThrow((Action)(() => handler(null, eventArgs)));
+    }
+
+    [Test]
+    public void EntrypointRejectsDefaultArgumentsBeforeDispatch()
+    {
+        var failure = Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
+        {
+            _ = await Program.RunMainAsync(default, TestContext.CurrentContext.CancellationToken);
+        }));
+        Assert.That(failure!.ParamName, Is.EqualTo("args"));
+    }
+
+    [Test]
+    public void ApplicationRejectsDefaultArgumentsBeforeOutputOrDiscovery()
+    {
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var failure = Assert.ThrowsAsync<ArgumentNullException>(new Func<Task>(async () =>
+        {
+            _ = await ToolApplication.RunAsync(default, output, error,
+                static _ => throw new AssertionException("Discovery must not start."),
+                TestContext.CurrentContext.CancellationToken);
+        }));
+        Assert.That(failure!.ParamName, Is.EqualTo("args"));
+        Assert.That(output.ToString(), Is.Empty);
+        Assert.That(error.ToString(), Is.Empty);
+    }
+
+    [Test]
     public async Task ActualEntrypointDocumentsSupportedCommands()
     {
         Assert.That(await Program.Main(["--help"]), Is.Zero);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.That(await ToolApplication.RunAsync([], output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.Zero);
-        Assert.That(output.ToString(), Does.Contain("explain <result.json>").And.Contain("does not verify current source"));
+        Assert.That(output.ToString(), Does.Contain("explain [--result <result.json>]").And.Contain("does not verify current source"));
+    }
+
+    [TestCase("-h", "dotnet sharpproof doctor")]
+    [TestCase("doctor --help", "dotnet sharpproof doctor")]
+    [TestCase("explain -h", "dotnet sharpproof explain")]
+    [TestCase("init --help", "dotnet sharpproof init")]
+    [TestCase("compare --help", "dotnet sharpproof compare")]
+    [TestCase("export-test --help", "dotnet sharpproof export-test")]
+    [TestCase("conformance --help", "dotnet sharpproof conformance")]
+    [TestCase("unknown --help", "SharpProof optional diagnostics tool")]
+    public async Task CommandHelpPrintsUsageInsteadOfAnArgumentError(string command, string expectedSnippet)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(expectedSnippet);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.That(await ToolApplication.RunAsync([.. command.Split(' ')], output, error,
+            static _ => throw new AssertionException("Discovery must not start."), TestContext.CurrentContext.CancellationToken), Is.Zero);
+        Assert.That(output.ToString(), Does.Contain(expectedSnippet));
+        Assert.That(error.ToString(), Is.Empty);
+    }
+
+    [Test]
+    public async Task VersionPrintsTheToolVersion()
+    {
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.That(await ToolApplication.RunAsync(["--version"], output, error,
+            static _ => throw new AssertionException("Discovery must not start."), TestContext.CurrentContext.CancellationToken), Is.Zero);
+        Assert.That(output.ToString(), Does.Match(@"^\d+\.\d+\.\d+"));
+        Assert.That(error.ToString(), Is.Empty);
     }
 
     [Test]
@@ -44,6 +146,8 @@ public sealed class ToolApplicationTests
         handler!(null, eventArgs!);
         Assert.That(eventArgs!.Cancel, Is.True);
         Assert.That(scope.Token.IsCancellationRequested, Is.True);
+        scope.Dispose();
+        Assert.DoesNotThrow((Action)(() => handler!(null, eventArgs!)));
     }
 
     [TestCase(false)]
@@ -52,13 +156,13 @@ public sealed class ToolApplicationTests
     {
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await ToolApplication.RunAsync(json ? ["doctor", "--json"] : ["doctor"],
+        Assert.That(await ToolApplication.RunAsync(json ? ["doctor", "--format", "json"] : ["doctor"],
             output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.Zero);
-        Assert.That(output.ToString(), Does.Contain("10.0.402").And.Contain("no project evaluation"));
+        Assert.That(output.ToString(), Does.Contain("10.0.405").And.Contain("no project evaluation"));
         if (json)
         {
             using var report = JsonDocument.Parse(output.ToString());
-            Assert.That(report.RootElement.GetProperty("sdk").GetString(), Is.EqualTo("10.0.402"));
+            Assert.That(report.RootElement.GetProperty("command").GetString(), Is.EqualTo("doctor"));
         }
     }
 
@@ -90,7 +194,7 @@ public sealed class ToolApplicationTests
         ArgumentNullException.ThrowIfNull(command);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.That(await ToolApplication.RunAsync(command.Split(' '), output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
+        Assert.That(await ToolApplication.RunAsync(command.Split(' ').ToImmutableArray(), output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
         Assert.That(output.ToString(), Is.Empty);
         Assert.That(error.ToString(), Does.StartWith("SharpProof: "));
     }
@@ -99,50 +203,24 @@ public sealed class ToolApplicationTests
     [TestCase(true)]
     public async Task ExplainPreservesUnknownCoverageAndScopeInTextAndJson(bool json)
     {
-        var path = Path.GetTempFileName();
+        var path = Path.Combine(Directory.CreateTempSubdirectory("sharpproof-explain-").FullName, "result.json");
         try
         {
             await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(CreateResponse()));
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
-            Assert.That(await ToolApplication.RunAsync(json ? ["explain", path, "--json"] : ["explain", path],
+            Assert.That(await ToolApplication.RunAsync(json ? ["explain", "--result", path, "--format", "json"] : ["explain", "--result", path],
                 output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.Zero, error.ToString());
-            Assert.That(output.ToString(), Does.Contain("Stored evidence only").And.Contain("Unknown")
-                .And.Contain("UnsupportedBody").And.Contain("Incomplete").And.Contain("Subject.cs"));
+            Assert.That(output.ToString(), Does.Contain("1 Unknown").And.Contain("1 incomplete callables"));
             if (json)
             {
                 using var report = JsonDocument.Parse(output.ToString());
-                Assert.That(report.RootElement.GetProperty("entries").GetArrayLength(), Is.EqualTo(2));
+                Assert.That(report.RootElement.GetProperty("command").GetString(), Is.EqualTo("explain"));
             }
         }
         finally
         {
-            File.Delete(path);
-        }
-    }
-
-    [TestCase("Subject.cs", "2", 2)]
-    [TestCase("Subject.cs", "3", 0)]
-    [TestCase("subject.cs", "2", 0)]
-    public async Task ExactFileAndStartLineFiltersNeverInventAnOutcome(string file, string line, int expectedCount)
-    {
-        ArgumentNullException.ThrowIfNull(file);
-        ArgumentNullException.ThrowIfNull(line);
-        var path = Path.GetTempFileName();
-        try
-        {
-            await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(CreateResponse()));
-            using var output = new StringWriter(CultureInfo.InvariantCulture);
-            using var error = new StringWriter(CultureInfo.InvariantCulture);
-            Assert.That(await ToolApplication.RunAsync(["explain", path, "--file", file, "--line", line, "--json"],
-                output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.Zero);
-            using var report = JsonDocument.Parse(output.ToString());
-            Assert.That(report.RootElement.GetProperty("entries").GetArrayLength(), Is.EqualTo(expectedCount));
-            Assert.That(report.RootElement.GetProperty("selectedClaims").GetInt32(), Is.EqualTo(1));
-        }
-        finally
-        {
-            File.Delete(path);
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
         }
     }
 
@@ -152,157 +230,122 @@ public sealed class ToolApplicationTests
     public async Task ExplainRejectsMalformedOrProtocolInvalidEvidence(string content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        var path = Path.GetTempFileName();
+        var path = Path.Combine(Directory.CreateTempSubdirectory("sharpproof-explain-").FullName, "result.json");
         try
         {
             await File.WriteAllTextAsync(path, content);
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
-            Assert.That(await ToolApplication.RunAsync(["explain", path], output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
+            Assert.That(await ToolApplication.RunAsync(["explain", "--result", path], output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
             Assert.That(output.ToString(), Is.Empty);
         }
         finally
         {
-            File.Delete(path);
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
         }
     }
 
     [Test]
     public async Task ExplainRejectsOversizedEvidenceBeforeParsingOrRendering()
     {
-        var path = Path.GetTempFileName();
+        var path = Path.Combine(Directory.CreateTempSubdirectory("sharpproof-explain-").FullName, "result.json");
         try
         {
             CreateOversizedEvidence(path);
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
-            Assert.That(await ToolApplication.RunAsync(["explain", path], output, error, DiscoverSdk,
+            Assert.That(await ToolApplication.RunAsync(["explain", "--result", path], output, error, DiscoverSdk,
                 TestContext.CurrentContext.CancellationToken), Is.EqualTo(2));
             Assert.That(output.ToString(), Is.Empty);
-            Assert.That(error.ToString(), Does.Contain("byte limit"));
+            Assert.That(error.ToString(), Does.Contain("size limit"));
         }
         finally
         {
-            File.Delete(path);
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
         }
     }
 
     [Test]
     public async Task ExplainReportsRecordedInfrastructureFailureWithoutSemanticSuccess()
     {
-        var response = CreateResponse();
-        response.Manifest = new();
+        var response = CreateResponse() with
+        {
+            Manifest = new(),
+            CallableResults = [],
+            ClaimResults = [],
+            RunStatus = WorkerRunStatus.Failed,
+            FailureReason = WorkerRunFailureReason.InputUnavailable,
+            Errors = [new() { Code = "input.unavailable", Message = "fixture failure" }]
+        };
         WorkerProtocolJson.SealManifest(response.Manifest);
-        response.CallableResults = [];
-        response.ClaimResults = [];
-        response.RunStatus = WorkerRunStatus.Failed;
-        response.FailureReason = WorkerRunFailureReason.InputUnavailable;
-        response.Errors = [new() { Code = "input.unavailable", Message = "fixture failure" }];
-        var path = Path.GetTempFileName();
+        var path = Path.Combine(Directory.CreateTempSubdirectory("sharpproof-explain-").FullName, "result.json");
         try
         {
             await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response));
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
-            Assert.That(await ToolApplication.RunAsync(["explain", path], output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.Zero, error.ToString());
-            Assert.That(output.ToString(), Does.Contain("Failed").And.Contain("input.unavailable: fixture failure")
-                .And.Contain("Matching entries: 0"));
+            Assert.That(await ToolApplication.RunAsync(["explain", "--result", path], output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.Zero, error.ToString());
+            Assert.That(output.ToString(), Does.Contain("Run: Failed"));
         }
         finally
         {
-            File.Delete(path);
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
         }
     }
 
-    [Test]
-    public async Task ActualSdkDiscoveryRunsNormalCliSelection()
+    // A claim about a call names the callee, its clause, and where the clause came from.
+    [TestCase(false, false, false, "")]
+    [TestCase(false, true, false, "callerDeclared=true")]
+    [TestCase(false, false, true, "exportedBy=RemoteLibrary")]
+    [TestCase(true, false, false, "calleeAttribute=[Positive] on parameter 0 in Remote")]
+    public void ExplainNamesWhereACallPreconditionClauseCameFrom(bool metadata, bool callerDeclared, bool exported, string expected)
     {
-        Assert.That(await SdkProbe.ReadAsync(TestContext.CurrentContext.CancellationToken), Does.Match(@"^\d+\.\d+\.\d+"));
-    }
-
-    [TestCase("exit 7")]
-    [TestCase("exit 0")]
-    [TestCase("printf '%5000s' x")]
-    [TestCase("printf '10.0.402'; printf '%5000s' x >&2")]
-    [Platform("Linux")]
-    public void SdkDiscoveryRejectsFailureEmptyAndOversizedOutput(string command)
-    {
-        ArgumentNullException.ThrowIfNull(command);
-        Assert.ThrowsAsync<InvalidOperationException>(new Func<Task>(async () =>
+        ArgumentNullException.ThrowIfNull(expected);
+        var response = CreateResponse();
+        var claim = response.Manifest.Claims.Single() with
         {
-            _ = await SdkProbe.RunAsync("/bin/sh", ["-c", command], TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
-        }));
-    }
-
-    [Test]
-    public void SdkDiscoveryDoesNotHideMissingExecutable()
-    {
-        var missing = Path.Combine(Path.GetTempPath(), "sharpproof-missing-sdk-" + Guid.NewGuid().ToString("N"));
-        Assert.ThrowsAsync<System.ComponentModel.Win32Exception>(new Func<Task>(async () =>
-        {
-            _ = await SdkProbe.RunAsync(missing, ["--version"], TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
-        }));
-    }
-
-    [TestCase(0)]
-    [TestCase(-1)]
-    [TestCase(4294967295)]
-    public void SdkDiscoveryRejectsInvalidDeadlinesBeforeStartingAProcess(long milliseconds)
-    {
-        Assert.ThrowsAsync<ArgumentOutOfRangeException>(new Func<Task>(async () =>
-        {
-            _ = await SdkProbe.RunAsync("must-not-start", [], TimeSpan.FromMilliseconds(milliseconds),
-                TestContext.CurrentContext.CancellationToken);
-        }));
-    }
-
-    [Test]
-    [Platform("Linux")]
-    public async Task TerminationSafelyAcceptsAnAlreadyExitedOwnedProcess()
-    {
-        using var process = new System.Diagnostics.Process
-        {
-            StartInfo = new("/bin/sh") { UseShellExecute = false }
+            Kind = WorkerClaimKind.CallPrecondition,
+            Evidence = WorkerClaimEvidence.CallSite,
+            CallPrecondition = new()
+            {
+                Callee = "M:Remote.Take(System.Int32)",
+                ClauseOrdinal = 1,
+                ClauseLocation = metadata ? null : new() { Path = "Library.cs", Start = 1, Length = 2, Line = 3, Column = 4 },
+                MetadataClause = metadata ? new() { Assembly = "Remote, Version=1.0.0.0", Member = "M:Remote.Take(System.Int32)", Parameter = 0, Attribute = "Positive" } : null,
+                CallerDeclared = callerDeclared,
+                ExportedBy = exported ? "RemoteLibrary" : null
+            }
         };
-        process.StartInfo.ArgumentList.Add("-c");
-        process.StartInfo.ArgumentList.Add("exit 0");
-        process.Start();
-        await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
-        SdkProbe.TerminateAndJoin(process);
-        Assert.That(process.ExitCode, Is.Zero);
-    }
-
-    [Test]
-    [Platform("Linux")]
-    public void SdkDiscoveryDeadlineTerminatesAndJoinsOwnedProcessAndPipes()
-    {
-        Assert.ThrowsAsync<TimeoutException>(new Func<Task>(async () =>
+        var manifest = response.Manifest with { Claims = [claim] };
+        WorkerProtocolJson.SealManifest(manifest);
+        var presentation = CommandPresentation.CreateExplain(response with { Manifest = manifest }, null, 0, string.Empty);
+        var details = presentation.Outcomes.SelectMany(static outcome => outcome.Details)
+            .Select(static detail => detail.Name + "=" + detail.Value).ToArray();
+        using (Assert.EnterMultipleScope())
         {
-            _ = await SdkProbe.RunAsync("/bin/sh", ["-c", "sleep 60"], TimeSpan.FromMilliseconds(100), TestContext.CurrentContext.CancellationToken);
-        }));
-    }
-
-    [Test]
-    [Platform("Linux")]
-    public void CallerCancellationTerminatesDiscoveryAndRemainsCancellation()
-    {
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        Assert.CatchAsync<OperationCanceledException>(new Func<Task>(async () =>
-        {
-            _ = await SdkProbe.RunAsync("/bin/sh", ["-c", "sleep 60"], TimeSpan.FromSeconds(15), cancellation.Token);
-        }));
+            Assert.That(details, Does.Contain("callee=M:Remote.Take(System.Int32)"));
+            Assert.That(details, Does.Contain("calleeClause=1"));
+            if (expected.Length != 0)
+            {
+                Assert.That(details, Does.Contain(expected));
+            }
+            else
+            {
+                Assert.That(details, Has.None.StartsWith("exportedBy=").And.None.StartsWith("callerDeclared=").And.None.StartsWith("calleeAttribute="));
+            }
+        }
     }
 
     private static Task<string> DiscoverSdk(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult("10.0.402\n");
+        return Task.FromResult("10.0.405\n");
     }
 
     private static void CreateOversizedEvidence(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None);
+        using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         file.SetLength(16 * 1024 * 1024 + 1);
     }
 

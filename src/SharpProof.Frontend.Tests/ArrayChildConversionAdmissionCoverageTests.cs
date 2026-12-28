@@ -1,25 +1,26 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class ArrayChildConversionAdmissionCoverageTests
+internal sealed class ArrayChildConversionAdmissionCoverageTests
 {
     [TestCase("receiver", FrontendAbstention.UnsupportedOperationKind)]
-    [TestCase("index", FrontendAbstention.ConversionMayChangeValue)]
-    [TestCase("compound", FrontendAbstention.ConversionMayChangeValue)]
+    [TestCase("index", FrontendAbstention.UnsupportedType)]
+    [TestCase("compound", FrontendAbstention.UnsupportedType)]
     public void ActualArrayChildConversionsPreserveClosureAndTypedParameterControls(string route, FrontendAbstention expected)
     {
         System.ArgumentNullException.ThrowIfNull(route);
         var source = route switch
         {
-            "receiver" => "bool Target(object values) => ((float[])values)[0] == 1f;",
-            "index" => "bool Target(float[] values, object index) => values[(int)index] == 1f;",
-            _ => "bool Target(int[] values, object next) { values[0] += (int)next; return values[0] == 3; }"
+            "receiver" => "bool Target(object values) => (values is dynamic ? new float[] { 1f } : null)[0] == 1f;",
+            "index" => "bool Target(float[] values, object index) => values[((int[][])index)[0][0]] == 1f;",
+            _ => "bool Target(int[] values, object next) { values[0] += ((int[][])next)[0][0]; return values[0] == 3; }"
         };
         using var rejected = TypedProgramSubject.Create(source);
-        object[] arguments = route == "compound" ? [new[] { 1 }, 2]
-            : route == "index" ? [new[] { 1f }, 0] : [new[] { 1f }];
+        ImmutableArray<object> arguments = route == "compound" ? [new[] { 1 }, new[] { new[] { 2 } }]
+            : route == "index" ? [new[] { 1f }, new[] { new[] { 0 } }] : [new[] { 1f }];
         Assert.That(rejected.Invoke(arguments), Is.True);
         if (route == "compound")
         { Assert.That(((int[])arguments[0])[0], Is.EqualTo(3)); }
@@ -35,7 +36,7 @@ public sealed class ArrayChildConversionAdmissionCoverageTests
             _ => "bool Target(int[] values, int next) { values[0] += next; return values[0] == 3; }"
         };
         using var supported = TypedProgramSubject.Create(control);
-        object[] controlArguments = route == "compound" ? [new[] { 1 }, 2]
+        ImmutableArray<object> controlArguments = route == "compound" ? [new[] { 1 }, 2]
             : route == "index" ? [new[] { 1f }, 0] : [new[] { 1f }];
         Assert.That(supported.Invoke(controlArguments), Is.True);
         if (route == "compound")

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 namespace SharpProof.Compiler.Semantics;
 
 internal static class PrimaryConstructorCallableInventory
@@ -22,12 +23,12 @@ internal static class PrimaryConstructorCallableInventory
 
         var matches = type.InstanceConstructors
             .Where(candidate =>
-                candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.DeclaringSyntaxReferences.Any(reference =>
+                candidate.DeclaringSyntaxReferences.Any(reference =>
                     reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.SyntaxTree == declaration.SyntaxTree &&
                     reference.GetSyntax(cancellationToken) is
                         TypeDeclarationSyntax owner &&
-                    owner.Span == declaration.Span))))
-            .ToArray();
+                    owner.Span == declaration.Span)))
+            .ToImmutableArray();
         return TrySingle(matches, out constructor);
     }
 
@@ -53,17 +54,17 @@ internal static class PrimaryConstructorCallableInventory
 
         var matches = type.InstanceConstructors
             .Where(static candidate =>
-                candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.IsImplicitlyDeclared &&
-                candidate.Parameters.IsEmpty))
-            .ToArray();
+                candidate.IsImplicitlyDeclared &&
+                candidate.Parameters.IsEmpty)
+            .ToImmutableArray();
         return TrySingle(matches, out constructor);
     }
 
     private static bool TrySingle(
-        IMethodSymbol[] matches,
+        ImmutableArray<IMethodSymbol> matches,
         out IMethodSymbol constructor)
     {
-        matches = RepositoryParameterGuard.NotNull(matches, nameof(matches));
+        RepositoryParameterGuard.RequireInitialized(matches.IsDefault, nameof(matches), "Array must be initialized.");
         constructor = matches.Length == 1
             ? ContractClauseInventoryBuilder.NormalizeCallable(matches[0])
             : null!;

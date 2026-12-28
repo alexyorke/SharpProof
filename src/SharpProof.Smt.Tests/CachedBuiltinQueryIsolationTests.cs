@@ -1,4 +1,5 @@
-using Goal = SharpProof.Verify.Goal;
+using System.Collections.Immutable;
+using Goal = SharpProof.Smt.Goal;
 
 namespace SharpProof.Smt.Test;
 
@@ -20,7 +21,7 @@ public sealed class CachedBuiltinQueryIsolationTests
             "uint-array" => Array.Empty<uint>(),
             _ => string.Empty
         }), Is.False);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         IrTerm first = factory.EmptyArray(factory.GetOrCreateSequenceType(factory.IntegerType));
         IrTerm second = otherKind switch
         {
@@ -38,8 +39,8 @@ public sealed class CachedBuiltinQueryIsolationTests
                 new Goal(factory, known, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)));
             Assert.That(await new ProofKernel(session).VerifyAsync(priming, TestContext.CurrentContext.CancellationToken), Is.TypeOf<ProvenOutcome>());
         }
-        var assumptions = previousQuery ? Array.Empty<Assumption>() :
-            new[] { new Assumption(factory, known, new LoweredJustification(factory.CreateOperation())) };
+        var assumptions = previousQuery ? ImmutableArray<Assumption>.Empty :
+            ImmutableArray.Create(new Assumption(factory, known, new LoweredJustification(factory.CreateOperation())));
         var query = new VerificationQuery(factory, assumptions,
             new Goal(factory, factory.Boolean(false), ProofDiagnosticKind.Postcondition, new SourceLocationId(1)));
         var outcome = await new ProofKernel(session).VerifyAsync(query, TestContext.CurrentContext.CancellationToken);

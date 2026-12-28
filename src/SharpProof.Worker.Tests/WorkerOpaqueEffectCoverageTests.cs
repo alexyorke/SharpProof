@@ -3,7 +3,7 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class WorkerTests
+internal sealed partial class WorkerTests
 {
     [TestCase("ReadsAmbientState", "None")]
     [TestCase("WritesAmbientState", "None")]
@@ -49,7 +49,7 @@ public sealed partial class WorkerTests
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var result = response.ClaimResults.Single(claim =>
-            claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (GetCallableId(response, claim).Contains(".Caller(", StringComparison.Ordinal)));
+            GetCallableId(response, claim).Contains(".Caller(", StringComparison.Ordinal));
 
         using (Assert.EnterMultipleScope())
         {

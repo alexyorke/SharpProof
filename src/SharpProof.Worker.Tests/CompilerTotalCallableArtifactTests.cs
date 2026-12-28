@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -51,18 +53,18 @@ public sealed class CompilerTotalCallableArtifactTests
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var total = preparations.Single(static preparation =>
-            preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.Total is { CallPreconditions.Length: 1 })).Total!;
-        var instructions = total.Program.Blocks.SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).ToArray();
+            preparation.Total is { CallPreconditions.Length: 1 }).Total!;
+        var instructions = total.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(total.IsBodyAbstraction, Is.False);
             Assert.That(instructions.OfType<IrAllocationInstruction>()
-                .Any(static allocation => allocation is null ? throw new System.ArgumentNullException(nameof(allocation)) : (allocation.Target != null)), Is.True);
+                .Any(static allocation => allocation.Target != null), Is.True);
             Assert.That(instructions.OfType<IrHavocInstruction>()
-                .Any(static havoc => havoc is null ? throw new System.ArgumentNullException(nameof(havoc)) : (havoc.Origin == IrHavocOrigin.Approximation && havoc.Variables.Length == 1)), Is.True);
+                .Any(static havoc => havoc.Origin == IrHavocOrigin.Approximation && havoc.Variables.Length == 1), Is.True);
             Assert.That(instructions.Single(instruction =>
-                instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Id == total.CallPreconditions[0].Instruction)), Is.TypeOf<IrAssignInstruction>());
+                instruction.Id == total.CallPreconditions[0].Instruction), Is.TypeOf<IrAssignInstruction>());
         }
     }
 
@@ -73,7 +75,7 @@ public sealed class CompilerTotalCallableArtifactTests
             [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("public sealed class G<T> { } public static class C { " +
                 "public static void Target(G<Missing> input) { } }")],
             TestMetadataReferences.Platform, TestCompilation.CreateOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Any(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id == "CS0246")), Is.True);
+        Assert.That(compilation.GetDiagnostics().Any(diagnostic => diagnostic.Id == "CS0246"), Is.True);
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("Target").OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
         Assert.That(SharpProof.Frontend.CompilerIdentityBridge.IsClosedSealedReferenceType(method.Parameters[0].Type, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.False);
     }
@@ -83,11 +85,11 @@ public sealed class CompilerTotalCallableArtifactTests
     {
         var artifact = CreateArtifact(NativeAliasingBoundaryTests.DistinctSealedFieldSource);
         var graph = artifact.Callables.Single().Total!.Graph;
-        Assert.That(graph.Types.Count(type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.ClosedSealedReference)), Is.EqualTo(3));
+        Assert.That(graph.Types.Count(type => type.ClosedSealedReference), Is.EqualTo(3));
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var encoded = CompilerTotalCallableArtifactCodec.Encode(preparations.Single().Total)!;
-        Assert.That(encoded.Graph.Types.Select(type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.ClosedSealedReference)), Is.EqualTo(graph.Types.Select(type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.ClosedSealedReference))));
+        Assert.That(encoded.Graph.Types.Select(type => type.ClosedSealedReference), Is.EqualTo(graph.Types.Select(type => type.ClosedSealedReference)));
     }
 
     [TestCase(0)]
@@ -101,7 +103,7 @@ public sealed class CompilerTotalCallableArtifactTests
             "Contract.Ensures(Contract.Result<int[]>() == items); return items; } }");
         var graph = artifact.Callables.Single().Total!.Graph;
         Assert.That(index < graph.Types.Length, Is.True);
-        graph.Types[index].ClosedSealedReference = true;
+        { graph = graph with { Types = graph.Types.SetItem(index, graph.Types[index] with { ClosedSealedReference = true }) }; { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Graph = graph } }) }; } }
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.DeserializePrepared(json, out _, cancellationToken: TestContext.CurrentContext.CancellationToken)));
     }
@@ -132,7 +134,7 @@ public sealed class CompilerTotalCallableArtifactTests
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var preparation = preparations.Single();
-        Assert.That(preparation.Total!.DisjointInputs, Is.EqualTo(new CompilerDisjointInputPair[] { new(0, 1), new(0, 2), new(1, 2) }));
+        Assert.That(preparation.Total!.DisjointInputs, Is.EqualTo(ImmutableArray.Create(new CompilerDisjointInputPair(0, 1), new CompilerDisjointInputPair(0, 2), new CompilerDisjointInputPair(1, 2))));
         Assert.That(CompilerTotalCallableArtifactCodec.Encode(preparation.Total)!.DisjointInputs, Is.EqualTo(artifact.Callables.Single().Total!.DisjointInputs));
         Assert.That((await Check(preparation, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
     }
@@ -158,37 +160,67 @@ public sealed class CompilerTotalCallableArtifactTests
         switch (mutation)
         {
             case "null-row":
-                total.DisjointInputs = [null!];
+                {
+                    total = total with { DisjointInputs = [null!] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "negative":
-                total.DisjointInputs = [new(-1, 1)];
+                {
+                    total = total with { DisjointInputs = [new(-1, 1)] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "self":
-                total.DisjointInputs = [new(0, 0)];
+                {
+                    total = total with { DisjointInputs = [new(0, 0)] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "reversed":
-                total.DisjointInputs = [new(1, 0)];
+                {
+                    total = total with { DisjointInputs = [new(1, 0)] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "range":
-                total.DisjointInputs = [new(0, 5)];
+                {
+                    total = total with { DisjointInputs = [new(0, 5)] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "duplicate":
-                total.DisjointInputs = [new(0, 1), new(0, 1)];
+                {
+                    total = total with { DisjointInputs = [new(0, 1), new(0, 1)] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "unsorted":
-                total.DisjointInputs = [new(1, 2), new(0, 1)];
+                {
+                    total = total with { DisjointInputs = [new(1, 2), new(0, 1)] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "object":
-                total.DisjointInputs = [new(0, 3)];
+                {
+                    total = total with { DisjointInputs = [new(0, 3)] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "scalar":
-                total.DisjointInputs = [new(0, 4)];
+                {
+                    total = total with { DisjointInputs = [new(0, 4)] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "entry":
-                artifact.Callables.Single().TotalEntry!.DisjointInputs = [new(0, 1)];
+                { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = artifact.Callables.Single().TotalEntry! with { DisjointInputs = [new(0, 1)] } }) }; }
                 break;
             case "abstraction":
-                total.IsBodyAbstraction = true;
+                {
+                    total = total with { IsBodyAbstraction = true };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
         }
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -206,7 +238,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase(true)]
     public void EmptyStructuralReturnsAreOnlyAllowedOutsideReachableNonvoidFlow(bool reachable)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(32, true);
         var result = factory.CreateVariable("result", type);
         var builder = new IrProgramBuilder(factory);
@@ -239,7 +271,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase(true, true)]
     public void ShadowDecoderChecksExecutableEvidenceInEveryBlock(bool reachable, bool wrongReturn)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
         var operation = factory.CreateOperation("block-validation");
@@ -270,6 +302,7 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("null-exceptions")]
     [TestCase("abstraction")]
     [TestCase("entry-effects")]
+    [TestCase("entry-fresh-values")]
     [TestCase("markers")]
     [TestCase("null-markers")]
     [TestCase("owner")]
@@ -280,34 +313,37 @@ public sealed class CompilerTotalCallableArtifactTests
         switch (mutation)
         {
             case "clauses":
-                dto.Clauses = [new CompilerTotalClauseArtifact()];
+                { dto = dto with { Clauses = [new CompilerTotalClauseArtifact()] }; }
                 break;
             case "null-clauses":
-                dto.Clauses = null!;
+                { dto = dto with { Clauses = default }; }
                 break;
             case "effects":
-                dto.ValidEffectClaimIds = ["unowned"];
+                { dto = dto with { ValidEffectClaimIds = ["unowned"] }; }
                 break;
             case "null-effects":
-                dto.ValidEffectClaimIds = null!;
+                { dto = dto with { ValidEffectClaimIds = default }; }
                 break;
             case "exceptions":
-                dto.ExceptionConstraints = [new CompilerTotalExceptionConstraintArtifact()];
+                { dto = dto with { ExceptionConstraints = [new CompilerTotalExceptionConstraintArtifact()] }; }
                 break;
             case "null-exceptions":
-                dto.ExceptionConstraints = null!;
+                { dto = dto with { ExceptionConstraints = default }; }
                 break;
             case "abstraction":
-                dto.IsBodyAbstraction = true;
+                { dto = dto with { IsBodyAbstraction = true }; }
                 break;
             case "entry-effects":
-                dto.EffectsCompleteAtEntry = true;
+                { dto = dto with { EffectsCompleteAtEntry = true }; }
+                break;
+            case "entry-fresh-values":
+                { dto = dto with { EntryConstructsFreshValues = true }; }
                 break;
             case "markers":
-                dto.CallPreconditions = [];
+                { dto = dto with { CallPreconditions = [] }; }
                 break;
             case "null-markers":
-                dto.CallPreconditions = null!;
+                { dto = dto with { CallPreconditions = default }; }
                 break;
             case "owner":
                 ownerId = " ";
@@ -329,10 +365,10 @@ public sealed class CompilerTotalCallableArtifactTests
         var before = await solver.VerifyCallPreconditionAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(before.Outcome, Is.TypeOf<RefutedOutcome>(), before.Reason.ToString());
         Assert.That(before.CallPreconditionWitness, Is.Not.Null);
-        dto.Graph.Roots = [];
-        dto.Parameters[0].Entry = dto.Parameters[0].Current;
-        dto.CallPreconditions[0].CalleeIdentity = "unrelated::M:Other.Helper";
-        dto.CallPreconditions[0].InstructionIndex = -1;
+        { dto = dto with { Graph = dto.Graph with { Roots = [] } }; }
+        { dto = dto with { Parameters = dto.Parameters.SetItem(0, dto.Parameters[0] with { Entry = dto.Parameters[0].Current }) }; }
+        { dto = dto with { CallPreconditions = dto.CallPreconditions.SetItem(0, dto.CallPreconditions[0] with { CalleeIdentity = "unrelated::M:Other.Helper" }) }; }
+        { dto = dto with { CallPreconditions = dto.CallPreconditions.SetItem(0, dto.CallPreconditions[0] with { InstructionIndex = -1 }) }; }
         var after = await solver.VerifyCallPreconditionAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(after.Outcome, Is.TypeOf<RefutedOutcome>(), after.Reason.ToString());
         Assert.That(after.CallPreconditionWitness, Is.EqualTo(before.CallPreconditionWitness));
@@ -355,11 +391,24 @@ public sealed class CompilerTotalCallableArtifactTests
     private static (string OwnerId, CompilerTotalCallableArtifact Artifact) CreateShadowBodyArtifact()
     {
         var artifact = CreateArtifact(GoldenTest.Load("worker", "reachable-call-precondition-artifact").Source);
-        var callable = artifact.Callables.Single(static owner => owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (owner.Total is { Clauses.Length: 0, CallPreconditions.Length: 2 }));
-        var total = callable.Total!;
-        total.EffectsCompleteAtEntry = false;
-        total.ValidEffectClaimIds = [];
-        total.ExceptionConstraints = [];
+        var callable = artifact.Callables.Single(static owner => owner.Total is { Clauses.Length: 0, CallPreconditions.Length: 2 });
+        // A shadow body has no manifest, so it cannot own a claim.
+        var total = callable.Total! with { CallPreconditions = [.. callable.Total!.CallPreconditions.Select(static row => row with { ClaimId = null })] };
+        {
+            total = total with { EffectsCompleteAtEntry = false };
+            callable = callable with { Total = total };
+            artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(static owner => owner.Total is { Clauses.Length: 0, CallPreconditions.Length: 2 }), callable) };
+        }
+        {
+            total = total with { ValidEffectClaimIds = [] };
+            callable = callable with { Total = total };
+            artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(static owner => owner.Total is { Clauses.Length: 0, CallPreconditions.Length: 2 }), callable) };
+        }
+        {
+            total = total with { ExceptionConstraints = [] };
+            callable = callable with { Total = total };
+            artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(static owner => owner.Total is { Clauses.Length: 0, CallPreconditions.Length: 2 }), callable) };
+        }
         return (callable.CallableId, total);
     }
 
@@ -371,7 +420,7 @@ public sealed class CompilerTotalCallableArtifactTests
     public void CanonicalRootInputsRemainImmutableWithoutOwnClauses(string mutation, bool rejected)
     {
         System.ArgumentNullException.ThrowIfNull(mutation);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(32, true);
         var entry = factory.CreateVariable("entry:0", type);
         var current = factory.CreateVariable("current:0", type);
@@ -413,8 +462,7 @@ public sealed class CompilerTotalCallableArtifactTests
             Assert.That(decoded.CallableId, Is.EqualTo(ordinary.CallableId));
             var input = decoded.Parameters.Single().Entry;
             var execution = new IrProgramInterpreter(decoded.Program.Factory).Execute(decoded.Program,
-                new Dictionary<IrVarId, IrValue>
-                { [input] = decoded.Program.Factory.CreateIntegerValue(decoded.Program.Factory.GetVariableInfo(input).Type, 0L) });
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(input, decoded.Program.Factory.CreateIntegerValue(decoded.Program.Factory.GetVariableInfo(input).Type, 0L)));
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(execution.GetCurrentValue(input)!.IntegerNumericValue, Is.EqualTo(System.Numerics.BigInteger.Zero));
             Assert.That(execution.GetCurrentValue(decoded.Parameters.Single().Old)!.IntegerNumericValue,
@@ -442,25 +490,46 @@ public sealed class CompilerTotalCallableArtifactTests
         switch (mutation)
         {
             case "roots":
-                total.Graph.Roots = Enumerable.Repeat(0, 65_536).ToArray();
+                {
+                    total = total with { Graph = total.Graph with { Roots = Enumerable.Repeat(0, 65_536).ToImmutableArray() } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "blocks":
-                total.Graph.Blocks = Enumerable.Repeat(total.Graph.Blocks[0], 4097).ToArray();
+                {
+                    total = total with { Graph = total.Graph with { Blocks = Enumerable.Repeat(total.Graph.Blocks[0], 4097).ToImmutableArray() } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "instructions":
-                total.Graph.Blocks[0].Instructions = Enumerable.Repeat(total.Graph.Blocks[0].Instructions[0], 4097).ToArray();
+                {
+                    total = total with { Graph = total.Graph with { Blocks = total.Graph.Blocks.SetItem(0, total.Graph.Blocks[0] with { Instructions = Enumerable.Repeat(total.Graph.Blocks[0].Instructions[0], 4097).ToImmutableArray() }) } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "missing-roots":
-                total.Graph.Roots = null!;
+                {
+                    total = total with { Graph = total.Graph with { Roots = default } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "missing-blocks":
-                total.Graph.Blocks = null!;
+                {
+                    total = total with { Graph = total.Graph with { Blocks = default } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "missing-instructions":
-                total.Graph.Blocks[0].Instructions = null!;
+                {
+                    total = total with { Graph = total.Graph with { Blocks = total.Graph.Blocks.SetItem(0, total.Graph.Blocks[0] with { Instructions = default }) } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
         }
-        total.Graph.Terms[0].Type = -1;
+        {
+            total = total with { Graph = total.Graph with { Terms = total.Graph.Terms.SetItem(0, total.Graph.Terms[0] with { Type = -1 }) } };
+            artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+        }
         var failure = Assert.Throws<InvalidDataException>(new Action(() =>
             CompilerTotalCallableArtifactCodec.Decode(total, artifact.Manifest.Callables.Single(),
                 [.. artifact.Manifest.Claims], TestContext.CurrentContext.CancellationToken)));
@@ -476,7 +545,7 @@ public sealed class CompilerTotalCallableArtifactTests
     {
         var artifact = CreateArtifact(GoldenTest.Load("worker", "reachable-call-precondition-artifact").Source);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var prepared, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var original = prepared.Single(owner => owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (owner.Total?.CallPreconditions.Length == 2)).Total!;
+        var original = prepared.Single(owner => owner.Total?.CallPreconditions.Length == 2).Total!;
         var first = original.CallPreconditions[0];
         var second = original.CallPreconditions[1];
         var modified = mutation switch
@@ -488,16 +557,16 @@ public sealed class CompilerTotalCallableArtifactTests
             "site" => original with
             {
                 CallPreconditions = [first, second with { ClauseSite = original.Program.Blocks
-                .SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).Single(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Id == second.Instruction)).Operation }]
+                .SelectMany(block => block.Instructions).Single(instruction => instruction.Id == second.Instruction).Operation }]
             },
             _ => throw new AssertionException("Unknown mutation.")
         };
         var encoded = CompilerTotalCallableArtifactCodec.Encode(modified)!;
-        artifact.Callables.Single(owner => owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (owner.Total?.CallPreconditions.Length == 2)).Total = encoded;
-        var variables = encoded.Parameters.SelectMany(parameter => parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (new[] { parameter.Entry, parameter.Current, parameter.Old }))
-            .Concat(encoded.Result == -1 ? Array.Empty<int>() : [encoded.Result]).Distinct().OrderBy(index => index).ToArray();
-        var operations = encoded.Clauses.Select(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Operation))
-            .Concat(encoded.CallPreconditions.Select(call => call is null ? throw new System.ArgumentNullException(nameof(call)) : (call.ClauseSite))).Distinct().OrderBy(index => index).ToArray();
+        { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(owner => owner.Total?.CallPreconditions.Length == 2), artifact.Callables.Single(owner => owner.Total?.CallPreconditions.Length == 2) with { Total = encoded }) }; }
+        var variables = encoded.Parameters.SelectMany(parameter => ImmutableArray.Create(parameter.Entry, parameter.Current, parameter.Old))
+            .Concat(encoded.Result == -1 ? ImmutableArray<int>.Empty : ImmutableArray.Create(encoded.Result)).Distinct().OrderBy(index => index).ToImmutableArray();
+        var operations = encoded.Clauses.Select(clause => clause.Operation)
+            .Concat(encoded.CallPreconditions.Select(call => call.ClauseSite)).Distinct().OrderBy(index => index).ToImmutableArray();
         Assert.DoesNotThrow(new Action(() => PortableIrGraphCodec.Decode(encoded.Graph, variables, operations, TestContext.CurrentContext.CancellationToken)));
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.DeserializePrepared(json, out _, cancellationToken: TestContext.CurrentContext.CancellationToken)));
@@ -516,33 +585,62 @@ public sealed class CompilerTotalCallableArtifactTests
         System.ArgumentNullException.ThrowIfNull(mutation);
         var artifact = CreateArtifact(GoldenTest.Load("worker", "reachable-call-precondition-artifact").Source);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out _, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var total = artifact.Callables.Single(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.Total?.CallPreconditions.Length == 2)).Total!;
+        var total = artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2).Total!;
         var row = total.CallPreconditions[0];
         switch (mutation)
         {
             case "missing":
-                total.CallPreconditions = [];
+                {
+                    total = total with { CallPreconditions = [] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2), artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2) with { Total = total }) };
+                }
                 break;
             case "duplicate":
-                total.CallPreconditions[1].InstructionIndex = row.InstructionIndex;
+                {
+                    total = total with { CallPreconditions = total.CallPreconditions.SetItem(1, total.CallPreconditions[1] with { InstructionIndex = row.InstructionIndex }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2), artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2) with { Total = total }) };
+                }
                 break;
             case "index":
-                row.InstructionIndex = -1;
+                {
+                    row = row with { InstructionIndex = -1 };
+                    total = total with { CallPreconditions = total.CallPreconditions.SetItem(0, row) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2), artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2) with { Total = total }) };
+                }
                 break;
             case "callee":
-                row.CalleeIdentity = "";
+                {
+                    row = row with { CalleeIdentity = "" };
+                    total = total with { CallPreconditions = total.CallPreconditions.SetItem(0, row) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2), artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2) with { Total = total }) };
+                }
                 break;
             case "ordinal":
-                row.ClauseOrdinal = -1;
+                {
+                    row = row with { ClauseOrdinal = -1 };
+                    total = total with { CallPreconditions = total.CallPreconditions.SetItem(0, row) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2), artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2) with { Total = total }) };
+                }
                 break;
             case "site":
-                row.ClauseSite = -1;
+                {
+                    row = row with { ClauseSite = -1 };
+                    total = total with { CallPreconditions = total.CallPreconditions.SetItem(0, row) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2), artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2) with { Total = total }) };
+                }
                 break;
             case "root":
-                row.ValueRoot = row.SafeRoot;
+                {
+                    row = row with { ValueRoot = row.SafeRoot };
+                    total = total with { CallPreconditions = total.CallPreconditions.SetItem(0, row) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2), artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2) with { Total = total }) };
+                }
                 break;
             case "abstraction":
-                total.IsBodyAbstraction = true;
+                {
+                    total = total with { IsBodyAbstraction = true };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2), artifact.Callables.Single(callable => callable.Total?.CallPreconditions.Length == 2) with { Total = total }) };
+                }
                 break;
         }
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -562,9 +660,10 @@ public sealed class CompilerTotalCallableArtifactTests
             }
             """);
         var graph = artifact.Callables.Single().Total!.Graph;
-        var comparison = graph.Terms.Single(term => term is null ? throw new System.ArgumentNullException(nameof(term)) : (term.Kind == IrTermKind.Binary &&
-            (IrBinaryOperator)term.A == IrBinaryOperator.NotEqual));
-        comparison.C = comparison.B;
+        var comparison = graph.Terms.Single(term => term.Kind == IrTermKind.Binary &&
+            (IrBinaryOperator)term.A == IrBinaryOperator.NotEqual);
+        (comparison, graph) = graph.ChangeRow(comparison, comparison with { C = comparison.B });
+        { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Graph = graph } }) }; }
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.DeserializePrepared(json, out _, cancellationToken: TestContext.CurrentContext.CancellationToken)));
     }
@@ -587,7 +686,7 @@ public sealed class CompilerTotalCallableArtifactTests
         var total = preparation.Total!;
         Assert.That(total, Is.Not.Null);
         var interpreter = new IrProgramInterpreter(total.Program.Factory);
-        var entries = new Dictionary<IrVarId, IrValue>();
+        var entries = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty;
         Assert.That(interpreter.Execute(total.Program, entries).Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
         var result = interpreter.Execute(total.Program, entries, 10000, new IrProgramReplayOptions(_ => null));
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
@@ -601,8 +700,9 @@ public sealed class CompilerTotalCallableArtifactTests
     {
         var artifact = CreateArtifact(EmptyArraySource);
         var graph = artifact.Callables.Single().Total!.Graph;
-        var empty = graph.Terms.Single(term => term is null ? throw new System.ArgumentNullException(nameof(term)) : (term.Kind == IrTermKind.EmptyArray));
-        empty.Type = Array.FindIndex(graph.Types, type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.Kind == IrTypeKind.Boolean));
+        var empty = graph.Terms.Single(term => term.Kind == IrTermKind.EmptyArray);
+        (empty, graph) = graph.ChangeRow(empty, empty with { Type = PortableGraphChanges.FindIndex(graph.Types, type => type.Kind == IrTypeKind.Boolean) });
+        { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Graph = graph } }) }; }
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.DeserializePrepared(json, out _, cancellationToken: TestContext.CurrentContext.CancellationToken)));
     }
@@ -630,13 +730,12 @@ public sealed class CompilerTotalCallableArtifactTests
         Assert.That(preparation.Total, Is.Null);
         var entry = preparation.TotalEntry!;
         Assert.That(entry, Is.Not.Null);
-        Assert.That(entry.Factory.Semantics, Is.EqualTo(IrExecutionSemantics.Total));
-        Assert.That(entry.Clauses.Select(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind)), Is.All.EqualTo(CompilerContractKind.Requires));
+        Assert.That(entry.Clauses.Select(clause => clause.Kind), Is.All.EqualTo(CompilerContractKind.Requires));
         Assert.That(entry.Clauses.Single().AssumptionId, Is.EqualTo(preparation.Entry.Assumptions.Single().Id));
         var result = await TotalCallableVerifier.VerifyEntryAsync(preparation, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Kind, Is.EqualTo(contradictory ? CallableEntryFeasibilityKind.Contradictory : CallableEntryFeasibilityKind.Feasible));
         if (contradictory)
-        { Assert.That(result.UsedAssumptionIds, Is.EquivalentTo(preparation.Entry.Assumptions.Select(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Id)))); }
+        { Assert.That(result.UsedAssumptionIds, Is.EquivalentTo(preparation.Entry.Assumptions.Select(assumption => assumption.Id))); }
     }
 
     [TestCase("body")]
@@ -645,7 +744,6 @@ public sealed class CompilerTotalCallableArtifactTests
     [TestCase("count")]
     [TestCase("current")]
     [TestCase("result")]
-    [TestCase("mode")]
     [TestCase("span")]
     public void EntryPayloadRejectsForeignEvidence(string mutation)
     {
@@ -655,29 +753,53 @@ public sealed class CompilerTotalCallableArtifactTests
         switch (mutation)
         {
             case "body":
-                entry.Graph.HasProgram = true;
+                {
+                    entry = entry with { Graph = entry.Graph with { HasProgram = true } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = entry }) };
+                }
                 break;
             case "ensures":
-                entry.Clauses[0].Kind = CompilerContractKind.Ensures;
+                {
+                    entry = entry with { Clauses = entry.Clauses.SetItem(0, entry.Clauses[0] with { Kind = CompilerContractKind.Ensures }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = entry }) };
+                }
                 break;
             case "id":
-                entry.Clauses[0].AssumptionId = "foreign";
+                {
+                    entry = entry with { Clauses = entry.Clauses.SetItem(0, entry.Clauses[0] with { AssumptionId = "foreign" }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = entry }) };
+                }
                 break;
             case "count":
-                entry.Clauses = [];
-                entry.Graph.Roots = [];
+                {
+                    entry = entry with { Clauses = [] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = entry }) };
+                }
+                {
+                    entry = entry with { Graph = entry.Graph with { Roots = [] } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = entry }) };
+                }
                 break;
             case "current":
-                (entry.Parameters[0].Entry, entry.Parameters[0].Current) = (entry.Parameters[0].Current, entry.Parameters[0].Entry);
+                {
+                    var changedFixture = (entry.Parameters[0].Current, entry.Parameters[0].Entry);
+                    entry = entry with { Parameters = entry.Parameters.SetItem(0, entry.Parameters[0] with { Entry = changedFixture.Item1 }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = entry }) };
+                    entry = entry with { Parameters = entry.Parameters.SetItem(0, entry.Parameters[0] with { Current = changedFixture.Item2 }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = entry }) };
+                }
                 break;
             case "result":
-                entry.Result = entry.Parameters[0].Entry;
-                break;
-            case "mode":
-                entry.Graph.Semantics = IrExecutionSemantics.Legacy;
+                {
+                    entry = entry with { Result = entry.Parameters[0].Entry };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = entry }) };
+                }
                 break;
             case "span":
-                entry.Graph.Operations[entry.Clauses[0].Operation].SourceSpan = null;
+                {
+                    entry = entry with { Graph = entry.Graph with { Operations = entry.Graph.Operations.SetItem(entry.Clauses[0].Operation, entry.Graph.Operations[entry.Clauses[0].Operation] with { SourceSpan = null }) } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = entry }) };
+                }
                 break;
         }
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -690,7 +812,7 @@ public sealed class CompilerTotalCallableArtifactTests
         var artifact = CreateArtifact(EntryOnlySource);
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var roundTrip = CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        roundTrip.Callables.Single().TotalEntry!.Graph.Roots = [];
+        { roundTrip = roundTrip with { Callables = roundTrip.Callables.ReplaceReference(roundTrip.Callables.Single(), roundTrip.Callables.Single() with { TotalEntry = roundTrip.Callables.Single().TotalEntry! with { Graph = roundTrip.Callables.Single().TotalEntry!.Graph with { Roots = [] } } }) }; }
         var result = await TotalCallableVerifier.VerifyEntryAsync(preparations.Single(), new WorkerBudgets(), TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Kind, Is.EqualTo(CallableEntryFeasibilityKind.Feasible));
     }
@@ -761,15 +883,15 @@ public sealed class CompilerTotalCallableArtifactTests
         var preparation = preparations.Single();
         var total = preparation.Total!;
         Assert.That(total, Is.Not.Null);
-        Assert.That(total.Clauses.Where(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind == CompilerContractKind.Ensures)).Select(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.ClaimId)),
-            Is.EqualTo(roundTrip.Manifest.Claims.Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
-        Assert.That(total.Clauses.Single(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind == CompilerContractKind.Requires)).AssumptionId,
+        Assert.That(total.Clauses.Where(clause => clause.Kind == CompilerContractKind.Ensures).Select(clause => clause.ClaimId),
+            Is.EqualTo(roundTrip.Manifest.Claims.Select(claim => claim.ClaimId)));
+        Assert.That(total.Clauses.Single(clause => clause.Kind == CompilerContractKind.Requires).AssumptionId,
             Is.EqualTo(roundTrip.Manifest.Callables.Single().Assumptions.Single().Id));
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
         Assert.That(candidate.CallableId, Is.EqualTo(preparation.Entry.CallableId));
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
         // Mutating the wire DTO after decoding cannot alter the owned program.
-        roundTrip.Callables.Single().Total!.Graph.Roots = [];
+        { roundTrip = roundTrip with { Callables = roundTrip.Callables.ReplaceReference(roundTrip.Callables.Single(), roundTrip.Callables.Single() with { Total = roundTrip.Callables.Single().Total! with { Graph = roundTrip.Callables.Single().Total!.Graph with { Roots = [] } } }) }; }
         using var solver = new PassiveCallableSolver(plan!);
         Assert.That((await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome, Is.TypeOf<ProvenOutcome>());
         var refuted = await solver.VerifyEnsuresAsync(1, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -808,7 +930,7 @@ public sealed class CompilerTotalCallableArtifactTests
     }
 
     [Test]
-    public async Task LegacyAdmissionFailureDoesNotSuppressFullUlongTypedCandidate()
+    public async Task FullUlongTypedCandidateIsAdmittedAndProven()
     {
         var preparation = RoundTrip("""
             using SharpProof.Attributes;
@@ -820,7 +942,7 @@ public sealed class CompilerTotalCallableArtifactTests
                 }
             }
             """);
-        Assert.That(preparation.IsSuccess, Is.False);
+        Assert.That(preparation.IsSuccess, Is.True);
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That((await Check(preparation, 0)).Outcome, Is.TypeOf<ProvenOutcome>());
     }
@@ -856,7 +978,7 @@ public sealed class CompilerTotalCallableArtifactTests
                 return 10 / d;
             } }
             """);
-        Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)),
+        Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block.Instructions),
             Has.Some.TypeOf<IrThrowInstruction>());
         var checkedClause = await Check(preparation, 0);
         Assert.That(checkedClause.Outcome, Is.TypeOf<ProvenOutcome>(), checkedClause.Reason.ToString());
@@ -882,14 +1004,14 @@ public sealed class CompilerTotalCallableArtifactTests
     public void TotalOperationDocumentsUseCapturedTreeIdentity(string document)
     {
         System.ArgumentNullException.ThrowIfNull(document);
-        var compilation = TestCompilation.Create("DocumentIdentity", (document, DiamondSource));
+        var compilation = TestCompilation.CreateExact("DocumentIdentity", [(document, DiamondSource)]);
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All, discovery,
             WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         var total = artifact.Callables.Single().Total;
         Assert.That(total, Is.Not.Null, "A supported source document lost candidate admission.");
-        Assert.That(total!.Graph.Operations.Where(operation => operation is null ? throw new System.ArgumentNullException(nameof(operation)) : (operation.SourceSpan != null)).Select(operation => operation is null ? throw new System.ArgumentNullException(nameof(operation)) : (operation.SourceSpan!.Document)),
+        Assert.That(total!.Graph.Operations.Where(operation => operation.SourceSpan != null).Select(operation => operation.SourceSpan!.Document),
             Is.All.EqualTo(artifact.Compilation.SyntaxTrees.Single().Path));
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var prepared, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(prepared.Single().Total, Is.Not.Null);
@@ -898,20 +1020,20 @@ public sealed class CompilerTotalCallableArtifactTests
     [Test]
     public void SameSpanTreesKeepDistinctCapturedDocumentsAndMappedReporting()
     {
-        var source = "#line 100 \"mapped.cs\"\n" + DiamondSource;
-        var compilation = TestCompilation.Create("MultipleDocuments", ("shared.cs", source),
-            ("shared.cs", source.Replace("class Subject", "class Another", StringComparison.Ordinal)));
+        const string source = "#line 100 \"mapped.cs\"\n" + DiamondSource;
+        var compilation = TestCompilation.CreateExact("MultipleDocuments", [("shared.cs", source),
+            ("shared.cs", source.Replace("class Subject", "class Another", StringComparison.Ordinal))]);
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All, discovery,
             WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        var documents = artifact.Callables.Select(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.Total!.Graph.Operations[callable.Total.Clauses[1].Operation].SourceSpan!)).ToArray();
-        Assert.That(documents.Select(span => span is null ? throw new System.ArgumentNullException(nameof(span)) : (span.Document)), Is.EquivalentTo(artifact.Compilation.SyntaxTrees.Select(tree => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : (tree.Path))));
-        Assert.That(documents.Select(span => span is null ? throw new System.ArgumentNullException(nameof(span)) : (span.Start)).Distinct().Count(), Is.EqualTo(1));
-        Assert.That(artifact.Manifest.Claims.Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Location.Path)), Is.All.EqualTo("mapped.cs"));
+        var documents = artifact.Callables.Select(callable => callable.Total!.Graph.Operations[callable.Total.Clauses[1].Operation].SourceSpan!).ToImmutableArray();
+        Assert.That(documents.Select(span => span.Document), Is.EquivalentTo(artifact.Compilation.SyntaxTrees.Select(tree => tree.Path)));
+        Assert.That(documents.Select(span => span.Start).Distinct().Count(), Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(claim => claim.Location.Path), Is.All.EqualTo("mapped.cs"));
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var prepared, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(prepared, Has.Length.EqualTo(2));
-        Assert.That(prepared.Select(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.Total)), Is.All.Not.Null);
+        Assert.That(prepared.Select(callable => callable.Total), Is.All.Not.Null);
     }
 
     [Test]
@@ -970,7 +1092,6 @@ public sealed class CompilerTotalCallableArtifactTests
         }
     }
 
-    [TestCase("mode")]
     [TestCase("roots")]
     [TestCase("alias")]
     [TestCase("result-alias")]
@@ -993,51 +1114,105 @@ public sealed class CompilerTotalCallableArtifactTests
         var parameter = total.Parameters[0];
         switch (mutation)
         {
-            case "mode":
-                total.Graph.Semantics = IrExecutionSemantics.Legacy;
-                break;
             case "roots":
-                total.Graph.Roots = [];
+                {
+                    total = total with { Graph = total.Graph with { Roots = [] } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "alias":
-                parameter.Old = parameter.Current;
+                {
+                    parameter = parameter with { Old = parameter.Current };
+                    total = total with { Parameters = total.Parameters.SetItem(0, parameter) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "result-alias":
-                total.Result = parameter.Entry;
+                {
+                    total = total with { Result = parameter.Entry };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "role-swap":
-                (parameter.Entry, parameter.Current) = (parameter.Current, parameter.Entry);
+                {
+                    var changedFixture = (parameter.Current, parameter.Entry);
+                    parameter = parameter with { Entry = changedFixture.Item1 };
+                    total = total with { Parameters = total.Parameters.SetItem(0, parameter) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                    parameter = parameter with { Current = changedFixture.Item2 };
+                    total = total with { Parameters = total.Parameters.SetItem(0, parameter) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "type":
-                total.Graph.Variables[parameter.Old].Type = total.Graph.Variables[total.Parameters[1].Entry].Type;
+                {
+                    total = total with { Graph = total.Graph with { Variables = total.Graph.Variables.SetItem(parameter.Old, total.Graph.Variables[parameter.Old] with { Type = total.Graph.Variables[total.Parameters[1].Entry].Type }) } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "claim":
-                total.Clauses[1].ClaimId = total.Clauses[2].ClaimId;
+                {
+                    total = total with { Clauses = total.Clauses.SetItem(1, total.Clauses[1] with { ClaimId = total.Clauses[2].ClaimId }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "assumption":
-                total.Clauses[0].AssumptionId = "foreign";
+                {
+                    total = total with { Clauses = total.Clauses.SetItem(0, total.Clauses[0] with { AssumptionId = "foreign" }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "site-swap":
-                (total.Clauses[1].Operation, total.Clauses[2].Operation) = (total.Clauses[2].Operation, total.Clauses[1].Operation);
+                {
+                    var changedFixture = (total.Clauses[2].Operation, total.Clauses[1].Operation);
+                    total = total with { Clauses = total.Clauses.SetItem(1, total.Clauses[1] with { Operation = changedFixture.Item1 }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                    total = total with { Clauses = total.Clauses.SetItem(2, total.Clauses[2] with { Operation = changedFixture.Item2 }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "root-swap":
-                (total.Clauses[1].ValueRoot, total.Clauses[2].ValueRoot) = (total.Clauses[2].ValueRoot, total.Clauses[1].ValueRoot);
+                {
+                    var changedFixture = (total.Clauses[2].ValueRoot, total.Clauses[1].ValueRoot);
+                    total = total with { Clauses = total.Clauses.SetItem(1, total.Clauses[1] with { ValueRoot = changedFixture.Item1 }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                    total = total with { Clauses = total.Clauses.SetItem(2, total.Clauses[2] with { ValueRoot = changedFixture.Item2 }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "assume-kind":
-                total.Clauses[0].Kind = CompilerContractKind.Assume;
+                {
+                    total = total with { Clauses = total.Clauses.SetItem(0, total.Clauses[0] with { Kind = CompilerContractKind.Assume }) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "missing-program":
-                total.Graph.HasProgram = false;
+                {
+                    total = total with { Graph = total.Graph with { HasProgram = false } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "missing-span":
-                total.Graph.Operations[total.Clauses[0].Operation].SourceSpan = null;
+                {
+                    total = total with { Graph = total.Graph with { Operations = total.Graph.Operations.SetItem(total.Clauses[0].Operation, total.Graph.Operations[total.Clauses[0].Operation] with { SourceSpan = null }) } };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "missing-roles":
-                total.Parameters = null!;
+                {
+                    total = total with { Parameters = default };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "foreign-graph":
-                total.Graph = CreateArtifact(DiamondSource.Replace("int x, bool choose, int unused", "long x, bool choose, long unused", StringComparison.Ordinal)
-                    .Replace("Result<int>", "Result<long>", StringComparison.Ordinal).Replace("static int Target", "static long Target", StringComparison.Ordinal)).Callables.Single().Total!.Graph;
+                {
+                    total = total with
+                    {
+                        Graph = CreateArtifact(DiamondSource.Replace("int x, bool choose, int unused", "long x, bool choose, long unused", StringComparison.Ordinal)
+                    .Replace("Result<int>", "Result<long>", StringComparison.Ordinal).Replace("static int Target", "static long Target", StringComparison.Ordinal)).Callables.Single().Total!.Graph
+                    };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
         }
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -1050,14 +1225,19 @@ public sealed class CompilerTotalCallableArtifactTests
     {
         System.ArgumentNullException.ThrowIfNull(total);
         return total.IsBodyAbstraction ||
-            total.Graph.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).Any(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Kind == IrInstructionKind.Call));
+            total.Graph.Blocks.SelectMany(block => block.Instructions).Any(instruction => instruction.Kind == IrInstructionKind.Call);
     }
 
+    // Pass implementationReferences for a source whose verdict depends on a
+    // framework method body, which reference assemblies do not have.
     internal static CompilerManifestArtifact CreateArtifact(string source,
-        int maximumExpressionDepth = WorkerBudgets.DefaultMaximumExpressionDepth)
+        int maximumExpressionDepth = WorkerBudgets.DefaultMaximumExpressionDepth,
+        bool implementationReferences = false)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.Create("TotalArtifact", ("Subject.cs", source));
+        var compilation = implementationReferences
+            ? TestCompilation.CreateExact("TotalArtifact", [("Subject.cs", source)])
+            : TestCompilation.CreateAgainstReferencePack("TotalArtifact", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         return CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All, discovery,

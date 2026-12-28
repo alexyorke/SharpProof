@@ -1,21 +1,22 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Attributes;
 using SharpProof.CompilerArtifact;
-using SharpProof.Contracts;
+using SharpProof.CompilerCollector;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Host;
 using SharpProof.Ir;
 using SharpProof.Smt;
 using SharpProof.Specs;
-using SharpProof.Verify;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class CompilerCallableLowererTests
+internal sealed class CompilerCallableLowererTests
 {
     [Test]
     public void OrdinaryConsumerWithoutOptionalContractApiMapsItsActualBindingFailure()
@@ -41,8 +42,8 @@ public sealed class CompilerCallableLowererTests
         var availableModel = available.GetSemanticModel(tree);
         var missingMethod = (IMethodSymbol)missingModel.GetDeclaredSymbol(declaration)!;
         var availableMethod = (IMethodSymbol)availableModel.GetDeclaredSymbol(declaration)!;
-        var rejected = new ContractBinder(missing, new IrFactory()).Bind(missingMethod);
-        var control = new ContractBinder(available, new IrFactory()).Bind(availableMethod);
+        var rejected = new ContractBinder(missing).Bind(missingMethod);
+        var control = new ContractBinder(available).Bind(availableMethod);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(missingImage.Length, Is.GreaterThan(0));
@@ -76,7 +77,7 @@ public sealed class CompilerCallableLowererTests
         var destructor = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var ordinaryDeclaration = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var ordinary = (IMethodSymbol)model.GetDeclaredSymbol(ordinaryDeclaration)!;
-        var binder = new ContractBinder(compilation, new IrFactory());
+        var binder = new ContractBinder(compilation);
         var control = binder.Bind(ordinary);
         var rejected = binder.Bind(destructor);
         using (Assert.EnterMultipleScope())
@@ -190,7 +191,6 @@ public sealed class CompilerCallableLowererTests
             "Verify");
 
         Assert.That(preparation.Total, Is.Not.Null);
-        Assert.That(preparation.Total!.Program.Factory.Semantics, Is.EqualTo(IrExecutionSemantics.Total));
     }
 
     [Test]
@@ -202,8 +202,7 @@ public sealed class CompilerCallableLowererTests
         var mainPath = Path.Combine(
             TestContext.CurrentContext.WorkDirectory,
             "RelativeSummarySubject.cs");
-        var trees = new[]
-        {
+        var trees = ImmutableArray.Create(
             CSharpSyntaxTree.ParseText(
                 """
                 #undef SHARPPROOF_CONTRACTS
@@ -227,7 +226,7 @@ public sealed class CompilerCallableLowererTests
                 """,
                 parse,
                 "generated/helper.g.cs")
-        };
+        );
         var compilation = CSharpCompilation.Create(
             "RelativeSourceSummaryTreePath",
             trees,
@@ -248,7 +247,6 @@ public sealed class CompilerCallableLowererTests
 
         var preparation = CompilerManifestArtifactJson.DecodeCallables(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken).Single();
         Assert.That(preparation.Total, Is.Not.Null);
-        Assert.That(preparation.Total!.Program.Factory.Semantics, Is.EqualTo(IrExecutionSemantics.Total));
     }
 
     [Test]
@@ -497,7 +495,7 @@ public sealed class CompilerCallableLowererTests
             }
             """,
             "Identity");
-        var lowerer = new CompilerCallableLowerer(compilation, factory);
+        var lowerer = new CompilerCallableLowerer(compilation);
 
         var valid = lowerer.Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var missingClaim = lowerer.Prepare(target with
@@ -529,7 +527,7 @@ public sealed class CompilerCallableLowererTests
             }
             """,
             "Identity");
-        var lowerer = new CompilerCallableLowerer(compilation, factory);
+        var lowerer = new CompilerCallableLowerer(compilation);
         var valid = lowerer.Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(valid.IsSuccess, Is.True);
 
@@ -576,7 +574,7 @@ public sealed class CompilerCallableLowererTests
         cancellation.Cancel();
 
         Assert.That(
-            (Action)(() => new CompilerCallableLowerer(compilation, factory)
+            (Action)(() => new CompilerCallableLowerer(compilation)
                 .Prepare(target, cancellation.Token)),
             Throws.InstanceOf<OperationCanceledException>());
     }
@@ -612,7 +610,7 @@ public sealed class CompilerCallableLowererTests
                 verification.Callable.Reason,
                 Is.EqualTo(WorkerCallableCoverageReason.InfrastructureFailure));
             Assert.That(
-                verification.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Reason)),
+                verification.Claims.Select(static claim => claim.Reason),
                 Is.All.EqualTo(WorkerClaimReason.InfrastructureFailure));
         }
     }
@@ -624,9 +622,9 @@ public sealed class CompilerCallableLowererTests
         System.ArgumentNullException.ThrowIfNull(methodName);
         System.ArgumentNullException.ThrowIfNull(source);
         var (compilation, target, factory) = CreateTarget(source, methodName);
-        return new CompilerCallableLowerer(compilation, factory).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken) with
+        return new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken) with
         {
-            EffectClaims = [.. target.EffectClaims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Evidence))]
+            EffectClaims = [.. target.EffectClaims.Select(static claim => claim.Evidence)]
         };
     }
 
@@ -646,7 +644,7 @@ public sealed class CompilerCallableLowererTests
             projectBoundary,
             TestContext.CurrentContext.CancellationToken);
         Assert.That(backend.ConsumedResourceCount == 0,
-            Is.EqualTo(!preparation.Entry.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.Precondition))));
+            Is.EqualTo(!preparation.Entry.Assumptions.Any(assumption => assumption.Kind == WorkerAssumptionKind.Precondition)));
         return verification;
     }
 
@@ -659,12 +657,12 @@ public sealed class CompilerCallableLowererTests
     {
         System.ArgumentNullException.ThrowIfNull(methodName);
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.Create(
+        var compilation = TestCompilation.CreateExact(
             "CompilerCallableLowererTests",
-            ("Subject.cs", source));
+            [("Subject.cs", source)]);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var target = discovery.Targets.Values.Single(candidate =>
-            candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.Method.MetadataName == methodName));
+            candidate.Method.MetadataName == methodName);
         return (compilation, target, new IrFactory());
     }
 

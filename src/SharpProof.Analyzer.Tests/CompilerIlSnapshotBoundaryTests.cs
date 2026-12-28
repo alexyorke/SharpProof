@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Analyzer.Test;
@@ -25,8 +27,8 @@ public sealed class CompilerIlSnapshotBoundaryTests
             var secondImage = AnalyzerTestHost.EmitImage(second);
             var firstPath = Path.Combine(directory, "SnapshotFirst.dll");
             var secondPath = Path.Combine(directory, "SnapshotSecond.dll");
-            File.WriteAllBytes(firstPath, firstImage);
-            File.WriteAllBytes(secondPath, secondImage);
+            File.WriteAllBytes(firstPath, (firstImage).ToArray());
+            File.WriteAllBytes(secondPath, (secondImage).ToArray());
             var firstReference = MetadataReference.CreateFromFile(firstPath);
             var secondReference = MetadataReference.CreateFromFile(secondPath);
             var earlier = AnalyzerTestHost.CreateCompilation(
@@ -35,10 +37,10 @@ public sealed class CompilerIlSnapshotBoundaryTests
             var current = AnalyzerTestHost.CreateCompilation(
                 "public static class Caller { public static int Root() => Second.Value(9); }", [],
                 additionalReferences: [firstReference, secondReference]).WithAssemblyName("SnapshotCurrentCaller");
-            foreach (var compilation in new[] { first, second, earlier, current })
+            foreach (var compilation in ImmutableArray.Create(first, second, earlier, current))
             {
                 Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-                    diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+                    diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             }
             var earlierSnapshot = CompilerCompilationCapture.Capture(earlier, directory,
                 "net8.0", [], TestContext.CurrentContext.CancellationToken);
@@ -47,13 +49,13 @@ public sealed class CompilerIlSnapshotBoundaryTests
             var loadContext = new System.Runtime.Loader.AssemblyLoadContext("IlSnapshot", isCollectible: true);
             try
             {
-                using var firstStream = new MemoryStream(firstImage, writable: false);
-                using var secondStream = new MemoryStream(secondImage, writable: false);
+                using var firstStream = new MemoryStream((firstImage).ToArray(), writable: false);
+                using var secondStream = new MemoryStream((secondImage).ToArray(), writable: false);
                 loadContext.LoadFromStream(firstStream);
                 loadContext.LoadFromStream(secondStream);
-                foreach (var (compilation, expected) in new[] { (earlier, 7), (current, 9) })
+                foreach (var (compilation, expected) in ImmutableArray.Create((earlier, 7), (current, 9)))
                 {
-                    using var image = new MemoryStream(AnalyzerTestHost.EmitImage(compilation), writable: false);
+                    using var image = new MemoryStream((AnalyzerTestHost.EmitImage(compilation)).ToArray(), writable: false);
                     var assembly = loadContext.LoadFromStream(image);
                     Assert.That(assembly.GetType("Caller", throwOnError: true)!.GetMethod("Root")!
                         .Invoke(null, []), Is.EqualTo(expected));
@@ -65,10 +67,10 @@ public sealed class CompilerIlSnapshotBoundaryTests
             }
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(earlierSnapshot.References.SelectMany(reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.Modules))
-                    .Any(module => module is null ? throw new System.ArgumentNullException(nameof(module)) : (Path.GetFullPath(module.Path) == secondPath)), Is.False);
-                Assert.That(currentSnapshot.References.SelectMany(reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.Modules))
-                    .Any(module => module is null ? throw new System.ArgumentNullException(nameof(module)) : (Path.GetFullPath(module.Path) == secondPath)), Is.True);
+                Assert.That(earlierSnapshot.References.SelectMany(reference => reference.Modules)
+                    .Any(module => Path.GetFullPath(module.Path) == secondPath), Is.False);
+                Assert.That(currentSnapshot.References.SelectMany(reference => reference.Modules)
+                    .Any(module => Path.GetFullPath(module.Path) == secondPath), Is.True);
                 Assert.That(File.ReadAllBytes(firstPath), Is.EqualTo(firstImage));
                 Assert.That(File.ReadAllBytes(secondPath), Is.EqualTo(secondImage));
             }

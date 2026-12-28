@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
@@ -6,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.CompilerCollector;
+using SharpProof.CompilerArtifact;
 using SharpProof.Host;
 using SharpProof.Worker.Protocol;
 
@@ -54,7 +56,7 @@ public sealed class CompilerDriverAdditionalFileContractTests
             var root = manifest.RootElement;
             Assert.That(root.GetProperty("schema").GetString(),
                 Is.EqualTo("SharpProof.CompilerManifest"));
-            Assert.That(root.GetProperty("schemaVersion").GetInt32(), Is.EqualTo(31));
+            Assert.That(root.GetProperty("schemaVersion").GetInt32(), Is.EqualTo(CompilerManifestArtifactVersions.Current));
             Assert.That(root.GetProperty("compilerDiagnostics").GetArrayLength(), Is.Zero);
             Assert.That(root.GetProperty("maximumExpressionDepth").GetInt32(),
                 Is.EqualTo(WorkerBudgets.DefaultMaximumExpressionDepth));
@@ -128,18 +130,17 @@ public sealed class CompilerDriverAdditionalFileContractTests
         var trustedAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
         Assert.That(trustedAssemblies, Is.Not.Null.And.Not.Empty);
         var references = trustedAssemblies!.Split(Path.PathSeparator)
-            .Distinct(StringComparer.Ordinal).ToArray();
+            .Distinct(StringComparer.Ordinal).ToImmutableArray();
         Assert.That(references.All(Path.IsPathFullyQualified), Is.True);
         Assert.That(references.All(File.Exists), Is.True);
-        var arguments = new List<string>
-        {
+        var arguments = ImmutableArray.CreateBuilder<string>();
+        arguments.AddRange(ImmutableArray.Create(
             "/noconfig", "/nologo", "/target:library",
             "/out:" + outputPath,
             "/analyzer:" + collectorPath,
             "/analyzerconfig:" + configPath,
-            "/additionalfile:" + additionalPath
-        };
-        arguments.AddRange(references.Select(path => path is null ? throw new System.ArgumentNullException(nameof(path)) : ("/reference:" + path)));
+            "/additionalfile:" + additionalPath));
+        arguments.AddRange(references.Select(path => "/reference:" + path));
         arguments.Add(sourcePath);
         var originalOutput = Console.Out;
         using var output = new StringWriter(CultureInfo.InvariantCulture);

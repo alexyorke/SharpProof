@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using NUnit.Framework;
+using SharpProof.Ir;
 using SharpProof.CompilerArtifact;
-using SharpProof.Verify;
+using SharpProof.CompilerCollector;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -9,6 +11,29 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class ActualNativeProjectionAdmissionTests
 {
+    [Test]
+    public async Task ReceiverFieldWriteKeepsItsEffectWhenOnlyTheWriteSiteIsAvailable()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public sealed class Subject {
+                private int number;
+                [EnforcePure] public int Target(int value) { number = value; return number; }
+            }
+            """;
+        using var project = CreateProject(source, "ReceiverFieldProjection");
+        var target = project.Snapshot.Callables.Single();
+        var claim = target.EffectClaims.Single();
+        var actual = await NativeEffectSiteVerifier.VerifyPurityAsync(target, project.Request.Budgets, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(actual.Outcome, Is.TypeOf<RefutedOutcome>());
+        Assert.That(actual.WriteWitness, Is.Not.Null);
+        var siteOnly = actual with { WriteWitnessRegion = null, ReceiverWriteWitness = false };
+        var result = NativeEffectClaims.Project(target, claim.ClaimId, siteOnly);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(result.EffectWitness!.Effects, Is.EqualTo(WorkerEffectSet.WritesReceiverState));
+        ValidateRoundTrip(project, result);
+    }
+
     [Test]
     public async Task EffectProjectionRejectsRealEntryRefutationWithoutEffectWitness()
     {
@@ -66,16 +91,16 @@ public sealed class ActualNativeProjectionAdmissionTests
         var actualEntry = await solver.VerifyEntryAsync(cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(actualEntry.Outcome, Is.TypeOf<RefutedOutcome>());
         Assert.That(actualEntry.Reason, Is.EqualTo(WorkerClaimReason.None));
-        var requires = target.Total!.Clauses.Where(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind == CompilerContractKind.Requires))
+        var requires = ImmutableDictionaryCapture.Create(target.Total!.Clauses.Where(clause => clause.Kind == CompilerContractKind.Requires)
             .Select((clause, ordinal) => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : ((Label: "requires:" + ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                Id: clause.AssumptionId!))).ToDictionary(row => row.Label, row => row.Id, StringComparer.Ordinal);
+                Id: clause.AssumptionId!))), row => row.Label, row => row.Id, StringComparer.Ordinal);
         var valid = TotalCallableVerifier.ProjectEntry(actualEntry, requires);
         Assert.That(valid.Kind, Is.EqualTo(CallableEntryFeasibilityKind.Feasible));
         Assert.That(valid.Reason, Is.EqualTo(WorkerClaimReason.None));
         var actualBody = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(actualBody.Outcome, Is.TypeOf<ProvenOutcome>());
         Assert.That(actualBody.Reason, Is.EqualTo(WorkerClaimReason.None));
-        Assert.That(actualBody.Core.Any(label => label is null ? throw new System.ArgumentNullException(nameof(label)) : (label.StartsWith("input:disjoint:", StringComparison.Ordinal))), Is.True);
+        Assert.That(actualBody.Core.Any(label => label.StartsWith("input:disjoint:", StringComparison.Ordinal)), Is.True);
         // Wrong semantic family: reject the actual body proof rather than enrolling it as an entry proof.
         var rejected = TotalCallableVerifier.ProjectEntry(actualBody, requires);
         Assert.That(rejected.Kind, Is.EqualTo(CallableEntryFeasibilityKind.Unknown));
@@ -95,9 +120,9 @@ public sealed class ActualNativeProjectionAdmissionTests
             }
             """;
         using var project = CreateProject(source, "CallableProjectionAdmission");
-        var targets = project.Snapshot.Callables.ToArray();
+        var targets = project.Snapshot.Callables;
         Assert.That(targets, Has.Length.EqualTo(2));
-        var checks = new List<(CompilerCallablePreparation Target, TotalCallableClaimCheck Check)>();
+        var checkBuilder = ImmutableArray.CreateBuilder<(CompilerCallablePreparation Target, TotalCallableClaimCheck Check)>();
         foreach (var target in targets)
         {
             TotalCallableClaimCheck? actual = null;
@@ -112,10 +137,11 @@ public sealed class ActualNativeProjectionAdmissionTests
             Assert.That(valid.Outcome, Is.EqualTo(actual.Evidence.Outcome is ProvenOutcome
                 ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted));
             Assert.That(valid.Reason, Is.EqualTo(WorkerClaimReason.None));
-            checks.Add((target, actual));
+            checkBuilder.Add((target, actual));
         }
+        var checks = checkBuilder.ToImmutable();
         Assert.That(checks.Select(item => item.Check.Evidence.Outcome!.GetType()),
-            Is.EquivalentTo(new[] { typeof(ProvenOutcome), typeof(RefutedOutcome) }));
+            Is.EquivalentTo(ImmutableArray.Create(typeof(ProvenOutcome), typeof(RefutedOutcome))));
         Assert.Throws<ArgumentException>(new Action(() => CallableClaimResultAssembler.FromTotal(checks[0].Target, checks[1].Check)));
         Assert.Throws<ArgumentException>(new Action(() => CallableClaimResultAssembler.FromTotal(checks[1].Target, checks[0].Check)));
     }
@@ -124,7 +150,7 @@ public sealed class ActualNativeProjectionAdmissionTests
     {
         System.ArgumentNullException.ThrowIfNull(assemblyName);
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.Create(assemblyName, ("Subject.cs", source));
+        var compilation = TestCompilation.CreateExact(assemblyName, [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
@@ -139,7 +165,7 @@ public sealed class ActualNativeProjectionAdmissionTests
         System.ArgumentNullException.ThrowIfNull(project);
         System.ArgumentNullException.ThrowIfNull(result);
         var target = project.Snapshot.Callables.Single();
-        var reason = WorkerResultAssembler.ProjectCallableReasons([result]).Reason;
+        var reason = WorkerResultAssembler.ProjectCallableReason([result]);
         var callable = new WorkerCallableResult
         {
             CallableId = target.Entry.CallableId,
@@ -151,7 +177,7 @@ public sealed class ActualNativeProjectionAdmissionTests
         var response = WorkerResultAssembler.Create(project.Bind().InputHash, project.Snapshot.CompilerManifest.Manifest,
             status, failure, [callable], [result], project.Request.Budgets, WorkerCacheStatus.Disabled, 0);
         var validation = WorkerProtocolJson.Validate(response, response.InputHash, response.Manifest);
-        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error.Code)));
         var json = WorkerProtocolJson.SerializeResponse(response);
         var roundTrip = WorkerProtocolJson.DeserializeResponse(json)
             ?? throw new AssertionException("The canonical response did not deserialize.");

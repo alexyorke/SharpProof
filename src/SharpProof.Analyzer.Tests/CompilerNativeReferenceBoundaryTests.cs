@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using System.Reflection.PortableExecutable;
 
 namespace SharpProof.Analyzer.Test;
@@ -28,14 +30,14 @@ public sealed class CompilerNativeReferenceBoundaryTests
         var compilation = AnalyzerTestHost.CreateCompilation(
             "public static class Subject { public static int Root(int value) => value; }", []);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var image = AnalyzerTestHost.EmitImage(compilation);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofNativeReference-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
             var path = Path.Combine(directory, "Subject.dll");
-            File.WriteAllBytes(path, image);
+            File.WriteAllBytes(path, (image).ToArray());
             var reference = MetadataReference.CreateFromImage(image, filePath: path);
             var captured = CompilerCompilationCapture.CaptureReferences([reference],
                 limits, TestContext.CurrentContext.CancellationToken).Single();
@@ -53,7 +55,7 @@ public sealed class CompilerNativeReferenceBoundaryTests
             var loadContext = new System.Runtime.Loader.AssemblyLoadContext("NativeReferenceControl", isCollectible: true);
             try
             {
-                using var stream = new MemoryStream(image, writable: false);
+                using var stream = new MemoryStream((image).ToArray(), writable: false);
                 var assembly = loadContext.LoadFromStream(stream);
                 Assert.That(assembly.GetType("Subject", throwOnError: true)!.GetMethod("Root")!
                     .Invoke(null, [7]), Is.EqualTo(7));

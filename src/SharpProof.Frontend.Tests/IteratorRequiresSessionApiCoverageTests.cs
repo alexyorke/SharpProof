@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
-using SharpProof.Contracts;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
@@ -27,7 +27,7 @@ public sealed class IteratorRequiresSessionApiCoverageTests
             MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location));
         var compilation = CSharpCompilation.Create("IteratorRequiresSessionApi", [tree], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var output = new MemoryStream();
         var emitted = compilation.Emit(output);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -44,7 +44,7 @@ public sealed class IteratorRequiresSessionApiCoverageTests
         }
         var model = compilation.GetSemanticModel(tree);
         var target = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(static method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Target"));
+            .Single(static method => method.Identifier.ValueText == "Target");
         var callSyntax = target.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(callSyntax)!;
         var helper = (MethodDeclarationSyntax)invocation.TargetMethod.DeclaringSyntaxReferences.Single().GetSyntax();
@@ -52,7 +52,7 @@ public sealed class IteratorRequiresSessionApiCoverageTests
         Assert.That(invocation.Instance, Is.Null);
         Assert.That(invocation.Arguments, Has.Length.EqualTo(1));
         Assert.That(invocation.Arguments[0].Value.ConstantValue.Value, Is.EqualTo(17));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var caller = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(target)!);
         var prepared = 0;
         bool PrepareCallee(TotalLoweringContext candidate)
@@ -60,12 +60,12 @@ public sealed class IteratorRequiresSessionApiCoverageTests
             System.ArgumentNullException.ThrowIfNull(candidate);
             Assert.That(candidate.Factory, Is.SameAs(factory));
             Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, invocation.TargetMethod), Is.True);
-            var binding = new ContractBinder(compilation, factory).BindTotalRequires(candidate);
+            var binding = new TotalContractBinder(compilation, factory).BindTotalRequires(candidate);
             Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
             Assert.That(binding.Clauses, Has.Length.EqualTo(requires ? 1 : 0));
-            Assert.That(binding.Clauses.All(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Kind == BoundContractKind.Requires)), Is.True);
-            candidate.SourceCallPreconditions = [.. binding.Clauses.Where(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Kind == BoundContractKind.Requires))
-                .Select(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (new TotalSourcePrecondition(value.Value, value.SafeCondition, value.SourceOperation)))];
+            Assert.That(binding.Clauses.All(static value => value.Kind == BoundContractKind.Requires), Is.True);
+            candidate.SourceCallPreconditions = [.. binding.Clauses.Where(static value => value.Kind == BoundContractKind.Requires)
+                .Select(static value => new TotalSourcePrecondition(value.Value, value.SafeCondition, value.SourceOperation))];
             prepared++;
             return binding.IsSuccess;
         }

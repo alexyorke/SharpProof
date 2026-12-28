@@ -9,7 +9,7 @@ public sealed class HornBooleanDataflowTests
     [Test]
     public async Task OneStepBooleanPhaseAgreesWithItsCounterInEveryReachableState()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var phase = factory.CreateVariable("done", factory.BooleanType);
         var counter = factory.CreateVariable("counter", factory.IntegerType);
         var done = factory.Variable(phase);
@@ -22,8 +22,10 @@ public sealed class HornBooleanDataflowTests
         var next = factory.Binary(IrBinaryOperator.Add, current, factory.Integer(1));
         var one = factory.Binary(IrBinaryOperator.Equal, current, factory.Integer(1));
         var safety = factory.Binary(IrBinaryOperator.Equal, done, one);
-        var states = new Dictionary<IrMemberId, ImmutableArray<IrTerm>> { [relation] = [done, current] };
-        VerificationQuery[] clauses =
+        var statesBuilder = ImmutableDictionary.CreateBuilder<IrMemberId, ImmutableArray<IrTerm>>();
+        statesBuilder[relation] = [done, current];
+        var states = statesBuilder.ToImmutable();
+        ImmutableArray<VerificationQuery> clauses =
         [
             Query(factory, [notDone, zero], atom),
             Query(factory, [atom, notDone], factory.PureOpaque(relation, null, factory.Boolean(true), next)),
@@ -46,8 +48,8 @@ public sealed class HornBooleanDataflowTests
         System.ArgumentNullException.ThrowIfNull(assumptions);
         System.ArgumentNullException.ThrowIfNull(factory);
         System.ArgumentNullException.ThrowIfNull(goal);
-        return new(factory, assumptions.Select(predicate => predicate is null ? throw new System.ArgumentNullException(nameof(predicate)) : (new Assumption(factory, predicate,
-            new LoweredJustification(factory.CreateOperation())))),
+        return new(factory, assumptions.Select(predicate => new Assumption(factory, predicate,
+            new LoweredJustification(factory.CreateOperation()))),
             new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)));
     }
 }

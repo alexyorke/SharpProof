@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -14,11 +15,11 @@ public sealed class GenericRootShadowTypeTestCoverageTests
     [Test]
     public void ActualGenericRootTypeTestRecordsOnlyThePossibleBoxingBoundaryInShadowBody()
     {
-        const string source = "public static class Subject { public static bool Target<T, U>(T value) => value is U; }";
+        const string source = "public static class Subject { public static bool Target<T, U>(T value) where U : System.Exception => value is U; }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "generic-root.cs");
         var compilation = CSharpCompilation.Create("ActualGenericRoot", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new System.IO.MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("ActualGenericRoot", isCollectible: true);
@@ -26,23 +27,23 @@ public sealed class GenericRootShadowTypeTestCoverageTests
         {
             image.Position = 0;
             var target = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
-            Assert.That(target.MakeGenericMethod(typeof(int), typeof(int)).Invoke(null, [17]), Is.True);
-            Assert.That(target.MakeGenericMethod(typeof(int), typeof(string)).Invoke(null, [17]), Is.False);
+            Assert.That(target.MakeGenericMethod(typeof(object), typeof(System.Exception)).Invoke(null, [new System.InvalidOperationException()]), Is.True);
+            Assert.That(target.MakeGenericMethod(typeof(int), typeof(System.Exception)).Invoke(null, [17]), Is.False);
             var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
             var model = compilation.GetSemanticModel(tree);
             var method = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
             var operation = (IIsTypeOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
             Assert.That(CSharpOperationSemantics.OpaqueTypeTestOperand(operation), Is.SameAs(operation.ValueOperand));
             Assert.That(CSharpOperationSemantics.OpaqueTypeTestMayAllocate(operation, compilation), Is.True);
-            var factory = new IrFactory(IrExecutionSemantics.Total);
+            var factory = new IrFactory();
             var context = new TotalLoweringContext(factory, method);
             var graph = ControlFlowGraph.Create(syntax, model)!;
-            var shadow = new RoslynProgramLowerer(factory).LowerShadowSourceBody(graph, context, static _ => true, default);
+            var shadow = RoslynProgramLowering.LowerShadowSourceBody(graph, context, static _ => true, default);
             Assert.That(shadow.Classification.IsExact, Is.True, shadow.Classification.Abstention.ToString());
             Assert.That(shadow.IsShadowCallSkeleton, Is.True);
             Assert.That(shadow.IsExact, Is.False);
             Assert.That(shadow.PreservedSourceCalls, Is.Empty);
-            var instructions = shadow.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).ToArray();
+            var instructions = shadow.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
             Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
             Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
             var havoc = instructions.OfType<IrHavocInstruction>().Single();

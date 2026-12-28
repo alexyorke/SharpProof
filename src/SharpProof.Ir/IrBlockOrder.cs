@@ -20,10 +20,10 @@ internal static class IrBlockOrder
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
 
         var blockCapacity = program.Blocks.Length;
-        var states = new byte[blockCapacity];
-        var pending = new Stack<(IrBlockId Block, bool Exit)>(blockCapacity);
-        var result = new IrBlockId[blockCapacity];
-        var resultCount = 0;
+        var states = ImmutableArray.CreateBuilder<byte>(blockCapacity);
+        states.Count = blockCapacity;
+        var pending = new Stack<(IrBlockId Block, bool Exit)>();
+        var result = ImmutableArray.CreateBuilder<IrBlockId>(blockCapacity);
         pending.Push((program.Entry, false));
         while (pending.Count != 0)
         {
@@ -37,7 +37,7 @@ internal static class IrBlockOrder
             if (frame.Exit)
             {
                 states[frame.Block.Value] = 2;
-                result[resultCount++] = frame.Block;
+                result.Add(frame.Block);
 
                 continue;
             }
@@ -57,50 +57,24 @@ internal static class IrBlockOrder
 
             states[frame.Block.Value] = 1;
             pending.Push((frame.Block, true));
-            block.ControlFlow.Accept(SuccessorVisitor.Instance, pending);
+            switch (block.Terminator)
+            {
+                case IrBranchInstruction branch:
+                    pending.Push((branch.WhenFalse, false));
+                    pending.Push((branch.WhenTrue, false));
+                    break;
+                case IrGotoInstruction go:
+                    pending.Push((go.Target, false));
+                    break;
+                case IrThrowInstruction thrown:
+                    pending.Push((thrown.Target, false));
+                    break;
+            }
         }
 
-        Array.Reverse(result, 0, resultCount);
         failure = IrAcyclicOrderFailure.None;
-        return ImmutableArray.Create(result, 0, resultCount);
+        result.Reverse();
+        return result.ToImmutable();
     }
 
-    private sealed class SuccessorVisitor : IIrTerminatorVisitor<Stack<(IrBlockId Block, bool Exit)>>
-    {
-        internal static SuccessorVisitor Instance { get; } = new();
-
-        public void Visit(IrBranchInstruction instruction, Stack<(IrBlockId Block, bool Exit)> state)
-        {
-            instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
-            state = RepositoryParameterGuard.NotNull(state, nameof(state));
-            state.Push((instruction.WhenFalse, false));
-            state.Push((instruction.WhenTrue, false));
-        }
-
-        public void Visit(IrGotoInstruction instruction, Stack<(IrBlockId Block, bool Exit)> state)
-        {
-            instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
-            state = RepositoryParameterGuard.NotNull(state, nameof(state));
-            state.Push((instruction.Target, false));
-        }
-
-        public void Visit(IrThrowInstruction instruction, Stack<(IrBlockId Block, bool Exit)> state)
-        {
-            instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
-            state = RepositoryParameterGuard.NotNull(state, nameof(state));
-            state.Push((instruction.Target, false));
-        }
-
-        public void Visit(IrReturnInstruction instruction, Stack<(IrBlockId Block, bool Exit)> state)
-        {
-            instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
-            state = RepositoryParameterGuard.NotNull(state, nameof(state));
-        }
-
-        public void Visit(IrExceptionalExitInstruction instruction, Stack<(IrBlockId Block, bool Exit)> state)
-        {
-            instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
-            state = RepositoryParameterGuard.NotNull(state, nameof(state));
-        }
-    }
 }

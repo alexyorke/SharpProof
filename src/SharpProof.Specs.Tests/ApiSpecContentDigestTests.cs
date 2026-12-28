@@ -11,13 +11,13 @@ public sealed class ApiSpecContentDigestTests
     [Test]
     public void ValidatedTraversalPreservesPublishedDefaultCatalogDigest()
     {
-        // Version 8 pins the stable strong-name identity of contract APIs.
+        // Version 13 adds List and Dictionary Clear and CompareOrdinal.
         // Internal representation changes must preserve this semantic identity.
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(ApiSpecTable.DefaultTableVersion, Is.EqualTo("8"));
+            Assert.That(ApiSpecTable.DefaultTableVersion, Is.EqualTo("13"));
             Assert.That(ApiSpecTable.Default.ContentSha256, Is.EqualTo(
-                "9e661fa8bd365791d02e7e9aab183a049c0a3ebbf8aea4da67fe111e8ecbd5d0"));
+                "9dff4dfa50e9aa8a3e07259c62607d52b79260a6fcf575c39fe96150c0bb9e19"));
         }
     }
 

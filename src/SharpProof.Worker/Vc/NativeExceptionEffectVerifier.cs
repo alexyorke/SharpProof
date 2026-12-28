@@ -14,24 +14,25 @@ internal static class NativeExceptionEffectVerifier
     }
 
     internal static async Task<ImmutableDictionary<string, PassiveCallableCheckResult>> VerifyClaimsAsync(
-        CompilerCallablePreparation preparation, WorkerBudgets budgets, CancellationToken cancellationToken)
+        CompilerCallablePreparation preparation, WorkerBudgets budgets, CancellationToken cancellationToken,
+        MethodResourceBudget? resourceBudget = null, Action<string, PassiveCallableCheckResult>? publish = null)
     {
         ArgumentNullGuard.NotNull(preparation, nameof(preparation));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
         cancellationToken.ThrowIfCancellationRequested();
-        var expected = preparation.EffectClaims.Where(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ContractKind is
-            WorkerEffectContractKind.DoesNotThrow or WorkerEffectContractKind.AllowedExceptions)).ToArray();
+        var expected = preparation.EffectClaims.Where(claim => claim.ContractKind is
+            WorkerEffectContractKind.DoesNotThrow or WorkerEffectContractKind.AllowedExceptions).ToImmutableArray();
         var results = ImmutableDictionary.CreateBuilder<string, PassiveCallableCheckResult>(StringComparer.Ordinal);
         if (expected.Length == 0)
         { return results.ToImmutable(); }
-        var candidate = PassiveCallableArtifactAdapter.Enroll(preparation);
+        var candidate = PassiveCallableArtifactAdapter.Enroll(preparation, effectClaim: true);
         if (candidate == null)
         { return All(Unknown(WorkerClaimReason.UnsupportedBody)); }
-        var constraints = (preparation.Total?.ExceptionConstraints ?? []).ToDictionary(constraint => constraint is null ? throw new System.ArgumentNullException(nameof(constraint)) : (constraint.ClaimId), StringComparer.Ordinal);
+        var constraints = ImmutableDictionaryCapture.Create(preparation.Total?.ExceptionConstraints ?? [], constraint => constraint.ClaimId, static constraint => constraint, StringComparer.Ordinal);
         foreach (var claim in expected)
         {
             if (!constraints.ContainsKey(claim.ClaimId))
-            { results.Add(claim.ClaimId, Unknown(WorkerClaimReason.UnsupportedContract)); }
+            { Publish(claim.ClaimId, Unknown(WorkerClaimReason.UnsupportedContract)); }
         }
         if (results.Count == expected.Length)
         { return results.ToImmutable(); }
@@ -40,7 +41,7 @@ internal static class NativeExceptionEffectVerifier
         { return All(Unknown(WorkerClaimReason.UnsupportedExpression)); }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken))
         { return All(Unknown(failure)); }
-        using var solver = new PassiveCallableSolver(plan ?? throw new InvalidOperationException("Passive callable plan missing after successful build."), budgets.QueryRlimit, budgets.MethodRlimit);
+        using var solver = new PassiveCallableSolver(plan ?? throw new InvalidOperationException("Passive callable plan missing after successful build."), budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
         var entry = await solver.VerifyEntryAsync(cancellationToken).ConfigureAwait(false);
         if (entry.Outcome is not RefutedOutcome)
         { return All(entry); }
@@ -52,9 +53,9 @@ internal static class NativeExceptionEffectVerifier
             {
                 var allowed = constraints[claim.ClaimId].AllowedKinds.ToImmutableHashSet();
                 var anyThrowViolates = claim.ContractKind == WorkerEffectContractKind.DoesNotThrow;
-                var allowedTypes = claim.Constraint.AllowedExceptionTypes.ToHashSet(StringComparer.Ordinal);
+                var allowedTypes = claim.Constraint.AllowedExceptionTypes.ToImmutableHashSet(StringComparer.Ordinal);
                 var factory = candidate.Program.Factory;
-                results.Add(claim.ClaimId, await solver.VerifyExceptionsAsync(allowed, cancellationToken, anyThrowViolates,
+                Publish(claim.ClaimId, await solver.VerifyExceptionsAsync(allowed, cancellationToken, anyThrowViolates,
                     site => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (ExplicitThrowSites.Types(factory, site).Any(allowedTypes.Contains)),
                     site => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (ExplicitThrowSites.IsExact(factory, site))).ConfigureAwait(false));
             }
@@ -63,13 +64,18 @@ internal static class NativeExceptionEffectVerifier
 
         ImmutableDictionary<string, PassiveCallableCheckResult> All(PassiveCallableCheckResult evidence)
         {
-            System.ArgumentNullException.ThrowIfNull(evidence);
             foreach (var claim in expected)
             {
                 if (!results.ContainsKey(claim.ClaimId))
-                { results.Add(claim.ClaimId, evidence); }
+                { Publish(claim.ClaimId, evidence); }
             }
             return results.ToImmutable();
+        }
+
+        void Publish(string claimId, PassiveCallableCheckResult evidence)
+        {
+            results.Add(claimId, evidence);
+            publish?.Invoke(claimId, evidence);
         }
     }
 

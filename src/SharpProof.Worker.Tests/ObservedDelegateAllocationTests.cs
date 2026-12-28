@@ -4,10 +4,11 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Frontend;
 using SharpProof.Frontend.Host;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -40,7 +41,7 @@ public sealed class ObservedDelegateAllocationTests
             "System.Runtime.CompilerServices.MethodImplOptions.NoInlining | " +
             "System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)] " +
             "public static object Target(int value) { " + body + " } }";
-        var compilation = TestCompilation.Create("ObservedDelegateOracle", ("Subject.cs", source));
+        var compilation = TestCompilation.CreateExact("ObservedDelegateOracle", [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
@@ -72,17 +73,17 @@ public sealed class ObservedDelegateAllocationTests
         var tree = compilation.SyntaxTrees.Single();
         var model = CompilationModelProvider.GetSemanticModel(compilation, tree);
         var targetSyntax = (await tree.GetRootAsync()).DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Target"));
+            .Single(method => method.Identifier.ValueText == "Target");
         var creation = model.GetOperation(targetSyntax)!.Descendants().OfType<IDelegateCreationOperation>()
             .First(CSharpOperationSemantics.IsExplicitDelegateCreation);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(targetSyntax)!)
         { Compilation = compilation };
         var builder = new IrProgramBuilder(factory);
         var lowered = new RoslynTotalExpressionLowerer(context, builder).LowerBodyValue(creation, builder.CreateBlock());
         Assert.That(lowered.Classification.IsExact, Is.True);
         builder.Return(lowered.Continuation, factory.CreateOperation("return"), lowered.Value);
-        Assert.That(builder.Build().Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
+        Assert.That(builder.Build().Blocks.SelectMany(block => block.Instructions)
             .OfType<IrAllocationInstruction>(), Has.Exactly(1).Items,
             "Keep the observed delegate's allocation in the lowered program.");
         var native = await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);

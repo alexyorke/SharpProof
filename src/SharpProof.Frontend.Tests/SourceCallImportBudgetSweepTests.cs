@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.Loader;
@@ -6,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
-using SharpProof.Contracts;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
@@ -26,8 +27,7 @@ public sealed class SourceCallImportBudgetSweepTests
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "source-call-budget-sweep.cs");
         var compilation = CSharpCompilation.Create("SourceCallBudgetSweep", [tree], TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new ArgumentNullException(nameof(diagnostic)) :
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.True, string.Join(Environment.NewLine, emission.Diagnostics));
@@ -38,9 +38,9 @@ public sealed class SourceCallImportBudgetSweepTests
             var runtime = load.LoadFromStream(image).GetType("Subject")!;
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, [17]), Is.EqualTo(19));
             var model = compilation.GetSemanticModel(tree);
-            var declarations = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
-            var target = declarations.Single(method => method is null ? throw new ArgumentNullException(nameof(method)) : method.Identifier.ValueText == "Target");
-            var helper = declarations.Single(method => method is null ? throw new ArgumentNullException(nameof(method)) : method.Identifier.ValueText == "Helper");
+            var declarations = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var target = declarations.Single(method => method.Identifier.ValueText == "Target");
+            var helper = declarations.Single(method => method.Identifier.ValueText == "Helper");
             var targetSymbol = model.GetDeclaredSymbol(target)!;
             var helperSymbol = model.GetDeclaredSymbol(helper)!;
             var graph = ControlFlowGraph.Create(target, model)!;
@@ -48,17 +48,17 @@ public sealed class SourceCallImportBudgetSweepTests
             var limitSeen = false;
             for (var available = 0; available <= RoslynTotalProgramLowerer.MaximumRegionSteps; available++)
             {
-                var factory = new IrFactory(IrExecutionSemantics.Total);
+                var factory = new IrFactory();
                 var context = new TotalLoweringContext(factory, targetSymbol);
                 bool Prepare(TotalLoweringContext candidate)
                 {
                     ArgumentNullException.ThrowIfNull(candidate);
-                    var binding = new ContractBinder(compilation, factory).BindTotal(candidate);
+                    var binding = new TotalContractBinder(compilation, factory).BindTotal(candidate);
                     Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, helperSymbol), Is.True);
                     Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
                     Assert.That(binding.Clauses, Has.Length.EqualTo(8));
                     candidate.SourceCallPreconditions = [.. binding.Clauses.Select(clause =>
-                        clause is null ? throw new ArgumentNullException(nameof(clause)) : new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
+                        new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
                     return true;
                 }
                 var session = new TotalSourceCallSession(compilation, Prepare, null, default);
@@ -77,7 +77,7 @@ public sealed class SourceCallImportBudgetSweepTests
                 Assert.That(lowered.IsExact, Is.True);
                 Assert.That(lowered.CallPreconditions, Has.Count.EqualTo(16));
                 var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                    new Dictionary<ScopedIrId<IrVariableTag>, IrValue> { [context.Parameters[0].Entry] = factory.CreateIntegerValue(17) });
+                    ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty.Add(context.Parameters[0].Entry, factory.CreateIntegerValue(17)));
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(19)));

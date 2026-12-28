@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using SharpProof.Roslyn;
 
@@ -19,14 +18,12 @@ internal sealed class ContractApiIdentityResolver
     private readonly Compilation _compilation;
     private readonly INamedTypeSymbol? _attribute;
     private readonly INamedTypeSymbol? _conditionalAttribute;
-    private readonly ConcurrentDictionary<IAssemblySymbol, bool>
-        _compilationReferenceCache =
-            new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<string, AttributeResolution> _attributes =
-        new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<INamedTypeSymbol, string>
-        _knownAttributeMetadataNames =
-            new(SymbolEqualityComparer.Default);
+    private ImmutableDictionary<IAssemblySymbol, bool> _compilationReferenceCache =
+        ImmutableDictionary.Create<IAssemblySymbol, bool>(SymbolEqualityComparer.Default);
+    private ImmutableDictionary<string, AttributeResolution> _attributes =
+        ImmutableDictionary.Create<string, AttributeResolution>(StringComparer.Ordinal);
+    private ImmutableDictionary<INamedTypeSymbol, string> _knownAttributeMetadataNames =
+        ImmutableDictionary.Create<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
     private readonly ContractApiMetadataNameMatcher _metadataNames = new();
 
     private ContractApiIdentityResolver(Compilation compilation)
@@ -38,18 +35,31 @@ internal sealed class ContractApiIdentityResolver
             ContractApiMetadata.ConditionalAttribute);
         var candidate = compilation.GetTypeByMetadataName(
             ContractApiMetadata.Contract);
+        string? unreadableReason = null;
         var shape = IsTrustedReferenceType(
                 candidate,
                 ContractApiMetadata.Contract) &&
             HasTrustedAttributesPayload(
-                candidate!.ContainingAssembly)
-                ? new ContractApiShapeValidator(_conditionalAttribute, _metadataNames).TryResolve(candidate!)
+                candidate!.ContainingAssembly, out unreadableReason)
+                ? new ContractApiShapeValidator(
+                    _conditionalAttribute,
+                    _metadataNames,
+                    ContractApiPayloadPolicy.TryGetTrustedMetadataReader(compilation, candidate!.ContainingAssembly),
+                    ContractApiConditionalMetadata.ReferencedAssemblyNames(compilation))
+                    .TryResolve(candidate!)
                 : null;
+        UnreadableContractApiReason = unreadableReason;
         Contract = shape is not null
                 ? candidate
                 : null;
         Result = shape?.Result;
         Old = shape?.Old;
+        ValueAtReturn = shape?.ValueAtReturn;
+    }
+
+    internal IMethodSymbol? ValueAtReturn
+    {
+        get;
     }
 
     internal INamedTypeSymbol? Contract
@@ -82,7 +92,7 @@ internal sealed class ContractApiIdentityResolver
     {
         return Cache.GetValue(
             ArgumentNullGuard.NotNull(compilation, nameof(compilation)),
-            static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (new(value)));
+            static value => new(value));
     }
 
     internal INamedTypeSymbol? ResolveAttribute(string metadataName)
@@ -95,7 +105,7 @@ internal sealed class ContractApiIdentityResolver
                 "Unknown SharpProof contract attribute.");
         }
 
-        return _attributes.GetOrAdd(
+        return ImmutableInterlocked.GetOrAdd(ref _attributes,
             metadataName,
             ResolveAttributeCore).Symbol;
     }
@@ -138,7 +148,6 @@ internal sealed class ContractApiIdentityResolver
 
     private AttributeResolution ResolveAttributeCore(string metadataName)
     {
-        metadataName = RepositoryParameterGuard.NotNull(metadataName, nameof(metadataName));
         var candidate = _compilation.GetTypeByMetadataName(metadataName);
         return new AttributeResolution(
             Contract is { } contract &&
@@ -157,7 +166,7 @@ internal sealed class ContractApiIdentityResolver
     {
         if (candidate == null ||
             !_metadataNames.Matches(candidate, metadataName) ||
-            candidate.Locations.Any(static location => location is null ? throw new System.ArgumentNullException(nameof(location)) : (location.IsInSource)) ||
+            candidate.Locations.Any(static location => location.IsInSource) ||
             IsCompilationReference(candidate.ContainingAssembly))
         {
             return false;
@@ -176,17 +185,16 @@ internal sealed class ContractApiIdentityResolver
     private bool IsCompilationReference(
         IAssemblySymbol assembly)
     {
-        assembly = RepositoryParameterGuard.NotNull(assembly, nameof(assembly));
         return assembly is not null &&
-            _compilationReferenceCache.GetOrAdd(
+            ImmutableInterlocked.GetOrAdd(ref _compilationReferenceCache,
             assembly,
-            candidate => candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (_compilation.References.Any(reference =>
+            candidate => _compilation.References.Any(reference =>
                 reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference is CompilationReference &&
                 _compilation.GetAssemblyOrModuleSymbol(reference) is
                     IAssemblySymbol referenced &&
                 SymbolEqualityComparer.Default.Equals(
                     candidate,
-                    referenced)))));
+                    referenced))));
     }
 
     /// <summary>
@@ -197,23 +205,15 @@ internal sealed class ContractApiIdentityResolver
     internal string? UnreadableContractApiReason
     {
         get;
-        private set;
     }
 
-    private bool HasTrustedAttributesPayload(IAssemblySymbol assembly)
+    private bool HasTrustedAttributesPayload(IAssemblySymbol assembly, out string? unreadableReason)
     {
-        assembly = RepositoryParameterGuard.NotNull(assembly, nameof(assembly));
-        var trusted = PayloadPolicy.HasTrustedPayload(_compilation, assembly, out var unreadableReason);
-        if (unreadableReason != null)
-        {
-            UnreadableContractApiReason = unreadableReason;
-        }
-        return trusted;
+        return PayloadPolicy.HasTrustedPayload(_compilation, assembly, out unreadableReason);
     }
 
     private bool IsAttribute(INamedTypeSymbol candidate)
     {
-        candidate = RepositoryParameterGuard.NotNull(candidate, nameof(candidate));
         return candidate is
         {
             TypeKind: TypeKind.Class,
@@ -229,8 +229,6 @@ internal sealed class ContractApiIdentityResolver
         INamedTypeSymbol candidate,
         INamedTypeSymbol expectedBase)
     {
-        candidate = RepositoryParameterGuard.NotNull(candidate, nameof(candidate));
-        expectedBase = RepositoryParameterGuard.NotNull(expectedBase, nameof(expectedBase));
         return RoslynSymbolFacts.IsOrDerivesFrom(
             candidate,
             expectedBase,
@@ -241,7 +239,7 @@ internal sealed class ContractApiIdentityResolver
         INamedTypeSymbol type,
         out string metadataName)
     {
-        if (_knownAttributeMetadataNames.TryGetValue(type, out metadataName!))
+        if (Volatile.Read(ref _knownAttributeMetadataNames).TryGetValue(type, out metadataName!))
         {
             return metadataName.Length != 0;
         }
@@ -251,13 +249,13 @@ internal sealed class ContractApiIdentityResolver
             if (_metadataNames.Matches(type, candidate))
             {
                 metadataName = candidate;
-                _knownAttributeMetadataNames.TryAdd(type, metadataName);
+                ImmutableInterlocked.TryAdd(ref _knownAttributeMetadataNames, type, metadataName);
                 return true;
             }
         }
 
         metadataName = string.Empty;
-        _knownAttributeMetadataNames.TryAdd(type, metadataName);
+        ImmutableInterlocked.TryAdd(ref _knownAttributeMetadataNames, type, metadataName);
         return false;
     }
 

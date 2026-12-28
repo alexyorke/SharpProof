@@ -10,7 +10,7 @@ internal static class IrTermServices
         IrFactory factory,
         IrMemberInfo member,
         IrTerm? receiver,
-        IReadOnlyList<IrTerm> arguments,
+        ImmutableArray<IrTerm> arguments,
         string parameterName,
         bool opaque)
     {
@@ -45,14 +45,16 @@ internal static class IrTermServices
             }
         }
 
-        if (arguments.Count != member.ParameterTypes.Length)
+        if (arguments.IsDefault)
+        { throw new ArgumentNullException(nameof(arguments)); }
+        if (arguments.Length != member.ParameterTypes.Length)
         {
             throw new ArgumentException(
                 "The argument count does not match the member signature.",
                 parameterName);
         }
 
-        for (var index = 0; index < arguments.Count; index++)
+        for (var index = 0; index < arguments.Length; index++)
         {
             var argument = arguments[index] ??
                 throw new ArgumentException(
@@ -107,8 +109,8 @@ internal static class IrTermServices
         IrUnaryOperator @operator,
         IrTerm operand)
     {
-        if (@operator == IrUnaryOperator.Negate && operand is IrIntegerTerm integer &&
-            factory.GetTypeInfo(operand.Type).Width != 0)
+        ArgumentNullGuard.NotNull(factory, nameof(factory));
+        if (@operator == IrUnaryOperator.Negate && operand is IrIntegerTerm integer)
         {
             return factory.IntegerBits(operand.Type,
                 unchecked(0UL - integer.Bits) & IrInteger.Mask(integer.Width));
@@ -117,8 +119,6 @@ internal static class IrTermServices
         {
             (IrUnaryOperator.Not, IrBooleanTerm value) =>
                 factory.Boolean(!value.Value),
-            (IrUnaryOperator.Negate, IrIntegerTerm { Value: not long.MinValue } value) =>
-                factory.Integer(-value.Value),
             _ => null
         };
     }
@@ -129,6 +129,7 @@ internal static class IrTermServices
         IrTerm left,
         IrTerm right)
     {
+        ArgumentNullGuard.NotNull(factory, nameof(factory));
         if (@operator == IrBinaryOperator.AndAlso &&
             left is IrBooleanTerm andLeft)
         {
@@ -156,21 +157,13 @@ internal static class IrTermServices
         if (left is IrIntegerTerm leftInteger &&
             right is IrIntegerTerm rightInteger)
         {
-            if (factory.GetTypeInfo(left.Type).Width != 0)
+            var typed = IrBitVectorOperations.Evaluate(@operator, leftInteger.Integer, rightInteger.Integer);
+            return typed.Kind switch
             {
-                var typed = IrBitVectorOperations.Evaluate(@operator, leftInteger.Integer, rightInteger.Integer, factory.Semantics);
-                return typed.Kind switch
-                {
-                    IrScalarResultKind.Integer => factory.IntegerBits(left.Type, typed.Bits),
-                    IrScalarResultKind.Boolean => factory.Boolean(typed.Bits != 0),
-                    _ => null
-                };
-            }
-            return FoldIntegerBinary(
-                factory,
-                @operator,
-                leftInteger.Value,
-                rightInteger.Value);
+                IrScalarResultKind.Integer => factory.IntegerBits(left.Type, typed.Bits),
+                IrScalarResultKind.Boolean => factory.Boolean(typed.Bits != 0),
+                _ => null
+            };
         }
 
         if (@operator == IrBinaryOperator.StringEquals &&
@@ -229,22 +222,6 @@ internal static class IrTermServices
             @operator);
     }
 
-    private static IrTerm? FoldIntegerBinary(
-        IrFactory factory,
-        IrBinaryOperator @operator,
-        long left,
-        long right)
-    {
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-        var result = IrScalarOperations.Evaluate(@operator, left, right);
-        return result.Kind switch
-        {
-            IrScalarResultKind.Integer => factory.Integer(result.Value),
-            IrScalarResultKind.Boolean => factory.Boolean(result.Value != 0),
-            _ => null
-        };
-    }
-
     private static bool? TryCompareConstants(IrTerm left, IrTerm right)
     {
         if (left is IrBooleanTerm leftBoolean &&
@@ -299,7 +276,6 @@ internal static class IrTermServices
 
     private static bool IsNonNullLiteral(IrTerm term)
     {
-        term = RepositoryParameterGuard.NotNull(term, nameof(term));
         return term is IrBooleanTerm or IrIntegerTerm or IrStringTerm;
     }
 

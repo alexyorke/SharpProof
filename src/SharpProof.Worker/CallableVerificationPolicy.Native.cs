@@ -5,25 +5,35 @@ internal static partial class CallableVerificationPolicy
     internal static async Task<CallableVerificationResult> VerifyNativeTargetAsync(
         /* SPINT001: all values valid - Null represents an unavailable backend for native verification. */ ISmtBackend backend, CompilerCallablePreparation target, WorkerBudgets budgets,
         Func<long>? readConsumedResourceCount, int methodWallTimeMilliseconds,
-        CancellationTokenSource projectBoundary, CancellationToken callerCancellation)
+        CancellationTokenSource projectBoundary, CancellationToken callerCancellation,
+        Action<long>? /* SPINT001: all values valid - null skips cost measurement */ reportConsumedResources = null)
     {
         ArgumentNullGuard.NotNull(target, nameof(target));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
         ArgumentNullGuard.NotNull(projectBoundary, nameof(projectBoundary));
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfNegative(methodWallTimeMilliseconds);
+#else
+        if (methodWallTimeMilliseconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(methodWallTimeMilliseconds));
+        }
+#endif
         if (callerCancellation.IsCancellationRequested)
         { return Unknown(target, WorkerClaimReason.Canceled, WorkerCallableCoverageReason.Canceled); }
         using var methodBoundary = CancellationTokenSource.CreateLinkedTokenSource(projectBoundary.Token, callerCancellation);
         methodBoundary.CancelAfter(methodWallTimeMilliseconds);
-        var completed = new Dictionary<string, WorkerClaimResult>(StringComparer.Ordinal);
-        var pending = new Dictionary<string, WorkerClaimResult>(StringComparer.Ordinal);
-        var effects = target.EffectClaims.ToDictionary(evidence => evidence is null ? throw new System.ArgumentNullException(nameof(evidence)) : (evidence.ClaimId), StringComparer.Ordinal);
-        var hasPostconditions = target.Entry.ClaimIds.Any(id => id is null ? throw new System.ArgumentNullException(nameof(id)) : (!effects.ContainsKey(id)));
+        var completed = ImmutableDictionary.CreateBuilder<string, WorkerClaimResult>(StringComparer.Ordinal);
+        var pending = ImmutableDictionary.CreateBuilder<string, WorkerClaimResult>(StringComparer.Ordinal);
+        var effects = ImmutableDictionaryCapture.Create(target.EffectClaims, evidence => evidence.ClaimId, static evidence => evidence, StringComparer.Ordinal);
+        var calls = NativeCallPreconditionClaims.ClaimIds(target);
+        var hasPostconditions = target.Entry.ClaimIds.Any(id => !effects.ContainsKey(id) && !calls.Contains(id));
         var entryPublished = false;
         var entryFeasibility = CallableEntryFeasibility.Feasible;
+        MethodResourceBudget? measuredBudget = null;
         try
         {
-            var resourceBudget = new MethodResourceBudget(readConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
+            var resourceBudget = measuredBudget = new MethodResourceBudget(readConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
             if (hasPostconditions && target.Total != null)
             {
                 await TotalCallableVerifier.VerifyAsync(target, budgets, check =>
@@ -38,15 +48,37 @@ internal static partial class CallableVerificationPolicy
             }
             if (!entryPublished)
             {
-                var entry = target.Entry.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.Precondition))
+                var entry = target.Entry.Assumptions.Any(assumption => assumption.Kind == WorkerAssumptionKind.Precondition)
                     ? await TotalCallableVerifier.VerifyEntryAsync(target, budgets, methodBoundary.Token, backend, resourceBudget).ConfigureAwait(false)
                     : CallableEntryFeasibility.Feasible;
                 PublishEntry(entry);
             }
-            foreach (var result in await NativeEffectClaims.VerifyAsync(target, entryFeasibility, budgets, methodBoundary.Token).ConfigureAwait(false))
-            { completed[result.ClaimId] = result; }
+            await NativeEffectClaims.VerifyAsync(target, entryFeasibility, budgets, methodBoundary.Token,
+                result =>
+                {
+                    ArgumentNullException.ThrowIfNull(result);
+                    completed[result.ClaimId] = result;
+                }, resourceBudget).ConfigureAwait(false);
+            await NativeCallPreconditionClaims.VerifyAsync(target, entryFeasibility, budgets,
+                result =>
+                {
+                    ArgumentNullException.ThrowIfNull(result);
+                    completed[result.ClaimId] = result;
+                }, resourceBudget, methodBoundary.Token).ConfigureAwait(false);
             var records = Fill(target.IsSuccess ? WorkerClaimReason.UnsupportedBody : target.FailureReason);
-            return Result(target, WorkerResultAssembler.ProjectCallableReasons(records).Reason, records);
+            // A Requires-only method still runs an entry query. There is no
+            // claim on which to record a timeout or other abstention.
+            var reason = records.IsEmpty && entryFeasibility.IsUnknown
+                ? entryFeasibility.Reason switch
+                {
+                    WorkerClaimReason.MethodTimeout => WorkerCallableCoverageReason.MethodTimeout,
+                    WorkerClaimReason.BackendUnavailable or WorkerClaimReason.InfrastructureFailure or
+                        WorkerClaimReason.MalformedBackendResult or WorkerClaimReason.CounterexampleReplayFailed =>
+                        WorkerCallableCoverageReason.InfrastructureFailure,
+                    _ => WorkerCallableCoverageReason.SemanticUnknown
+                }
+                : WorkerResultAssembler.ProjectCallableReason(records);
+            return Result(target, reason, records);
         }
         catch (OperationCanceledException)
         {
@@ -60,19 +92,29 @@ internal static partial class CallableVerificationPolicy
         }
         catch (AggregateException)
         { throw; }
-        catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return Interrupted(WorkerHost.IsBackendUnavailable(exception) ? WorkerClaimReason.BackendUnavailable : WorkerClaimReason.InfrastructureFailure,
                 WorkerCallableCoverageReason.InfrastructureFailure);
         }
+        finally
+        {
+            ReportCost();
+        }
+
+        // Cost reporting is diagnostic; a counter that cannot be read leaves the cost unreported.
+        void ReportCost()
+        {
+            if (measuredBudget?.TryMeasureResourceCount() is { } consumed)
+            { reportConsumedResources?.Invoke(consumed); }
+        }
 
         void PublishEntry(CallableEntryFeasibility entry)
         {
-            System.ArgumentNullException.ThrowIfNull(entry);
             entryPublished = true;
             entryFeasibility = entry;
-            foreach (var evidence in target.EffectClaims.Where(evidence => evidence is null ? throw new System.ArgumentNullException(nameof(evidence)) : (!NativeEffectClaims.IsNative(evidence.ContractKind) ||
-                evidence.Certainty == WorkerEffectEvidenceCertainty.TrustedCompleteBoundary)))
+            foreach (var evidence in target.EffectClaims.Where(evidence => !NativeEffectClaims.IsNative(evidence.ContractKind) ||
+                evidence.Certainty == WorkerEffectEvidenceCertainty.TrustedCompleteBoundary))
             {
                 var result = EffectClaimResultAssembler.Assemble(target, evidence, entry, methodBoundary.Token);
                 completed[result.ClaimId] = result;
@@ -82,15 +124,15 @@ internal static partial class CallableVerificationPolicy
         ImmutableArray<WorkerClaimResult> Fill(WorkerClaimReason reason, bool includePending = true)
         {
             var unknown = CallableClaimResultAssembler.Unknowns(target, reason);
-            return [.. unknown.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (completed.TryGetValue(result.ClaimId, out var published) ? published :
-                includePending && pending.TryGetValue(result.ClaimId, out var observed) ? observed : result))];
+            return [.. unknown.Select(result => completed.TryGetValue(result.ClaimId, out var published) ? published :
+                includePending && pending.TryGetValue(result.ClaimId, out var observed) ? observed : result)];
         }
 
         CallableVerificationResult Interrupted(WorkerClaimReason claimReason, WorkerCallableCoverageReason callableReason)
         {
             var records = Fill(claimReason, includePending: false);
-            return Result(target, completed.Count == target.Entry.ClaimIds.Length
-                ? WorkerResultAssembler.ProjectCallableReasons(records).Reason : callableReason, records);
+            return Result(target, records.IsEmpty
+                ? callableReason : WorkerResultAssembler.ProjectCallableReason(records), records);
         }
     }
 }

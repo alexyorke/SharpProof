@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Host;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
@@ -39,7 +41,7 @@ public sealed class MetadataSourceNativeProducerControls
         {
             var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release, deterministic: true);
-            var librarySource = "public static class MetadataLibrary { " + Library + " }";
+            const string librarySource = "public static class MetadataLibrary { " + Library + " }";
             var library = CSharpCompilation.Create("MetadataLibrary", [Parse(librarySource, "Library.cs")],
                 TestMetadataReferences.SortedDistinctPlatform, options);
             libraryImage = EmitActual(library);
@@ -66,18 +68,15 @@ public sealed class MetadataSourceNativeProducerControls
             Assert.That(total.Result, Is.Not.Null);
             var parameter = total.Parameters.Single();
             var factory = total.Program.Factory;
-            var entries = new Dictionary<ScopedIrId<IrVariableTag>, IrValue>
-            {
-                [parameter.Entry] = factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, 7L)
-            };
+            var entries = ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty.SetItem(parameter.Entry, factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, 7L));
             var executed = new IrProgramInterpreter(factory).Execute(total.Program, entries);
             var expected = family is "identity" or "static-read" ? 7L : 0L;
             Assert.That(actualSubject!.GetMethod("Target0")!.Invoke(null, [7L]), Is.EqualTo(expected));
             if (family == "static-read")
             {
                 Assert.That(actualSubject.GetField("State")!.GetValue(null), Is.EqualTo(7L));
-                Assert.That(total.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                    .OfType<IrHavocInstruction>().Any(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Origin == IrHavocOrigin.Approximation)), Is.True);
+                Assert.That(total.Program.Blocks.SelectMany(block => block.Instructions)
+                    .OfType<IrHavocInstruction>().Any(instruction => instruction.Origin == IrHavocOrigin.Approximation), Is.True);
                 Assert.That(executed.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
             }
             else

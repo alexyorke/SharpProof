@@ -7,29 +7,52 @@ release package.
 
 .NET components
 
-Package: Microsoft.Bcl.AsyncInterfaces 10.0.10
+Package: Microsoft.Bcl.AsyncInterfaces 10.0.16
 Package: System.Buffers 4.6.1
 Package: System.Collections.Immutable 9.0.18
-Package: System.IO.Pipelines 10.0.10
+Package: System.IO.Pipelines 10.0.16
 Package: System.Memory 4.6.3
 Package: System.Numerics.Vectors 4.6.1
 Package: System.Reflection.Metadata 9.0.0
 Package: System.Runtime.CompilerServices.Unsafe 6.1.2
 Package: System.Text.Encoding.CodePages 7.0.0
-Package: System.Text.Encodings.Web 10.0.10
-Package: System.Text.Json 10.0.10
+Package: System.Text.Encodings.Web 10.0.16
+Package: System.Text.Json 10.0.16
 Package: System.Threading.Tasks.Extensions 4.6.3
 Source: https://github.com/dotnet/runtime
 License: MIT
 Copyright (c) .NET Foundation and Contributors
 
+Optional developer tool configuration reader
+
+Package: NuGet.Configuration 6.14.0
+Package: NuGet.Common 6.14.0
+Package: NuGet.Frameworks 6.14.0
+Source: https://github.com/NuGet/NuGet.Client
+License: Apache-2.0 (full Apache License text appears below)
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+The optional tool also redistributes System.Security.Cryptography.ProtectedData
+4.4.0 from https://github.com/dotnet/corefx, under the MIT License below.
+Copyright (c) .NET Foundation and Contributors.
+
 Microsoft Z3
 
 Package: Microsoft.Z3 4.12.2
 Source: https://github.com/Z3Prover/z3/tree/z3-4.12.2
-Linux ARM64 native library: z3-solver 4.12.2.0, z3/lib/libz3.so from the
-official manylinux2014_aarch64 wheel. The archive and extracted library are
-independently pinned by SHA-256 in eng/container/toolchain.json.
+Linux x64 and ARM64 glibc native libraries: z3-solver 4.12.2.0, z3/lib/libz3.so
+from the official manylinux2014_x86_64 and manylinux2014_aarch64 wheels. The
+archives and extracted libraries are independently pinned by SHA-256 in
+eng/container/toolchain.json.
+Alpine/musl Linux native libraries (x64 and ARM64) are built from unmodified Z3
+4.12.2 source with Zig 0.13.0 (LLVM 18.1.6) and statically include LLVM libc++,
+libc++abi, libunwind and compiler-rt (Apache-2.0 WITH LLVM-exception). They
+depend only on the host musl libc.so. Recipe and pins: eng/container/musl-native
+and eng/container/toolchain.json.
+FreeBSD native libraries (x64 and ARM64) are built from unmodified Z3 4.12.2
+source with pinned LLVM 23.1.3 against official FreeBSD 14.4-RELEASE base
+sysroots and depend only on FreeBSD base system libraries. Recipe and pins:
+eng/container/freebsd-native and eng/container/toolchain.json.
 Distribution: https://pypi.org/project/z3-solver/4.12.2.0/
 Distribution metadata: https://pypi.org/pypi/z3-solver/4.12.2.0/json
 License: MIT
@@ -57,7 +80,7 @@ SOFTWARE.
 
 Windows Z3 static runtime components
 
-The Windows x64 and ARM64 Z3 DLLs are built from unmodified Z3 4.12.2 source
+The Windows x64, ARM64, and x86 Z3 DLLs are built from unmodified Z3 4.12.2 source
 using LLVM-MinGW 20261006 (LLVM 23.1.3; MinGW-w64 15.0.0, commit
 a3d93999ef0521681d45e445c39964a7af0f593f). They statically incorporate LLVM
 libc++, libc++abi, libunwind, compiler-rt builtins and MinGW-w64 runtime code.
@@ -1590,7 +1613,7 @@ FIXME: Cephes math lib
 Copyright (C) 1984-1998 Stephen L. Moshier
 
 It sounds vague, but as to be found at
-<http://lists.debian.org/debian-legal/2004/12/msg00295.html>, it gives an
+<https://lists.debian.org/debian-legal/2004/12/msg00295.html>, it gives an
 impression that the author could be willing to give an explicit
 permission to distribute those files e.g. under a BSD style license. So
 probably there is no problem here, although it could be good to get a
@@ -1870,6 +1893,37 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 Microsoft.DotNet.Arcade.Sdk and eng/common bootstrapper scripts
-Version: 9.0.0-beta.26507.8
-Source: https://github.com/dotnet/arcade/tree/ca4c91e56da9ae88fc62578058d8aee531679dba
-License: MIT (https://github.com/dotnet/arcade/blob/ca4c91e56da9ae88fc62578058d8aee531679dba/LICENSE.TXT)
+Version: 9.0.0-beta.26574.5
+Source: https://github.com/dotnet/arcade/tree/6ec8059e3a226c36ed555c6e7df48b2f44669c58
+License: MIT (https://github.com/dotnet/arcade/blob/6ec8059e3a226c36ed555c6e7df48b2f44669c58/LICENSE.TXT)
+
+Repository test corpus sources (not redistributed in any package)
+
+The corpus gate under tests/SharpProof.Gates/Corpus embeds pinned source text
+from the projects below. Each project's license and notice files are copied
+verbatim under tests/SharpProof.Gates/Corpus/third-party/<source-id>/, and
+tests/SharpProof.Gates/Corpus/sources.json records their reviewed SHA-256.
+
+C-Sharp-Algorithms
+Source: https://github.com/aalhour/C-Sharp-Algorithms/tree/b82432474a916ac784cd1446eabcba615c333463
+License: MIT
+Copyright (c) 2015 Ahmad Alhour
+
+MoreLINQ
+Source: https://github.com/morelinq/MoreLINQ/tree/d217ab1e8eac68247650c27e977b767dd66bcab0
+License: Apache-2.0; MoreLinq/Lookup.cs and MoreLinq/UnreachableException.cs
+are MIT-licensed (Microsoft Corporation; .NET Foundation and Contributors)
+Copyright (c) 2008 Jonathan Skeet and MoreLINQ contributors (per-file headers)
+
+Noda Time
+Source: https://github.com/nodatime/nodatime/tree/6e024ddefed3ea21169f0eca5ab5c32312adb9cf
+License: Apache-2.0, with the NOTICE file copied alongside it (portions derived
+from Joda Time 1.6.0, copyright 2001-2009 Stephen Colebourne)
+Copyright The Noda Time Authors
+
+Humanizer v2.14.1
+Source: https://github.com/Humanizr/Humanizer/tree/3ebc38de585fc641a04b0e78ed69468453b0f8a1
+License: MIT
+Copyright (c) .NET Foundation and Contributors
+src/Humanizer/Bytes: MIT, Copyright (c) 2013-2017 Omar Khudeira
+src/Humanizer/Inflections: MIT, Copyright (c) 2013 Scott Kirkland

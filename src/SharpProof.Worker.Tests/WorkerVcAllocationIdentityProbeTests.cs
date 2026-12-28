@@ -4,7 +4,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class WorkerVcAllocationIdentityProbeTests
+internal sealed class WorkerVcAllocationIdentityProbeTests
 {
     [TestCase("new int[1]", "new bool[1]", false, WorkerClaimOutcome.Proven)]
     [TestCase("new int[1]", "new object()", false, WorkerClaimOutcome.Proven)]
@@ -17,7 +17,7 @@ public sealed class WorkerVcAllocationIdentityProbeTests
         System.ArgumentNullException.ThrowIfNull(first);
         System.ArgumentNullException.ThrowIfNull(second);
         var body = "object first = " + first + "; object second = " + second + "; return first == second;";
-        var declaration = "public static class Subject { public static bool Target() { ";
+        const string declaration = "public static class Subject { public static bool Target() { ";
         using var image = new MemoryStream();
         Assert.That(TestCompilation.Create("AllocationIdentityRuntime", declaration + body + " } }")
             .Emit(image).Success, Is.True);

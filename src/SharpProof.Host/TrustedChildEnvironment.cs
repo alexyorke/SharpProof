@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -5,7 +6,7 @@ namespace SharpProof.Host;
 
 internal static class TrustedChildEnvironment
 {
-    private static readonly string[] AllowedVariables =
+    private static readonly ImmutableArray<string> AllowedVariables =
     [
         "PATH",
         "HOME",
@@ -14,13 +15,17 @@ internal static class TrustedChildEnvironment
         "TEMP",
         "TMP",
         "USERPROFILE",
+        HostEnvironmentVariables.LocalAppData,
+        HostEnvironmentVariables.XdgCacheHome,
         HostEnvironmentVariables.Container,
         HostEnvironmentVariables.ContainerContract,
         HostEnvironmentVariables.NativeRoot,
-        "DOTNET_CLI_TELEMETRY_OPTOUT"
+        HostEnvironmentVariables.NativeCacheDir,
+        "DOTNET_CLI_TELEMETRY_OPTOUT",
+        "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"
     ];
 
-    private static readonly string[] UnsafeRuntimeVariables =
+    private static readonly ImmutableArray<string> UnsafeRuntimeVariables =
     [
         "DOTNET_STARTUP_HOOKS",
         "DOTNET_ADDITIONAL_DEPS",
@@ -43,9 +48,9 @@ internal static class TrustedChildEnvironment
         ArgumentNullException.ThrowIfNull(startInfo);
         readEnvironmentVariable ??= Environment.GetEnvironmentVariable;
         var inheritedValues = AllowedVariables
-            .Select(name => name is null ? throw new System.ArgumentNullException(nameof(name)) : ((Name: name, Value: readEnvironmentVariable(name))))
+            .Select(name => (Name: name, Value: readEnvironmentVariable(name)))
             .Where(static item => item.Value is not null)
-            .ToArray();
+            .ToImmutableArray();
         string? dotNetRoot = null;
         if (validatedDotNetHostPath is not null)
         {
@@ -94,8 +99,8 @@ internal static class TrustedChildEnvironment
             if (!Path.IsPathFullyQualified(dotNetRoot) ||
                 processRoot is null ||
                 !string.Equals(
-                    Path.GetFullPath(dotNetRoot),
-                    Path.GetFullPath(processRoot),
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(dotNetRoot)),
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(processRoot)),
                 DotNetMuxer.PathComparison(OperatingSystem.IsWindows())))
             {
                 return "DOTNET_ROOT";

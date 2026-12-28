@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.Loader;
@@ -14,7 +15,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class VisualBasicObjectShiftCountCoverageTests
 {
-    private static readonly string[] RuntimeMethodNames = ["Target", "Control"];
+    private static readonly ImmutableArray<string> RuntimeMethodNames = ["Target", "Control"];
 
     [TestCase("SByte", (sbyte)6, true)]
     [TestCase("Byte", (byte)6, true)]
@@ -44,7 +45,7 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
         var compilation = VisualBasicCompilation.Create("ObjectShiftCount", [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.Off,
                 optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -67,7 +68,7 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
         }
 
         var model = compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().ToArray();
+        var methods = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().ToImmutableArray();
         Assert.That(methods, Has.Length.EqualTo(2));
         var statement = model.GetOperation(methods[0].Statements.OfType<AssignmentStatementSyntax>().Single());
         Assert.That(statement, Is.InstanceOf<IExpressionStatementOperation>());
@@ -82,7 +83,7 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
         Assert.That(operation.OutConversion.IsUserDefined, Is.False);
         Assert.That(operation.Value.Type!.SpecialType, Is.EqualTo(SpecialType.System_Object));
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(operation.Target.Type, target.Parameters[0].Type), Is.True);
@@ -97,21 +98,21 @@ public sealed class VisualBasicObjectShiftCountCoverageTests
         Assert.That(factory.GetTypeInfo(right.Value.Type).Kind, Is.EqualTo(IrTypeKind.Reference));
         var graph = ControlFlowGraph.Create(methods[0], model)!;
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
-        var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedMutation));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
 
         var control = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Control").OfType<IMethodSymbol>().Single();
-        var controlFactory = new IrFactory(IrExecutionSemantics.Total);
+        var controlFactory = new IrFactory();
         var controlContext = new TotalLoweringContext(controlFactory, control);
         var controlGraph = ControlFlowGraph.Create(methods[1], model)!;
         Assert.That(controlContext.OwnsBody(controlGraph.OriginalOperation), Is.True);
-        var controlLowering = new RoslynProgramLowerer(controlFactory).LowerCandidate(controlGraph, controlContext);
+        var controlLowering = RoslynProgramLowering.LowerCandidate(controlGraph, controlContext);
         Assert.That(controlLowering.IsExact, Is.True, controlLowering.Classification.Abstention.ToString());
         Assert.That(controlLowering.ConstructionLimitExceeded, Is.False);
-        var environment = controlContext.Parameters.ToDictionary(binding => binding is null ? throw new System.ArgumentNullException(nameof(binding)) : (binding.Entry),
-            binding => binding is null ? throw new System.ArgumentNullException(nameof(binding)) : (controlFactory.CreateIntegerValue(controlFactory.GetVariableInfo(binding.Entry).Type, binding.Parameter.Ordinal == 0 ? 6 : 1)));
+        var environment = ImmutableDictionaryCapture.Create(controlContext.Parameters, binding => binding.Entry,
+            binding => controlFactory.CreateIntegerValue(controlFactory.GetVariableInfo(binding.Entry).Type, binding.Parameter.Ordinal == 0 ? 6 : 1));
         var replay = new IrProgramInterpreter(controlFactory).Execute(controlLowering.Program, environment);
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);

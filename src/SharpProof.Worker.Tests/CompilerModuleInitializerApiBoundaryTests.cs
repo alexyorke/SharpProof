@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
@@ -16,7 +18,7 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
     {
         const string validSource = "using SharpProof.Attributes; using System.Runtime.CompilerServices; public static class Subject { [ModuleInitializer] public static void Initialize() { } [DoesNotThrow] public static int Root() => 1; }";
         const string errorSource = "using SharpProof.Attributes; using System.Runtime.CompilerServices; public static class Subject { public static int Value { [ModuleInitializer] get => 1; } [DoesNotThrow] public static int Root() => 1; }";
-        var valid = TestCompilation.Create("ModuleInitializerApiBoundary", ("valid.cs", validSource));
+        var valid = TestCompilation.CreateExact("ModuleInitializerApiBoundary", [("valid.cs", validSource)]);
         using var image = new MemoryStream();
         Assert.That(valid.Emit(image).Success, Is.True);
         image.Position = 0;
@@ -28,7 +30,7 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
         finally { runtime.Unload(); }
         var validDiscovery = new ClaimManifestBuilder(valid).Build();
         var validTarget = validDiscovery.Targets.Values.Single();
-        var validPreparation = new CompilerCallableLowerer(valid, new IrFactory()).Prepare(validTarget, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var validPreparation = new CompilerCallableLowerer(valid).Prepare(validTarget, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(validPreparation.FailureReason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(validPreparation.Total, Is.Not.Null);
         Assert.That(validPreparation.Total!.ExceptionConstraints, Has.Length.EqualTo(1));
@@ -38,7 +40,7 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
 
         var tree = CSharpSyntaxTree.ParseText(errorSource, (CSharpParseOptions)valid.SyntaxTrees.Single().Options, "accessor-error.cs");
         var compilation = valid.RemoveAllSyntaxTrees().AddSyntaxTrees(tree);
-        Assert.That(compilation.GetDiagnostics().Any(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id == "CS8813" && diagnostic.Severity == DiagnosticSeverity.Error)), Is.True);
+        Assert.That(compilation.GetDiagnostics().Any(diagnostic => diagnostic.Id == "CS8813" && diagnostic.Severity == DiagnosticSeverity.Error), Is.True);
         using var invalidImage = new MemoryStream();
         Assert.That(compilation.Emit(invalidImage).Success, Is.False);
         var accessor = tree.GetRoot().DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
@@ -55,13 +57,13 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
         Assert.That(target.IsVerifierSupported, Is.True);
         Assert.That(target.SemanticModel!.Compilation, Is.SameAs(compilation));
         Assert.That(target.SemanticModel.SyntaxTree, Is.SameAs(tree));
-        var preparation = new CompilerCallableLowerer(compilation, new IrFactory()).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.Total!.ExceptionConstraints, Is.Empty);
 
         var artifact = Capture(compilation);
-        Assert.That(artifact.CompilerDiagnostics.Any(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Code == "compiler.CS8813")), Is.True);
+        Assert.That(artifact.CompilerDiagnostics.Any(diagnostic => diagnostic.Code == "compiler.CS8813"), Is.True);
         var claim = artifact.Manifest.Claims.Single();
         Assert.That(claim.EffectContractKind, Is.EqualTo(WorkerEffectContractKind.DoesNotThrow));
         var callable = artifact.Callables.Single();
@@ -94,7 +96,7 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
         };
         var errorSource = "using SharpProof.Attributes; using System.Runtime.CompilerServices; public class Subject { " +
             member + " [DoesNotThrow] public static int Root() => 1; }";
-        var valid = TestCompilation.Create("ModuleInitializerNonordinary", ("valid.cs", validSource));
+        var valid = TestCompilation.CreateExact("ModuleInitializerNonordinary", [("valid.cs", validSource)]);
         using var image = new MemoryStream();
         Assert.That(valid.Emit(image).Success, Is.True);
         image.Position = 0;
@@ -107,12 +109,12 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
         Assert.That(Capture(valid).Callables.Single().Total!.ExceptionConstraints, Has.Length.EqualTo(1));
         var tree = CSharpSyntaxTree.ParseText(errorSource, (CSharpParseOptions)valid.SyntaxTrees.Single().Options, shape + ".cs");
         var compilation = valid.RemoveAllSyntaxTrees().AddSyntaxTrees(tree);
-        Assert.That(compilation.GetDiagnostics().Any(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id == "CS8813" && diagnostic.Severity == DiagnosticSeverity.Error)), Is.True);
+        Assert.That(compilation.GetDiagnostics().Any(diagnostic => diagnostic.Id == "CS8813" && diagnostic.Severity == DiagnosticSeverity.Error), Is.True);
         using var invalidImage = new MemoryStream();
         Assert.That(compilation.Emit(invalidImage).Success, Is.False);
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers().OfType<IMethodSymbol>()
-            .Single(candidate => candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.GetAttributes().Any(attribute => attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass!.ToDisplayString() ==
-                "System.Runtime.CompilerServices.ModuleInitializerAttribute"))));
+            .Single(candidate => candidate.GetAttributes().Any(attribute => attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass!.ToDisplayString() ==
+                "System.Runtime.CompilerServices.ModuleInitializerAttribute")));
         Assert.That(method.MethodKind, Is.EqualTo(expectedKind));
         var syntax = method.DeclaringSyntaxReferences.Single().GetSyntax();
         Assert.That(syntax.SyntaxTree, Is.SameAs(tree));
@@ -121,11 +123,11 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
         var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single();
         Assert.That(target.Method.Name, Is.EqualTo("Root"));
         Assert.That(target.IsVerifierSupported, Is.True);
-        var preparation = new CompilerCallableLowerer(compilation, new IrFactory()).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.Total!.ExceptionConstraints, Is.Empty);
         var artifact = Capture(compilation);
-        Assert.That(artifact.CompilerDiagnostics.Any(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Code == "compiler.CS8813")), Is.True);
+        Assert.That(artifact.CompilerDiagnostics.Any(diagnostic => diagnostic.Code == "compiler.CS8813"), Is.True);
         Assert.That(artifact.Callables.Single().FailureReason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
         Assert.That(artifact.Callables.Single().Total, Is.Null);
         Assert.That(artifact.ReachableSource, Is.Null);
@@ -139,18 +141,18 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
         var tree = CSharpSyntaxTree.ParseText(source, (CSharpParseOptions)valid.SyntaxTrees.Single().Options, "field-like-event.cs");
         var compilation = valid.RemoveAllSyntaxTrees().AddSyntaxTrees(tree);
         var eventSymbol = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Value").OfType<IEventSymbol>().Single();
-        foreach (var method in new[] { eventSymbol.AddMethod!, eventSymbol.RemoveMethod! })
+        foreach (var method in ImmutableArray.Create(eventSymbol.AddMethod!, eventSymbol.RemoveMethod!))
         {
             Assert.That(method.IsImplicitlyDeclared, Is.True);
             Assert.That(method.IsStatic, Is.True);
             Assert.That(method.DeclaringSyntaxReferences, Is.Empty);
             Assert.That(method.GetAttributes().Single().AttributeClass!.ToDisplayString(), Is.EqualTo("System.Runtime.CompilerServices.ModuleInitializerAttribute"));
         }
-        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)).ToArray();
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
         Assert.That(emission.Success, Is.EqualTo(errors.Length == 0));
-        TestContext.Progress.WriteLine("FieldLikeEvent: EmitSuccess=" + emission.Success + "; errors=" + string.Join(",", errors.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id))));
+        TestContext.Progress.WriteLine("FieldLikeEvent: EmitSuccess=" + emission.Success + "; errors=" + string.Join(",", errors.Select(diagnostic => diagnostic.Id)));
         if (emission.Success)
         {
             image.Position = 0;
@@ -164,12 +166,12 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
         var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single();
         Assert.That(target.Method.Name, Is.EqualTo("Root"));
         Assert.That(target.IsVerifierSupported, Is.True);
-        var preparation = new CompilerCallableLowerer(compilation, new IrFactory()).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(preparation.Total, Is.Not.Null);
         Assert.That(preparation.Total!.ExceptionConstraints, Is.Empty);
         var artifact = Capture(compilation);
-        Assert.That(artifact.CompilerDiagnostics.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Code)),
-            Is.EquivalentTo(errors.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : ("compiler." + diagnostic.Id))));
+        Assert.That(artifact.CompilerDiagnostics.Select(diagnostic => diagnostic.Code),
+            Is.EquivalentTo(errors.Select(diagnostic => "compiler." + diagnostic.Id)));
         if (errors.Length == 0)
         {
             Assert.That(artifact.Callables.Single().Total, Is.Not.Null);

@@ -1,19 +1,21 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
+using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
 public sealed class CompilerReachableSourceTests
 {
-    [TestCase("int Root(int x) => System.Math.Abs(x);", false)]
-    [TestCase("int[] Root() => System.Array.Empty<int>();", true)]
-    [TestCase("string Root(string x) => string.Concat(x, \"x\");", false)]
-    [TestCase("string Root(string x, string y) => x + y;", false)]
-    [TestCase("int[] Root(int n) => new int[n];", false)]
-    public void ApprovedScalarApiModelsRetainOnlyTheirDeclaredEffectBoundary(string method, bool cacheAllocation)
+    [TestCase("int Root(int x) => System.Math.Abs(x);", false, true)]
+    [TestCase("int[] Root() => System.Array.Empty<int>();", true, false)]
+    [TestCase("string Root(string x) => string.Concat(x, \"x\");", false, false)]
+    [TestCase("string Root(string x, string y) => x + y;", false, false)]
+    [TestCase("int[] Root(int n) => new int[n];", false, false)]
+    public void ApprovedScalarApiModelsRetainTheirRuntimeEffectBoundaries(string method, bool cacheAllocation, bool exceptionResources)
     {
         System.ArgumentNullException.ThrowIfNull(method);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
@@ -26,12 +28,21 @@ public sealed class CompilerReachableSourceTests
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out _, cancellationToken: TestContext.CurrentContext.CancellationToken).ReachableSource!;
         var summary = EffectSummaryFixpoint.ComputeValidated(decoded, cancellationToken: TestContext.CurrentContext.CancellationToken).Values.Single();
         Assert.That(summary.UnknownEffects,
-            Is.EqualTo(cacheAllocation ? SourceMayEffect.Allocation : SourceMayEffect.None));
+            Is.EqualTo(exceptionResources ? SourceMayEffect.All : cacheAllocation ? SourceMayEffect.Allocation : SourceMayEffect.None));
         if (cacheAllocation)
         {
             Assert.That(summary.MayEffects, Is.EqualTo(SourceMayEffect.None));
             Assert.That(summary.UnknownExceptions, Is.False);
             Assert.That(summary.MayDiverge, Is.False);
+        }
+        if (exceptionResources)
+        {
+            // Math.Abs is exact on normal paths, but its overflow message can
+            // invoke arbitrary culture callbacks. A whole-body may summary
+            // includes that guarded resource boundary.
+            Assert.That(summary.UnknownExceptions, Is.True);
+            Assert.That(summary.MayDiverge, Is.True);
+            Assert.That(summary.ExceptionKinds & (1 << (int)IrExceptionKind.Overflow), Is.Not.Zero);
         }
     }
 
@@ -45,7 +56,7 @@ public sealed class CompilerReachableSourceTests
                 static int Count(params int[] values) => values.Length;
             }
             """);
-        var body = artifact.ReachableSource!.Bodies.Single(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.IsCallSkeleton));
+        var body = artifact.ReachableSource!.Bodies.Single(body => body.IsCallSkeleton);
         Assert.That(body.SourceCalls, Has.Length.EqualTo(1));
         var decoded = PortableIrGraphCodec.Decode(body.Graph!, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(decoded.Instructions.OfType<IrAllocationInstruction>(), Is.Empty);
@@ -63,7 +74,7 @@ public sealed class CompilerReachableSourceTests
             }
             namespace System { static class Math { public static int Abs(int x) => 7; } }
             """);
-        var root = artifact.ReachableSource!.Bodies.Single(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.IsCallSkeleton));
+        var root = artifact.ReachableSource!.Bodies.Single(body => body.IsCallSkeleton);
         Assert.That(root.SourceCalls, Has.Length.EqualTo(1));
         Assert.That(PortableIrGraphCodec.Decode(root.Graph!, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken).Instructions.OfType<IrThrowInstruction>(), Is.Empty);
         CompilerManifestArtifactJson.DeserializePrepared(
@@ -88,16 +99,16 @@ public sealed class CompilerReachableSourceTests
         Assert.That(graph.CollectionComplete, Is.True);
         Assert.That(graph.Roots, Has.Length.EqualTo(2));
         Assert.That(graph.Bodies, Has.Length.EqualTo(3));
-        var shared = graph.Bodies.Single(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.MethodIdentity.Contains("Shared", StringComparison.Ordinal)));
+        var shared = graph.Bodies.Single(body => body.MethodIdentity.Contains("Shared", StringComparison.Ordinal));
         Assert.That(shared.Graph, Is.Not.Null);
         Assert.That(PortableIrGraphCodec.Decode(shared.Graph!, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken).Program, Is.Not.Null);
-        Assert.That(graph.Bodies.Where(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.BodyId != shared.BodyId)).All(body =>
-            body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.Callees.SequenceEqual(new[] { shared.BodyId }) && body.Graph != null && body.IsCallSkeleton &&
-            body.SourceCalls.Single().CalleeBodyId == shared.BodyId)), Is.True);
+        Assert.That(graph.Bodies.Where(body => body.BodyId != shared.BodyId).All(body =>
+            body.Callees.SequenceEqual(ImmutableArray.Create(shared.BodyId)) && body.Graph != null && body.IsCallSkeleton &&
+            body.SourceCalls.Single().CalleeBodyId == shared.BodyId), Is.True);
         var roundTrip = CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out _, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(roundTrip.ReachableSource!.Bodies.Select(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.BodyId)),
-            Is.EqualTo(graph.Bodies.Select(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.BodyId))));
+        Assert.That(roundTrip.ReachableSource!.Bodies.Select(body => body.BodyId),
+            Is.EqualTo(graph.Bodies.Select(body => body.BodyId)));
     }
 
     [Test]
@@ -113,8 +124,8 @@ public sealed class CompilerReachableSourceTests
         var graph = artifact.ReachableSource!;
         Assert.That(graph.CollectionComplete, Is.True);
         Assert.That(graph.Bodies, Has.Length.EqualTo(2));
-        Assert.That(graph.Bodies.All(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.Graph != null && body.IsCallSkeleton && body.SourceCalls.Length == 1 && body.Callees.Length == 1 &&
-            body.Callees[0] != body.BodyId)), Is.True);
+        Assert.That(graph.Bodies.All(body => body.Graph != null && body.IsCallSkeleton && body.SourceCalls.Length == 1 && body.Callees.Length == 1 &&
+            body.Callees[0] != body.BodyId), Is.True);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out _, cancellationToken: TestContext.CurrentContext.CancellationToken);
     }
@@ -126,8 +137,21 @@ public sealed class CompilerReachableSourceTests
         var first = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         var changed = CompilerTotalCallableArtifactTests.CreateArtifact(
             source.Replace("\"first\"", "\"considerably-longer\"", StringComparison.Ordinal));
-        Assert.That(CompilerManifestArtifactJson.SerializeProducerValidated(changed, cancellationToken: TestContext.CurrentContext.CancellationToken),
-            Is.EqualTo(CompilerManifestArtifactJson.SerializeProducerValidated(first, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+        Assert.That(JsonSerializer.Serialize(changed.Manifest, WorkerProtocolJson.SharedOptions),
+            Is.EqualTo(JsonSerializer.Serialize(first.Manifest, WorkerProtocolJson.SharedOptions)));
+        Assert.That(JsonSerializer.Serialize(changed.Callables, WorkerProtocolJson.SharedOptions),
+            Is.EqualTo(JsonSerializer.Serialize(first.Callables, WorkerProtocolJson.SharedOptions)));
+        Assert.That(JsonSerializer.Serialize(changed.ReachableSource, WorkerProtocolJson.SharedOptions),
+            Is.EqualTo(JsonSerializer.Serialize(first.ReachableSource, WorkerProtocolJson.SharedOptions)));
+        var originalSnapshot = first.Compilation.SyntaxTrees.Single();
+        var changedSnapshot = changed.Compilation.SyntaxTrees.Single();
+        Assert.That(changedSnapshot.Path, Is.EqualTo(originalSnapshot.Path));
+        Assert.That(changedSnapshot.Sha256, Is.Not.EqualTo(originalSnapshot.Sha256));
+        Assert.That(changedSnapshot.TextLength, Is.GreaterThan(originalSnapshot.TextLength));
+        var roundTrip = CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(changed, TestContext.CurrentContext.CancellationToken),
+            out _, TestContext.CurrentContext.CancellationToken);
+        Assert.That(roundTrip.Compilation.SyntaxTrees.Single().Sha256, Is.EqualTo(changedSnapshot.Sha256));
     }
 
     [Test]
@@ -166,8 +190,8 @@ public sealed class CompilerReachableSourceTests
         var graph = artifact.ReachableSource!;
         Assert.That(graph.CollectionComplete, Is.True);
         Assert.That(graph.Bodies, Has.Length.EqualTo(3));
-        Assert.That(graph.Bodies.Single(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.MethodIdentity.Contains("Local", StringComparison.Ordinal))).Callees,
-            Is.EqualTo(new[] { graph.Bodies.Single(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.MethodIdentity.Contains("Helper", StringComparison.Ordinal))).BodyId }));
+        Assert.That(graph.Bodies.Single(body => body.MethodIdentity.Contains("Local", StringComparison.Ordinal)).Callees,
+            Is.EqualTo(ImmutableArray.Create(graph.Bodies.Single(body => body.MethodIdentity.Contains("Helper", StringComparison.Ordinal)).BodyId)));
     }
 
     [TestCase("public static int Root() => P; static int P => 1;")]
@@ -289,7 +313,6 @@ public sealed class CompilerReachableSourceTests
     [TestCase("root")]
     [TestCase("root-swap")]
     [TestCase("edge")]
-    [TestCase("graph")]
     [TestCase("location")]
     [TestCase("document")]
     [TestCase("unreachable")]
@@ -298,40 +321,73 @@ public sealed class CompilerReachableSourceTests
         System.ArgumentNullException.ThrowIfNull(mutation);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(SharedSource);
         var graph = artifact.ReachableSource!;
-        var leaf = graph.Bodies.Single(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.Graph != null && !body.IsCallSkeleton));
+        var leaf = graph.Bodies.Single(body => body.Graph != null && !body.IsCallSkeleton);
         switch (mutation)
         {
             case "missing":
-                graph.Bodies = graph.Bodies.Where(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body != leaf)).ToArray();
+                {
+                    graph = graph with { Bodies = graph.Bodies.Where(body => body != leaf).ToImmutableArray() };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "duplicate":
-                graph.Bodies = [.. graph.Bodies, leaf];
+                {
+                    graph = graph with { Bodies = [.. graph.Bodies, leaf] };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "identity":
-                leaf.BodyId = "wrong";
+                {
+                    leaf = leaf with { BodyId = "wrong" };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.Single(body => body.Graph != null && !body.IsCallSkeleton), leaf) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "root":
-                graph.Roots[0].CallableId = "wrong";
+                {
+                    graph = graph with { Roots = graph.Roots.SetItem(0, graph.Roots[0] with { CallableId = "wrong" }) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "root-swap":
-                (graph.Roots[0].BodyId, graph.Roots[1].BodyId) =
-                    (graph.Roots[1].BodyId, graph.Roots[0].BodyId);
+                {
+                    var changedFixture = (graph.Roots[1].BodyId, graph.Roots[0].BodyId);
+                    graph = graph with { Roots = graph.Roots.SetItem(0, graph.Roots[0] with { BodyId = changedFixture.Item1 }) };
+                    artifact = artifact with { ReachableSource = graph };
+                    graph = graph with { Roots = graph.Roots.SetItem(1, graph.Roots[1] with { BodyId = changedFixture.Item2 }) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "edge":
-                leaf.Callees = ["wrong"];
-                break;
-            case "graph":
-                leaf.Graph!.Semantics = IrExecutionSemantics.Legacy;
+                {
+                    leaf = leaf with { Callees = ["wrong"] };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.Single(body => body.Graph != null && !body.IsCallSkeleton), leaf) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "location":
-                leaf.Graph!.Operations.First(operation => operation is null ? throw new System.ArgumentNullException(nameof(operation)) : (operation.SourceSpan != null)).SourceSpan!.Document = "wrong.cs";
+                {
+                    leaf = leaf with { Graph = leaf.Graph!.ReplaceRow(leaf.Graph!.Operations.First(operation => operation.SourceSpan != null).SourceSpan!, leaf.Graph!.Operations.First(operation => operation.SourceSpan != null).SourceSpan! with { Document = "wrong.cs" }) };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.Single(body => body.Graph != null && !body.IsCallSkeleton), leaf) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "document":
-                graph.Documents[0].MaximumBodyEnd = 0;
+                {
+                    graph = graph with { Documents = graph.Documents.SetItem(0, graph.Documents[0] with { MaximumBodyEnd = 0 }) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "unreachable":
                 foreach (var body in graph.Bodies)
-                { body.Callees = []; }
+                {
+                    {
+                        {
+                            graph = graph with { Bodies = graph.Bodies.ReplaceReference(body, body with { Callees = [] }) };
+                            artifact = artifact with { ReachableSource = graph };
+                        }
+                    }
+                }
                 break;
         }
         Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.DeserializePrepared(
@@ -353,37 +409,77 @@ public sealed class CompilerReachableSourceTests
         var source = mutation == "duplicate" ? SharedSource.Replace("=> Shared(x);", "=> Shared(x) + Shared(x);", StringComparison.Ordinal) : SharedSource;
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         var graph = artifact.ReachableSource!;
-        var caller = graph.Bodies.First(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.IsCallSkeleton));
-        var callee = graph.Bodies.Single(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.BodyId == caller.SourceCalls[0].CalleeBodyId));
+        var caller = graph.Bodies.First(body => body.IsCallSkeleton);
+        var callee = graph.Bodies.Single(body => body.BodyId == caller.SourceCalls[0].CalleeBodyId);
         switch (mutation)
         {
             case "missing":
-                caller.SourceCalls = [];
+                {
+                    caller = caller with { SourceCalls = [] };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.First(body => body.IsCallSkeleton), caller) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "duplicate":
-                caller.SourceCalls = [caller.SourceCalls[0], caller.SourceCalls[0]];
+                {
+                    caller = caller with { SourceCalls = [caller.SourceCalls[0], caller.SourceCalls[0]] };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.First(body => body.IsCallSkeleton), caller) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "index":
-                caller.SourceCalls[0].InstructionIndex = 0;
+                {
+                    caller = caller with { SourceCalls = caller.SourceCalls.SetItem(0, caller.SourceCalls[0] with { InstructionIndex = 0 }) };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.First(body => body.IsCallSkeleton), caller) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "callee":
-                caller.SourceCalls[0].CalleeBodyId = caller.BodyId;
-                caller.Callees = [caller.BodyId];
+                {
+                    caller = caller with { SourceCalls = caller.SourceCalls.SetItem(0, caller.SourceCalls[0] with { CalleeBodyId = caller.BodyId }) };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.First(body => body.IsCallSkeleton), caller) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
+                {
+                    caller = caller with { Callees = [caller.BodyId] };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.First(body => body.IsCallSkeleton), caller) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "signature":
-                callee.ParameterTypes[0] = "wrong";
+                {
+                    callee = callee with { ParameterTypes = callee.ParameterTypes.SetItem(0, "wrong") };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.Single(body => body.BodyId == caller.SourceCalls[0].CalleeBodyId), callee) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "return":
-                callee.ReturnType = null;
+                {
+                    callee = callee with { ReturnType = null };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.Single(body => body.BodyId == caller.SourceCalls[0].CalleeBodyId), callee) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "static":
-                callee.IsStatic = false;
+                {
+                    callee = callee with { IsStatic = false };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.Single(body => body.BodyId == caller.SourceCalls[0].CalleeBodyId), callee) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "identity":
-                callee.CallIdentity = "wrong";
+                {
+                    callee = callee with { CallIdentity = "wrong" };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.Single(body => body.BodyId == caller.SourceCalls[0].CalleeBodyId), callee) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
             case "marker":
-                caller.IsCallSkeleton = false;
+                {
+                    caller = caller with { IsCallSkeleton = false };
+                    graph = graph with { Bodies = graph.Bodies.ReplaceReference(graph.Bodies.First(body => body.IsCallSkeleton), caller) };
+                    artifact = artifact with { ReachableSource = graph };
+                }
                 break;
         }
         Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.DeserializePrepared(

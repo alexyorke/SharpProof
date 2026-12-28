@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -10,7 +11,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ValidatedArrayInitializerDepthCoverageTests
 {
-    private static readonly int[] Inputs = [5, -17];
+    private static readonly ImmutableArray<int> Inputs = [5, -17];
 
     [TestCase(253, true)]
     [TestCase(254, false)]
@@ -24,7 +25,7 @@ public sealed class ValidatedArrayInitializerDepthCoverageTests
         { Assert.That(subject.Invoke([input]), Is.EqualTo(input)); }
 
         var operation = subject.Graph.Blocks.Single(block =>
-            block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return)).BranchValue;
+            block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return).BranchValue;
         Assert.That(operation, Is.InstanceOf<IArrayElementReferenceOperation>());
         var access = (IArrayElementReferenceOperation)operation!;
         IOperation receiver = access.ArrayReference;
@@ -41,7 +42,7 @@ public sealed class ValidatedArrayInitializerDepthCoverageTests
         Assert.That(receiver, Is.InstanceOf<IArrayCreationOperation>());
         var creation = (IArrayCreationOperation)receiver;
         Assert.That(creation.Initializer!.ElementValues.Single(), Is.InstanceOf<ILocalReferenceOperation>());
-        Assert.That(CSharpOperationSemantics.IsSupportedLocalArrayInitializer(creation, subject.Context.Target), Is.True);
+        Assert.That(CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation), Is.True);
 
         var lowering = subject.Lower();
         Assert.That(lowering.IsExact, Is.EqualTo(exact));

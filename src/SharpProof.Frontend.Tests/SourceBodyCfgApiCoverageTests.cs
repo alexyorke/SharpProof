@@ -17,16 +17,16 @@ public sealed class SourceBodyCfgApiCoverageTests
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
         var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(syntax => syntax is null ? throw new System.ArgumentNullException(nameof(syntax)) : (syntax.Identifier.ValueText == "Target"));
+            .Single(syntax => syntax.Identifier.ValueText == "Target");
         Assert.That(method.Body, Is.Not.Null);
         // A method body operation has a parent. Roslyn requires its declaration
         // as the root of this CFG API; both inputs come from the same real method.
         Assert.That(model.GetOperation(method.Body!)!.Parent, Is.Not.Null);
         Assert.That((Action)(() => { ControlFlowGraph.Create(method.Body!, model); }),
             Throws.TypeOf<ArgumentException>());
-        Assert.That(TotalSourceCallSession.CreateGraph(method.Body!, subject.Context.Target, model, default),
+        Assert.That(SourceBodyGraphs.CreateGraph(method.Body!, subject.Context.Target, model, default),
             Is.Null);
-        Assert.That(TotalSourceCallSession.CreateGraph(method, subject.Context.Target, model, default),
+        Assert.That(SourceBodyGraphs.CreateGraph(method, subject.Context.Target, model, default),
             Is.Not.Null);
         var lowered = subject.Lower();
         Assert.That(lowered.IsExact, Is.True);

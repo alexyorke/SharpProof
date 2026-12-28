@@ -7,7 +7,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Attributes;
 using SharpProof.CompilerArtifact;
-using SharpProof.Contracts;
+using SharpProof.CompilerCollector;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
@@ -16,11 +17,11 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class ClaimManifestBuilderTests
 {
-    private static readonly int[] DenseOrdinals = [0, 1];
-    private static readonly int[] FailingShadowInputs = [0, 10];
-    private static readonly string[] PotentialOwnerGapReasons =
+    private static readonly ImmutableArray<int> DenseOrdinals = [0, 1];
+    private static readonly ImmutableArray<int> FailingShadowInputs = [0, 10];
+    private static readonly ImmutableArray<string> PotentialOwnerGapReasons =
         ["UnsupportedOwner", "UnsupportedSignature"];
-    private static readonly WorkerClaimEvidence[] CompanionEvidence = [
+    private static readonly ImmutableArray<WorkerClaimEvidence> CompanionEvidence = [
         WorkerClaimEvidence.CompanionClause,
         WorkerClaimEvidence.ReturnAttribute
     ];
@@ -28,7 +29,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void ShadowCallerPreparationRetainsDirectAndTransitiveRequiresWithoutPublishingCallers()
     {
-        var compilation = GetCompilation(("Subject.cs", """
+        var compilation = GetCompilation([("Subject.cs", """
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;
             public static class Subject {
@@ -36,7 +37,7 @@ public sealed class ClaimManifestBuilderTests
                 public static int Wrapper(int value) => Positive(value);
                 public static int Root(int value) => Wrapper(value);
             }
-            """));
+            """)]);
         var baseline = new ClaimManifestBuilder(compilation).Build();
         var batch = PrepareShadowBatch(compilation);
         Assert.That(batch.Gaps, Is.Empty);
@@ -45,27 +46,26 @@ public sealed class ClaimManifestBuilderTests
         {
             Assert.That(caller.OwnerId, Is.EqualTo(caller.Body.CallableId));
             Assert.That(caller.Body.CallPreconditions, Has.Length.EqualTo(2));
-            Assert.That(caller.Body.CallPreconditions.Select(static call => call is null ? throw new System.ArgumentNullException(nameof(call)) : (call.ClauseOrdinal)), Is.EqualTo(DenseOrdinals));
+            Assert.That(caller.Body.CallPreconditions.Select(static call => call.ClauseOrdinal), Is.EqualTo(DenseOrdinals));
             var factory = caller.Body.Program.Factory;
             var entry = caller.Body.Parameters.Single().Entry;
             foreach (var input in FailingShadowInputs)
             {
                 var execution = new IrProgramInterpreter(factory).Execute(caller.Body.Program,
-                    new Dictionary<IrVarId, IrValue>
-                    { [entry] = factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, (long)input) });
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, (long)input)));
                 Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(execution.ConsumedApproximation, Is.False);
                 Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(input + 1)));
                 var failed = caller.Body.CallPreconditions[input == 0 ? 0 : 1];
-                var marker = caller.Body.Program.Blocks.SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                    .OfType<IrAssignInstruction>().Single(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Id == failed.Instruction));
+                var marker = caller.Body.Program.Blocks.SelectMany(static block => block.Instructions)
+                    .OfType<IrAssignInstruction>().Single(instruction => instruction.Id == failed.Instruction);
                 Assert.That(execution.GetCurrentValue(marker.Target)!.Boolean, Is.False);
             }
             Assert.That(caller.Body.Clauses, Is.Empty);
             Assert.That(caller.Body.ValidEffectClaimIds, Is.Empty);
             Assert.That(caller.Body.ExceptionConstraints, Is.Empty);
             Assert.That(caller.Body.IsBodyAbstraction, Is.False);
-            Assert.That(baseline.Manifest.Callables.Any(entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.CallableId == caller.OwnerId)), Is.False);
+            Assert.That(baseline.Manifest.Callables.Any(entry => entry.CallableId == caller.OwnerId), Is.False);
         }
         Assert.That(System.Text.Json.JsonSerializer.Serialize(new ClaimManifestBuilder(compilation).Build().Manifest),
             Is.EqualTo(System.Text.Json.JsonSerializer.Serialize(baseline.Manifest)));
@@ -87,7 +87,7 @@ public sealed class ClaimManifestBuilderTests
                 public static void Initialize() => throw new System.InvalidOperationException();
             }
             """ : "";
-        var compilation = GetCompilation(("Subject.cs", $$"""
+        var compilation = GetCompilation([("Subject.cs", $$"""
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;
             public static class Helper {
@@ -99,10 +99,10 @@ public sealed class ClaimManifestBuilderTests
                 public static int Root(int value) => Helper.Positive(value);
             }
             {{module}}
-            """));
+            """)]);
         var batch = PrepareShadowBatch(compilation);
         Assert.That(batch.Callers, Is.Empty);
-        Assert.That(batch.Gaps.Select(static gap => gap is null ? throw new System.ArgumentNullException(nameof(gap)) : (gap.Reason)), Has.Some.EqualTo(expectedReason));
+        Assert.That(batch.Gaps.Select(static gap => gap.Reason), Has.Some.EqualTo(expectedReason));
     }
 
     [Test]
@@ -122,32 +122,32 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void ShadowCallerPreparationRejectsMismatchedSourceAndPropagatesCancellation()
     {
-        var first = GetCompilation(("Subject.cs", "public static class Subject { public static int Root() => 1; }"));
-        var second = GetCompilation(("Subject.cs", "public static class Subject { public static int Root() => 2; }"));
+        var first = GetCompilation([("Subject.cs", "public static class Subject { public static int Root() => 1; }")]);
+        var second = GetCompilation([("Subject.cs", "public static class Subject { public static int Root() => 2; }")]);
         var trees = CompilerCompilationCapture.CaptureTrees(first, TestContext.CurrentContext.CancellationToken);
         var authority = CompilerSpecificationPackProvider.ResolveConfiguration([]);
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(second, WorkerFeatureSet.All,
-            trees, null, authority, TestContext.CurrentContext.CancellationToken);
+            trees.ToImmutableArray(), null, authority, TestContext.CurrentContext.CancellationToken);
         Assert.That(batch.Callers, Is.Empty);
         Assert.That(batch.Gaps.Single().Reason, Is.EqualTo("SourceSnapshotMismatch"));
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         Assert.Throws<OperationCanceledException>(new Action(() =>
             CompilerTotalCallableLowerer.PrepareShadowCallers(first, WorkerFeatureSet.All,
-                trees, null, authority, cancellation.Token)));
+                trees.ToImmutableArray(), null, authority, cancellation.Token)));
     }
 
     [Test]
     public void ShadowCallerPreparationRetainsUnreachableMarkersWithoutExecutingThem()
     {
-        var compilation = GetCompilation(("Subject.cs", """
+        var compilation = GetCompilation([("Subject.cs", """
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Positive(int value) { Contract.Requires(value > 0); return value; }
                 public static int Root() { if (false) return Positive(-1); return 0; }
             }
-            """));
+            """)]);
         var batch = PrepareShadowBatch(compilation);
         Assert.That(batch.Gaps, Is.Empty);
         var body = batch.Callers.Single().Body;
@@ -155,8 +155,8 @@ public sealed class ClaimManifestBuilderTests
         var execution = new IrProgramInterpreter(body.Program.Factory).Execute(body.Program);
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(System.Numerics.BigInteger.Zero));
-        var marker = body.Program.Blocks.SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-            .OfType<IrAssignInstruction>().Single(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Id == body.CallPreconditions.Single().Instruction));
+        var marker = body.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrAssignInstruction>().Single(instruction => instruction.Id == body.CallPreconditions.Single().Instruction);
         Assert.That(execution.GetCurrentValue(marker.Target), Is.Null);
     }
 
@@ -177,19 +177,19 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void ShadowCallerPreparationRejectsOwnContractsWhenFeaturesExcludePublicMembership()
     {
-        var compilation = GetCompilation(("Subject.cs", """
+        var compilation = GetCompilation([("Subject.cs", """
             #undef SHARPPROOF_CONTRACTS
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Positive(int value) { Contract.Requires(value > 0); return value; }
                 public static int Root([Positive] int value) => Positive(value);
             }
-            """));
+            """)]);
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(compilation, WorkerFeatureSet.Effects,
-            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken), null,
+            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), null,
             CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken);
         Assert.That(batch.Callers, Is.Empty);
-        Assert.That(batch.Gaps.Select(static gap => gap is null ? throw new System.ArgumentNullException(nameof(gap)) : (gap.Reason)), Has.Some.EqualTo("UnsupportedOwnContracts"));
+        Assert.That(batch.Gaps.Select(static gap => gap.Reason), Has.Some.EqualTo("UnsupportedOwnContracts"));
     }
 
     [Test]
@@ -212,7 +212,7 @@ public sealed class ClaimManifestBuilderTests
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         return CompilerTotalCallableLowerer.PrepareShadowCallers(compilation, WorkerFeatureSet.All,
-            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken), null,
+            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), null,
             CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken);
     }
 
@@ -220,40 +220,40 @@ public sealed class ClaimManifestBuilderTests
     public void PotentialCallShadowFindsPlainSeparateFileCallersWithoutChangingManifest()
     {
         var compilation = GetCompilation(
-            ("Helper.cs", """
+            [("Helper.cs", """
                 using SharpProof.Attributes;
                 public static class Helper {
                     public static int Positive(int value) { Contract.Requires(value > 0); return value; }
                 }
                 """),
-            ("Caller.cs", "public static class Caller { public static int Root(int value) => Helper.Positive(value); }"));
+            ("Caller.cs", "public static class Caller { public static int Root(int value) => Helper.Positive(value); }")]);
         var baseline = new ClaimManifestBuilder(compilation).Build();
         var shadow = new ClaimManifestBuilder(compilation).Build(includePotentialCallShadow: true);
         Assert.That(baseline.PotentialCalls, Is.Null);
         Assert.That(System.Text.Json.JsonSerializer.Serialize(shadow.Manifest),
             Is.EqualTo(System.Text.Json.JsonSerializer.Serialize(baseline.Manifest)));
-        var caller = shadow.PotentialCalls!.Owners.Single(static owner => owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (owner.Method.Name == "Root"));
+        var caller = shadow.PotentialCalls!.Owners.Single(static owner => owner.Method.Name == "Root");
         Assert.That(caller.DiscoveryComplete, Is.True);
         Assert.That(caller.Calls, Has.Length.EqualTo(1));
         Assert.That(caller.Calls.Single().Target.Name, Is.EqualTo("Positive"));
         Assert.That(caller.CallableId, Is.EqualTo(SemanticClaimIdentity.CreateCallableId(caller.Method)));
-        Assert.That(shadow.Manifest.Callables.Any(entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.CallableId == caller.CallableId)), Is.False);
+        Assert.That(shadow.Manifest.Callables.Any(entry => entry.CallableId == caller.CallableId), Is.False);
         Assert.That(shadow.PotentialCalls.Gaps, Is.Empty);
     }
 
     [Test]
     public void PotentialCallShadowRetainsIncompleteAndUnsupportedOwnerGaps()
     {
-        var compilation = GetCompilation(("Subject.cs", """
+        var compilation = GetCompilation([("Subject.cs", """
             public static class Subject {
                 public static void Root() { System.Action callback = () => { }; }
                 public static void Dynamic(dynamic value) { value.Invoke(); }
                 public static int Incomplete() => new Buffer()[^1];
                 public class Buffer { public int Length => 2; public int this[int index] => index; }
             }
-            """));
+            """)]);
         var shadow = new ClaimManifestBuilder(compilation).Build(includePotentialCallShadow: true).PotentialCalls!;
-        Assert.That(shadow.Gaps.Select(static gap => gap is null ? throw new System.ArgumentNullException(nameof(gap)) : (gap.Reason)),
+        Assert.That(shadow.Gaps.Select(static gap => gap.Reason),
             Is.EquivalentTo(PotentialOwnerGapReasons));
         Assert.That(shadow.Owners.Single().Method.Name, Is.EqualTo("Incomplete"));
         Assert.That(shadow.Owners.Single().DiscoveryComplete, Is.True);
@@ -350,7 +350,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void SelectedDescendantsOfPlainSiblingLambdasHaveDistinctIdentities()
     {
-        var result = BuildIdentityArtifact(("Subject.cs", """
+        var result = BuildIdentityArtifact([("Subject.cs", """
             using System;
             using SharpProof.Attributes;
             public static class Subject {
@@ -366,12 +366,12 @@ public sealed class ClaimManifestBuilderTests
                     _ = first()(second()(1));
                 }
             }
-            """));
+            """)]);
         Assert.That(result.Manifest.Callables, Has.Length.EqualTo(2));
         Assert.That(result.Manifest.Claims, Has.Length.EqualTo(2));
-        Assert.That(result.Manifest.Callables.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.CallableId)).Distinct().Count(),
+        Assert.That(result.Manifest.Callables.Select(static entry => entry.CallableId).Distinct().Count(),
             Is.EqualTo(2));
-        Assert.That(result.Manifest.Claims.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.ClaimId)).Distinct().Count(),
+        Assert.That(result.Manifest.Claims.Select(static entry => entry.ClaimId).Distinct().Count(),
             Is.EqualTo(2));
         Assert.That(WorkerProtocolJson.ValidateManifest(result.Manifest).IsValid, Is.True);
     }
@@ -379,7 +379,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void InheritedTrustKeepsPlainSiblingCallableIdentitiesDistinct()
     {
-        var result = BuildIdentityArtifact(("Subject.cs", """
+        var result = BuildIdentityArtifact([("Subject.cs", """
             using System;
             using SharpProof.Attributes;
             [SharpProofTrusted("Reviewed boundary")]
@@ -390,20 +390,20 @@ public sealed class ClaimManifestBuilderTests
                     return first(second(value));
                 }
             }
-            """));
+            """)]);
         Assert.That(result.Manifest.Callables, Has.Length.EqualTo(3));
-        Assert.That(result.Manifest.Callables.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.CallableId)).Distinct().Count(),
+        Assert.That(result.Manifest.Callables.Select(static entry => entry.CallableId).Distinct().Count(),
             Is.EqualTo(3));
         Assert.That(result.Manifest.Claims, Is.Empty);
-        Assert.That(result.Manifest.Callables.All(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.Assumptions.Length == 1 &&
-            entry.Assumptions[0].Kind == WorkerAssumptionKind.TrustedBoundary)), Is.True);
+        Assert.That(result.Manifest.Callables.All(static entry => entry.Assumptions.Length == 1 &&
+            entry.Assumptions[0].Kind == WorkerAssumptionKind.TrustedBoundary), Is.True);
         Assert.That(WorkerProtocolJson.ValidateManifest(result.Manifest).IsValid, Is.True);
     }
 
     [Test]
     public void FileLocalMethodNamesDistinguishCallableIdentities()
     {
-        var result = BuildIdentityArtifact(("Subject.cs", """
+        var result = BuildIdentityArtifact([("Subject.cs", """
             using SharpProof.Attributes;
             file static class Subject {
                 public static int First(int value) {
@@ -415,9 +415,9 @@ public sealed class ClaimManifestBuilderTests
                     return value;
                 }
             }
-            """));
+            """)]);
         Assert.That(result.Manifest.Callables, Has.Length.EqualTo(2));
-        Assert.That(result.Manifest.Callables.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.CallableId)).Distinct().Count(),
+        Assert.That(result.Manifest.Callables.Select(static entry => entry.CallableId).Distinct().Count(),
             Is.EqualTo(2));
         Assert.That(WorkerProtocolJson.ValidateManifest(result.Manifest).IsValid, Is.True);
     }
@@ -442,9 +442,9 @@ public sealed class ClaimManifestBuilderTests
         var prepared = AssertIdentityArtifactRoundTrip(compilation, result);
         Assert.That(result.Manifest.Callables, Has.Length.EqualTo(2));
         Assert.That(result.Manifest.Claims, Has.Length.EqualTo(2));
-        Assert.That(prepared.All(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.Total == null &&
-            entry.FailureReason == WorkerClaimReason.UnsupportedCallable)), Is.True);
-        Assert.That(result.Manifest.Callables.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.CallableId)).Distinct().Count(),
+        Assert.That(prepared.All(static entry => entry.Total == null &&
+            entry.FailureReason == WorkerClaimReason.UnsupportedCallable), Is.True);
+        Assert.That(result.Manifest.Callables.Select(static entry => entry.CallableId).Distinct().Count(),
             Is.EqualTo(2));
         Assert.That(WorkerProtocolJson.ValidateManifest(result.Manifest).IsValid, Is.True);
     }
@@ -463,8 +463,8 @@ public sealed class ClaimManifestBuilderTests
                 }
             }
             """;
-        var first = BuildIdentityArtifact(("Subject.cs", source.Replace("CALLEE", "First", StringComparison.Ordinal)));
-        var second = BuildIdentityArtifact(("Subject.cs", source.Replace("CALLEE", "Second", StringComparison.Ordinal)));
+        var first = BuildIdentityArtifact([("Subject.cs", source.Replace("CALLEE", "First", StringComparison.Ordinal))]);
+        var second = BuildIdentityArtifact([("Subject.cs", source.Replace("CALLEE", "Second", StringComparison.Ordinal))]);
         Assert.That(first.Manifest.Callables.Single().CallableId,
             Is.EqualTo(second.Manifest.Callables.Single().CallableId));
         Assert.That(first.Manifest.Claims.Single().ClaimId, Is.Not.EqualTo(second.Manifest.Claims.Single().ClaimId));
@@ -484,10 +484,10 @@ public sealed class ClaimManifestBuilderTests
                 }
             }
             """;
-        var first = BuildIdentityArtifact(("Subject.cs", source.Replace("CALLEE", "Positive", StringComparison.Ordinal)));
-        var second = BuildIdentityArtifact(("Subject.cs", source.Replace("CALLEE", "Negative", StringComparison.Ordinal)));
-        var renamed = BuildIdentityArtifact(("Subject.cs", source.Replace("CALLEE", "Positive", StringComparison.Ordinal)
-            .Replace("Positive", "Renamed", StringComparison.Ordinal)));
+        var first = BuildIdentityArtifact([("Subject.cs", source.Replace("CALLEE", "Positive", StringComparison.Ordinal))]);
+        var second = BuildIdentityArtifact([("Subject.cs", source.Replace("CALLEE", "Negative", StringComparison.Ordinal))]);
+        var renamed = BuildIdentityArtifact([("Subject.cs", source.Replace("CALLEE", "Positive", StringComparison.Ordinal)
+            .Replace("Positive", "Renamed", StringComparison.Ordinal))]);
         Assert.That(first.Manifest.Claims.Single().ClaimId, Is.Not.EqualTo(second.Manifest.Claims.Single().ClaimId));
         Assert.That(first.Manifest.Claims.Single().ClaimId, Is.EqualTo(renamed.Manifest.Claims.Single().ClaimId));
     }
@@ -511,8 +511,8 @@ public sealed class ClaimManifestBuilderTests
                 }
             }
             """;
-        var first = BuildIdentityArtifact(("Subject.cs", source));
-        var renamed = BuildIdentityArtifact(("Subject.cs", source.Replace("Helper", "Renamed", StringComparison.Ordinal)));
+        var first = BuildIdentityArtifact([("Subject.cs", source)]);
+        var renamed = BuildIdentityArtifact([("Subject.cs", source.Replace("Helper", "Renamed", StringComparison.Ordinal))]);
         Assert.That(first.Manifest.Claims, Has.Length.EqualTo(1));
         Assert.That(first.Manifest.Claims.Single().ClaimId, Is.EqualTo(renamed.Manifest.Claims.Single().ClaimId));
         Assert.That(WorkerProtocolJson.ValidateManifest(first.Manifest).IsValid, Is.True);
@@ -537,10 +537,10 @@ public sealed class ClaimManifestBuilderTests
                 }
             }
             """;
-        var before = BuildIdentityArtifact(("Subject.cs", source));
-        var after = BuildIdentityArtifact(("Subject.cs", source.Replace("Parent", "Renamed", StringComparison.Ordinal)));
-        var beforeTarget = before.Targets.Values.Single(static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name == "Child"));
-        var afterTarget = after.Targets.Values.Single(static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name == "Child"));
+        var before = BuildIdentityArtifact([("Subject.cs", source)]);
+        var after = BuildIdentityArtifact([("Subject.cs", source.Replace("Parent", "Renamed", StringComparison.Ordinal))]);
+        var beforeTarget = before.Targets.Values.Single(static target => target.Method.Name == "Child");
+        var afterTarget = after.Targets.Values.Single(static target => target.Method.Name == "Child");
         using (Assert.EnterMultipleScope())
         {
             Assert.That(afterTarget.Entry.CallableId, Is.EqualTo(beforeTarget.Entry.CallableId));
@@ -550,7 +550,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void CheckedResultAndOldPreserveEstablishedClaimIdentities()
     {
-        var result = BuildIdentityArtifact(("Subject.cs", """
+        var result = BuildIdentityArtifact([("Subject.cs", """
             using SharpProof.Attributes;
             public static class Subject {
                 public static int Target(int value) {
@@ -559,7 +559,7 @@ public sealed class ClaimManifestBuilderTests
                     return value;
                 }
             }
-            """));
+            """)]);
         Assert.That(result.Manifest.Callables.Single().CallableId,
             Is.EqualTo("M:Subject.Target(System.Int32)~System.Int32"));
         Assert.That(result.Manifest.Claims.Single().ClaimId,
@@ -589,7 +589,7 @@ public sealed class ClaimManifestBuilderTests
             var emitted = compilation.Emit(stream);
             Assert.That(emitted.Success, Is.True,
                 string.Join(Environment.NewLine, emitted.Diagnostics));
-            return MetadataReference.CreateFromImage(stream.ToArray().ToImmutableArray(),
+            return MetadataReference.CreateFromImage(ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))),
                 new MetadataReferenceProperties(aliases: [alias]));
         }
         var references = TestMetadataReferences.WithSharpProof
@@ -613,9 +613,9 @@ public sealed class ClaimManifestBuilderTests
                 new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol]), "Subject.cs");
             var compilation = CSharpCompilation.Create("ManifestTests", [tree], references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-                .Single(static invocation => invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (invocation.Expression.ToString().Contains("::", StringComparison.Ordinal)));
+                .Single(static invocation => invocation.Expression.ToString().Contains("::", StringComparison.Ordinal));
             var callee = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(syntax).Symbol!;
             Assert.That(callee.ContainingAssembly.Identity.Name,
                 Is.EqualTo(alias == "first" ? "FirstLibrary" : "SecondLibrary"));
@@ -650,9 +650,9 @@ public sealed class ClaimManifestBuilderTests
                 new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol]), "Subject.cs");
             var compilation = CSharpCompilation.Create("ManifestTests", [tree], TestMetadataReferences.WithSharpProof,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var syntax = tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
-                .Single(identifier => identifier is null ? throw new System.ArgumentNullException(nameof(identifier)) : (identifier.Identifier.ValueText == name));
+                .Single(identifier => identifier.Identifier.ValueText == name);
             var member = compilation.GetSemanticModel(tree).GetSymbolInfo(syntax).Symbol;
             Assert.That(member, Is.Not.Null);
             Assert.That(member!.MetadataName, Is.EqualTo(name));
@@ -671,7 +671,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void EffectWireMappingsAreNamedAndExhaustive()
     {
-        var effects = Enum.GetValues<SharpProof.Effects.EffectContractKind>();
+        var effects = Enum.GetValues<SharpProof.Compiler.Semantics.EffectContractKind>().ToImmutableArray();
         foreach (var effect in effects)
         {
             Assert.That(
@@ -680,7 +680,7 @@ public sealed class ClaimManifestBuilderTests
         }
 
         var capabilities =
-            Enum.GetValues<SharpProof.Effects.EffectContractCapabilityKind>();
+            Enum.GetValues<SharpProof.Compiler.Semantics.EffectContractCapabilityKind>().ToImmutableArray();
         foreach (var capability in capabilities)
         {
             Assert.That(
@@ -688,17 +688,13 @@ public sealed class ClaimManifestBuilderTests
                 Is.EqualTo(capability.ToString()));
         }
 
-        var effectCombinations =
-            new Dictionary<SharpProof.Effects.EffectContractKind, WorkerEffectSet>
-            {
-                [SharpProof.Effects.EffectContractKind.None] =
-                    WorkerEffectSet.None
-            };
+        var effectCombinations = ImmutableDictionary.CreateBuilder<SharpProof.Compiler.Semantics.EffectContractKind, WorkerEffectSet>();
+        effectCombinations[SharpProof.Compiler.Semantics.EffectContractKind.None] = WorkerEffectSet.None;
         foreach (var effect in effects.Where(static effect =>
-                     effect != SharpProof.Effects.EffectContractKind.None))
+                     effect != SharpProof.Compiler.Semantics.EffectContractKind.None))
         {
             var mapped = ClaimManifestBuilder.ToWorkerEffects(effect);
-            foreach (var combination in effectCombinations.ToArray())
+            foreach (var combination in effectCombinations.ToImmutable())
             {
                 effectCombinations[combination.Key | effect] =
                     combination.Value | mapped;
@@ -712,21 +708,15 @@ public sealed class ClaimManifestBuilderTests
                 combination.Key.ToString());
         }
 
-        var capabilityCombinations =
-            new Dictionary<
-                SharpProof.Effects.EffectContractCapabilityKind,
-                WorkerEffectCapabilitySet>
-            {
-                [SharpProof.Effects.EffectContractCapabilityKind.None] =
-                    WorkerEffectCapabilitySet.None
-            };
+        var capabilityCombinations = ImmutableDictionary.CreateBuilder<SharpProof.Compiler.Semantics.EffectContractCapabilityKind, WorkerEffectCapabilitySet>();
+        capabilityCombinations[SharpProof.Compiler.Semantics.EffectContractCapabilityKind.None] = WorkerEffectCapabilitySet.None;
         foreach (var capability in capabilities.Where(static capability =>
                      capability !=
-                     SharpProof.Effects.EffectContractCapabilityKind.None))
+                     SharpProof.Compiler.Semantics.EffectContractCapabilityKind.None))
         {
             var mapped =
                 ClaimManifestBuilder.ToWorkerCapabilities(capability);
-            foreach (var combination in capabilityCombinations.ToArray())
+            foreach (var combination in capabilityCombinations.ToImmutable())
             {
                 capabilityCombinations[combination.Key | capability] =
                     combination.Value | mapped;
@@ -740,9 +730,9 @@ public sealed class ClaimManifestBuilderTests
                 combination.Key.ToString());
         }
         Action invalidEffect = () => _ = ClaimManifestBuilder.ToWorkerEffects(
-            (SharpProof.Effects.EffectContractKind)(1L << 30));
+            (SharpProof.Compiler.Semantics.EffectContractKind)(1L << 30));
         Action invalidCapability = () => _ = ClaimManifestBuilder.ToWorkerCapabilities(
-            (SharpProof.Effects.EffectContractCapabilityKind)(1 << 20));
+            (SharpProof.Compiler.Semantics.EffectContractCapabilityKind)(1 << 20));
         Assert.That(invalidEffect, Throws.TypeOf<ArgumentOutOfRangeException>());
         Assert.That(invalidCapability, Throws.TypeOf<ArgumentOutOfRangeException>());
     }
@@ -750,8 +740,8 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void CancellationStopsCompanionDiscovery()
     {
-        var compilation = GetCompilation((
-            "Subject.cs", "internal sealed class Subject { }"));
+        var compilation = GetCompilation([(
+            "Subject.cs", "internal sealed class Subject { }")]);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -763,8 +753,8 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void CancellationStopsMethodDiscovery()
     {
-        var compilation = GetCompilation((
-            "Subject.cs", "internal sealed class Subject { }"));
+        var compilation = GetCompilation([(
+            "Subject.cs", "internal sealed class Subject { }")]);
         using var cancellation = new CancellationTokenSource();
         var builder = new ClaimManifestBuilder(
             compilation, WorkerFeatureSet.All, cancellation.Token);
@@ -777,7 +767,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void ClaimIdentityIgnoresTriviaNamesAndPaths()
     {
-        var first = Build((
+        var first = Build([(
             "First.cs",
             """
             using SharpProof.Attributes;
@@ -787,8 +777,8 @@ public sealed class ClaimManifestBuilderTests
                     return value;
                 }
             }
-            """));
-        var second = Build((
+            """)]);
+        var second = Build([(
             "Renamed.cs",
             """
             using SharpProof.Attributes;
@@ -801,7 +791,7 @@ public sealed class ClaimManifestBuilderTests
                     return renamed;
                 }
             }
-            """));
+            """)]);
 
         Assert.That(
             second.Manifest.Claims.Single().ClaimId,
@@ -831,14 +821,14 @@ public sealed class ClaimManifestBuilderTests
         {
             System.Globalization.CultureInfo.CurrentCulture =
                 System.Globalization.CultureInfo.GetCultureInfo("en-US");
-            var enUs = Build(("ä.cs", definition), ("z.cs", implementation));
+            var enUs = Build([("ä.cs", definition), ("z.cs", implementation)]);
             System.Globalization.CultureInfo.CurrentCulture =
                 System.Globalization.CultureInfo.GetCultureInfo("sv-SE");
-            var svSe = Build(("ä.cs", definition), ("z.cs", implementation));
+            var svSe = Build([("ä.cs", definition), ("z.cs", implementation)]);
 
             Assert.That(
-                svSe.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)),
-                Is.EqualTo(enUs.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
+                svSe.Manifest.Claims.Select(static claim => claim.ClaimId),
+                Is.EqualTo(enUs.Manifest.Claims.Select(static claim => claim.ClaimId)));
         }
         finally
         {
@@ -854,8 +844,8 @@ public sealed class ClaimManifestBuilderTests
         System.ArgumentNullException.ThrowIfNull(alias);
         System.ArgumentNullException.ThrowIfNull(attribute);
         var result = Build(
-            ("Aliases.cs", alias),
-            ("Subject.cs", $"public static class Subject {{ [{attribute}] public static int Target() => 0; }}"));
+            [("Aliases.cs", alias),
+            ("Subject.cs", $"public static class Subject {{ [{attribute}] public static int Target() => 0; }}")]);
         Assert.That(result.Targets.Values.Single().Method.Name, Is.EqualTo("Target"));
         Assert.That(result.Manifest.Claims.Single().EffectContractKind,
             Is.EqualTo(WorkerEffectContractKind.ZeroAllocations));
@@ -865,11 +855,11 @@ public sealed class ClaimManifestBuilderTests
     public void TrustedPartialScopeSelectsASeparateTokenFreeTree()
     {
         var result = Build(
-            ("Boundary.cs", "using SharpProof.Attributes; [SharpProofTrusted(\"Reviewed boundary\")] public static partial class Subject { }"),
-            ("Implementation.cs", "public static partial class Subject { public static int Target() => 0; }"));
+            [("Boundary.cs", "using SharpProof.Attributes; [SharpProofTrusted(\"Reviewed boundary\")] public static partial class Subject { }"),
+            ("Implementation.cs", "public static partial class Subject { public static int Target() => 0; }")]);
         var target = result.Targets.Values.Single();
         Assert.That(target.Method.Name, Is.EqualTo("Target"));
-        Assert.That(target.Entry.Assumptions.Select(static assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind)),
+        Assert.That(target.Entry.Assumptions.Select(static assumption => assumption.Kind),
             Does.Contain(WorkerAssumptionKind.TrustedBoundary));
     }
 
@@ -877,9 +867,9 @@ public sealed class ClaimManifestBuilderTests
     public void TrustedAssemblySelectsASeparateTokenFreeTree()
     {
         var result = Build(
-            ("Boundary.cs", "using SharpProof.Attributes; [assembly: SharpProofTrusted(\"Reviewed boundary\")]"),
-            ("Implementation.cs", "public static class Subject { public static int Target() => 0; }"));
-        Assert.That(result.Targets.Values.Single().Entry.Assumptions.Select(static assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind)),
+            [("Boundary.cs", "using SharpProof.Attributes; [assembly: SharpProofTrusted(\"Reviewed boundary\")]"),
+            ("Implementation.cs", "public static class Subject { public static int Target() => 0; }")]);
+        Assert.That(result.Targets.Values.Single().Entry.Assumptions.Select(static assumption => assumption.Kind),
             Does.Contain(WorkerAssumptionKind.TrustedBoundary));
     }
 
@@ -887,11 +877,11 @@ public sealed class ClaimManifestBuilderTests
     public void TrustedOuterScopeSelectsNestedPartialDeclarations()
     {
         var result = Build(
-            ("Boundary.cs", "using SharpProof.Attributes; [SharpProofTrusted(\"Reviewed boundary\")] public static partial class Subject { public static partial class Nested { } }"),
-            ("Implementation.cs", "public static partial class Subject { public static partial class Nested { public static int Target() => 0; } }"));
+            [("Boundary.cs", "using SharpProof.Attributes; [SharpProofTrusted(\"Reviewed boundary\")] public static partial class Subject { public static partial class Nested { } }"),
+            ("Implementation.cs", "public static partial class Subject { public static partial class Nested { public static int Target() => 0; } }")]);
         var target = result.Targets.Values.Single();
         Assert.That(target.Method.ContainingType.Name, Is.EqualTo("Nested"));
-        Assert.That(target.Entry.Assumptions.Select(static assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind)),
+        Assert.That(target.Entry.Assumptions.Select(static assumption => assumption.Kind),
             Does.Contain(WorkerAssumptionKind.TrustedBoundary));
     }
 
@@ -918,13 +908,13 @@ public sealed class ClaimManifestBuilderTests
         var implementation = scope == "nested"
             ? "public static partial class Subject { public static class Nested { public static int Target() => 0; } }"
             : "public static partial class Subject { public static int Target() => 0; }";
-        var compilation = GetCompilation(("Shadow.cs", shadow), ("Boundary.cs", boundary), ("Implementation.cs", implementation));
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        var compilation = GetCompilation([("Shadow.cs", shadow), ("Boundary.cs", boundary), ("Implementation.cs", implementation)]);
+        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var result = new ClaimManifestBuilder(compilation).Build();
-        var target = result.Targets.Values.Single(static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name == "Target"));
+        var target = result.Targets.Values.Single(static target => target.Method.Name == "Target");
         Assert.That(target.Entry.SelectedFeatures, Does.Contain(WorkerSelectedFeature.Contracts));
         Assert.That(target.Entry.SelectedFeatures, Does.Contain(WorkerSelectedFeature.Effects));
-        Assert.That(target.Entry.Assumptions.Select(static assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind)),
+        Assert.That(target.Entry.Assumptions.Select(static assumption => assumption.Kind),
             Does.Not.Contain(WorkerAssumptionKind.TrustedBoundary));
         Assert.That(target.Entry.ClaimIds, Is.Empty);
     }
@@ -932,7 +922,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void AssumptionIdentityIncludesCallableScopeAndUsesGeneratedGrammar()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -945,33 +935,33 @@ public sealed class ClaimManifestBuilderTests
                 [DoesNotThrow]
                 public static long Second(long value) => value;
             }
-            """));
+            """)]);
 
         var assumptions = result.Manifest.Callables
-            .SelectMany(static callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.Assumptions))
+            .SelectMany(static callable => callable.Assumptions)
             .Where(static assumption =>
-                assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.TrustedBoundary))
-            .ToArray();
+                assumption.Kind == WorkerAssumptionKind.TrustedBoundary)
+            .ToImmutableArray();
 
         Assert.That(assumptions, Has.Length.EqualTo(2));
         Assert.That(
-            assumptions.Select(static assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Id)),
+            assumptions.Select(static assumption => assumption.Id),
             Is.All.Matches("^spa1:[0-9a-f]{64}$"));
         Assert.That(
-            assumptions.Select(static assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Id)).Distinct().ToArray(),
+            assumptions.Select(static assumption => assumption.Id).Distinct().ToImmutableArray(),
             Has.Length.EqualTo(2));
     }
 
     [Test]
     public void PredicateChangeChangesOnlyThatClaimIdentity()
     {
-        var first = Build(("Subject.cs", TwoClaims("==", ">=")));
-        var changed = Build(("Subject.cs", TwoClaims("==", ">")));
+        var first = Build([("Subject.cs", TwoClaims("==", ">="))]);
+        var changed = Build([("Subject.cs", TwoClaims("==", ">"))]);
 
         Assert.That(
-            changed.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))
+            changed.Manifest.Claims.Select(static claim => claim.ClaimId)
                 .Intersect(first.Manifest.Claims.Select(static claim =>
-                    claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))),
+                    claim.ClaimId)),
             Has.Exactly(1).Items);
     }
 
@@ -990,11 +980,11 @@ public sealed class ClaimManifestBuilderTests
                 }
                 """;
         }
-        var identities = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var codeUnit in new[] { 0xD800, 0xD801, 0xDC00, 0xDFFF })
+        var identities = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        foreach (var codeUnit in ImmutableArray.Create(0xD800, 0xD801, 0xDC00, 0xDFFF))
         {
-            var first = Build(("First.cs", Source(codeUnit))).Manifest.Claims.Single().ClaimId;
-            var repeated = Build(("Renamed.cs", Source(codeUnit))).Manifest.Claims.Single().ClaimId;
+            var first = Build([("First.cs", Source(codeUnit))]).Manifest.Claims.Single().ClaimId;
+            var repeated = Build([("Renamed.cs", Source(codeUnit))]).Manifest.Claims.Single().ClaimId;
             Assert.That(first, Is.EqualTo(repeated));
             Assert.That(identities.Add(first), Is.True);
         }
@@ -1033,21 +1023,21 @@ public sealed class ClaimManifestBuilderTests
                 }
             }
             """;
-        var first = Build(("First.cs", source));
-        var renamed = Build(("Renamed.cs", source));
-        var changed = Build((
+        var first = Build([("First.cs", source)]);
+        var renamed = Build([("Renamed.cs", source)]);
+        var changed = Build([(
             "Changed.cs",
             source.Replace("1.25m < 2.5m", "1.5m < 2.5m",
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal))]);
         var firstIds = first.Manifest.Claims
-            .Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))
-            .ToArray();
+            .Select(static claim => claim.ClaimId)
+            .ToImmutableArray();
         var renamedIds = renamed.Manifest.Claims
-            .Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))
-            .ToArray();
+            .Select(static claim => claim.ClaimId)
+            .ToImmutableArray();
         var changedIds = changed.Manifest.Claims
-            .Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))
-            .ToArray();
+            .Select(static claim => claim.ClaimId)
+            .ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
@@ -1061,15 +1051,15 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void ReorderingDistinctClaimsPreservesTheirIdentitySet()
     {
-        var first = Build(("Subject.cs", TwoClaims("==", ">=")));
-        var reordered = Build(("Subject.cs", TwoClaims(">=", "==")));
+        var first = Build([("Subject.cs", TwoClaims("==", ">="))]);
+        var reordered = Build([("Subject.cs", TwoClaims(">=", "=="))]);
 
         Assert.That(
-            reordered.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)),
+            reordered.Manifest.Claims.Select(static claim => claim.ClaimId),
             Is.EquivalentTo(first.Manifest.Claims.Select(static claim =>
-                claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
+                claim.ClaimId)));
         Assert.That(
-            reordered.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Ordinal)),
+            reordered.Manifest.Claims.Select(static claim => claim.Ordinal),
             Is.EqualTo(DenseOrdinals));
     }
 
@@ -1087,23 +1077,23 @@ public sealed class ClaimManifestBuilderTests
                 }
             }
             """;
-        var first = Build(("Subject.cs", source));
-        var second = Build(("Other.cs", source));
+        var first = Build([("Subject.cs", source)]);
+        var second = Build([("Other.cs", source)]);
 
         Assert.That(
-            first.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)),
+            first.Manifest.Claims.Select(static claim => claim.ClaimId),
             Is.Unique);
         Assert.That(
-            second.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)),
+            second.Manifest.Claims.Select(static claim => claim.ClaimId),
             Is.EqualTo(first.Manifest.Claims.Select(static claim =>
-                claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
+                claim.ClaimId)));
     }
 
     [Test]
     public void PartialMethodUsesItsImplementationExactlyOnce()
     {
         var result = Build(
-            (
+            [(
                 "Definition.cs",
                 """
                 public static partial class Subject {
@@ -1121,7 +1111,7 @@ public sealed class ClaimManifestBuilderTests
                         return value;
                     }
                 }
-                """));
+                """)]);
 
         var target = result.Targets.Values.Single();
         using (Assert.EnterMultipleScope())
@@ -1141,7 +1131,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void CompanionAndReturnAttributeClaimsBelongToTarget()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -1159,14 +1149,14 @@ public sealed class ClaimManifestBuilderTests
                     return value;
                 }
             }
-            """));
+            """)]);
 
         var target = result.Targets.Values.Single();
         Assert.That(
-            target.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Entry.Evidence)),
+            target.Claims.Select(static claim => claim.Entry.Evidence),
             Is.EqualTo(CompanionEvidence));
         Assert.That(
-            target.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Entry.CallableId)),
+            target.Claims.Select(static claim => claim.Entry.CallableId),
             Is.All.EqualTo(target.Entry.CallableId));
         Assert.That(target.Claims[0].SourceOperation, Is.Not.Null);
         Assert.That(target.Claims[1].SourceAttribute, Is.Not.Null);
@@ -1175,7 +1165,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void NestedCallableClausesDoNotHideTargetCompanionClaims()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -1197,12 +1187,12 @@ public sealed class ClaimManifestBuilderTests
                     return value;
                 }
             }
-            """));
+            """)]);
 
         var identity = result.Targets.Values.Single(static target =>
-            target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name == "Identity"));
+            target.Method.Name == "Identity");
         var local = result.Targets.Values.Single(static target =>
-            target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.MethodKind == MethodKind.LocalFunction));
+            target.Method.MethodKind == MethodKind.LocalFunction);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Manifest.Callables, Has.Length.EqualTo(2));
@@ -1219,7 +1209,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void NestedOnlyClausesDoNotSelectTheirContainingMethod()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -1233,7 +1223,7 @@ public sealed class ClaimManifestBuilderTests
                     return Local(value);
                 }
             }
-            """));
+            """)]);
 
         var target = result.Targets.Values.Single();
         using (Assert.EnterMultipleScope())
@@ -1245,12 +1235,12 @@ public sealed class ClaimManifestBuilderTests
             Assert.That(result.Manifest.Claims, Has.Length.EqualTo(1));
             Assert.That(
                 result.Manifest.Callables.Any(static callable =>
-                    callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId.Contains(
+                    callable.CallableId.Contains(
                         "Outer",
                         StringComparison.Ordinal) &&
                     !callable.CallableId.Contains(
                         "Local",
-                        StringComparison.Ordinal))),
+                        StringComparison.Ordinal)),
                 Is.False);
         }
     }
@@ -1274,12 +1264,11 @@ public sealed class ClaimManifestBuilderTests
                 }
             }
             """;
-        var compilation = GetCompilation(("Subject.cs", source));
+        var compilation = GetCompilation([("Subject.cs", source)]);
         var result = new ClaimManifestBuilder(compilation).Build();
         var target = result.Targets.Values.Single();
         var binding = new ContractBinder(
-            compilation,
-            new SharpProof.Ir.IrFactory()).Bind(
+            compilation).Bind(
                 target.Method);
 
         using (Assert.EnterMultipleScope())
@@ -1299,7 +1288,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void ExplicitInterfaceImplementationCanBeVerifierSupported()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -1308,7 +1297,7 @@ public sealed class ClaimManifestBuilderTests
                 [EnforcePure]
                 int ISubject.Read(int value) => value;
             }
-            """));
+            """)]);
 
         var target = result.Targets.Values.Single();
         Assert.That(target.Method.MethodKind,
@@ -1319,7 +1308,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void DirectClausesOwnTheEntireContractSource()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -1337,7 +1326,7 @@ public sealed class ClaimManifestBuilderTests
                     return value;
                 }
             }
-            """));
+            """)]);
 
         var target = result.Targets.Values.Single();
         Assert.That(target.Claims, Has.Length.EqualTo(1));
@@ -1365,21 +1354,19 @@ public sealed class ClaimManifestBuilderTests
                 }
             }
             """;
-        var compilation = GetCompilation(("Subject.cs", source));
+        var compilation = GetCompilation([("Subject.cs", source)]);
         var result = new ClaimManifestBuilder(compilation).Build();
         var target = result.Targets.Values.Single();
         var binding = new ContractBinder(
-            compilation,
-            new SharpProof.Ir.IrFactory()).Bind(
+            compilation).Bind(
                 target.Method);
 
         Assert.That(target.Claims, Has.Length.EqualTo(2));
         Assert.That(
-            target.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Placement)),
-            Is.EqualTo(new ContractClausePlacement?[] {
+            target.Claims.Select(static claim => claim.Placement),
+            Is.EqualTo(ImmutableArray.Create<ContractClausePlacement?>(
                 ContractClausePlacement.ValidPrologue,
-                ContractClausePlacement.Conditional
-            }));
+                ContractClausePlacement.Conditional)));
         Assert.That(
             binding.Failure,
             Is.EqualTo(ContractBindingFailure.InvalidClausePlacement));
@@ -1388,7 +1375,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void UnsupportedAccessorAndLocalFunctionRemainSelected()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -1411,7 +1398,7 @@ public sealed class ClaimManifestBuilderTests
                     _ = Local(1);
                 }
             }
-            """));
+            """)]);
 
         Assert.That(
             result.Manifest.Callables,
@@ -1419,25 +1406,25 @@ public sealed class ClaimManifestBuilderTests
             string.Join(
                 ", ",
                 result.Manifest.Callables.Select(static callable =>
-                    callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId))));
+                    callable.CallableId)));
         Assert.That(
             result.Targets.Values.All(static target =>
-                target is null ? throw new System.ArgumentNullException(nameof(target)) : (!target.IsVerifierSupported)),
+                !target.IsVerifierSupported),
             Is.True);
         Assert.That(
             result.Manifest.Claims,
             Has.Length.EqualTo(3));
         Assert.That(
             result.Manifest.Callables.Single(callable =>
-                callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.SelectedFeatures.Contains(
-                WorkerSelectedFeature.Effects))).SelectedFeatures,
+                callable.SelectedFeatures.Contains(
+                WorkerSelectedFeature.Effects)).SelectedFeatures,
             Does.Contain(WorkerSelectedFeature.Effects));
     }
 
     [Test]
     public void FieldLikeEventMethodAttributesDiscoverBothAccessorsOnce()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using System;
@@ -1462,109 +1449,124 @@ public sealed class ClaimManifestBuilderTests
                 [DoesNotThrow]
                 public void Method() { }
             }
-            """));
-        var targets = result.Targets.Values.ToArray();
+            """)]);
+        var targets = result.Targets.Values.ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(targets, Has.Length.EqualTo(8));
             Assert.That(
                 targets.Count(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.AssociatedSymbol?.Name == "FieldLike" &&
-                    target.Method.MethodKind == MethodKind.EventAdd)),
+                    target.Method.AssociatedSymbol?.Name == "FieldLike" &&
+                    target.Method.MethodKind == MethodKind.EventAdd),
                 Is.EqualTo(1));
             Assert.That(
                 targets.Count(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.AssociatedSymbol?.Name == "FieldLike" &&
-                    target.Method.MethodKind == MethodKind.EventRemove)),
+                    target.Method.AssociatedSymbol?.Name == "FieldLike" &&
+                    target.Method.MethodKind == MethodKind.EventRemove),
                 Is.EqualTo(1));
             Assert.That(
                 targets.Count(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.AssociatedSymbol?.Name == "SecondFieldLike" &&
-                    target.Method.MethodKind == MethodKind.EventAdd)),
+                    target.Method.AssociatedSymbol?.Name == "SecondFieldLike" &&
+                    target.Method.MethodKind == MethodKind.EventAdd),
                 Is.EqualTo(1));
             Assert.That(
                 targets.Count(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.AssociatedSymbol?.Name == "SecondFieldLike" &&
-                    target.Method.MethodKind == MethodKind.EventRemove)),
+                    target.Method.AssociatedSymbol?.Name == "SecondFieldLike" &&
+                    target.Method.MethodKind == MethodKind.EventRemove),
                 Is.EqualTo(1));
             Assert.That(
                 targets.Count(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.AssociatedSymbol?.Name == "Custom" &&
-                    target.Method.MethodKind == MethodKind.EventAdd)),
+                    target.Method.AssociatedSymbol?.Name == "Custom" &&
+                    target.Method.MethodKind == MethodKind.EventAdd),
                 Is.EqualTo(1));
             Assert.That(
                 targets.Count(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.AssociatedSymbol?.Name == "Custom" &&
-                    target.Method.MethodKind == MethodKind.EventRemove)),
+                    target.Method.AssociatedSymbol?.Name == "Custom" &&
+                    target.Method.MethodKind == MethodKind.EventRemove),
                 Is.EqualTo(1));
             Assert.That(
                 targets.Count(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.AssociatedSymbol?.Name == "Value" &&
-                    target.Method.MethodKind == MethodKind.PropertyGet)),
+                    target.Method.AssociatedSymbol?.Name == "Value" &&
+                    target.Method.MethodKind == MethodKind.PropertyGet),
                 Is.EqualTo(1));
             Assert.That(
                 targets.Count(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name == "Method" &&
-                    target.Method.MethodKind == MethodKind.Ordinary)),
+                    target.Method.Name == "Method" &&
+                    target.Method.MethodKind == MethodKind.Ordinary),
                 Is.EqualTo(1));
             Assert.That(
                 targets.Any(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.AssociatedSymbol?.Name == "Unselected")),
+                    target.Method.AssociatedSymbol?.Name == "Unselected"),
                 Is.False);
             Assert.That(
                 result.Manifest.Callables.Select(static callable =>
-                    callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId)).Distinct(StringComparer.Ordinal).ToArray(),
+                    callable.CallableId).Distinct(StringComparer.Ordinal).ToImmutableArray(),
                 Has.Length.EqualTo(8));
             Assert.That(
                 result.Manifest.Claims.Select(static claim =>
-                    claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)).Distinct(StringComparer.Ordinal).ToArray(),
+                    claim.ClaimId).Distinct(StringComparer.Ordinal).ToImmutableArray(),
                 Has.Length.EqualTo(8));
             Assert.That(
-                targets.SelectMany(static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.EffectClaims)).ToArray(),
+                targets.SelectMany(static target => target.EffectClaims).ToImmutableArray(),
                 Has.Length.EqualTo(8));
         }
     }
 
     [Test]
-    public void UnsupportedEffectCallablesCannotCarryConcreteEvidence()
+    public void UnsupportedAndOpaqueEffectCallablesCannotCarryConcreteEvidence()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
-            WorkerTestSources.UnsupportedEffectCallables));
-        var targets = result.Targets.Values.ToDictionary(
-            static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name),
+            WorkerTestSources.UnsupportedEffectCallables)]);
+        var targets = ImmutableDictionaryCapture.Create(
+            result.Targets.Values,
+            static target => target.Method.Name,
+            static item => item,
             StringComparer.Ordinal);
 
+        Assert.That(targets, Has.Count.EqualTo(3));
         AssertUnsupportedEffectTargets(
-            targets,
-            "Async",
-            "DelegateCall",
-            "Generic");
+            ImmutableDictionaryCapture.Create(targets.Where(static pair => pair.Key == "Generic"),
+                static pair => pair.Key,
+                static pair => pair.Value,
+                StringComparer.Ordinal),
+            ["Generic"]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var name in new[] { "Async", "DelegateCall" })
+            {
+                var target = targets[name];
+                Assert.That(target.IsVerifierSupported, Is.True);
+                Assert.That(target.EffectClaims.Single().Evidence.Outcome,
+                    Is.EqualTo(WorkerClaimOutcome.Unknown));
+                Assert.That(target.EffectClaims.Single().Evidence.Reason,
+                    Is.EqualTo(WorkerClaimReason.EffectSummaryIncomplete));
+            }
+        }
     }
 
     [Test]
-    public void UnsupportedContractCallablesUseTheSharedSubsetGate()
+    public void ContractCallablesUseTheSharedSubsetGate()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
-            WorkerTestSources.UnsupportedContractCallables));
-        var targets = result.Targets.Values.ToDictionary(
-            static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name),
+            WorkerTestSources.UnsupportedContractCallables)]);
+        var targets = ImmutableDictionaryCapture.Create(
+            result.Targets.Values,
+            static target => target.Method.Name,
+            static item => item,
             StringComparer.Ordinal);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(targets, Has.Count.EqualTo(2));
-            Assert.That(targets, Does.ContainKey("Async"));
-            Assert.That(targets, Does.ContainKey("Generic"));
-            Assert.That(
-                targets.Values.All(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (!target.IsVerifierSupported)),
-                Is.True);
+            Assert.That(targets["Async"].IsVerifierSupported, Is.True);
+            Assert.That(targets["Generic"].IsVerifierSupported, Is.False);
             Assert.That(
                 targets.Values.SelectMany(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Claims)).Count(),
+                    target.Claims).Count(),
                 Is.EqualTo(2));
         }
     }
@@ -1572,7 +1574,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void UnsupportedEffectCallableShapesCannotCarryReplayEvidence()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -1589,21 +1591,22 @@ public sealed class ClaimManifestBuilderTests
                     get => new object();
                 }
             }
-            """));
-        var targets = result.Targets.Values.ToDictionary(
-            static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name),
+            """)]);
+        var targets = ImmutableDictionaryCapture.Create(
+            result.Targets.Values,
+            static target => target.Method.Name,
+            static item => item,
             StringComparer.Ordinal);
 
         AssertUnsupportedEffectTargets(
             targets,
-            ".cctor",
-            "get_Value");
+            [".cctor", "get_Value"]);
     }
 
     [Test]
     public void AnonymousCallablesHaveUniqueStableIdsAndRemainUnsupported()
     {
-        var first = Build((
+        var first = Build([(
             "First.cs",
             """
             using System;
@@ -1621,8 +1624,8 @@ public sealed class ClaimManifestBuilderTests
                     _ = first(second(1));
                 }
             }
-            """));
-        var renamed = Build((
+            """)]);
+        var renamed = Build([(
             "Renamed.cs",
             """
             using System;
@@ -1646,23 +1649,23 @@ public sealed class ClaimManifestBuilderTests
                     _ = first(second(1));
                 }
             }
-            """));
+            """)]);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first.Manifest.Callables, Has.Length.EqualTo(2));
             Assert.That(first.Manifest.Claims, Has.Length.EqualTo(2));
             Assert.That(first.Manifest.Callables.Select(
-                static callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId)), Is.Unique);
+                static callable => callable.CallableId), Is.Unique);
             Assert.That(first.Targets.Values.All(static target =>
-                target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.MethodKind == MethodKind.AnonymousFunction &&
-                !target.IsVerifierSupported)), Is.True);
+                target.Method.MethodKind == MethodKind.AnonymousFunction &&
+                !target.IsVerifierSupported), Is.True);
             Assert.That(renamed.Manifest.Callables.Select(
-                    static callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId)),
+                    static callable => callable.CallableId),
                 Is.EqualTo(first.Manifest.Callables.Select(
-                    static callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId))));
-            Assert.That(renamed.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)),
-                Is.EqualTo(first.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
+                    static callable => callable.CallableId)));
+            Assert.That(renamed.Manifest.Claims.Select(static claim => claim.ClaimId),
+                Is.EqualTo(first.Manifest.Claims.Select(static claim => claim.ClaimId)));
         }
     }
 
@@ -1689,12 +1692,12 @@ public sealed class ClaimManifestBuilderTests
                 : string.Empty, StringComparison.Ordinal);
         }
 
-        var without = Build(("Subject.cs", Source(false)));
-        var with = Build(("Subject.cs", Source(true)));
+        var without = Build([("Subject.cs", Source(false))]);
+        var with = Build([("Subject.cs", Source(true))]);
         var withoutId = without.Manifest.Callables.Single(static callable =>
-            callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId != "M:Subject.Outer()")).CallableId;
+            callable.CallableId != "M:Subject.Outer()").CallableId;
         var withId = with.Manifest.Callables.Single(static callable =>
-            callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId != "M:Subject.Outer()")).CallableId;
+            callable.CallableId != "M:Subject.Outer()").CallableId;
 
         Assert.That(withId, Is.EqualTo(withoutId));
     }
@@ -1702,7 +1705,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void NestedCallableClaimsAppearExactlyOnceWithoutIdentityCollisions()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using System;
@@ -1728,22 +1731,22 @@ public sealed class ClaimManifestBuilderTests
                     _ = first(second(1));
                 }
             }
-            """));
+            """)]);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Manifest.Callables, Has.Length.EqualTo(4));
             Assert.That(result.Manifest.Claims, Has.Length.EqualTo(4));
             Assert.That(result.Manifest.Callables.Select(
-                static callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId)), Is.Unique);
+                static callable => callable.CallableId), Is.Unique);
             Assert.That(result.Manifest.Claims.Select(
-                static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Location.Start)), Is.Unique);
+                static claim => claim.Location.Start), Is.Unique);
             Assert.That(result.Targets.Values.Count(static target =>
-                target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.MethodKind == MethodKind.AnonymousFunction)), Is.EqualTo(2));
+                target.Method.MethodKind == MethodKind.AnonymousFunction), Is.EqualTo(2));
             Assert.That(result.Targets.Values.Count(static target =>
-                target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.MethodKind == MethodKind.LocalFunction)), Is.EqualTo(2));
+                target.Method.MethodKind == MethodKind.LocalFunction), Is.EqualTo(2));
             Assert.That(result.Targets.Values.All(static target =>
-                target is null ? throw new System.ArgumentNullException(nameof(target)) : (!target.IsVerifierSupported)), Is.True);
+                !target.IsVerifierSupported), Is.True);
         }
     }
 
@@ -1767,18 +1770,18 @@ public sealed class ClaimManifestBuilderTests
             return 0;
             """;
         var result = new ClaimManifestBuilder(GetCompilation(
-            OutputKind.ConsoleApplication, ("Program.cs", source))).Build();
+            OutputKind.ConsoleApplication, [("Program.cs", source)])).Build();
         var topLevel = result.Targets.Values.Single(static target =>
-            target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Declaration is CompilationUnitSyntax));
+            target.Declaration is CompilationUnitSyntax);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Manifest.Callables, Has.Length.EqualTo(3));
             Assert.That(result.Manifest.Claims, Has.Length.EqualTo(3));
             Assert.That(result.Manifest.Claims.Select(
-                static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Location.Start)), Is.Unique);
+                static claim => claim.Location.Start), Is.Unique);
             Assert.That(result.Targets.Values.All(static target =>
-                target is null ? throw new System.ArgumentNullException(nameof(target)) : (!target.IsVerifierSupported)), Is.True);
+                !target.IsVerifierSupported), Is.True);
             Assert.That(topLevel.Method.MethodKind, Is.EqualTo(MethodKind.Ordinary));
             Assert.That(topLevel.Claims.Single().Placement,
                 Is.EqualTo(ContractClausePlacement.ValidPrologue));
@@ -1788,9 +1791,9 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void SameTypedLocalReferencesHaveStableDistinctIdentity()
     {
-        var first = Build(("First.cs", LocalReferenceSource("first", "first")));
-        var renamed = Build(("Renamed.cs", LocalReferenceSource("renamed", "renamed")));
-        var second = Build(("Second.cs", LocalReferenceSource("first", "second")));
+        var first = Build([("First.cs", LocalReferenceSource("first", "first"))]);
+        var renamed = Build([("Renamed.cs", LocalReferenceSource("renamed", "renamed"))]);
+        var second = Build([("Second.cs", LocalReferenceSource("first", "second"))]);
 
         using (Assert.EnterMultipleScope())
         {
@@ -1817,17 +1820,17 @@ public sealed class ClaimManifestBuilderTests
                 }
             }
             """;
-        var first = Build(("First.cs", source)).Targets.Values.Single();
-        var second = Build(("Second.cs", source)).Targets.Values.Single();
+        var first = Build([("First.cs", source)]).Targets.Values.Single();
+        var second = Build([("Second.cs", source)]).Targets.Values.Single();
 
         Assert.That(
-            first.Entry.Assumptions.Select(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Kind)),
+            first.Entry.Assumptions.Select(static value => value.Kind),
             Is.EqualTo(WorkerTestData.UserAndTrustedAssumptions));
         Assert.That(
-            first.Entry.Assumptions.Select(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Id)),
-            Is.EqualTo(second.Entry.Assumptions.Select(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Id))));
+            first.Entry.Assumptions.Select(static value => value.Id),
+            Is.EqualTo(second.Entry.Assumptions.Select(static value => value.Id)));
         Assert.That(
-            first.Entry.Assumptions.All(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (!value.Used)),
+            first.Entry.Assumptions.All(static value => !value.Used),
             Is.True);
     }
 
@@ -1846,10 +1849,10 @@ public sealed class ClaimManifestBuilderTests
                 }
             }
             """;
-        var outer = Build(("Subject.cs", template.Replace(
-            "REPLACE", "T", StringComparison.Ordinal)));
-        var inner = Build(("Subject.cs", template.Replace(
-            "REPLACE", "U", StringComparison.Ordinal)));
+        var outer = Build([("Subject.cs", template.Replace(
+            "REPLACE", "T", StringComparison.Ordinal))]);
+        var inner = Build([("Subject.cs", template.Replace(
+            "REPLACE", "U", StringComparison.Ordinal))]);
 
         Assert.That(
             inner.Manifest.Claims.Single().ClaimId,
@@ -1859,7 +1862,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void SameNamedForeignAttributeDoesNotSelectCallable()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -1872,7 +1875,7 @@ public sealed class ClaimManifestBuilderTests
                 [Foreign.DoesNotThrow]
                 public static long Identity(long value) => value;
             }
-            """));
+            """)]);
 
         Assert.That(result.Manifest.Callables, Is.Empty);
     }
@@ -1880,7 +1883,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void RejectedReturnAttributeCannotProveManifestEffectTransitively()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -1888,13 +1891,13 @@ public sealed class ClaimManifestBuilderTests
             namespace SharpProof.Attributes {
                 [System.AttributeUsage(
                     System.AttributeTargets.ReturnValue)]
-                public sealed class NotNullAttribute :
+                public sealed class NonNullAttribute :
                     System.Attribute {
                 }
             }
 
             public static class Subject {
-                [return: SharpProof.Attributes.NotNull]
+                [return: SharpProof.Attributes.NonNull]
                 private static string MaybeNull(bool condition) {
                     return condition ? "" : null!;
                 }
@@ -1904,10 +1907,10 @@ public sealed class ClaimManifestBuilderTests
                     return MaybeNull(condition).Length;
                 }
             }
-            """));
+            """)]);
 
         var target = result.Targets.Values.Single(static candidate =>
-            candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.Method.Name == "Call"));
+            candidate.Method.Name == "Call");
         var evidence = target.EffectClaims.Single().Evidence;
 
         using (Assert.EnterMultipleScope())
@@ -1923,7 +1926,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void SuppressionAloneDoesNotSelectCallable()
     {
-        var result = Build((
+        var result = Build([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -1931,7 +1934,7 @@ public sealed class ClaimManifestBuilderTests
                 [SharpProofSuppress("reporting only")]
                 public static long Identity(long value) => value;
             }
-            """));
+            """)]);
 
         Assert.That(result.Manifest.Callables, Is.Empty);
     }
@@ -1987,30 +1990,30 @@ public sealed class ClaimManifestBuilderTests
                 scope == "method" ? suppression : string.Empty,
                 StringComparison.Ordinal);
 
-        var control = Build(("Control.cs", controlSource));
-        var suppressed = Build(("Suppressed.cs", suppressedSource));
+        var control = Build([("Control.cs", controlSource)]);
+        var suppressed = Build([("Suppressed.cs", suppressedSource)]);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
-                control.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind)),
+                control.Manifest.Claims.Select(static claim => claim.Kind),
                 Is.EquivalentTo([
                     WorkerClaimKind.Postcondition,
                     WorkerClaimKind.Effect
                 ]));
             Assert.That(suppressed.Manifest.Callables, Has.Length.EqualTo(2));
             Assert.That(
-                suppressed.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind)),
+                suppressed.Manifest.Claims.Select(static claim => claim.Kind),
                 Is.EquivalentTo(control.Manifest.Claims.Select(
-                    static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind))));
+                    static claim => claim.Kind)));
             Assert.That(
                 control.Targets.Values
-                    .SelectMany(static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.EffectClaims))
+                    .SelectMany(static target => target.EffectClaims)
                     .Single().Evidence.Outcome,
                 Is.EqualTo(WorkerClaimOutcome.Unknown));
             Assert.That(
                 suppressed.Targets.Values
-                    .SelectMany(static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.EffectClaims))
+                    .SelectMany(static target => target.EffectClaims)
                     .Single().Evidence.Outcome,
                 Is.EqualTo(WorkerClaimOutcome.Unknown));
         }
@@ -2019,7 +2022,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void FeatureSelectionFiltersTheManifest()
     {
-        var compilation = GetCompilation((
+        var compilation = GetCompilation([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -2031,7 +2034,7 @@ public sealed class ClaimManifestBuilderTests
                     return value;
                 }
             }
-            """));
+            """)]);
 
         var contracts = new ClaimManifestBuilder(
             compilation,
@@ -2060,7 +2063,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void EffectsSelectionRetainsTrustedEvidence()
     {
-        var compilation = GetCompilation((
+        var compilation = GetCompilation([(
             "Subject.cs",
             """
             using SharpProof.Attributes;
@@ -2069,14 +2072,14 @@ public sealed class ClaimManifestBuilderTests
                 [DoesNotThrow]
                 public static long Identity(long value) => value;
             }
-            """));
+            """)]);
 
         var target = new ClaimManifestBuilder(
             compilation,
             WorkerFeatureSet.Effects).Build().Targets.Values.Single();
 
         Assert.That(
-            target.Entry.Assumptions.Select(static evidence => evidence is null ? throw new System.ArgumentNullException(nameof(evidence)) : (evidence.Kind)),
+            target.Entry.Assumptions.Select(static evidence => evidence.Kind),
             Is.EqualTo([WorkerAssumptionKind.TrustedBoundary]));
     }
 
@@ -2096,8 +2099,8 @@ public sealed class ClaimManifestBuilderTests
                     throw new InvalidOperationException();
             }
             """;
-        var first = Build(("First.cs", source));
-        var second = Build(("Second.cs", source));
+        var first = Build([("First.cs", source)]);
+        var second = Build([("Second.cs", source)]);
         var claim = first.Manifest.Claims.Single();
         var evidence = first.Targets.Values.Single().EffectClaims.Single().Evidence;
 
@@ -2118,7 +2121,7 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void ConstructedGenericExceptionClaimsRemainExact()
     {
-        var discovery = Build((
+        var discovery = Build([(
             "Subject.cs",
             """
             using System;
@@ -2134,22 +2137,22 @@ public sealed class ClaimManifestBuilderTests
             public static class Subject {
                 [AllowedExceptions(typeof(GenericException<int>))]
                 public static void WrongAllowed(
-                    [NotNull] GenericException<string> exception) =>
+                    [NonNull] GenericException<string> exception) =>
                     throw exception;
 
                 [AllowedExceptions(typeof(GenericException<string>))]
                 public static void ExactAllowed(
-                    [NotNull] GenericException<string> exception) =>
+                    [NonNull] GenericException<string> exception) =>
                     throw exception;
 
                 [AllowedExceptions(typeof(GenericException<string>))]
                 public static void DerivedAllowed(
-                    [NotNull] DerivedStringException exception) =>
+                    [NonNull] DerivedStringException exception) =>
                     throw exception;
 
                 [DoesNotThrow]
                 public static void WrongCatch(
-                    [NotNull] GenericException<string> exception) {
+                    [NonNull] GenericException<string> exception) {
                     try {
                         throw exception;
                     }
@@ -2159,7 +2162,7 @@ public sealed class ClaimManifestBuilderTests
 
                 [DoesNotThrow]
                 public static void ExactCatch(
-                    [NotNull] GenericException<string> exception) {
+                    [NonNull] GenericException<string> exception) {
                     try {
                         throw exception;
                     }
@@ -2167,9 +2170,11 @@ public sealed class ClaimManifestBuilderTests
                     }
                 }
             }
-            """));
-        var targets = discovery.Targets.Values.ToDictionary(
-            static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name),
+            """)]);
+        var targets = ImmutableDictionaryCapture.Create(
+            discovery.Targets.Values,
+            static target => target.Method.Name,
+            static item => item,
             StringComparer.Ordinal);
         var wrongAllowed = targets["WrongAllowed"].EffectClaims.Single().Evidence;
         var exactAllowed = targets["ExactAllowed"].EffectClaims.Single().Evidence;
@@ -2190,8 +2195,8 @@ public sealed class ClaimManifestBuilderTests
                 wrongAllowed.Constraint.AllowedExceptionTypes,
                 Is.EqualTo([integerIdentity]));
             // The compiler only declares these claims; Z3 decides them.
-            Assert.That(new[] { wrongAllowed, exactAllowed, derivedAllowed, wrongCatch, exactCatch }
-                .Select(static evidence => evidence is null ? throw new System.ArgumentNullException(nameof(evidence)) : (evidence.Outcome)), Is.All.EqualTo(WorkerClaimOutcome.Unknown));
+            Assert.That(ImmutableArray.Create(wrongAllowed, exactAllowed, derivedAllowed, wrongCatch, exactCatch)
+                .Select(static evidence => evidence.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Unknown));
         }
     }
 
@@ -2217,34 +2222,34 @@ public sealed class ClaimManifestBuilderTests
                     throw new InvalidOperationException();
             }
             """;
-        var first = Build(("First.cs", source));
-        var second = Build(("Second.cs", source));
+        var first = Build([("First.cs", source)]);
+        var second = Build([("Second.cs", source)]);
         var claims = first.Manifest.Claims;
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(claims, Has.Length.EqualTo(3));
             Assert.That(
-                claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.EffectContractKind)),
+                claims.Select(static claim => claim.EffectContractKind),
                 Is.EqualTo([
                     WorkerEffectContractKind.AllowedExceptions,
                     WorkerEffectContractKind.EffectContract,
                     WorkerEffectContractKind.EffectContract
                 ]));
             Assert.That(
-                claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Ordinal)),
+                claims.Select(static claim => claim.Ordinal),
                 Is.EqualTo([0, 1, 2]));
             Assert.That(
-                claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)).Distinct().ToArray(),
+                claims.Select(static claim => claim.ClaimId).Distinct().ToImmutableArray(),
                 Has.Length.EqualTo(3));
             Assert.That(
                 second.Manifest.Claims.Select(static claim =>
-                    claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)),
+                    claim.ClaimId),
                 Is.EqualTo(claims.Select(static claim =>
-                    claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
+                    claim.ClaimId)));
             Assert.That(
                 first.Targets.Values.Single().EffectClaims.Select(
-                    static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Evidence.Outcome)),
+                    static claim => claim.Evidence.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Unknown));
         }
     }
@@ -2268,10 +2273,11 @@ public sealed class ClaimManifestBuilderTests
     }
 
     private static void AssertUnsupportedEffectTargets(
-        IReadOnlyDictionary<string, ManifestCallableTarget> targets,
-        params string[] expectedNames)
+        ImmutableDictionary<string, ManifestCallableTarget> targets,
+        ImmutableArray<string> expectedNames)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedNames, nameof(expectedNames));
+        if (expectedNames.IsDefault)
+        { throw new ArgumentNullException(nameof(expectedNames)); }
         System.ArgumentNullException.ThrowIfNull(targets);
         using (Assert.EnterMultipleScope())
         {
@@ -2282,17 +2288,17 @@ public sealed class ClaimManifestBuilderTests
             }
             Assert.That(
                 targets.Values.All(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (!target.IsVerifierSupported)),
+                    !target.IsVerifierSupported),
                 Is.True);
             Assert.That(
                 targets.Values.SelectMany(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.EffectClaims)).Select(static claim =>
-                    claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Evidence.Outcome)),
+                    target.EffectClaims).Select(static claim =>
+                    claim.Evidence.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Unknown));
             Assert.That(
                 targets.Values.SelectMany(static target =>
-                    target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.EffectClaims)).Select(static claim =>
-                    claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Evidence.Reason)),
+                    target.EffectClaims).Select(static claim =>
+                    claim.Evidence.Reason),
                 Is.All.EqualTo(
                     WorkerClaimReason.UnsupportedContract));
         }
@@ -2335,10 +2341,10 @@ public sealed class ClaimManifestBuilderTests
             }
             """;
 
-        var result = Build(("Subject.cs", source));
+        var result = Build([("Subject.cs", source)]);
 
         var claims = result.Manifest.Claims.Where(static claim =>
-            claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == WorkerClaimKind.Postcondition)).ToArray();
+            claim.Kind == WorkerClaimKind.Postcondition).ToImmutableArray();
         Assert.That(claims, Has.Length.EqualTo(1));
         Assert.That(claims[0].ClaimId, Is.Not.Empty);
     }
@@ -2358,15 +2364,13 @@ public sealed class ClaimManifestBuilderTests
             var startInfo = ProcessRunner.CreateStartInfo(
                 Environment.CurrentDirectory,
                 "dotnet",
-                new[]
-                {
+                ImmutableArray.Create(
                     "vstest",
                     typeof(ClaimManifestBuilderTests).Assembly.Location,
                     "/TestCaseFilter:FullyQualifiedName=" +
                     typeof(ClaimManifestBuilderTests).FullName + "." +
                     nameof(
-                        DeeplyNestedUnselectedCallablesDoNotOverflowManifestDiscovery)
-            });
+                        DeeplyNestedUnselectedCallablesDoNotOverflowManifestDiscovery)));
             startInfo.Environment[childVariable] = "1";
             using var temporary = new TempDirectory("nested-callable-stack-");
             var marker = Path.Combine(temporary.FullName, "marker");
@@ -2397,7 +2401,7 @@ public sealed class ClaimManifestBuilderTests
         }
         source.Append("} }");
 
-        var compilation = GetCompilation(("Subject.cs", source.ToString()));
+        var compilation = GetCompilation([("Subject.cs", source.ToString())]);
         var builder = new ClaimManifestBuilder(compilation);
         const BindingFlags privateInstance =
             BindingFlags.Instance | BindingFlags.NonPublic;
@@ -2425,11 +2429,11 @@ public sealed class ClaimManifestBuilderTests
         var createRange = typeof(ImmutableArray)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Single(static method =>
-                method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Name == nameof(ImmutableArray.CreateRange) &&
+                method.Name == nameof(ImmutableArray.CreateRange) &&
                 method.IsGenericMethodDefinition &&
                 method.GetParameters() is [{ ParameterType: { } parameter }] &&
                 parameter.IsGenericType &&
-                parameter.GetGenericTypeDefinition() == typeof(IEnumerable<>)))
+                parameter.GetGenericTypeDefinition() == typeof(IEnumerable<>))
             .MakeGenericMethod(seedType);
         var seeds = createRange.Invoke(null, [seedArray])!;
         ImmutableDictionary<IMethodSymbol, string>? ids = null;
@@ -2451,9 +2455,9 @@ public sealed class ClaimManifestBuilderTests
             Assert.That(ids, Is.Empty);
         }
         var mixed = Build(
-            ("Deep.cs", source.ToString()),
+            [("Deep.cs", source.ToString()),
             ("Aliases.cs", "global using Z = SharpProof.Attributes.ZeroAllocationsAttribute;"),
-            ("Selected.cs", "public static class Selected { [Z] public static int Target() => 0; }"));
+            ("Selected.cs", "public static class Selected { [Z] public static int Target() => 0; }")]);
         Assert.That(mixed.Targets.Values.Single().Method.Name, Is.EqualTo("Target"));
         Assert.That(mixed.Manifest.Claims.Single().EffectContractKind,
             Is.EqualTo(WorkerEffectContractKind.ZeroAllocations));
@@ -2463,16 +2467,18 @@ public sealed class ClaimManifestBuilderTests
     }
 
     private static ClaimManifestBuildResult Build(
-        params (string FileName, string Source)[] sources)
+        ImmutableArray<(string FileName, string Source)> sources)
     {
-        System.ArgumentNullException.ThrowIfNull(sources, nameof(sources));
+        if (sources.IsDefault)
+        { throw new ArgumentNullException(nameof(sources)); }
         return new ClaimManifestBuilder(GetCompilation(sources)).Build();
     }
 
     private static ClaimManifestBuildResult BuildIdentityArtifact(
-        params (string FileName, string Source)[] sources)
+        ImmutableArray<(string FileName, string Source)> sources)
     {
-        System.ArgumentNullException.ThrowIfNull(sources, nameof(sources));
+        if (sources.IsDefault)
+        { throw new ArgumentNullException(nameof(sources)); }
         var compilation = GetCompilation(sources);
         var result = new ClaimManifestBuilder(compilation).Build();
         AssertIdentityArtifactRoundTrip(compilation, result);
@@ -2489,36 +2495,38 @@ public sealed class ClaimManifestBuilderTests
             WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         var decoded = CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var prepared, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(decoded.Manifest.Callables.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.CallableId)),
-            Is.EqualTo(discovery.Manifest.Callables.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.CallableId))));
-        Assert.That(decoded.Manifest.Claims.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.ClaimId)),
-            Is.EqualTo(discovery.Manifest.Claims.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.ClaimId))));
-        Assert.That(prepared.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.Entry.CallableId)),
-            Is.EqualTo(decoded.Manifest.Callables.Select(static entry => entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.CallableId))));
+        Assert.That(decoded.Manifest.Callables.Select(static entry => entry.CallableId),
+            Is.EqualTo(discovery.Manifest.Callables.Select(static entry => entry.CallableId)));
+        Assert.That(decoded.Manifest.Claims.Select(static entry => entry.ClaimId),
+            Is.EqualTo(discovery.Manifest.Claims.Select(static entry => entry.ClaimId)));
+        Assert.That(prepared.Select(static entry => entry.Entry.CallableId),
+            Is.EqualTo(decoded.Manifest.Callables.Select(static entry => entry.CallableId)));
         foreach (var entry in decoded.Manifest.Callables)
         {
             Assert.That(entry.ClaimIds, Is.EqualTo(decoded.Manifest.Claims
-                .Where(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.CallableId == entry.CallableId)).Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
-            Assert.That(entry.Assumptions.Select(static assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Id)),
-                Is.EqualTo(discovery.Manifest.Callables.Single(original => original is null ? throw new System.ArgumentNullException(nameof(original)) : (original.CallableId == entry.CallableId))
-                    .Assumptions.Select(static assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Id))));
+                .Where(claim => claim.CallableId == entry.CallableId).Select(static claim => claim.ClaimId)));
+            Assert.That(entry.Assumptions.Select(static assumption => assumption.Id),
+                Is.EqualTo(discovery.Manifest.Callables.Single(original => original.CallableId == entry.CallableId)
+                    .Assumptions.Select(static assumption => assumption.Id)));
         }
         return prepared;
     }
 
     private static CSharpCompilation GetCompilation(
-        params (string FileName, string Source)[] sources)
+        ImmutableArray<(string FileName, string Source)> sources)
     {
-        System.ArgumentNullException.ThrowIfNull(sources, nameof(sources));
+        if (sources.IsDefault)
+        { throw new ArgumentNullException(nameof(sources)); }
         return GetCompilation(OutputKind.DynamicallyLinkedLibrary, sources);
     }
 
     private static CSharpCompilation GetCompilation(
         OutputKind outputKind,
-        params (string FileName, string Source)[] sources)
+        ImmutableArray<(string FileName, string Source)> sources)
     {
-        System.ArgumentNullException.ThrowIfNull(sources, nameof(sources));
-        return TestCompilation.Create(
+        if (sources.IsDefault)
+        { throw new ArgumentNullException(nameof(sources)); }
+        return TestCompilation.CreateExact(
             "ManifestTests",
             outputKind,
             sources);

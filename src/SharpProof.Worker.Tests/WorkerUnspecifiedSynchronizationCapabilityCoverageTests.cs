@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
@@ -5,7 +6,7 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class WorkerTests
+internal sealed partial class WorkerTests
 {
     [Test]
     public async Task UnspecifiedCallMayCapabilitiesRemainUnknownWhenOnlySynchronizationIsAllowed()
@@ -34,11 +35,11 @@ public sealed partial class WorkerTests
             Assert.That(total.IsBodyAbstraction, Is.False);
             Assert.That(total.EffectsCompleteAtEntry, Is.True);
         }
-        var instructions = total.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).ToArray();
+        var instructions = total.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
         var call = instructions.OfType<IrCallInstruction>().Single();
         Assert.That(IrOpaqueCallSite.Effects(total.Program.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         Assert.That(instructions.OfType<IrHavocInstruction>().Any(instruction =>
-            instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Origin == IrHavocOrigin.Approximation)), Is.True);
+            instruction.Origin == IrHavocOrigin.Approximation), Is.True);
         var native = await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {

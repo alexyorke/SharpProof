@@ -1,7 +1,7 @@
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -9,7 +9,7 @@ namespace SharpProof.Worker.Test;
 // Instance field reads (and properties that only return a field) run no code.
 // Their one fault is a null receiver; the value read is an approximation.
 [TestFixture]
-public sealed class NativeFieldReadTests
+internal sealed class NativeFieldReadTests
 {
     private const string Cell = "public class Cell { public int Value; public volatile int Shared; " +
         "private int _count; public int Count { get { return _count; } } public bool Flag { get; set; } " +
@@ -60,10 +60,9 @@ public sealed class NativeFieldReadTests
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
     }
 
-    // A volatile read stays unsupported; a dispatched getter is an opaque call.
-    [TestCase("return cell.Shared;", WorkerClaimReason.UnsupportedBody)]
+    // A dispatched getter is an opaque call.
     [TestCase("return cell.Virtual;", WorkerClaimReason.CounterexampleNotReplayable)]
-    public async Task VolatileAndDispatchedReadsStayUnknown(string body, WorkerClaimReason reason)
+    public async Task DispatchedReadsStayUnknown(string body, WorkerClaimReason reason)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         var preparation = Prepare("[DoesNotThrow] public static int Target(Cell cell) { " +
@@ -106,6 +105,6 @@ public sealed class NativeFieldReadTests
     {
         System.ArgumentNullException.ThrowIfNull(artifact);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return preparations.Single(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.EffectClaims.Length != 0));
+        return preparations.Single(preparation => preparation.EffectClaims.Length != 0);
     }
 }

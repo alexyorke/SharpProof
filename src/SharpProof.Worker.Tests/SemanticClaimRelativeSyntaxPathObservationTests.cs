@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -8,6 +9,7 @@ using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.VisualBasic;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -94,11 +96,11 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         var invocation = ActualEnsures(tree, model);
         var reference = invocation.Arguments.Single().Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Single();
         var local = reference.Local;
-        var declaration = local.DeclaringSyntaxReferences.Select(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.GetSyntax())).First();
+        var declaration = local.DeclaringSyntaxReferences.Select(static item => item.GetSyntax()).First();
         var ownerReferences = ((IMethodSymbol)local.ContainingSymbol).DeclaringSyntaxReferences
-            .Select(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.GetSyntax())).ToArray();
+            .Select(static item => item.GetSyntax()).ToImmutableArray();
         var admittedOwner = ownerReferences.FirstOrDefault(node =>
-            node is null ? throw new System.ArgumentNullException(nameof(node)) : (node.SyntaxTree == declaration.SyntaxTree && node.Span.Contains(declaration.Span)));
+            node.SyntaxTree == declaration.SyntaxTree && node.Span.Contains(declaration.Span));
         var astContainer = language == "CSharp"
             ? owner.DeclaringSyntaxReferences.Single().GetSyntax()
             : tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.MethodBlockSyntax>().Single();
@@ -119,10 +121,10 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
             sample.SourceSha256,
             CompilerErrorCount = 0,
             EmitSucceeded = true,
-            RuntimeInputs = new[] { 7, -3 },
+            RuntimeInputs = ImmutableArray.Create(7, -3),
             sample.RuntimeOutputs,
             LocalDeclaration = Site(declaration),
-            ActualOwnerReferences = ownerReferences.Select(Site).ToArray(),
+            ActualOwnerReferences = ownerReferences.Select(Site).ToImmutableArray(),
             ActualOwnerAdmitted = admittedOwner != null,
             AdmittedOwner = Site(admittedOwner),
             AdmittedOwnerChildPath = admittedPath,
@@ -164,17 +166,17 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         var owner = sample.Compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").OfType<IMethodSymbol>().Single();
         var tree = sample.Compilation.SyntaxTrees.Single();
         var model = sample.Compilation.GetSemanticModel(tree);
-        var actualOwnerReferences = owner.DeclaringSyntaxReferences.Select(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.GetSyntax())).ToArray();
+        var actualOwnerReferences = owner.DeclaringSyntaxReferences.Select(static item => item.GetSyntax()).ToImmutableArray();
         var astContainer = language == "CSharp" ? actualOwnerReferences.Single()
             : tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.VisualBasic.Syntax.MethodBlockSyntax>().Single();
         var queries = astContainer.DescendantNodes().Where(static node =>
-            node is null ? throw new System.ArgumentNullException(nameof(node)) : (node is QueryExpressionSyntax or Microsoft.CodeAnalysis.VisualBasic.Syntax.QueryExpressionSyntax)).ToArray();
+            node is QueryExpressionSyntax or Microsoft.CodeAnalysis.VisualBasic.Syntax.QueryExpressionSyntax).ToImmutableArray();
         Assert.That(queries, Is.Not.Empty);
-        var paths = queries.Select(query => query is null ? throw new System.ArgumentNullException(nameof(query)) : (IndependentPath(astContainer, query))).ToArray();
+        var paths = queries.Select(query => IndependentPath(astContainer, query)).ToImmutableArray();
         Assert.That(paths, Is.All.Not.Null);
         bool? queryOwnerAdmitted = language == "CSharp"
-            ? queries.All(query => query is null ? throw new System.ArgumentNullException(nameof(query)) : (actualOwnerReferences.Any(reference =>
-                reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.SyntaxTree == query.SyntaxTree && reference.Span.Contains(query.Span)))))
+            ? queries.All(query => actualOwnerReferences.Any(reference =>
+                reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.SyntaxTree == query.SyntaxTree && reference.Span.Contains(query.Span))))
             : null;
         var fingerprint = language == "CSharp"
             ? PublicFingerprint(sample.Compilation, ActualEnsures(tree, model), owner, language)
@@ -188,12 +190,12 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
             sample.SourceSha256,
             CompilerErrorCount = 0,
             EmitSucceeded = true,
-            RuntimeInputs = new[] { 7, -3 },
+            RuntimeInputs = ImmutableArray.Create(7, -3),
             sample.RuntimeOutputs,
-            ActualOwnerReferences = actualOwnerReferences.Select(Site).ToArray(),
+            ActualOwnerReferences = actualOwnerReferences.Select(Site).ToImmutableArray(),
             AstContainerRole = language == "CSharp" ? "actual-method-declaration" : "VB-MethodBlock-AST-only",
             AstContainer = Site(astContainer),
-            QuerySites = queries.Select(Site).ToArray(),
+            QuerySites = queries.Select(Site).ToImmutableArray(),
             QueryChildPaths = paths,
             Fingerprint = fingerprint
         });
@@ -205,9 +207,9 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         System.ArgumentNullException.ThrowIfNull(model);
         System.ArgumentNullException.ThrowIfNull(tree);
         return tree.GetRoot().DescendantNodes().Where(static node =>
-                node is null ? throw new System.ArgumentNullException(nameof(node)) : (node is InvocationExpressionSyntax or Microsoft.CodeAnalysis.VisualBasic.Syntax.InvocationExpressionSyntax))
-            .Select(node => node is null ? throw new System.ArgumentNullException(nameof(node)) : (model.GetOperation(node))).OfType<IInvocationOperation>()
-            .Single(static operation => operation is null ? throw new System.ArgumentNullException(nameof(operation)) : (operation.TargetMethod.Name == "Ensures"));
+                node is InvocationExpressionSyntax or Microsoft.CodeAnalysis.VisualBasic.Syntax.InvocationExpressionSyntax)
+            .Select(node => model.GetOperation(node)).OfType<IInvocationOperation>()
+            .Single(static operation => operation.TargetMethod.Name == "Ensures");
     }
 
     private static FingerprintObservation PublicFingerprint(
@@ -240,14 +242,15 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         }
     }
 
-    private static int[]? IndependentPath(SyntaxNode container, SyntaxNode target)
+    private static ImmutableArray<int>? IndependentPath(SyntaxNode container, SyntaxNode target)
     {
         System.ArgumentNullException.ThrowIfNull(container);
-        var pending = new Stack<(SyntaxNode Node, int[] Path)>();
-        pending.Push((container, []));
-        while (pending.Count != 0)
+        var pending = ImmutableStack<(SyntaxNode Node, ImmutableArray<int> Path)>.Empty;
+        pending = pending.Push((container, ImmutableArray<int>.Empty));
+        while (!pending.IsEmpty)
         {
-            var (node, path) = pending.Pop();
+            var (node, path) = pending.Peek();
+            pending = pending.Pop();
             if (SameSite(node, target))
             {
                 var reconstructed = container;
@@ -256,9 +259,9 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
                 Assert.That(SameSite(reconstructed, target), Is.True);
                 return path;
             }
-            var children = node.ChildNodes().ToArray();
+            var children = node.ChildNodes().ToImmutableArray();
             for (var ordinal = children.Length - 1; ordinal >= 0; ordinal--)
-            { pending.Push((children[ordinal], path.Append(ordinal).ToArray())); }
+            { pending = pending.Push((children[ordinal], path.Append(ordinal).ToImmutableArray())); }
         }
         return null;
     }
@@ -275,9 +278,10 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         return node == null ? null : new(node.RawKind, node.SpanStart, node.Span.Length);
     }
 
-    private static CompiledObservation CompileAndRun(string language, string source, int[] expected)
+    private static CompiledObservation CompileAndRun(string language, string source, ImmutableArray<int> expected)
     {
-        System.ArgumentNullException.ThrowIfNull(expected);
+        if (expected.IsDefault)
+        { throw new ArgumentException("Array must be initialized.", nameof(expected)); }
         System.ArgumentNullException.ThrowIfNull(source);
         System.ArgumentNullException.ThrowIfNull(language);
         var references = TestMetadataReferences.WithSharpProof;
@@ -287,17 +291,17 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release))
             : VisualBasicCompilation.Create("RelativeSyntaxBaseline", [VisualBasicSyntaxTree.ParseText(source)], references,
                 new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var runtime = new System.Runtime.Loader.AssemblyLoadContext("RelativeSyntaxBaseline", isCollectible: true);
-        int[] outputs;
+        ImmutableArray<int> outputs;
         try
         {
             image.Position = 0;
             var method = runtime.LoadFromStream(image).GetType("Subject", throwOnError: true)!.GetMethod("Root")!;
-            outputs = new[] { 7, -3 }.Select(value => (int)method.Invoke(null, [value])!).ToArray();
+            outputs = ImmutableArray.Create(7, -3).Select(value => (int)method.Invoke(null, [value])!).ToImmutableArray();
             Assert.That(outputs, Is.EqualTo(expected));
         }
         finally
@@ -311,11 +315,11 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         TestContext.Out.WriteLine(Marker + JsonSerializer.Serialize(value));
     }
     private sealed record NodeObservation(int RawKind, int SpanStart, int SpanLength);
-    private sealed record CompiledObservation(Compilation Compilation, string SourceSha256, int[] RuntimeOutputs)
+    private sealed record CompiledObservation(Compilation Compilation, string SourceSha256, ImmutableArray<int> RuntimeOutputs)
     {
         public Compilation Compilation { get; init; } = Compilation ?? throw new System.ArgumentNullException(nameof(Compilation));
         public string SourceSha256 { get; init; } = SourceSha256 ?? throw new System.ArgumentNullException(nameof(SourceSha256));
-        public int[] RuntimeOutputs { get; init; } = RuntimeOutputs ?? throw new System.ArgumentNullException(nameof(RuntimeOutputs));
+        public ImmutableArray<int> RuntimeOutputs { get; init; } = RuntimeOutputs.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(RuntimeOutputs)) : RuntimeOutputs;
     }
     private sealed record FingerprintObservation(string? Fingerprint, string? ClaimId, string? FailureType,
         string? FailureMessage, bool? OwnerAdmitted, string Route)

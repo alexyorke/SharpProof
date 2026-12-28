@@ -20,7 +20,7 @@ public sealed class TotalClaimResultTests
     {
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(value);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var formatted = WorkerProjections.FormatTotalValue(factory.CreateStringValue(value));
         Assert.That(formatted.Kind, Is.EqualTo("String"));
         Assert.That(formatted.Value, Is.EqualTo(expected));
@@ -29,6 +29,10 @@ public sealed class TotalClaimResultTests
         Assert.That(WorkerProtocolJson.AreValidModel([model]), Is.True);
         var roundTrip = JsonSerializer.Deserialize<WorkerModelValue>(JsonSerializer.Serialize(model, WorkerProtocolJson.Options), WorkerProtocolJson.Options)!;
         Assert.That(roundTrip.Value, Is.EqualTo(expected));
+        if (value == "\n\t\0")
+        {
+            Assert.That(SharpProof.Worker.Launcher.LauncherPresentation.FormatModelValue(model), Is.EqualTo("\"\\n\\t\\0\""));
+        }
     }
 
     [TestCase("full-ulong")]
@@ -91,7 +95,7 @@ public sealed class TotalClaimResultTests
                 ? WorkerVacuityKind.ContradictoryPreconditions : WorkerVacuityKind.NoModeledNormalReturn));
         }
         var preparation = project.Snapshot.Callables.Single();
-        var coverageReason = WorkerResultAssembler.ProjectCallableReasons([result]).Reason;
+        var coverageReason = WorkerResultAssembler.ProjectCallableReason([result]);
         var callable = new WorkerCallableResult
         {
             CallableId = preparation.Entry.CallableId,
@@ -104,7 +108,7 @@ public sealed class TotalClaimResultTests
             runStatus, failureReason, [callable],
             [result], project.Request.Budgets, WorkerCacheStatus.Disabled, 0);
         var validation = WorkerProtocolJson.Validate(response, response.InputHash, response.Manifest);
-        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error.Code)));
         var json = WorkerProtocolJson.SerializeResponse(response);
         Assert.That(json, Is.Not.Empty);
     }
@@ -117,7 +121,7 @@ public sealed class TotalClaimResultTests
         System.ArgumentNullException.ThrowIfNull(fault);
         using var project = new ShadowTestProject(CompilerTotalCallableArtifactTests.DiamondSource);
         var checks = await Checks(project);
-        var check = checks.Values.Single(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (!item.Evidence.EntryModel.IsEmpty));
+        var check = checks.Values.Single(item => !item.Evidence.EntryModel.IsEmpty);
         var total = project.Snapshot.Callables.Single().Total!;
         var malformed = fault switch
         {
@@ -147,7 +151,7 @@ public sealed class TotalClaimResultTests
         };
         var result = CallableClaimResultAssembler.FromTotal(project.Snapshot.Callables.Single(), malformed);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(result.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Used)), Is.False);
+        Assert.That(result.Assumptions.Any(assumption => assumption.Used), Is.False);
     }
 
     [Test]
@@ -159,12 +163,12 @@ public sealed class TotalClaimResultTests
             project.Snapshot.Callables.Single(), check with { ClaimId = "foreign" })));
     }
 
-    private static async Task<Dictionary<string, TotalCallableClaimCheck>> Checks(ShadowTestProject project)
+    private static async Task<ImmutableDictionary<string, TotalCallableClaimCheck>> Checks(ShadowTestProject project)
     {
         System.ArgumentNullException.ThrowIfNull(project);
-        var checks = new Dictionary<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
+        var checks = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
         await TotalCallableVerifier.VerifyAsync(project.Snapshot.Callables.Single(), project.Request.Budgets,
             check => { System.ArgumentNullException.ThrowIfNull(check); checks[check.ClaimId] = check; }, TestContext.CurrentContext.CancellationToken);
-        return checks;
+        return checks.ToImmutable();
     }
 }

@@ -8,7 +8,67 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class AdvisoryRequiresDiagnosticsTests
 {
+    [TestCase(false, 1)]
+    [TestCase(true, 0)]
+    public async Task InlinedOrdinaryCallSiteIsReportedOnce(bool suppressed, int expected)
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class Subject { " +
+            "static int Need(int x) { Contract.Requires(x > 0); return x; } " +
+            (suppressed ? "[SharpProofSuppress(\"reviewed\")]" : "") +
+            "static int Via(int x) { Contract.Requires(x > 0); return Need(0); } " +
+            "public static int A() => Via(1); public static int B() => Via(2); }",
+            "contracts", ["SP0027"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0027", expected);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LocalFunctionSuppressionAppliesToDirectAndInlinedCallSites(bool invoked)
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class Subject { " +
+            "private static int Need(int value) { Contract.Requires(value > 0); return value; } " +
+            "public static int Caller() { " +
+            "[SharpProofSuppress(\"Reviewed local call site.\")] static int Local() => Need(0); " +
+            (invoked ? "return Local();" : "return 1;") + " } }",
+            "contracts", ["SP0027", "SP0024"]);
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LocalFunctionViolationRemainsVisibleWithoutAValidSuppression(bool emptyReason)
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class Subject { " +
+            "private static int Need(int value) { Contract.Requires(value > 0); return value; } " +
+            "public static int Caller() { " + (emptyReason ? "[SharpProofSuppress(\"\")] " : "") +
+            "static int Local() => Need(0); return Local(); } }",
+            "contracts", ["SP0027", "SP0024"]);
+        Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == "SP0027"), Is.EqualTo(1));
+        Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == "SP0024"), Is.EqualTo(emptyReason ? 1 : 0));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LocalFunctionSuppressionPreservesExecutionAndCallerPreconditions(bool localPrecondition)
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class Subject { " +
+            "private static int Need(int value) { Contract.Requires(value > 0); return value; } " +
+            "public static int Caller() { [SharpProofSuppress(\"Reviewed local implementation.\")] " +
+            (localPrecondition
+                ? "static int Local(int value) { Contract.Requires(value > 0); return value; } return Local(0);"
+                : "static int Local() => 0; return Need(Local());") + " } }",
+            "contracts", ["SP0027", "SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0027"]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Call to '" + (localPrecondition ? "Local" : "Need") + "'");
+    }
+
     [TestCase("return Need(0);", "Call to 'Need' violates precondition 'value > 0'")]
+    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(\" \\t\"); return Need(0);", null)]
+    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(\"x\"); return Need(0);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("var x = -3; return Need(x + 1);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return Need(1);", null)]
     [TestCase("return Need(input);", null)]
@@ -50,7 +110,7 @@ public sealed class AdvisoryRequiresDiagnosticsTests
             "public sealed class Gate { private int _level; public int Level { get => _level; set { Contract.Requires(value > 0); _level = value; } } } " +
             "public static int Caller(int input) { " + body + " } }",
             "contracts", ["SP0027"]);
-        Assert.That(diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))),
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
             message == null ? Is.Empty : Is.EqualTo([message]));
     }
 }

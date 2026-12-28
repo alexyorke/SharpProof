@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <SharpProofProductionProject>false</SharpProofProductionProject>
+    <IsShipping>false</IsShipping>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <ProjectReference Include="../SharpProof.Attributes/SharpProof.Attributes.csproj" />
+    <ProjectReference Include="../SharpProof.Analyzer/SharpProof.Analyzer.csproj" />
+    <ProjectReference Include="../SharpProof.Tool/SharpProof.Tool.csproj" Aliases="global,ToolAssembly" />
+    <ProjectReference Include="../SharpProof.CodeFixes/SharpProof.CodeFixes.csproj" />
+    <ProjectReference Include="../SharpProof.EditorSuggestions/SharpProof.EditorSuggestions.csproj" Aliases="EditorSuggestionsAssembly" />
+    <Compile Include="../../eng/testing/LocalizationAssertions.cs" Link="LocalizationAssertions.cs" />
+  </ItemGroup>
+</Project>

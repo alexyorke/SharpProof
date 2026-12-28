@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -31,10 +32,10 @@ public sealed class ConditionalThrowArgumentElisionApiTests
         Assert.That(CSharpPreprocessorSymbols.GetDefined(tree, TestContext.CurrentContext.CancellationToken), Does.Not.Contain("ABSENT"));
         Assert.That(subject.Graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(subject.Compilation));
         Assert.That(subject.Context.OwnsBody(subject.Graph.OriginalOperation), Is.True);
-        var conditional = subject.Graph.Blocks.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.ConditionKind != ControlFlowConditionKind.None));
+        var conditional = subject.Graph.Blocks.Single(block => block.ConditionKind != ControlFlowConditionKind.None);
         Assert.That(conditional.BranchValue, Is.Not.Null);
         var thrown = subject.Graph.Blocks.Single(block =>
-            block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Throw));
+            block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Throw);
         TestContext.WriteLine($"Throw SDK compiler={typeof(Compilation).Assembly.FullName}; CSharp={typeof(Microsoft.CodeAnalysis.CSharp.CSharpCompilation).Assembly.FullName}; kind={thrown.BranchValue?.Kind}; type={thrown.BranchValue?.Type?.ToDisplayString() ?? "<null>"}; implicit={thrown.BranchValue?.IsImplicit}");
         if (thrown.BranchValue is IConversionOperation convertedThrow)
         {
@@ -58,7 +59,7 @@ public sealed class ConditionalThrowArgumentElisionApiTests
         Assert.That(emission.IsElided(invocation), Is.True);
         Assert.That(emission.IsElided(conditional.BranchValue!), Is.True);
         Assert.That(emission.IsElided(creation), Is.True);
-        foreach (var input in new string?[] { null, "word" })
+        foreach (var input in ImmutableArray.Create<string?>(null, "word"))
         {
             Assert.That(subject.Invoke([input!]), Is.EqualTo(7));
         }
@@ -67,11 +68,11 @@ public sealed class ConditionalThrowArgumentElisionApiTests
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
         var parameter = subject.Context.Parameters.Single().Entry;
         var type = subject.Factory.GetVariableInfo(parameter).Type;
-        foreach (var input in new string?[] { null, "word" })
+        foreach (var input in ImmutableArray.Create<string?>(null, "word"))
         {
             var value = input == null ? subject.Factory.CreateNullValue(type) : subject.Factory.CreateStringValue(input);
             var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program,
-                new Dictionary<IrVarId, IrValue> { [parameter] = value });
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter, value));
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(7)));
             Assert.That(replay.ConsumedApproximation, Is.False);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -21,19 +22,19 @@ public sealed class VisualBasicProgramTerminationApiTests
         var compilation = VisualBasicCompilation.Create("Termination_" + statement, [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.ConsoleApplication, optionStrict: OptionStrict.On,
                 optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.True);
         var model = compilation.GetSemanticModel(tree);
         var declaration = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>()
-            .Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.SubOrFunctionStatement.Identifier.ValueText == "Target"));
+            .Single(block => block.SubOrFunctionStatement.Identifier.ValueText == "Target");
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         Assert.That(target.ReturnsVoid, Is.True);
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
         Assert.That(graph.OriginalOperation.Descendants().OfType<IEndOperation>().Count(), Is.EqualTo(terminate ? 1 : 0));
-        var terminationEdges = graph.Blocks.Select(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.FallThroughSuccessor))
-            .Where(edge => edge?.Semantics == ControlFlowBranchSemantics.ProgramTermination).ToArray();
+        var terminationEdges = graph.Blocks.Select(block => block.FallThroughSuccessor)
+            .Where(edge => edge?.Semantics == ControlFlowBranchSemantics.ProgramTermination).ToImmutableArray();
         Assert.That(terminationEdges.Length, Is.EqualTo(terminate ? 1 : 0));
         foreach (var edge in terminationEdges)
         {
@@ -42,11 +43,11 @@ public sealed class VisualBasicProgramTerminationApiTests
             Assert.That(edge.Source.IsReachable, Is.True);
             Assert.That(edge.FinallyRegions, Is.Empty);
         }
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
         Assert.That(lowered.IsExact, Is.EqualTo(!terminate));
         if (terminate)

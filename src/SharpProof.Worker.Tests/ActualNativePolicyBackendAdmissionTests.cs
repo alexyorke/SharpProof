@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Host;
 using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
@@ -23,7 +24,7 @@ public sealed class ActualNativePolicyBackendAdmissionTests
                 }
             }
             """;
-        var compilation = TestCompilation.Create("NativePolicyBackendAdmission", ("Subject.cs", source));
+        var compilation = TestCompilation.CreateExact("NativePolicyBackendAdmission", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
@@ -31,6 +32,7 @@ public sealed class ActualNativePolicyBackendAdmissionTests
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        artifact = project.Artifact;
         var target = project.Snapshot.Callables.Single();
         var budgets = project.Request.Budgets;
         Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
@@ -62,7 +64,7 @@ public sealed class ActualNativePolicyBackendAdmissionTests
         Assert.That(claim.ProofCore, Is.Empty);
         Assert.That(claim.Model, Is.Empty);
         Assert.That(claim.EffectWitness, Is.Null);
-        Assert.That(claim.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Used)), Is.False);
+        Assert.That(claim.Assumptions.Any(assumption => assumption.Used), Is.False);
         Assert.That(backend.ConsumedResourceCount, Is.EqualTo(before));
         ValidateRoundTrip(rejected);
 
@@ -74,7 +76,7 @@ public sealed class ActualNativePolicyBackendAdmissionTests
             var response = WorkerResultAssembler.Create(project.Bind().InputHash, project.Snapshot.CompilerManifest.Manifest,
                 status, failure, [actual.Callable], actual.Claims, budgets, WorkerCacheStatus.Disabled, 0);
             var validation = WorkerProtocolJson.Validate(response, response.InputHash, response.Manifest);
-            Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+            Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error.Code)));
             var json = WorkerProtocolJson.SerializeResponse(response);
             var roundTrip = WorkerProtocolJson.DeserializeResponse(json)
                 ?? throw new AssertionException("Actual admission response did not deserialize.");

@@ -6,7 +6,7 @@ Shipping worker budgets, fixed construction bounds, and repository acceptance fl
 
 The standard single `SharpProof` reference enables full verification automatically with profile `strict`, features `all`, policy `require-proven`, and assumption policy `error`; no activation properties are needed. `SharpProof.Verifier` remains a compatibility entrypoint with the same defaults. Portable-only operation requires an explicit advisory profile, which defaults verification to false; the default installation requires SDK 10. Profiles remain `advisory`, `strict`, or `off`; features remain `effects`, `contracts`, or `all`. An explicit advisory rollout can enable verification deliberately. Strict requires verification; unsupported selected claims remain Unknown/incomplete rather than becoming successful proofs.
 
-Worker defaults are owned by [ProtocolModel.generated.cs](../src/SharpProof.Worker.Protocol/ProtocolModel.generated.cs) and mirrored in [SharpProof.Verifier.defaults.props](../src/SharpProof.Verifier/buildTransitive/SharpProof.Verifier.defaults.props).
+Worker defaults are owned by [ProtocolModel.cs](../src/SharpProof.Worker.Protocol/ProtocolModel.cs) and mirrored in [SharpProof.Verifier.defaults.props](../src/SharpProof.Verifier/build/SharpProof.Verifier.defaults.props).
 
 See [configuration](configuration.md) for activation, policy, cache-directory and report-path controls, plus a complete consumer example.
 
@@ -15,7 +15,7 @@ See [configuration](configuration.md) for activation, policy, cache-directory an
 | `SharpProofVerifyQueryRlimit` | 3000000 | Z3 resource units per query |
 | `SharpProofVerifyMethodRlimit` | 20000000 | Accumulated method resource units |
 | `SharpProofVerifyMethodWallTimeMilliseconds` | 10000 | Milliseconds per method |
-| `SharpProofVerifyProjectWallTimeMilliseconds` | 300000 | Milliseconds per project |
+| `SharpProofVerifyProjectWallTimeMilliseconds` | 300000 | Milliseconds per project and target framework; each target framework runs its own worker |
 | `SharpProofVerifyMaxParallelism` | 4 | Maximum concurrent method lanes |
 | `SharpProofVerifyMaximumExpressionDepth` | 64 | Maximum expression depth |
 | `SharpProofVerifyTerminationGraceMilliseconds` | 1000 | Launcher termination grace in milliseconds |
@@ -23,6 +23,29 @@ See [configuration](configuration.md) for activation, policy, cache-directory an
 | `SharpProofVerifyCacheMaximumBytes` | 536870912 | Bytes; 512 MiB aggregate active cache limit |
 
 Resource units are solver accounting, not elapsed milliseconds. Container CPU/memory quotas are separate outer limits.
+
+The worker reports the resource units and time each callable actually used in
+`summary.costs`. `tooling perf-baseline`, part of the nightly profile, verifies the
+pinned corpus on a single solver lane and compares total solver work with the
+reviewed reference in [perf-baseline.json](../eng/acceptance/perf-baseline.json).
+For a fixed solver build and input that total is deterministic, so it is the
+comparable figure; wall time depends on the runner and is reported only for context.
+The comparison is advisory until the reference sets `enforced`; then an increase above
+`maximumIncreasePercent` fails nightly. Update the reference deliberately, like the
+corpus ratchets, when a change is expected to alter solver work.
+
+`tooling perf-self`, also nightly, measures the same costs on SharpProof's own `src/`
+projects with the default budgets above and the cache off. It writes per-project
+totals and the ten costliest callables to `artifacts/perf/self-summary.md`, which CI
+adds to the step summary. It has no reference and never fails on outcomes, timeouts or
+cost: the input changes with every commit, so read it as a trend and as a pointer to
+the callables worth simplifying.
+
+The nightly fuzz runner rebuild uses the 600-second solution-build allowance in
+[contract.json](../eng/acceptance/contract.json), rather than the worker's
+300000-millisecond (300-second) per-project default above. Retained runner invocations
+still use 300 seconds and rotating runs keep their separate 1200-second allowance;
+the rebuild fix does not change worker proof budgets, seeds, or case counts.
 
 `SharpProofSpecificationPacks` defaults to unset. A nonempty value selects embedded reviewed packs by semicolon-delimited ID. The current catalog contains `dotnet.scalar`; unknown, duplicate, or empty list entries are rejected. This is a semantic artifact input, not a solver budget.
 
@@ -32,13 +55,35 @@ Budget validation requires positive query/method rlimits, with query no larger t
 
 [ProtocolJson.cs](../src/SharpProof.Worker.Protocol/ProtocolJson.cs) caps JSON input at 16 MiB with maximum JSON depth 32 and validates UTF-8 and shape. This per-file cap differs from aggregate cache eviction. Oversized or malformed cache envelopes become misses; invalid requests or responses fail closed.
 
+The compiler manifest (`compiler-manifest.json`) has its own 32 MiB cap (`MaximumCompilerManifestBytes` in the same file). It records a line map entry for every source line of every syntax tree plus lowered evidence for every selected method, so a large project's manifest can pass 16 MiB even when it selects nothing; SharpProof's own `SharpProof.Worker.Tests` (about 114,000 lines) does. The collector, worker, launcher, evidence tool and publication validator all apply this one bound. Callers selected only for their calls stop being added at 24 MiB. A project whose manifest still exceeds 32 MiB fails with SP0049, naming the manifest size and the limit; split the project to verify it. Verification is never skipped.
+
 ## Fixed construction bounds
 
-The typed frontend's `MaximumRegionSteps` is 4096, enforced for region traversal, CFG/instruction work, and related construction. The passive VC builder also limits steps to 4096 and bounds construction work. These are internal bounds, not user-configurable proof budgets.
+The typed frontend's `MaximumRegionSteps` is 4096, enforced for region traversal, CFG/instruction work, and related construction. The passive VC builder also limits steps to 4096 and bounds construction work. These are internal bounds, not user-configurable proof budgets. Raising `MaximumRegionSteps` was measured across all 50 corpus repositories at 16384 and 32768 and not adopted: each gains more exact methods than 4096, but loses more methods that lower exactly on `origin/master` (115 and 51, against 11 at 4096), and more methods run into the 10-second audit limit. See [analyzer-audit.md](analyzer-audit.md) for the measurements.
+
+In the original cap sweep, some methods that lowered exactly at 4096 exhausted the larger budget. All four losses at 32768 and above were in ILSpy. See [analyzer-audit.md](analyzer-audit.md).
+
+A body is lowered once, with eight times the work for itself and eight times for the callees expanded in it, drawn from separate pools. A callee whose expansion fails or does not fit gives its work back and runs as an unknown call where the eligibility rules allow one. All callee work, given back or not, is capped at four times the callees' pool. If the body overflows, or is inexact after an expansion that could have been an unknown call, it is lowered once more without those expansions. A body that overflowed and is still not exact is lowered a last time with no copies of callees that can run unexpanded. The per-body instruction and block limits stay at 4096. See [lowering with a per-call fallback](design/lowering-core.md).
 
 The portable analysis surface has its own bounded CFG and expression work. Its admission is separate from native worker admission; a bound in one pipeline does not define the other pipeline's supported language surface.
 
 Natural loops can be admitted with checked invariants. Bounded witness search does not prove arbitrary loops. Exhausted construction produces abstention rather than a partial proof.
+
+## String state across opaque calls
+
+String content and length are state. A non-interned string can change through `MemoryMarshal`, unsafe code, or reflection, so the analyzer does not hold a string's content or length fixed across an opaque call whose effects include `Writes`, including delegate invocation. The worker has no model of that state, so it declines the callable (`UnsupportedBody`) when a string observation can follow such a write, or when a postcondition observes a string in a body with one; [string observations across writes](design/string-observation-effects.md) records the rule.
+
+The rule is conservative. It assumes no interning, immutability, or alias freedom for strings, and it adds no trust premise. The cost is that string-heavy methods which call opaque writers lose exactness. Literal comparisons are not exempt. Calls that are not opaque keep their existing treatment. Regression tests: `StringStateAcrossUnknownCallTests` and `StringStateTrustedBoundaryTests` in `SharpProof.Worker.Tests`. The trusted-boundary test reproduces the unsound proof this rule closes: on the parent of the guard commit (6335469df), a trusted writer's literal comparison was proven, and master declines it.
+
+## Regular expressions in type initializers
+
+A static `Regex` built from constants is a fresh value in a type initializer when the pattern is in the recognized subset, the options change no syntax and any match timeout is one the constructor accepts. `SEMANTICS.md` lists the subset.
+
+This rests on one assumption about the host. `Regex`'s own type initializer reads the `REGEX_DEFAULT_MATCH_TIMEOUT` application context value once, for every constructor, including those given an explicit timeout. If a host sets it to something that is not a `TimeSpan`, or to a `TimeSpan` out of range, every use of `Regex` in the process throws `TypeInitializationException`. The analyzer assumes the host does not do that; it does not check the value, so a claim about a type that holds a static `Regex` does not cover such a host.
+
+Matching is not modeled. `IsMatch`, `Match`, `Replace` and the rest stay opaque calls, so no claim is proven from what a pattern matches.
+
+Admitting such a type expands calls that were unknown before. An expansion that fails runs as an unknown call where the rules allow one, but a callee with no unknown-call form can now use work that its caller needed.
 
 ## Output paths and concurrency
 
@@ -50,9 +95,9 @@ See [preview support](preview-support.md) for local filesystem requirements and 
 
 ## Acceptance-only thresholds
 
-[eng/acceptance/contract.json](../eng/acceptance/contract.json) owns trusted pipeline project/path classifications. [Get-SharpProofProductionInventory.ps1](../eng/scripts/Get-SharpProofProductionInventory.ps1) derives the production coverage universe from solution projects and evaluated `SharpProofProductionProject`/`Compile` items. [eng/coverage/baseline.json](../eng/coverage/baseline.json) owns aggregate, per-project, and changed-TCB line floors plus the declaration-only coverage list; its project set must match that evaluated universe. The [corpus ratchet](../src/SharpProof.Gates/Corpus/unknown-reason-ratchet.json) owns supported-case floors and Unknown caps. These are qualification criteria, not user-configurable worker limits.
+The [corpus ratchet](../tests/SharpProof.Gates/Corpus/unknown-reason-ratchet.json) owns supported-case floors and Unknown caps. [eng/acceptance/contract.json](../eng/acceptance/contract.json) owns automation CPU and wall-time budgets. These are qualification criteria, not user-configurable worker limits.
 
-Use the [container commands](container-development.md) to run the corresponding gates. Coverage needs a valid changed-code comparison ref. PR testing does not implicitly run every nightly, corpus, coverage, or security gate.
+Use the [container commands](container-development.md) to run the corresponding gates. PR testing does not implicitly run every nightly, corpus, coverage, or security gate.
 
 ## Outcome behavior at a limit
 

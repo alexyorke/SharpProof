@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
@@ -10,7 +11,7 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class CompilerMetadataAliasWorkflowTests
 {
-    private static readonly string[] AlternateAlias = ["alternate"];
+    private static readonly ImmutableArray<string> AlternateAlias = ["alternate"];
 
     [TestCase(false)]
     [TestCase(true)]
@@ -29,8 +30,8 @@ public sealed class CompilerMetadataAliasWorkflowTests
                 }
                 """, []).WithAssemblyName("MetadataSizeDependency");
             var originalImage = AnalyzerTestHost.EmitImage(dependency);
-            var replacementImage = await File.ReadAllBytesAsync(
-                typeof(SharpProof.Attributes.PositiveAttribute).Assembly.Location);
+            var replacementImage = (await File.ReadAllBytesAsync(
+                typeof(SharpProof.Attributes.PositiveAttribute).Assembly.Location)).ToImmutableArray();
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(originalImage, Is.Not.Empty);
@@ -39,7 +40,7 @@ public sealed class CompilerMetadataAliasWorkflowTests
             }
             await TestContext.Out.WriteLineAsync($"actual dependency assembly bytes={originalImage.Length}; actual replacement SDK attributes assembly bytes={replacementImage.Length}");
             var dependencyPath = Path.Combine(directory, "dependency.dll");
-            await File.WriteAllBytesAsync(dependencyPath, originalImage);
+            await File.WriteAllBytesAsync(dependencyPath, (originalImage).ToArray());
             var reference = MetadataReference.CreateFromImage(originalImage, filePath: dependencyPath);
             var compilation = AnalyzerTestHost.CreateCompilation(
                 "internal static class Subject { internal static int Identity(int value) => Dependency.Identity(value); }",
@@ -47,10 +48,10 @@ public sealed class CompilerMetadataAliasWorkflowTests
             Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
             var captured = CompilerCompilationCapture.Capture(compilation, directory,
                 "net8.0", [], TestContext.CurrentContext.CancellationToken);
-            var authority = captured.References.SelectMany(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Modules)).Single(module =>
-                module is null ? throw new System.ArgumentNullException(nameof(module)) : (Path.GetFullPath(module.Path) == Path.GetFullPath(dependencyPath)));
+            var authority = captured.References.SelectMany(item => item.Modules).Single(module =>
+                Path.GetFullPath(module.Path) == Path.GetFullPath(dependencyPath));
             Assert.That(authority.SizeBytes, Is.EqualTo(originalImage.Length));
-            await File.WriteAllBytesAsync(dependencyPath, replaceBackingFile ? replacementImage : originalImage);
+            await File.WriteAllBytesAsync(dependencyPath, (replaceBackingFile ? replacementImage : originalImage).ToArray());
             var prepared = CompilerTotalCallableLowerer.PrepareShadowCallers(compilation,
                 WorkerFeatureSet.All, captured.SyntaxTrees, captured.References,
                 CompilerSpecificationPackProvider.ResolveConfiguration([]),
@@ -113,7 +114,7 @@ public sealed class CompilerMetadataAliasWorkflowTests
             dependency = dependency.WithOptions(dependency.Options
                 .WithOptimizationLevel(OptimizationLevel.Debug));
             var dependencyPath = Path.Combine(directory, "dependency.dll");
-            await File.WriteAllBytesAsync(dependencyPath, AnalyzerTestHost.EmitImage(dependency));
+            await File.WriteAllBytesAsync(dependencyPath, (AnalyzerTestHost.EmitImage(dependency)).ToArray());
             var compilation = AnalyzerTestHost.CreateCompilation(
                 "internal static class Subject { internal static int Identity(int value) => Dependency.Identity(value); }",
                 [], [MetadataReference.CreateFromFile(dependencyPath)]);
@@ -173,16 +174,16 @@ public sealed class CompilerMetadataAliasWorkflowTests
             var image = AnalyzerTestHost.EmitImage(dependency);
             var firstPath = Path.Combine(directory, "A.dll");
             var secondPath = Path.Combine(directory, "B.dll");
-            await File.WriteAllBytesAsync(firstPath, image);
-            await File.WriteAllBytesAsync(secondPath, image);
+            await File.WriteAllBytesAsync(firstPath, (image).ToArray());
+            await File.WriteAllBytesAsync(secondPath, (image).ToArray());
             var first = MetadataReference.CreateFromFile(firstPath);
             var second = MetadataReference.CreateFromFile(secondPath).WithAliases(AlternateAlias);
-            MetadataReference[] references = includeAlias ? [first, second] : [first];
+            ImmutableArray<MetadataReference> references = includeAlias ? [first, second] : [first];
             var compilation = AnalyzerTestHost.CreateCompilation(
                 "internal static class Subject { internal static int Identity(int value) => Dependency.Identity(value); }",
                 [], references);
             Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+                diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var captured = CompilerCompilationCapture.Capture(compilation, directory,
                 "net8.0", [], TestContext.CurrentContext.CancellationToken);
             var prepared = CompilerTotalCallableLowerer.PrepareShadowCallers(compilation,
@@ -223,8 +224,8 @@ public sealed class CompilerMetadataAliasWorkflowTests
             var image = AnalyzerTestHost.EmitImage(dependency);
             var firstPath = Path.Combine(directory, "A.dll");
             var secondPath = Path.Combine(directory, "B.dll");
-            await File.WriteAllBytesAsync(firstPath, image);
-            await File.WriteAllBytesAsync(secondPath, image);
+            await File.WriteAllBytesAsync(firstPath, (image).ToArray());
+            await File.WriteAllBytesAsync(secondPath, (image).ToArray());
             var first = MetadataReference.CreateFromFile(firstPath);
             var second = MetadataReference.CreateFromFile(secondPath).WithAliases(AlternateAlias);
 
@@ -240,12 +241,25 @@ public sealed class CompilerMetadataAliasWorkflowTests
             var single = await PublishAsync(source, directory, "single", [first]);
             var aliased = await PublishAsync(source, directory, "aliased", [first, second]);
             var artifact = CompilerManifestArtifactJson.Deserialize(aliased, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            var original = CompilerManifestArtifactJson.Deserialize(single, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            var aliasedReference = artifact.Compilation.References.Single(static reference =>
+                reference.Aliases.SequenceEqual(AlternateAlias));
+            var originalReference = original.Compilation.References.Single(reference =>
+                reference.Identity == aliasedReference.Identity);
+            var normalized = artifact with { Compilation = artifact.Compilation with { References = original.Compilation.References } };
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
                 Assert.That(artifact.Callables, Has.Length.EqualTo(1));
                 Assert.That(artifact.Callables.Single().Total, Is.Not.Null);
-                Assert.That(aliased, Is.EqualTo(single));
+                Assert.That(aliased, Is.Not.EqualTo(single));
+                Assert.That(artifact.Compilation.References, Has.Length.EqualTo(original.Compilation.References.Length + 1));
+                Assert.That(aliasedReference.Modules.Single().Path, Is.EqualTo(secondPath.Replace('\\', '/')));
+                Assert.That(aliasedReference.Modules.Single().Sha256, Is.EqualTo(originalReference.Modules.Single().Sha256));
+                Assert.That(artifact.Manifest.Hash, Is.EqualTo(original.Manifest.Hash));
+                Assert.That(CompilerManifestArtifactJson.Serialize(normalized, TestContext.CurrentContext.CancellationToken),
+                    Is.EqualTo(CompilerManifestArtifactJson.Serialize(original, TestContext.CurrentContext.CancellationToken)),
+                    "Only captured reference provenance changes; manifest identities, lowered callables, and the reachable graph must remain identical.");
             }
         }
         finally
@@ -255,26 +269,25 @@ public sealed class CompilerMetadataAliasWorkflowTests
     }
 
     private static async Task<string> PublishAsync(string source, string directory,
-        string name, MetadataReference[] references)
+        string name, ImmutableArray<MetadataReference> references)
     {
-        System.ArgumentNullException.ThrowIfNull(references, nameof(references));
+        if (references.IsDefault)
+        { throw new ArgumentNullException(nameof(references)); }
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(name);
         System.ArgumentNullException.ThrowIfNull(source);
         var path = Path.Combine(directory, name + ".json");
-        var options = new Dictionary<string, string>
-        {
-            ["build_property.SharpProofProfile"] = "advisory",
-            ["build_property.SharpProofFeatures"] = "all",
-            ["build_property.SharpProofVerifyPolicy"] = "advisory",
-            ["build_property.SharpProofAssumptionPolicy"] = "allow",
-            ["build_property._SharpProofCompilerManifestPath"] = path,
-            ["build_property._SharpProofCompilationTargetFramework"] = "net8.0",
-            ["build_property._SharpProofProjectDirectory"] = directory,
-            ["build_property.SharpProofVerifyMaximumExpressionDepth"] = "64"
-        };
+        var options = ImmutableDictionary.CreateBuilder<string, string>();
+        options["build_property.SharpProofProfile"] = "advisory";
+        options["build_property.SharpProofFeatures"] = "all";
+        options["build_property.SharpProofVerifyPolicy"] = "advisory";
+        options["build_property.SharpProofAssumptionPolicy"] = "allow";
+        options["build_property._SharpProofCompilerManifestPath"] = path;
+        options["build_property._SharpProofCompilationTargetFramework"] = "net8.0";
+        options["build_property._SharpProofProjectDirectory"] = directory;
+        options["build_property.SharpProofVerifyMaximumExpressionDepth"] = "64";
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            AnalyzerTestHost.CreateCompilation(source, [], references), options,
+            AnalyzerTestHost.CreateCompilation(source, [], references), options.ToImmutable(),
             analyzer: new FinalCompilationCollectorAnalyzer());
         Assert.That(diagnostics, Is.Empty);
         return await File.ReadAllTextAsync(path);

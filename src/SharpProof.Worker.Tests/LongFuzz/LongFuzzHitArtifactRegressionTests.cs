@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using NUnit.Framework;
 
@@ -24,7 +25,7 @@ public sealed class LongFuzzHitArtifactRegressionTests
                 "", "", "", "second failure", secondSource));
 
             var records = File.ReadAllLines(Path.Combine(output.FullName, "hits.jsonl"))
-                .Select(line => line is null ? throw new System.ArgumentNullException(nameof(line)) : (JsonSerializer.Deserialize<LongFuzzHitRecord>(line)!)).ToArray();
+                .Select(line => JsonSerializer.Deserialize<LongFuzzHitRecord>(line)!).ToImmutableArray();
             Assert.That(records, Has.Length.EqualTo(2));
             Assert.That(records[0].SourceFile, Is.Not.EqualTo(records[1].SourceFile));
             Assert.That(File.ReadAllText(Path.Combine(output.FullName, records[0].SourceFile)),
@@ -56,7 +57,7 @@ public sealed class LongFuzzHitArtifactRegressionTests
                 "", "", "", "", "public class DifferentKind {}"));
 
             var records = File.ReadAllLines(Path.Combine(output.FullName, "hits.jsonl"))
-                .Select(line => line is null ? throw new System.ArgumentNullException(nameof(line)) : (JsonSerializer.Deserialize<LongFuzzHitRecord>(line)!)).ToArray();
+                .Select(line => JsonSerializer.Deserialize<LongFuzzHitRecord>(line)!).ToImmutableArray();
             Assert.That(records, Has.Length.EqualTo(3));
             Assert.That(records[0].SourceFile, Is.EqualTo("hits/contract-matrix-seed56-HarnessException.cs"));
             Assert.That(records[1].SourceFile, Is.EqualTo("hits/contract-matrix-seed56-HarnessException-1.cs"));
@@ -65,6 +66,35 @@ public sealed class LongFuzzHitArtifactRegressionTests
                 Does.Contain("public class FirstRun {}"));
             Assert.That(File.ReadAllText(Path.Combine(output.FullName, records[1].SourceFile)),
                 Does.Contain("public class SecondRun {}"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(LongFuzzSession.OutputVariable, previousOutput);
+        }
+    }
+
+    // The run log must be enough to reproduce a failure, without its files.
+    [Test]
+    public void TheEventLogCarriesTheSourceOfTheFirstFailuresOfEachKind()
+    {
+        using var output = new TempDirectory("longfuzz-hit-artifacts-");
+        var previousOutput = Environment.GetEnvironmentVariable(LongFuzzSession.OutputVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(LongFuzzSession.OutputVariable, output.FullName);
+            var session = new LongFuzzSession("contract-matrix", 0, 1);
+            session.RecordHit(new LongFuzzHit("RefutedNotObserved", LongFuzzHit.Warning, 1, "claim",
+                "", "", "", "", "public class Warned {}"));
+            for (var seed = 1; seed <= 4; seed++)
+            {
+                session.RecordHit(new LongFuzzHit("FalseProven", LongFuzzHit.Error, seed, "claim",
+                    "", "", "", "", "public class Failed" + seed + " {}"));
+            }
+
+            var log = File.ReadAllText(Path.Combine(output.FullName, "events.log"));
+            Assert.That(log, Does.Contain("public class Failed1 {}").And.Contain("public class Failed3 {}"));
+            Assert.That(log, Does.Not.Contain("public class Failed4 {}").And.Not.Contain("public class Warned {}"));
+            Assert.That(log, Does.Contain("::endgroup::"));
         }
         finally
         {

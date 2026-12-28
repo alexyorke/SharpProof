@@ -1,7 +1,8 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
-using SharpProof.Contracts;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Frontend;
 using SharpProof.Frontend.Host;
 using SharpProof.Ir;
@@ -11,7 +12,7 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class AnalyzerCoreMalformedCalleeDeclarationTests
 {
-    private static readonly string[] MissingBodyErrorIds = ["CS0501"];
+    private static readonly ImmutableArray<string> MissingBodyErrorIds = ["CS0501"];
 
     [TestCase(false)]
     [TestCase(true)]
@@ -38,23 +39,23 @@ public sealed class AnalyzerCoreMalformedCalleeDeclarationTests
                 public static int Target() => Guard.Need(1);
             }
             """, ["SP0027"]);
-        var errors = compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)).ToArray();
-        Assert.That(errors.Select(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Id)), Is.EqualTo(missingBody ? MissingBodyErrorIds : Array.Empty<string>()));
+        var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        Assert.That(errors.Select(d => d.Id), Is.EqualTo(missingBody ? MissingBodyErrorIds : ImmutableArray<string>.Empty));
         using (var image = new MemoryStream())
         {
             var emitted = compilation.Emit(image);
             Assert.That(emitted.Success, Is.EqualTo(!missingBody));
-            Assert.That(emitted.Diagnostics.Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)).Select(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Id)),
-                Is.EqualTo(missingBody ? MissingBodyErrorIds : Array.Empty<string>()));
+            Assert.That(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id),
+                Is.EqualTo(missingBody ? MissingBodyErrorIds : ImmutableArray<string>.Empty));
         }
 
         var tree = compilation.SyntaxTrees.Single();
         var model = CompilationModelProvider.GetSemanticModel(compilation, tree);
         Assert.That(compilation.ContainsSyntaxTree(tree), Is.True);
         Assert.That(model.Compilation, Is.SameAs(compilation));
-        var declarations = (await tree.GetRootAsync().ConfigureAwait(false)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
-        var calleeSyntax = declarations.Single(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Parent is ClassDeclarationSyntax c && c.Identifier.ValueText == "Guard"));
-        var callerSyntax = declarations.Single(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Identifier.ValueText == "Target"));
+        var declarations = (await tree.GetRootAsync().ConfigureAwait(false)).DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+        var calleeSyntax = declarations.Single(d => d.Parent is ClassDeclarationSyntax c && c.Identifier.ValueText == "Guard");
+        var callerSyntax = declarations.Single(d => d.Identifier.ValueText == "Target");
         var callee = (IMethodSymbol)model.GetDeclaredSymbol(calleeSyntax)!;
         var caller = (IMethodSymbol)model.GetDeclaredSymbol(callerSyntax)!;
         Assert.That(callee.IsStatic, Is.True);
@@ -66,13 +67,13 @@ public sealed class AnalyzerCoreMalformedCalleeDeclarationTests
         Assert.That(SymbolEqualityComparer.Default.Equals(callee.ContainingAssembly, compilation.Assembly), Is.True);
         Assert.That(model.GetOperation(calleeSyntax) == null, Is.EqualTo(missingBody));
 
-        var factory = new IrFactory(IrExecutionSemantics.Total);
-        var binding = new ContractBinder(compilation, factory).BindTotalRequires(new TotalLoweringContext(factory, callee));
+        var factory = new IrFactory();
+        var binding = new TotalContractBinder(compilation, factory).BindTotalRequires(new TotalLoweringContext(factory, callee));
         Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
         Assert.That(binding.Clauses, Has.Length.EqualTo(1));
         Assert.That(binding.Clauses[0].Kind, Is.EqualTo(BoundContractKind.Requires));
         Assert.That(binding.Clauses[0].Evidence, Is.EqualTo(BoundContractEvidence.Companion));
-        var graph = TotalBodyLowering.CreateGraph(callerSyntax, caller, model, TestContext.CurrentContext.CancellationToken);
+        var graph = SourceBodyGraphs.CreateGraph(callerSyntax, caller, model, TestContext.CurrentContext.CancellationToken);
         Assert.That(graph, Is.Not.Null);
         var lowered = TotalBodyLowering.Lower(compilation, graph!, new TotalLoweringContext(factory, caller), TestContext.CurrentContext.CancellationToken);
         Assert.That(lowered.IsExact, Is.EqualTo(!missingBody));

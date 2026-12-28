@@ -77,12 +77,11 @@ internal static class ReferencedTypeSymbols
         IAssemblySymbol assembly,
         CancellationToken cancellationToken)
     {
-        assembly = RepositoryParameterGuard.NotNull(assembly, nameof(assembly));
         var snapshot = CachedSnapshots.GetValue(
             assembly,
-            value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (new TypeSnapshot(
+            value => new TypeSnapshot(
                 GetAll(value.GlobalNamespace, cancellationToken)
-                    .ToImmutableArray())));
+                    .ToImmutableArray()));
         foreach (var type in snapshot.Types)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -93,7 +92,6 @@ internal static class ReferencedTypeSymbols
     private static IEnumerable<IAssemblySymbol> GetAssemblies(
         Compilation compilation)
     {
-        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         yield return compilation.Assembly;
         foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
         {
@@ -105,7 +103,6 @@ internal static class ReferencedTypeSymbols
         IAssemblySymbol assembly,
         IAssemblySymbol referencedAssembly)
     {
-        assembly = RepositoryParameterGuard.NotNull(assembly, nameof(assembly));
         foreach (var module in assembly.Modules)
         {
             foreach (var reference in module.ReferencedAssemblySymbols)
@@ -125,15 +122,15 @@ internal static class ReferencedTypeSymbols
         INamespaceOrTypeSymbol container,
         CancellationToken cancellationToken)
     {
-        container = RepositoryParameterGuard.NotNull(container, nameof(container));
-        var pending = new Stack<INamespaceOrTypeSymbol>();
-        pending.Push(container);
+        var pending = ImmutableStack<INamespaceOrTypeSymbol>.Empty;
+        pending = pending.Push(container);
 
-        while (pending.Count > 0)
+        while (!pending.IsEmpty)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var current = pending.Pop();
+            var current = pending.Peek();
+            pending = pending.Pop();
             if (current is INamedTypeSymbol type)
             {
                 yield return type;
@@ -145,14 +142,14 @@ internal static class ReferencedTypeSymbols
                     .ToImmutableArray();
                 for (var index = namespaces.Length - 1; index >= 0; index--)
                 {
-                    pending.Push(namespaces[index]);
+                    pending = pending.Push(namespaces[index]);
                 }
             }
 
             var types = current.GetTypeMembers();
             for (var index = types.Length - 1; index >= 0; index--)
             {
-                pending.Push(types[index]);
+                pending = pending.Push(types[index]);
             }
         }
     }

@@ -24,7 +24,7 @@ public sealed class UserOperatorFieldIncrementApiCoverageTests
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
         var helper = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(s => s is null ? throw new System.ArgumentNullException(nameof(s)) : (s.Identifier.ValueText == "Helper"));
+            .Single(s => s.Identifier.ValueText == "Helper");
         var syntax = helper.DescendantNodes().OfType<PostfixUnaryExpressionSyntax>().Single();
         var operation = model.GetOperation(syntax);
         Assert.That(operation, Is.InstanceOf<IIncrementOrDecrementOperation>());
@@ -59,7 +59,7 @@ public sealed class UserOperatorFieldIncrementApiCoverageTests
         Assert.That(body.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedMutation));
         Assert.That(body.Value, Is.InstanceOf<IrVariableTerm>());
         Assert.That(body.Value.Type, Is.EqualTo(context.Type(increment.Type)));
-        var wholeHelper = new RoslynProgramLowerer(subject.Factory).LowerCandidate(graph, context);
+        var wholeHelper = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(wholeHelper.IsExact, Is.False);
         Assert.That(wholeHelper.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedMutation));
         Assert.That(wholeHelper.ConstructionLimitExceeded, Is.False);

@@ -4,7 +4,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class StringFromEndIndexBoundaryTests
+internal sealed class StringFromEndIndexBoundaryTests
 {
     [Test]
     public async Task NullReceiverFromEndIndexMustNotProveDoesNotThrow()
@@ -17,7 +17,7 @@ public sealed class StringFromEndIndexBoundaryTests
             }
             """;
 
-        Assert.Throws<NullReferenceException>(new Action(() => { string value = null!; _ = value[^1]; }));
+        Assert.Throws<NullReferenceException>(new Action(() => { const string value = null!; _ = value[^1]; }));
         Assert.Throws<IndexOutOfRangeException>(new Action(() => { _ = Runtime(""); }));
 
         using var project = new ShadowTestProject(source, cacheEnabled: false);

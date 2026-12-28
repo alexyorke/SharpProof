@@ -1,10 +1,12 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -74,7 +76,7 @@ public sealed class WorkerFactorResourceBoundaryTests
     {
         System.ArgumentNullException.ThrowIfNull(label);
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.Create("FactorTheoremObservation", ("Subject.cs", source));
+        var compilation = TestCompilation.CreateExact("FactorTheoremObservation", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var assembly = new MemoryStream();
         var emitted = compilation.Emit(assembly);
@@ -85,15 +87,15 @@ public sealed class WorkerFactorResourceBoundaryTests
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var preparation = preparations.Single(static item =>
-            item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Entry.CallableId.Contains("Target", StringComparison.Ordinal)));
+            item.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
         Assert.That(preparation.Total, Is.Not.Null, preparation.FailureReason.ToString());
         Assert.That(preparation.Total!.IsBodyAbstraction, Is.False);
         Assert.That(preparation.Total.CallPreconditions, Has.Length.EqualTo(1));
-        var instructions = preparation.Total.Program.Blocks.SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).ToArray();
+        var instructions = preparation.Total.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
         Assert.That(instructions.OfType<IrHavocInstruction>()
-            .Any(static havoc => havoc is null ? throw new System.ArgumentNullException(nameof(havoc)) : (havoc.Origin == IrHavocOrigin.Approximation)), Is.False);
+            .Any(static havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.False);
         Assert.That(instructions.Single(instruction =>
-            instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Id == preparation.Total.CallPreconditions[0].Instruction)), Is.TypeOf<IrAssignInstruction>());
+            instruction.Id == preparation.Total.CallPreconditions[0].Instruction), Is.TypeOf<IrAssignInstruction>());
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation);
         Assert.That(candidate, Is.Not.Null);
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken),
@@ -127,7 +129,7 @@ public sealed class WorkerFactorResourceBoundaryTests
             Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(result.Core, Is.Not.Empty);
             var ownedLabels = Enumerable.Range(0, candidate!.Requires.Length)
-                .Select(ordinal => "requires:" + ordinal).ToHashSet(StringComparer.Ordinal);
+                .Select(ordinal => "requires:" + ordinal).ToImmutableHashSet(StringComparer.Ordinal);
             Assert.That(result.Core.All(ownedLabels.Contains), Is.True);
         }
         else
@@ -164,10 +166,10 @@ public sealed class WorkerFactorResourceBoundaryTests
             outcome = result.Outcome?.GetType().Name,
             reason = result.Reason.ToString(),
             result.QueryCompleted,
-            core = result.Core.ToArray(),
+            core = result.Core,
             model = result.EntryModel.OrderBy(pair => pair.Key.Value).Select(pair => new
-            { variable = pair.Key.Value, kind = pair.Value.Kind.ToString(), integer = pair.Value.IntegerNumericValue.ToString(System.Globalization.CultureInfo.InvariantCulture) }).ToArray(),
-            bodyAssumptions = result.BodyAssumptions.Select(item => item.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(item)) : (item.Value)).ToArray(),
+            { variable = pair.Key.Value, kind = pair.Value.Kind.ToString(), integer = pair.Value.IntegerNumericValue.ToString(System.Globalization.CultureInfo.InvariantCulture) }).ToImmutableArray(),
+            bodyAssumptions = result.BodyAssumptions.Select(item => item.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(item)) : (item.Value)).ToImmutableArray(),
             callPreconditionWitness = result.CallPreconditionWitness?.Value,
             consumedBefore = before,
             consumedAfter = after,

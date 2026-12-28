@@ -26,7 +26,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     private const int InvalidInputExitCode = 2;
     private const int PublicationFailureExitCode = 3;
     private readonly object _gate = new();
-    private readonly ManualResetEventSlim _cancellationSignal = new();
     private readonly CancellationTokenSource _cancellation = new();
     // Execute owns the process; this action borrows it only for cancellation.
     private Action? _cancelProcess;
@@ -48,6 +47,13 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     public int TerminationGraceMilliseconds { get; set; } = WorkerLauncherDefaults.TerminationGraceMilliseconds;
 
+    public string NativeCacheDirectory { get; set; } = string.Empty;
+
+    // Kill latency decides whether the grace wait expires, so tests replace this to report an abandoned process
+    // without racing the operating system.
+    internal System.Func<Process, int, bool> WaitForExitAfterTermination { get; set; } =
+        static (process, milliseconds) => process.WaitForExit(milliseconds);
+
     [Output]
     public int ExitCode { get; set; }
 
@@ -56,7 +62,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     public void Dispose()
     {
-        _cancellationSignal.Dispose();
         _cancellation.Dispose();
     }
 
@@ -87,7 +92,22 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 CreateNoWindow = true
             };
             TrustedChildEnvironment.Apply(process.StartInfo, executable);
-            var childArguments = Arguments.Select(argument => argument is null ? throw new System.ArgumentNullException(nameof(argument)) : (argument.ItemSpec)).ToArray();
+            if (!string.IsNullOrWhiteSpace(NativeCacheDirectory))
+            {
+                try
+                {
+                    process.StartInfo.Environment[HostEnvironmentVariables.NativeCacheDir] =
+                        NativeStagingDirectory.ValidateRootPath(NativeCacheDirectory);
+                }
+                catch (ArgumentException exception)
+                {
+                    ExitCode = InvalidInputExitCode;
+                    Log.LogMessage(MessageImportance.High, "SharpProof native cache directory is invalid: {0}: {1}",
+                        exception.GetType().Name, exception.Message);
+                    return true;
+                }
+            }
+            var childArguments = Arguments.Select(argument => argument.ItemSpec).ToArray();
             VerificationPublication? publication;
             try
             {
@@ -96,7 +116,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             catch (ArgumentException exception)
             {
                 ExitCode = InvalidInputExitCode;
-                Log.LogMessage(MessageImportance.High, "SharpProof launcher input is invalid: {0}: {1}",
+                Log.LogMessage(MessageImportance.High, BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_InvalidInput)),
                     exception.GetType().Name, exception.Message);
                 return true;
             }
@@ -107,9 +127,12 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
             System.Threading.Tasks.Task<string> standardOutput;
             System.Threading.Tasks.Task<string> standardError;
+            // The readers have their own source so a drain timeout can stop
+            // them before the process and its streams are disposed.
+            using var readers = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
             lock (_gate)
             {
-                if (_cancellationSignal.IsSet)
+                if (_cancellation.IsCancellationRequested)
                 {
                     ExitCode = -1;
                     return true;
@@ -117,8 +140,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 // The supported Linux direct-exec path starts or throws.
                 _ = process.Start();
                 _cancelProcess = () => Kill(process);
-                standardOutput = ReadBoundedAsync(process.StandardOutput, _cancellation.Token);
-                standardError = ReadBoundedAsync(process.StandardError, _cancellation.Token);
+                standardOutput = ReadBoundedAsync(process.StandardOutput, readers.Token);
+                standardError = ReadBoundedAsync(process.StandardError, readers.Token);
             }
 
             var exited = WaitForExitOrCancellation(process, timeout);
@@ -126,13 +149,21 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             {
                 Kill(process);
             }
-            process.WaitForExit();
+            // A failed tree kill must not hold the MSBuild node forever.
+            if (!WaitForExitAfterTermination(process, TerminationGraceMilliseconds))
+            {
+                Log.LogMessage(
+                    MessageImportance.High,
+                    BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_ProcessAbandoned)));
+            }
             if (!System.Threading.Tasks.Task.WaitAll(
                     [standardOutput, standardError], OutputDrainMilliseconds))
             {
                 Log.LogMessage(
                     MessageImportance.High,
-                    "SharpProof verifier left a descendant holding its output; output was discarded.");
+                    BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_OutputDiscarded)));
+                readers.Cancel();
+                _ = System.Threading.Tasks.Task.WaitAll([standardOutput, standardError], OutputDrainMilliseconds);
             }
             var output = standardOutput.IsCompletedSuccessfully ? standardOutput.Result : string.Empty;
             var error = standardError.IsCompletedSuccessfully ? standardError.Result : string.Empty;
@@ -146,7 +177,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 LogStandardError(error);
             }
 
-            ExitCode = _cancellationSignal.IsSet
+            ExitCode = _cancellation.IsCancellationRequested
                 ? -1
                 : exited
                     ? process.ExitCode
@@ -166,14 +197,14 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
                 {
                     ExitCode = PublicationFailureExitCode;
-                    Log.LogMessage(MessageImportance.High, "SharpProof worker result could not be published.");
+                    Log.LogMessage(MessageImportance.High, BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_PublicationFailed)));
                 }
             }
         }
         catch (OperationCanceledException)
         {
             Kill(process);
-            ExitCode = _cancellationSignal.IsSet ? -1 : LinuxProcessControlConstants.TimeoutExitCode;
+            ExitCode = _cancellation.IsCancellationRequested ? -1 : LinuxProcessControlConstants.TimeoutExitCode;
         }
         catch (TimeoutException)
         {
@@ -186,7 +217,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             ExitCode = -1;
             Log.LogMessage(
                 MessageImportance.High,
-                "SharpProof verifier launch failed: {0}",
+                BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_LaunchFailed)),
+                exception.GetType().Name,
                 exception.Message);
         }
         finally
@@ -211,7 +243,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         Action? cancelProcess;
         lock (_gate)
         {
-            _cancellationSignal.Set();
             _cancellation.Cancel();
             cancelProcess = _cancelProcess;
         }
@@ -222,8 +253,19 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         int projectWallTimeMilliseconds,
         int terminationGraceMilliseconds)
     {
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfLessThan(projectWallTimeMilliseconds, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(terminationGraceMilliseconds, 1);
+#else
+        if (projectWallTimeMilliseconds < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(projectWallTimeMilliseconds));
+        }
+        if (terminationGraceMilliseconds < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(terminationGraceMilliseconds));
+        }
+#endif
         return checked(
             projectWallTimeMilliseconds +
             terminationGraceMilliseconds +
@@ -288,8 +330,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     private static string ResolveMSBuildRuntimeMuxer(
         string currentProcessPath, string runtimeAssemblyPath, string? entryAssemblyPath)
     {
-        ArgumentNullException.ThrowIfNull(currentProcessPath);
-        ArgumentNullException.ThrowIfNull(runtimeAssemblyPath);
         var isWindows = OperatingSystem.IsWindows();
         var comparison = DotNetMuxer.PathComparison(isWindows);
         if (!Path.IsPathFullyQualified(currentProcessPath) ||
@@ -335,7 +375,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     private static string CanonicalInstallationFile(string path)
     {
-        ArgumentNullException.ThrowIfNull(path);
         // Installation files are read-only inputs, so publication-only NTFS
         // restrictions do not apply. Still resolve every parent and leaf link.
         var file = new FileInfo(PublicationLease.CanonicalMember(path, isWindows: false));
@@ -348,22 +387,21 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     private bool WaitForExitOrCancellation(Process process, int timeoutMilliseconds)
     {
-        System.ArgumentNullException.ThrowIfNull(process);
-        var deadline = Stopwatch.StartNew();
-        while (!process.WaitForExit(50))
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
+        deadline.CancelAfter(timeoutMilliseconds);
+        try
         {
-            if (_cancellationSignal.IsSet ||
-                deadline.ElapsedMilliseconds >= timeoutMilliseconds)
-            {
-                return false;
-            }
+            process.WaitForExitAsync(deadline.Token).GetAwaiter().GetResult();
+            return true;
         }
-        return true;
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private static void Kill(Process process)
     {
-        System.ArgumentNullException.ThrowIfNull(process);
         try
         {
             if (!process.HasExited)
@@ -381,7 +419,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     private static async System.Threading.Tasks.Task<string> ReadBoundedAsync(
         TextReader reader, CancellationToken cancellationToken)
     {
-        System.ArgumentNullException.ThrowIfNull(reader);
         var captured = new StringBuilder();
         var buffer = new char[4096];
         int count;
@@ -409,14 +446,26 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         {
             HasStructuredError = true;
             Log.LogError(
-                string.Empty, diagnostic.Code, string.Empty, diagnostic.File,
+                string.Empty, diagnostic.Code, string.Empty, HelpLink(diagnostic.Code), diagnostic.File,
                 diagnostic.Line, diagnostic.Column, 0, 0, diagnostic.Message);
             return;
         }
 
         Log.LogWarning(
-            string.Empty, diagnostic.Code, string.Empty, diagnostic.File,
+            string.Empty, diagnostic.Code, string.Empty, HelpLink(diagnostic.Code), diagnostic.File,
             diagnostic.Line, diagnostic.Column, 0, 0, diagnostic.Message);
+    }
+
+    // The same page the analyzer descriptors link to; each code has a section there.
+    internal static string HelpLink(string code)
+    {
+        System.ArgumentNullException.ThrowIfNull(code);
+        return code.Length == 6 && code.StartsWith("SP", StringComparison.Ordinal) &&
+            code[2] is >= '0' and <= '9' && code[3] is >= '0' and <= '9' &&
+            code[4] is >= '0' and <= '9' && code[5] is >= '0' and <= '9'
+            ? string.Concat(
+                "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#sp", code.AsSpan(2))
+            : string.Empty;
     }
 
     private static string ValidateDotNetInstallation(string candidate)

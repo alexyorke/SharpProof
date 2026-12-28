@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -14,8 +15,8 @@ namespace SharpProof.Frontend.Test;
 public sealed class ConditionalInvalidReturnCoverageTests
 {
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.CSharp12);
-    private static readonly string[] VoidReturnErrors = ["CS0029"];
-    private static readonly string[] NonVoidConditionalErrors = ["CS0578"];
+    private static readonly ImmutableArray<string> VoidReturnErrors = ["CS0029"];
+    private static readonly ImmutableArray<string> NonVoidConditionalErrors = ["CS0578"];
 
     private const string VoidReturnSource = """
         public static class Subject
@@ -60,20 +61,20 @@ public sealed class ConditionalInvalidReturnCoverageTests
     public void OmittedStatementEmitsAndReplaysSeven()
     {
         var compilation = CreateCompilation(OmittedStatementSource);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var (graph, context, factory, invocation) = CreateCandidate(compilation);
         var emission = new CSharpInvocationEmissionPolicy(compilation);
         Assert.That(emission.IsElided(invocation), Is.True);
-        var branch = graph.Blocks.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return));
+        var branch = graph.Blocks.Single(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return);
         Assert.That(branch.BranchValue, Is.InstanceOf<ILiteralOperation>());
         Assert.That(emission.IsElided(branch.BranchValue!), Is.False);
-        var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
-        var execution = new IrProgramInterpreter(factory).Execute(lowering.Program, new Dictionary<IrVarId, IrValue>());
+        var execution = new IrProgramInterpreter(factory).Execute(lowering.Program, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(7)));
@@ -90,20 +91,23 @@ public sealed class ConditionalInvalidReturnCoverageTests
         }
     }
 
-    private static void AssertRejectedReturn(string source, string[] expectedErrors, bool failedConversion)
+    private static void AssertRejectedReturn(string source, ImmutableArray<string> expectedErrors, bool failedConversion)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedErrors);
+        if (expectedErrors.IsDefault)
+        {
+            throw new ArgumentException("Array must be initialized.", nameof(expectedErrors));
+        }
         System.ArgumentNullException.ThrowIfNull(source);
         var compilation = CreateCompilation(source);
-        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)).ToArray();
-        Assert.That(errors.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)), Is.EqualTo(expectedErrors));
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        Assert.That(errors.Select(diagnostic => diagnostic.Id), Is.EqualTo(expectedErrors));
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.False);
-        Assert.That(emitted.Diagnostics.Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error))
-            .Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)), Is.EqualTo(expectedErrors));
+        Assert.That(emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => diagnostic.Id), Is.EqualTo(expectedErrors));
         var (graph, context, factory, invocation) = CreateCandidate(compilation);
-        var branch = graph.Blocks.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return));
+        var branch = graph.Blocks.Single(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return);
         Assert.That(branch.IsReachable, Is.True);
         Assert.That(branch.ConditionKind, Is.EqualTo(ControlFlowConditionKind.None));
         Assert.That(branch.Operations, Is.Empty);
@@ -136,7 +140,7 @@ public sealed class ConditionalInvalidReturnCoverageTests
         Assert.That(emission.IsElided(invocation), Is.True);
         Assert.That(emission.OwningInvocation(branchValue), Is.Not.Null);
         Assert.That(emission.IsElided(branchValue), Is.True);
-        var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
@@ -157,7 +161,7 @@ public sealed class ConditionalInvalidReturnCoverageTests
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Target"));
+            .Single(method => method.Identifier.ValueText == "Target");
         var target = model.GetDeclaredSymbol(syntax)!;
         var invocationSyntax = syntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         Assert.That(model.GetOperation(invocationSyntax), Is.InstanceOf<IInvocationOperation>());
@@ -167,7 +171,7 @@ public sealed class ConditionalInvalidReturnCoverageTests
         Assert.That(invocation.IsImplicit, Is.False);
         Assert.That(CSharpPreprocessorSymbols.GetDefined(tree, TestContext.CurrentContext.CancellationToken), Does.Not.Contain("ABSENT"));
         var graph = ControlFlowGraph.Create(syntax, model)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
         Assert.That(context.HasScalarSignature, Is.True);

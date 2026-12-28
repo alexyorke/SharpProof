@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace SharpProof.Worker.Protocol;
 
 internal static class WorkerResultAssembler
@@ -20,13 +22,37 @@ internal static class WorkerResultAssembler
         {
             throw new System.IO.InvalidDataException("The worker response summary is missing.");
         }
-        response.RequestHash = requestHash;
-        response.Summary.CacheStatus = cacheStatus;
-        response.Summary.CacheHit = cacheStatus == WorkerCacheStatus.Hit;
-        response.Summary.Budgets = CloneBudgets(budgets);
-        response.Summary.Versions = versions;
-        response.Summary.ElapsedMilliseconds = Math.Max(0, elapsedMilliseconds);
-        return response;
+        return response with
+        {
+            RequestHash = requestHash,
+            Summary = response.Summary with
+            {
+                CacheStatus = cacheStatus,
+                CacheHit = cacheStatus == WorkerCacheStatus.Hit,
+                Budgets = CloneBudgets(budgets),
+                Versions = versions,
+                ElapsedMilliseconds = Math.Max(0, elapsedMilliseconds),
+                // A cache hit replays results; nothing was verified, so nothing was measured.
+                Costs = cacheStatus == WorkerCacheStatus.Hit ? null : response.Summary.Costs
+            }
+        };
+    }
+
+    internal static WorkerVerifyResponse WithCosts(WorkerVerifyResponse response, IEnumerable<WorkerCallableCost> costs)
+    {
+        ArgumentNullGuard.NotNull(response, nameof(response));
+        ArgumentNullGuard.NotNull(costs, nameof(costs));
+        var summary = response.Summary ?? throw new System.IO.InvalidDataException("The worker response summary is missing.");
+        return response with
+        {
+            Summary = summary with
+            {
+                Costs = new WorkerCostReport
+                {
+                    Callables = [.. costs.OrderBy(static cost => cost.CallableId, StringComparer.Ordinal)]
+                }
+            }
+        };
     }
 
     internal static WorkerVerifyResponse Create(
@@ -40,8 +66,8 @@ internal static class WorkerResultAssembler
         manifest = RepositoryParameterGuard.NotNull(manifest, nameof(manifest));
         ArgumentNullGuard.NotNull(callableResults, nameof(callableResults));
         ArgumentNullGuard.NotNull(claimResults, nameof(claimResults));
-        var callables = callableResults.ToArray();
-        var claims = claimResults.ToArray();
+        var callables = callableResults.ToImmutableArray();
+        var claims = claimResults.ToImmutableArray();
         var response = new WorkerVerifyResponse
         {
             RequestHash = requestHash ?? EmptyInputHash,
@@ -59,19 +85,18 @@ internal static class WorkerResultAssembler
                 Budgets = CloneBudgets(budgets),
                 ElapsedMilliseconds = Math.Max(0, elapsedMilliseconds)
             },
-            Errors = errors?.ToArray() ?? []
+            Errors = errors?.ToImmutableArray() ?? []
         };
-        WorkerProtocolJson.Canonicalize(response);
-        return response;
+        return WorkerProtocolJson.CanonicalizeCopy(response);
     }
 
     // Cache envelopes must retain their stored shapes until admission validates them.
     internal static WorkerVerifyResponse CreateCached(
         string inputHash, WorkerClaimManifest manifest,
-        WorkerCallableResult[] callableResults, WorkerClaimResult[] claimResults, WorkerBudgets budgets)
+        ImmutableArray<WorkerCallableResult> callableResults, ImmutableArray<WorkerClaimResult> claimResults, WorkerBudgets budgets)
     {
-        callableResults = RepositoryParameterGuard.NotNull(callableResults, nameof(callableResults));
-        claimResults = RepositoryParameterGuard.NotNull(claimResults, nameof(claimResults));
+        RepositoryParameterGuard.RequireInitialized(callableResults.IsDefault, nameof(callableResults), "Array must be initialized.");
+        RepositoryParameterGuard.RequireInitialized(claimResults.IsDefault, nameof(claimResults), "Array must be initialized.");
         budgets = RepositoryParameterGuard.NotNull(budgets, nameof(budgets));
         inputHash = RepositoryParameterGuard.NotNull(inputHash, nameof(inputHash));
         manifest = RepositoryParameterGuard.NotNull(manifest, nameof(manifest));
@@ -119,13 +144,13 @@ internal static class WorkerResultAssembler
         inputHash = RepositoryParameterGuard.NotNull(inputHash, nameof(inputHash));
         requestHash = RepositoryParameterGuard.NotNull(requestHash, nameof(requestHash));
         ArgumentNullGuard.NotNull(manifest, nameof(manifest));
-        var callables = (manifest.Callables ?? [])
+        var callables = (WorkerProtocolJson.EmptyIfDefault(manifest.Callables))
             .OfType<WorkerCallableManifestEntry>()
-            .ToArray();
-        var claims = (manifest.Claims ?? [])
+            .ToImmutableArray();
+        var claims = (WorkerProtocolJson.EmptyIfDefault(manifest.Claims))
             .OfType<WorkerClaimManifestEntry>()
-            .ToArray();
-        var runErrors = errors?.ToArray() ?? [];
+            .ToImmutableArray();
+        var runErrors = errors?.ToImmutableArray() ?? [];
         if (callables.Length == 0 && claims.Length == 0 && runErrors.Length == 0 &&
             failureReason == WorkerRunFailureReason.None &&
             status is WorkerRunStatus.TimedOut or WorkerRunStatus.Canceled)
@@ -138,29 +163,29 @@ internal static class WorkerResultAssembler
                     : "The worker was canceled before selected callable evidence was published."
             }];
         }
-        var assumptionsByCallable = new Dictionary<
-            string, WorkerAssumptionEvidence[]>(StringComparer.Ordinal);
+        var assumptionsByCallableBuilder = ImmutableDictionary.CreateBuilder<string, ImmutableArray<WorkerAssumptionEvidence>>(StringComparer.Ordinal);
         foreach (var callable in callables)
         {
             if (!string.IsNullOrWhiteSpace(callable.CallableId))
             {
-                if (!assumptionsByCallable.ContainsKey(callable.CallableId))
+                if (!assumptionsByCallableBuilder.ContainsKey(callable.CallableId))
                 {
-                    assumptionsByCallable.Add(
+                    assumptionsByCallableBuilder.Add(
                         callable.CallableId,
-                        callable.Assumptions ?? []);
+                        WorkerProtocolJson.EmptyIfDefault(callable.Assumptions));
                 }
             }
         }
+        var assumptionsByCallable = assumptionsByCallableBuilder.ToImmutable();
         return Create(inputHash, manifest, status, failureReason,
-            callables.Select(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (new WorkerCallableResult
+            callables.Select(callable => new WorkerCallableResult
             {
                 CallableId = callable.CallableId,
                 Coverage = WorkerCallableCoverage.Incomplete,
                 Reason = callableReason,
-                Assumptions = callable.Assumptions ?? []
-            })),
-            claims.Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (new WorkerClaimResult
+                Assumptions = WorkerProtocolJson.EmptyIfDefault(callable.Assumptions)
+            }),
+            claims.Select(claim => new WorkerClaimResult
             {
                 ClaimId = claim.ClaimId,
                 Outcome = WorkerClaimOutcome.Unknown,
@@ -177,18 +202,18 @@ internal static class WorkerResultAssembler
                         out var assumptions)
                     ? []
                     : assumptions
-            })),
+            }),
             budgets, WorkerCacheStatus.Disabled, elapsedMilliseconds, runErrors, requestHash, versions);
     }
 
     internal static bool HasConflictingAssumptionKinds(
-        WorkerCallableResult[] callables, WorkerClaimResult[] claims)
+        ImmutableArray<WorkerCallableResult> callables, ImmutableArray<WorkerClaimResult> claims)
     {
-        ArgumentNullGuard.NotNull(callables, nameof(callables));
-        ArgumentNullGuard.NotNull(claims, nameof(claims));
-        var kinds = new Dictionary<string, WorkerAssumptionKind>(StringComparer.Ordinal);
-        foreach (var assumption in callables.SelectMany(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value?.Assumptions ?? []))
-            .Concat(claims.SelectMany(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value?.Assumptions ?? []))))
+        RepositoryParameterGuard.RequireInitialized(callables.IsDefault, nameof(callables), "Array must be initialized.");
+        RepositoryParameterGuard.RequireInitialized(claims.IsDefault, nameof(claims), "Array must be initialized.");
+        var kinds = ImmutableDictionary.CreateBuilder<string, WorkerAssumptionKind>(StringComparer.Ordinal);
+        foreach (var assumption in callables.SelectMany(static value => WorkerProtocolJson.EmptyIfDefault(value?.Assumptions ?? []))
+            .Concat(claims.SelectMany(static value => WorkerProtocolJson.EmptyIfDefault(value?.Assumptions ?? []))))
         {
             if (assumption == null || string.IsNullOrWhiteSpace(assumption.Id))
             {
@@ -345,19 +370,22 @@ internal static class WorkerResultAssembler
 
     internal static bool MatchesCallableProjection(
         WorkerCallableResult callable,
-        WorkerClaimResult[] owned,
+        ImmutableArray<WorkerClaimResult> owned,
         WorkerRunStatus runStatus,
         WorkerRunFailureReason failureReason,
         bool hasErrors)
     {
         ArgumentNullGuard.NotNull(callable, nameof(callable));
-        ArgumentNullGuard.NotNull(owned, nameof(owned));
+        RepositoryParameterGuard.RequireInitialized(owned.IsDefault, nameof(owned), "Array must be initialized.");
         if (owned.Length == 0 &&
             !(runStatus == WorkerRunStatus.Failed && hasErrors))
         {
+            // With no protocol errors, Classify already accounted for these
+            // interruptions. A stronger failure on another callable can win.
             if (callable.Coverage == WorkerCallableCoverage.Incomplete &&
-                ((runStatus == WorkerRunStatus.TimedOut && callable.Reason == WorkerCallableCoverageReason.ProjectTimeout) ||
-                 (runStatus == WorkerRunStatus.Canceled && callable.Reason == WorkerCallableCoverageReason.Canceled)))
+                ((!hasErrors && callable.Reason == WorkerCallableCoverageReason.MethodTimeout) ||
+                 (callable.Reason == WorkerCallableCoverageReason.ProjectTimeout && (!hasErrors || runStatus == WorkerRunStatus.TimedOut)) ||
+                 (callable.Reason == WorkerCallableCoverageReason.Canceled && (!hasErrors || runStatus == WorkerRunStatus.Canceled))))
             {
                 return true;
             }
@@ -383,20 +411,7 @@ internal static class WorkerResultAssembler
         }
         else
         {
-            var projection = ProjectCallableReasons(owned);
-            expected = projection.Reason is
-                WorkerCallableCoverageReason.None or
-                WorkerCallableCoverageReason.UnsupportedCallable or
-                WorkerCallableCoverageReason.UnsupportedContract or
-                WorkerCallableCoverageReason.InfrastructureFailure
-                ? projection.Reason
-                : projection.HasMethodTimeout
-                    ? WorkerCallableCoverageReason.MethodTimeout
-                    : projection.HasProjectTimeout
-                        ? WorkerCallableCoverageReason.ProjectTimeout
-                        : projection.HasCanceled
-                            ? WorkerCallableCoverageReason.Canceled
-                            : WorkerCallableCoverageReason.SemanticUnknown;
+            expected = ProjectCallableReason(owned);
         }
 
         var matchesExpected = callable.Coverage ==
@@ -407,9 +422,9 @@ internal static class WorkerResultAssembler
         var directInfrastructureFailure =
             owned.Length != 0 &&
             owned.All(static claim =>
-                claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim?.Outcome == WorkerClaimOutcome.Unknown &&
+                claim?.Outcome == WorkerClaimOutcome.Unknown &&
                 claim?.Reason is WorkerClaimReason.InfrastructureFailure or
-                    WorkerClaimReason.BackendUnavailable)) &&
+                    WorkerClaimReason.BackendUnavailable) &&
             callable.Coverage == WorkerCallableCoverage.Incomplete &&
             callable.Reason == WorkerCallableCoverageReason.InfrastructureFailure;
         var compatibleSemanticFallback =
@@ -422,11 +437,7 @@ internal static class WorkerResultAssembler
             compatibleSemanticFallback;
     }
 
-    internal static (
-        WorkerCallableCoverageReason Reason,
-        bool HasMethodTimeout,
-        bool HasProjectTimeout,
-        bool HasCanceled) ProjectCallableReasons(
+    internal static WorkerCallableCoverageReason ProjectCallableReason(
         IEnumerable<WorkerClaimResult> claims)
     {
         var hasUnknown = false;
@@ -458,16 +469,26 @@ internal static class WorkerResultAssembler
             hasCanceled |= claim.Reason == WorkerClaimReason.Canceled;
         }
 
-        var reason = !hasUnknown
-            ? WorkerCallableCoverageReason.None
-            : allUnsupportedCallable
-                ? WorkerCallableCoverageReason.UnsupportedCallable
-                : allUnsupportedContract
-                    ? WorkerCallableCoverageReason.UnsupportedContract
-                    : hasInfrastructureFailure
-                        ? WorkerCallableCoverageReason.InfrastructureFailure
-                        : WorkerCallableCoverageReason.SemanticUnknown;
-        return (reason, hasMethodTimeout, hasProjectTimeout, hasCanceled);
+        if (!hasUnknown)
+        {
+            return WorkerCallableCoverageReason.None;
+        }
+        if (allUnsupportedCallable)
+        {
+            return WorkerCallableCoverageReason.UnsupportedCallable;
+        }
+        if (allUnsupportedContract)
+        {
+            return WorkerCallableCoverageReason.UnsupportedContract;
+        }
+        if (hasInfrastructureFailure)
+        {
+            return WorkerCallableCoverageReason.InfrastructureFailure;
+        }
+        return hasMethodTimeout ? WorkerCallableCoverageReason.MethodTimeout
+            : hasProjectTimeout ? WorkerCallableCoverageReason.ProjectTimeout
+            : hasCanceled ? WorkerCallableCoverageReason.Canceled
+            : WorkerCallableCoverageReason.SemanticUnknown;
     }
 
     private static (WorkerRunStatus Status, WorkerRunFailureReason Failure)?
@@ -529,8 +550,6 @@ internal static class WorkerResultAssembler
 
     private static bool HasPrefix(string value, string prefix)
     {
-        prefix = RepositoryParameterGuard.NotNull(prefix, nameof(prefix));
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return value.StartsWith(prefix, StringComparison.Ordinal);
     }
 

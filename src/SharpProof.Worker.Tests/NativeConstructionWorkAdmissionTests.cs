@@ -1,6 +1,7 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -13,7 +14,7 @@ public sealed class NativeConstructionWorkAdmissionTests
     {
         var small = DispatcherLoops(3);
         var large = DispatcherLoops(300);
-        foreach (var candidate in new[] { small, large })
+        foreach (var candidate in ImmutableArray.Create(small, large))
         {
             Assert.That(candidate.Program.Blocks.Length, Is.LessThan(PassiveCallableVcBuilder.MaximumSteps));
             AssertReturned(new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program));
@@ -36,9 +37,9 @@ public sealed class NativeConstructionWorkAdmissionTests
     {
         var small = HeapStores(1);
         var large = HeapStores(725);
-        foreach (var candidate in new[] { small, large })
+        foreach (var candidate in ImmutableArray.Create(small, large))
         {
-            Assert.That(candidate.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).Count(),
+            Assert.That(candidate.Program.Blocks.SelectMany(block => block.Instructions).Count(),
                 Is.LessThan(PassiveCallableVcBuilder.MaximumSteps));
             AssertReturned(new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program));
             Assert.That(PassiveLoopCutter.Loops(candidate, TestContext.CurrentContext.CancellationToken), Has.Length.EqualTo(1));
@@ -54,12 +55,12 @@ public sealed class NativeConstructionWorkAdmissionTests
 
     private static PassiveCallableCandidate DispatcherLoops(int count)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var site = factory.CreateOperation("dominance-work-admission");
-        var dispatch = Enumerable.Range(0, count + 1).Select(_ => builder.CreateBlock()).ToArray();
-        var headers = Enumerable.Range(0, count).Select(_ => builder.CreateBlock()).ToArray();
-        var latches = Enumerable.Range(0, count).Select(_ => builder.CreateBlock()).ToArray();
+        var dispatch = Enumerable.Range(0, count + 1).Select(_ => builder.CreateBlock()).ToImmutableArray();
+        var headers = Enumerable.Range(0, count).Select(_ => builder.CreateBlock()).ToImmutableArray();
+        var latches = Enumerable.Range(0, count).Select(_ => builder.CreateBlock()).ToImmutableArray();
         for (var index = 0; index < count; index++)
         {
             builder.Branch(dispatch[index], site, factory.Boolean(false), headers[index], dispatch[index + 1]);
@@ -73,7 +74,7 @@ public sealed class NativeConstructionWorkAdmissionTests
 
     private static PassiveCallableCandidate HeapStores(int count)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var site = factory.CreateOperation("overlay-work-admission");
         var storageType = factory.GetOrCreateSequenceType(factory.IntegerType);

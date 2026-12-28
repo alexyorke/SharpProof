@@ -73,13 +73,20 @@ internal static class IrScalarOperations
     }
 }
 
-public sealed partial class IrValue
+internal sealed partial class IrValue
 {
     // Computed string values carry contents, but hash-consed terms do not
     // model distinct runtime allocations. Preserve this fact through values
     // selected by conditionals, sequence accesses, and later evaluations.
-    private bool _hasUnknownStringIdentity;
-    private IrValue? _sequenceIdentity;
+    private readonly bool _hasUnknownStringIdentity;
+    private readonly IrValue? _sequenceIdentity;
+
+    private IrValue(IrValue value, bool hasUnknownStringIdentity, IrValue? sequenceIdentity)
+        : this(ArgumentNullGuard.NotNull(value, nameof(value)).Type, value.Kind, value.Payload)
+    {
+        _hasUnknownStringIdentity = hasUnknownStringIdentity;
+        _sequenceIdentity = sequenceIdentity;
+    }
 
     internal IrValue SequenceIdentity => _sequenceIdentity ?? this;
 
@@ -87,10 +94,7 @@ public sealed partial class IrValue
     {
         storage = RepositoryParameterGuard.NotNull(storage, nameof(storage));
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
-        return new IrValue(value.Type, value.Kind, value.Payload)
-        {
-            _sequenceIdentity = storage.SequenceIdentity
-        };
+        return new IrValue(value, hasUnknownStringIdentity: false, storage.SequenceIdentity);
     }
 
     internal static bool HasUnknownStringIdentity(IrValue value)
@@ -102,10 +106,7 @@ public sealed partial class IrValue
     internal static IrValue WithUnknownStringIdentity(IrValue value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
-        return new IrValue(value.Type, value.Kind, value.Payload)
-        {
-            _hasUnknownStringIdentity = true
-        };
+        return new IrValue(value, hasUnknownStringIdentity: true, sequenceIdentity: null);
     }
 
     public bool Boolean => Get<bool>(IrValueKind.Boolean, "The IR value is not boolean.");
@@ -122,12 +123,11 @@ public sealed partial class IrValue
 
     private T Get<T>(IrValueKind expectedKind, string message)
     {
-        message = RepositoryParameterGuard.NotNull(message, nameof(message));
         return Kind == expectedKind ? (T)Payload! : throw new InvalidOperationException(message);
     }
 }
 
-public sealed partial class IrEvaluationResult
+internal sealed partial class IrEvaluationResult
 {
     internal static IrEvaluationResult FromValue(IrValue value)
     {
@@ -148,7 +148,7 @@ public sealed partial class IrEvaluationResult
     }
 }
 
-public sealed class IrInterpreter(IrFactory factory)
+internal sealed class IrInterpreter(IrFactory factory)
 {
     /// <summary>
     /// Ceiling on term nesting evaluated recursively, matching the verifier's
@@ -191,15 +191,27 @@ public sealed class IrInterpreter(IrFactory factory)
     internal IrEvaluationResult Evaluate(
         IrTerm term, IReadOnlyDictionary<IrVarId, IrValue>? variables,
         Action<IrVarId>? onVariableRead, IrHeap? heap, CancellationToken cancellationToken,
-        IReadOnlyCollection<IrVarId>? snapshots = null)
+        ImmutableHashSet<IrVarId>? snapshots = null,
+        Func<IrOpaqueTerm, IrValue?>? concreteOpaqueValueProvider = null)
     {
         ArgumentNullGuard.NotNull(term, nameof(term));
 
         _factory.EnsureTerm(term, nameof(term));
         return EvaluateCore(
             term,
-            new(variables ?? ImmutableDictionary<IrVarId, IrValue>.Empty, onVariableRead, cancellationToken)
-            { Heap = heap, Snapshots = snapshots });
+            new(SnapshotVariables(variables), onVariableRead, snapshots, heap, concreteOpaqueValueProvider, cancellationToken));
+    }
+
+    private static ImmutableDictionary<IrVarId, IrValue> SnapshotVariables(
+        IReadOnlyDictionary<IrVarId, IrValue>? variables)
+    {
+        return variables switch
+        {
+            null => ImmutableDictionary<IrVarId, IrValue>.Empty,
+            ImmutableDictionary<IrVarId, IrValue> immutable => immutable,
+            Dictionary<IrVarId, IrValue> dictionary => dictionary.ToImmutableDictionary(dictionary.Comparer),
+            _ => variables.ToImmutableDictionary()
+        };
     }
 
     private IrEvaluationResult EvaluateCore(IrTerm term, EvaluationState state)
@@ -237,8 +249,6 @@ public sealed class IrInterpreter(IrFactory factory)
 
     private IrEvaluationResult EvaluateBounded(IrTerm term, EvaluationState state)
     {
-        state = RepositoryParameterGuard.NotNull(state, nameof(state));
-        term = RepositoryParameterGuard.NotNull(term, nameof(term));
         var result = term.Accept(EvaluationVisitor.Instance, (this, state));
         state.Results.Add(term.Id, result);
         return result;
@@ -325,6 +335,12 @@ public sealed class IrInterpreter(IrFactory factory)
             term = RepositoryParameterGuard.NotNull(term, nameof(term));
             return state.Interpreter.EvaluateSequenceAccess(term, state.Evaluation);
         }
+
+        public IrEvaluationResult Visit(IrTypeTestTerm term, (IrInterpreter Interpreter, EvaluationState Evaluation) state)
+        {
+            term = RepositoryParameterGuard.NotNull(term, nameof(term));
+            return state.Interpreter.EvaluateTypeTest(term, state.Evaluation);
+        }
     }
 
     private static IrEvaluationResult EvaluateVariable(
@@ -388,6 +404,11 @@ public sealed class IrInterpreter(IrFactory factory)
             { return ValidateFieldValue(opaque, initial); }
         }
 
+        if (state.ConcreteOpaqueValueProvider?.Invoke(opaque) is { } observed)
+        {
+            return observed.Type == opaque.Type ? Value(observed) :
+                InvalidValue("The observed opaque value has the wrong type.");
+        }
         return Unsupported(IrUnsupportedReason.OpaqueTerm,
             opaque.Purity == IrOpaquePurity.Pure
                 ? "Pure opaque member " + opaque.Member + " has no concrete implementation."
@@ -396,29 +417,19 @@ public sealed class IrInterpreter(IrFactory factory)
 
     private static IrEvaluationResult ValidateFieldValue(IrOpaqueTerm field, IrValue value)
     {
-        field = RepositoryParameterGuard.NotNull(field, nameof(field));
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return value.Type == field.Type ? Value(value) :
             InvalidValue("The supplied field value has the wrong type for " + field.Member + ".");
     }
 
     private IrEvaluationResult EvaluateUnary(IrUnaryTerm unary, EvaluationState state)
     {
-        state = RepositoryParameterGuard.NotNull(state, nameof(state));
         var operand = EvaluateCore(unary.Operand, state);
         if (operand.Status != IrEvaluationStatus.Value)
         {
             return operand;
         }
 
-        var value = operand.Value!;
-        if (unary.Operator == IrUnaryOperator.Negate && value.Kind == IrValueKind.Integer &&
-            _factory.GetTypeInfo(value.Type).Width != 0)
-        {
-            return Value(_factory.CreateIntegerValueFromBits(value.Type,
-                unchecked(0UL - value.IntegerBits) & IrInteger.Mask(value.IntegerWidth)));
-        }
-        return unary.EvaluateOperator((this, value));
+        return unary.EvaluateOperator((this, operand.Value!));
     }
 
     internal static IrEvaluationResult EvaluateUnaryOperator(IrNotOperatorInfo operation, (IrInterpreter Interpreter, IrValue Value) state)
@@ -434,22 +445,15 @@ public sealed class IrInterpreter(IrFactory factory)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
 
-        if (state.Value.Kind != IrValueKind.Integer)
-        {
-            return InvalidValue("Integer negation requires an integer value.");
-        }
-        if (state.Value.Integer == long.MinValue)
-        {
-            return Fault(IrExceptionKind.Overflow,
-                "Negating the minimum integer overflows.");
-        }
-        return state.Interpreter.Integer(-state.Value.Integer);
+        // Every integer type has a width, so negation wraps at it.
+        return state.Value.Kind == IrValueKind.Integer
+            ? Value(state.Interpreter._factory.CreateIntegerValueFromBits(state.Value.Type,
+                unchecked(0UL - state.Value.IntegerBits) & IrInteger.Mask(state.Value.IntegerWidth)))
+            : InvalidValue("Integer negation requires an integer value.");
     }
 
     private IrEvaluationResult EvaluateBinary(IrBinaryTerm binary, EvaluationState state)
     {
-        binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
-        state = RepositoryParameterGuard.NotNull(state, nameof(state));
         var left = EvaluateCore(binary.Left, state);
         if (left.Status != IrEvaluationStatus.Value)
         {
@@ -526,29 +530,13 @@ public sealed class IrInterpreter(IrFactory factory)
                 : "Integer arithmetic requires integer values.");
         }
 
-        if (_factory.GetTypeInfo(left.Type).Width != 0)
+        // Bit-vector division is total; its faults are separate guarded terms.
+        var typed = IrBitVectorOperations.Evaluate(@operator, left.IntegerData, right.IntegerData);
+        return typed.Kind switch
         {
-            var typed = IrBitVectorOperations.Evaluate(@operator, left.IntegerData, right.IntegerData, _factory.Semantics);
-            return typed.Kind switch
-            {
-                IrScalarResultKind.Integer => Value(_factory.CreateIntegerValueFromBits(left.Type, typed.Bits)),
-                IrScalarResultKind.Boolean => Boolean(typed.Bits != 0),
-                IrScalarResultKind.DivideByZero => Fault(IrExceptionKind.DivideByZero, "Integer division or remainder by zero."),
-                IrScalarResultKind.Overflow => Fault(IrExceptionKind.Overflow, "Signed integer division or remainder overflowed."),
-                _ => Unsupported(IrUnsupportedReason.UnsupportedOperation, "Unsupported integer operator: " + @operator + ".")
-            };
-        }
-        var result = IrScalarOperations.Evaluate(@operator, left.Integer, right.Integer);
-        return result.Kind switch
-        {
-            IrScalarResultKind.Integer => Integer(result.Value),
-            IrScalarResultKind.Boolean => Boolean(result.Value != 0),
-            IrScalarResultKind.DivideByZero => Fault(IrExceptionKind.DivideByZero,
-                "Integer division or remainder by zero."),
-            IrScalarResultKind.Overflow => Fault(IrExceptionKind.Overflow,
-                "Checked integer arithmetic overflowed."),
-            _ => Unsupported(IrUnsupportedReason.UnsupportedOperation,
-                "Unsupported integer operator: " + @operator + ".")
+            IrScalarResultKind.Integer => Value(_factory.CreateIntegerValueFromBits(left.Type, typed.Bits)),
+            IrScalarResultKind.Boolean => Boolean(typed.Bits != 0),
+            _ => Unsupported(IrUnsupportedReason.UnsupportedOperation, "Unsupported integer operator: " + @operator + ".")
         };
     }
 
@@ -569,6 +557,16 @@ public sealed class IrInterpreter(IrFactory factory)
             return InvalidValue("Equality requires values with the same type.");
         }
 
+        // Different text rules out identity. Equal text does not establish whether
+        // a computed string reused an allocation, even for the same cached term.
+        if (left.Kind == IrValueKind.String && right.Kind == IrValueKind.String &&
+            (IrValue.HasUnknownStringIdentity(left) || IrValue.HasUnknownStringIdentity(right)) &&
+            string.Equals(left.String, right.String, StringComparison.Ordinal))
+        {
+            return Unsupported(IrUnsupportedReason.UnknownStringIdentity,
+                "Computed string allocation identity is not represented.");
+        }
+
         bool? equal = (left.Kind, right.Kind) switch
         {
             (IrValueKind.Null, _) or (_, IrValueKind.Null) =>
@@ -576,8 +574,7 @@ public sealed class IrInterpreter(IrFactory factory)
             (IrValueKind.Boolean, IrValueKind.Boolean) => left.Boolean == right.Boolean,
             (IrValueKind.Integer, IrValueKind.Integer) => left.IntegerBits == right.IntegerBits,
             (IrValueKind.String, IrValueKind.String) =>
-                _factory.Semantics == IrExecutionSemantics.Total ? ReferenceEquals(left.String, right.String) :
-                    string.Equals(left.String, right.String, StringComparison.Ordinal),
+                ReferenceEquals(left.String, right.String),
             (IrValueKind.Reference, IrValueKind.Reference) =>
                 ReferenceEquals(left.Reference, right.Reference),
             (IrValueKind.Sequence, IrValueKind.Sequence) => ReferenceEquals(left.SequenceIdentity, right.SequenceIdentity),
@@ -617,8 +614,6 @@ public sealed class IrInterpreter(IrFactory factory)
 
     private IrEvaluationResult EvaluateConditional(IrConditionalTerm conditional, EvaluationState state)
     {
-        conditional = RepositoryParameterGuard.NotNull(conditional, nameof(conditional));
-        state = RepositoryParameterGuard.NotNull(state, nameof(state));
         var condition = EvaluateCore(conditional.Condition, state);
         if (condition.Status != IrEvaluationStatus.Value)
         {
@@ -635,8 +630,6 @@ public sealed class IrInterpreter(IrFactory factory)
 
     private IrEvaluationResult EvaluateCast(IrCastTerm cast, EvaluationState state)
     {
-        cast = RepositoryParameterGuard.NotNull(cast, nameof(cast));
-        state = RepositoryParameterGuard.NotNull(state, nameof(state));
         var operand = EvaluateCore(cast.Operand, state);
         return EvaluateCastValue(cast.Type, operand);
     }
@@ -666,8 +659,7 @@ public sealed class IrInterpreter(IrFactory factory)
                 return Value(_factory.CreateNullValue(targetType));
             }
 
-            return CastFault(targetType, IrExceptionKind.NullReference,
-                "Null cannot be unboxed to a non-nullable IR type.");
+            return DefaultValue(targetType);
         }
 
         // Literal and supplied string values have a concrete identity.
@@ -677,7 +669,7 @@ public sealed class IrInterpreter(IrFactory factory)
         {
             if (IrValue.HasUnknownStringIdentity(operand.Value))
             {
-                return Unsupported(IrUnsupportedReason.UnsupportedCast,
+                return Unsupported(IrUnsupportedReason.UnknownStringIdentity,
                     "Computed string allocation identity is not represented.");
             }
             return Value(_factory.CreateReferenceValue(
@@ -686,8 +678,7 @@ public sealed class IrInterpreter(IrFactory factory)
         }
 
         // A Total array widened to object keeps the array as its identity.
-        if (targetType == _factory.ObjectType && operand.Value.Kind == IrValueKind.Sequence &&
-            _factory.Semantics == IrExecutionSemantics.Total)
+        if (targetType == _factory.ObjectType && operand.Value.Kind == IrValueKind.Sequence)
         { return Value(_factory.CreateReferenceValue(targetType, operand.Value.SequenceIdentity)); }
 
         if (operand.Value.Kind != IrValueKind.Reference)
@@ -699,57 +690,86 @@ public sealed class IrInterpreter(IrFactory factory)
         // Total casts between class types keep the reference; a downcast's
         // type test is a separate approximated guard.
         if (targetType == _factory.ObjectType ||
-            target.Kind == IrTypeKind.Reference && _factory.Semantics == IrExecutionSemantics.Total)
+            target.Kind == IrTypeKind.Reference)
         { return Value(_factory.CreateReferenceValue(targetType, operand.Value.Reference)); }
 
         if (target.Kind == IrTypeKind.String)
         {
             return operand.Value.Reference is string value
                 ? Text(value)
-                : CastFault(targetType, IrExceptionKind.InvalidCast,
-                    "The concrete reference is not a string.");
+                : DefaultValue(targetType);
         }
         if (target.Kind == IrTypeKind.Integer)
         {
-            if (target.Width != 0)
+            // The CLR permits unboxing an enum as its exact underlying integer type.
+            var payload = operand.Value.Reference is System.Enum enumeration
+                ? System.Convert.ChangeType(enumeration, System.Enum.GetUnderlyingType(enumeration.GetType()), CultureInfo.InvariantCulture)
+                : operand.Value.Reference;
+            ulong? bits = (target.Width, target.Signed, payload) switch
             {
-                ulong? bits = (target.Width, target.Signed, operand.Value.Reference) switch
-                {
-                    (8, true, sbyte integer) => unchecked((ulong)integer) & 0xff,
-                    (8, false, byte integer) => integer,
-                    (16, true, short integer) => unchecked((ulong)integer) & 0xffff,
-                    (16, false, ushort integer) => integer,
-                    (32, true, int integer) => unchecked((ulong)integer) & 0xffffffff,
-                    (32, false, uint integer) => integer,
-                    (64, true, long integer) => unchecked((ulong)integer),
-                    (64, false, ulong integer) => integer,
-                    _ => null
-                };
-                return bits.HasValue
-                    ? Value(_factory.CreateIntegerValueFromBits(targetType, bits.Value))
-                    : CastFault(targetType, IrExceptionKind.InvalidCast, "The boxed integer has a different width or signedness.");
-            }
-            return operand.Value.Reference is long value
-                ? Integer(value)
-                : CastFault(targetType, IrExceptionKind.InvalidCast,
-                    "The concrete reference does not contain a boxed integer.");
+                (8, true, sbyte integer) => unchecked((ulong)integer) & 0xff,
+                (8, false, byte integer) => integer,
+                (16, true, short integer) => unchecked((ulong)integer) & 0xffff,
+                (16, false, ushort integer) => integer,
+                (32, true, int integer) => unchecked((ulong)integer) & 0xffffffff,
+                (32, false, uint integer) => integer,
+                (64, true, long integer) => unchecked((ulong)integer),
+                (64, false, ulong integer) => integer,
+                _ => null
+            };
+            return bits.HasValue
+                ? Value(_factory.CreateIntegerValueFromBits(targetType, bits.Value))
+                : DefaultValue(targetType);
         }
         if (target.Kind == IrTypeKind.Boolean)
         {
             return operand.Value.Reference is bool value
                 ? Boolean(value)
-                : CastFault(targetType, IrExceptionKind.InvalidCast,
-                    "The concrete reference does not contain a boxed boolean.");
+                : DefaultValue(targetType);
         }
 
         return Unsupported(IrUnsupportedReason.UnsupportedCast,
             "The interpreter has no runtime type relation for this cast.");
     }
 
+    // Null is no instance. Otherwise the answer needs the object's runtime
+    // type and, for a non-exact test, its registered conversion. Without
+    // them the answer is an approximation, like a havoc: the run continues
+    // but is no replayable witness.
+    private IrEvaluationResult EvaluateTypeTest(IrTypeTestTerm test, EvaluationState state)
+    {
+        var value = EvaluateCore(test.Value, state);
+        if (value.Status != IrEvaluationStatus.Value)
+        { return value; }
+        if (value.Value!.Kind == IrValueKind.Null)
+        { return Value(_factory.CreateBooleanValue(false)); }
+        // Without an execution heap (checking a model's assignments), a
+        // decoded entry object still carries the runtime type it was given.
+        var known = state.Heap is { } current ? current.TryGetRuntimeType(value.Value, out var runtime)
+            : TryEntryRuntimeType(value.Value, out runtime);
+        if (known)
+        {
+            if (test.Exact)
+            { return Value(_factory.CreateBooleanValue(runtime == test.Tested)); }
+            if (_factory.TryGetRuntimeConversion(runtime, test.Tested, out var converts))
+            { return Value(_factory.CreateBooleanValue(converts)); }
+        }
+        if (state.Heap is not { } heap)
+        { return Unsupported(IrUnsupportedReason.UnknownRuntimeType, "The value's runtime type is not known."); }
+        heap.ConsumeApproximation();
+        return Value(_factory.CreateBooleanValue(false));
+    }
+
+    private static bool TryEntryRuntimeType(IrValue value, out IrTypeId runtime)
+    {
+        runtime = default;
+        if (value is { Kind: IrValueKind.Reference, Reference: IrObjectState { RuntimeType: { } entry } })
+        { runtime = entry; return true; }
+        return false;
+    }
+
     private IrEvaluationResult EvaluateLength(IrLengthTerm length, EvaluationState state)
     {
-        length = RepositoryParameterGuard.NotNull(length, nameof(length));
-        state = RepositoryParameterGuard.NotNull(state, nameof(state));
         var value = EvaluateCore(length.Value, state);
         if (value.Status != IrEvaluationStatus.Value)
         {
@@ -758,8 +778,7 @@ public sealed class IrInterpreter(IrFactory factory)
 
         if (value.Value!.Kind == IrValueKind.Null)
         {
-            return _factory.Semantics == IrExecutionSemantics.Total ? Integer(0)
-                : Fault(IrExceptionKind.NullReference, "Length was requested from null.");
+            return Integer(0);
         }
 
         return value.Value.Kind switch
@@ -785,7 +804,7 @@ public sealed class IrInterpreter(IrFactory factory)
         }
 
         var invalid = ValidateSequenceAccess(sequence.Value!, index.Value!);
-        if (invalid?.Status == IrEvaluationStatus.Exception && _factory.Semantics == IrExecutionSemantics.Total)
+        if (invalid?.Status == IrEvaluationStatus.Exception)
         {
             return DefaultValue(access.Type);
         }
@@ -808,12 +827,6 @@ public sealed class IrInterpreter(IrFactory factory)
             : InvalidValue("The stored array element has an incompatible view.");
     }
 
-    private IrEvaluationResult CastFault(IrTypeId type, IrExceptionKind kind, string detail)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        detail = RepositoryParameterGuard.NotNull(detail, nameof(detail));
-        return _factory.Semantics == IrExecutionSemantics.Total ? DefaultValue(type) : Fault(kind, detail);
-    }
 
     private IrEvaluationResult DefaultValue(IrTypeId type)
     {
@@ -839,7 +852,10 @@ public sealed class IrInterpreter(IrFactory factory)
             return InvalidValue("Sequence access requires an integer index.");
         }
 
-        if (index.Integer < 0 || index.Integer >= sequence.Elements.Length)
+        // A UInt64 index need not fit in Int64. Check the sign of narrow
+        // signed indices before comparing the raw magnitude to the length.
+        var integer = index.IntegerData;
+        if (integer.Signed && integer.SignedValue < 0 || integer.Bits >= (ulong)sequence.Elements.Length)
         {
             return Fault(IrExceptionKind.IndexOutOfRange,
                 "The sequence index is outside the valid range.");
@@ -860,31 +876,26 @@ public sealed class IrInterpreter(IrFactory factory)
 
     private IrEvaluationResult Text(string value)
     {
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return Value(_factory.CreateStringValue(value));
     }
 
     private static IrEvaluationResult Value(IrValue value)
     {
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return IrEvaluationResult.FromValue(value);
     }
 
     private static IrEvaluationResult InvalidValue(string detail)
     {
-        detail = RepositoryParameterGuard.NotNull(detail, nameof(detail));
         return Unsupported(IrUnsupportedReason.InvalidVariableValue, detail);
     }
 
     private static IrEvaluationResult Unsupported(IrUnsupportedReason reason, string detail)
     {
-        detail = RepositoryParameterGuard.NotNull(detail, nameof(detail));
         return IrEvaluationResult.FromUnsupported(reason, detail);
     }
 
     private static IrEvaluationResult Fault(IrExceptionKind kind, string detail)
     {
-        detail = RepositoryParameterGuard.NotNull(detail, nameof(detail));
         return IrEvaluationResult.FromException(kind, detail);
     }
 
@@ -894,13 +905,15 @@ public sealed class IrInterpreter(IrFactory factory)
         failure = null;
         if (heap == null || state.Snapshots is not { Count: > 0 } snapshots)
         { return true; }
-        if (!IrSnapshotReads.TrySelector(_factory, owner, snapshots.Contains, static guard => guard is null ? throw new System.ArgumentNullException(nameof(guard)) : (guard),
-            () => --state.SnapshotWork >= 0, state.SnapshotSelectors, out var selector, state.CancellationToken))
+        var selection = IrSnapshotReads.TrySelector(_factory, owner, snapshots.Contains, static guard => guard,
+            () => --state.SnapshotWork >= 0, state.SnapshotSelectors, state.CancellationToken);
+        state.SnapshotSelectors = selection.Memo;
+        if (!selection.Success)
         {
             failure = Unsupported(IrUnsupportedReason.UnsupportedOperation, "Snapshot receiver selection is unsupported or exceeds its work limit.");
             return false;
         }
-        var selected = EvaluateCore(selector, state);
+        var selected = EvaluateCore(selection.Selector!, state);
         if (selected.Status != IrEvaluationStatus.Value)
         { failure = selected; return false; }
         if (selected.Value!.Boolean)
@@ -909,18 +922,22 @@ public sealed class IrInterpreter(IrFactory factory)
     }
 
     private sealed class EvaluationState(
-        IReadOnlyDictionary<IrVarId, IrValue> variables,
+        ImmutableDictionary<IrVarId, IrValue> variables,
         Action<IrVarId>? onVariableRead,
+        ImmutableHashSet<IrVarId>? snapshots,
+        IrHeap? heap,
+        Func<IrOpaqueTerm, IrValue?>? concreteOpaqueValueProvider,
         CancellationToken cancellationToken)
     {
-        internal IReadOnlyDictionary<IrVarId, IrValue> Variables { get; } = (variables ?? throw new System.ArgumentNullException(nameof(variables)));
+        internal ImmutableDictionary<IrVarId, IrValue> Variables { get; } = (variables ?? throw new System.ArgumentNullException(nameof(variables)));
         internal CancellationToken CancellationToken { get; } = cancellationToken;
         internal Action<IrVarId>? OnVariableRead { get; } = onVariableRead;
-        internal Dictionary<IrId, IrEvaluationResult> Results { get; } = [];
+        internal ImmutableDictionary<IrId, IrEvaluationResult>.Builder Results { get; } = ImmutableDictionary.CreateBuilder<IrId, IrEvaluationResult>();
         internal int Depth { get; set; }
-        internal IrHeap? Heap { get; set; }
-        internal IReadOnlyCollection<IrVarId>? Snapshots { get; set; }
-        internal Dictionary<IrId, IrTerm> SnapshotSelectors { get; } = [];
+        internal IrHeap? Heap { get; } = heap;
+        internal ImmutableHashSet<IrVarId>? Snapshots { get; } = snapshots;
+        internal ImmutableDictionary<IrId, IrTerm> SnapshotSelectors { get; set; } = ImmutableDictionary<IrId, IrTerm>.Empty;
+        internal Func<IrOpaqueTerm, IrValue?>? ConcreteOpaqueValueProvider { get; } = concreteOpaqueValueProvider;
         internal int SnapshotWork = 4096;
     }
 }

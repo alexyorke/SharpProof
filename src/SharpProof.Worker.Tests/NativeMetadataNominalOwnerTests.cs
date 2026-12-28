@@ -1,9 +1,11 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Host;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -32,16 +34,17 @@ public sealed class NativeMetadataNominalOwnerTests
             _ => ("", "string")
         };
         var library = nominalReturn ?
-            "using SharpProof.Attributes; public static class Library { public static void Target([NotNull] object value) { } }" :
-            "using SharpProof.Attributes; public static class Library { public static object Target([NotNull] object value) => value; }";
+            "using SharpProof.Attributes; public static class Library { public static void Target([NonNull] object value) { } }" :
+            "using SharpProof.Attributes; public static class Library { public static object Target([NonNull] object value) => value; }";
         var body = nominalReturn ? "Library.Target(value); return value;" : "return Library.Target(value);";
         using var subject = new MetadataTestSubject(library,
-            $"{definition} public static class Subject {{ public static {(nominalReturn ? type : "object")} Target({type} value) {{ {body} }} }}");
+            $"{definition} public static class Subject {{ public static {(nominalReturn ? type : "object")} Target({type} value) {{ {body} }} }}",
+            includeSharpProofReference: true);
         var references = CompilerCompilationCapture.CaptureReferences(subject.Compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
         var originalManifest = JsonSerializer.Serialize(new ClaimManifestBuilder(subject.Compilation).Build().Manifest);
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(subject.Compilation, WorkerFeatureSet.All,
-            CompilerCompilationCapture.CaptureTrees(subject.Compilation, TestContext.CurrentContext.CancellationToken), references,
+            CompilerCompilationCapture.CaptureTrees(subject.Compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), references,
             CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken, enableMetadataRequires: true);
         Assert.That(batch.Gaps, Is.Empty);
         var preparation = batch.Callers.Single().Body;
@@ -55,12 +58,13 @@ public sealed class NativeMetadataNominalOwnerTests
             new Action(static () => { }) : Activator.CreateInstance(subject.RootMethod.DeclaringType!.Assembly.GetType("Token")!);
         var value = concrete == null ? factory.CreateNullValue(entryType) : kind == "string" ?
             factory.CreateStringValue((string)concrete) : factory.CreateReferenceValue(entryType, concrete);
-        var observations = new List<bool>();
+        var observationBuilder = ImmutableArray.CreateBuilder<bool>();
         var marker = decoded.Body.CallPreconditions.Single().Instruction;
         var replay = new IrProgramInterpreter(factory).Execute(decoded.Body.Program,
-            new Dictionary<IrVarId, IrValue> { [entry] = value }, 10000,
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, value), 10000,
             new IrProgramReplayOptions(static _ => null)
-            { AssignmentObserver = (instruction, assigned, _) => { System.ArgumentNullException.ThrowIfNull(assigned, nameof(assigned)); System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction)); if (instruction.Id == marker) { observations.Add(assigned.Boolean); } } });
+            { AssignmentObserver = (instruction, assigned, _) => { System.ArgumentNullException.ThrowIfNull(assigned, nameof(assigned)); System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction)); if (instruction.Id == marker) { observationBuilder.Add(assigned.Boolean); } } });
+        var observations = observationBuilder.ToImmutable();
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue!.Type, Is.EqualTo(nominalReturn ? entryType : factory.ObjectType));
@@ -85,7 +89,7 @@ public sealed class NativeMetadataNominalOwnerTests
     public async Task ObjectWidenedAliasGuardProvesRequiresAndMatchesClr()
     {
         using var subject = new MetadataTestSubject(
-            "using SharpProof.Attributes; public static class Library { public static int Target([NotNull] object value) => 7; }",
+            "using SharpProof.Attributes; public static class Library { public static int Target([NonNull] object value) => 7; }",
             """
             public sealed class Token { }
             public static class Subject {
@@ -95,11 +99,11 @@ public sealed class NativeMetadataNominalOwnerTests
                     return Library.Target(alias);
                 }
             }
-            """);
+            """, includeSharpProofReference: true);
         var references = CompilerCompilationCapture.CaptureReferences(subject.Compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(subject.Compilation, WorkerFeatureSet.All,
-            CompilerCompilationCapture.CaptureTrees(subject.Compilation, TestContext.CurrentContext.CancellationToken), references,
+            CompilerCompilationCapture.CaptureTrees(subject.Compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), references,
             CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken, enableMetadataRequires: true);
         Assert.That(batch.Gaps, Is.Empty);
         var preparation = batch.Callers.Single().Body;
@@ -107,19 +111,15 @@ public sealed class NativeMetadataNominalOwnerTests
             JsonSerializer.Deserialize<CompilerTotalCallableArtifact>(JsonSerializer.Serialize(CompilerTotalCallableArtifactCodec.Encode(preparation)))!,
             TestContext.CurrentContext.CancellationToken, references);
         var factory = decoded.Body.Program.Factory;
-        var entries = decoded.Body.Parameters.Select(parameter => parameter.Entry).ToArray();
+        var entries = decoded.Body.Parameters.Select(parameter => parameter.Entry).ToImmutableArray();
         var token = Activator.CreateInstance(subject.RootMethod.DeclaringType!.Assembly.GetType("Token")!)!;
-        foreach (var aliases in new[] { false, true })
+        foreach (var aliases in ImmutableArray.Create(false, true))
         {
             var other = aliases ? token : new object();
             var observations = 0;
             var marker = decoded.Body.CallPreconditions.Single().Instruction;
             var replay = new IrProgramInterpreter(factory).Execute(decoded.Body.Program,
-                new Dictionary<IrVarId, IrValue>
-                {
-                    [entries[0]] = factory.CreateReferenceValue(factory.GetVariableInfo(entries[0]).Type, token),
-                    [entries[1]] = factory.CreateReferenceValue(factory.ObjectType, other)
-                }, 10000,
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entries[0], factory.CreateReferenceValue(factory.GetVariableInfo(entries[0]).Type, token)).SetItem(entries[1], factory.CreateReferenceValue(factory.ObjectType, other)), 10000,
                 new IrProgramReplayOptions(static _ => null)
                 { AssignmentObserver = (instruction, _, _) => { System.ArgumentNullException.ThrowIfNull(instruction, nameof(instruction)); if (instruction.Id == marker) { observations++; } } });
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
@@ -141,13 +141,14 @@ public sealed class NativeMetadataNominalOwnerTests
             using SharpProof.Attributes;
             public static class Library {
                 public static int Target(object value) => Leaf(value);
-                private static int Leaf([NotNull] object value) => 7;
+                private static int Leaf([NonNull] object value) => 7;
             }
-            """, "public sealed class Token { } public static class Subject { public static int Target(Token value) => Library.Target(value); }");
+            """, "public sealed class Token { } public static class Subject { public static int Target(Token value) => Library.Target(value); }",
+            includeSharpProofReference: true);
         var references = CompilerCompilationCapture.CaptureReferences(subject.Compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(subject.Compilation, WorkerFeatureSet.All,
-            CompilerCompilationCapture.CaptureTrees(subject.Compilation, TestContext.CurrentContext.CancellationToken), references,
+            CompilerCompilationCapture.CaptureTrees(subject.Compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), references,
             CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken, enableMetadataRequires: true);
         Assert.That(batch.Callers, Is.Empty);
         Assert.That(batch.Gaps.Single().Reason, Is.EqualTo("UnsupportedBody"));

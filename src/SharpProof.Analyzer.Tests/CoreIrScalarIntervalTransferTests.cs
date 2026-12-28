@@ -1,6 +1,5 @@
 using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 using System.Collections.Immutable;
-using SharpProof.Advisory.Core;
 using NUnit.Framework;
 using SharpProof.Dataflow;
 using SharpProof.Ir;
@@ -19,14 +18,14 @@ public sealed class CoreIrScalarIntervalTransferTests
     [TestCase(64, true, long.MinValue, long.MaxValue)]
     public void SingletonArithmeticMatchesTotalInterpreter(int width, bool isSigned, long minimum, long maximum)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(width, isSigned);
         var info = factory.GetTypeInfo(type);
         Assert.That(CoreIrScalarIntervalTransfer.TryTypeRange(info, out var range), Is.True);
         Assert.That(range, Is.EqualTo(IntervalValue.Range(minimum, maximum)));
-        long[] samples = isSigned ? [minimum, minimum + 1, -1, 0, 1, maximum - 1, maximum]
+        ImmutableArray<long> samples = isSigned ? [minimum, minimum + 1, -1, 0, 1, maximum - 1, maximum]
             : [0, 1, maximum - 1, maximum];
-        IrBinaryOperator[] operations = [IrBinaryOperator.Add, IrBinaryOperator.Subtract,
+        ImmutableArray<IrBinaryOperator> operations = [IrBinaryOperator.Add, IrBinaryOperator.Subtract,
             IrBinaryOperator.Multiply, IrBinaryOperator.Divide, IrBinaryOperator.Remainder];
         var x = factory.CreateVariable("x", type);
         var y = factory.CreateVariable("y", type);
@@ -65,7 +64,7 @@ public sealed class CoreIrScalarIntervalTransferTests
     [TestCase(false)]
     public void ByteRangesContainEveryConcreteArithmeticResult(bool isSigned)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(8, isSigned);
         var info = factory.GetTypeInfo(type);
         var x = factory.CreateVariable("x", type);
@@ -73,10 +72,10 @@ public sealed class CoreIrScalarIntervalTransferTests
         var interpreter = new IrInterpreter(factory);
         var minimum = isSigned ? -128 : 0;
         var maximum = isSigned ? 127 : 255;
-        IntervalValue[] intervals = [IntervalValue.Range(minimum, minimum + 4),
+        ImmutableArray<IntervalValue> intervals = [IntervalValue.Range(minimum, minimum + 4),
             IntervalValue.Range(maximum - 4, maximum), IntervalValue.Range(0, 5),
             IntervalValue.Range(minimum, maximum)];
-        IrBinaryOperator[] operations = [IrBinaryOperator.Add, IrBinaryOperator.Subtract,
+        ImmutableArray<IrBinaryOperator> operations = [IrBinaryOperator.Add, IrBinaryOperator.Subtract,
             IrBinaryOperator.Multiply, IrBinaryOperator.Divide, IrBinaryOperator.Remainder];
         foreach (var operation in operations)
         {
@@ -107,7 +106,7 @@ public sealed class CoreIrScalarIntervalTransferTests
     [Test]
     public void TightBoundsAndWrappingRemainDistinct()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetTypeInfo(factory.IntegerType);
         Assert.That(CoreIrScalarIntervalTransfer.Binary(IrBinaryOperator.Add, type,
             IntervalValue.Range(0, 10), IntervalValue.Range(2, 3)), Is.EqualTo(IntervalValue.Range(2, 13)));
@@ -131,7 +130,7 @@ public sealed class CoreIrScalarIntervalTransferTests
     public void CastsMatchTheInterpreterAndClrBoundaryValues(int sourceWidth, bool sourceIsSigned,
         int targetWidth, bool targetIsSigned, long input, long expected)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var source = factory.GetOrCreateIntegerType(sourceWidth, sourceIsSigned);
         var target = factory.GetOrCreateIntegerType(targetWidth, targetIsSigned);
         var variable = factory.CreateVariable("value", source);
@@ -146,12 +145,11 @@ public sealed class CoreIrScalarIntervalTransferTests
     [Test]
     public void SparseCarrierExtremaRemainContained()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetTypeInfo(factory.GetOrCreateIntegerType(64, true));
         var even = IntervalValue.Congruent(null, null, 2, 0);
         var odd = IntervalValue.Congruent(null, null, 2, 1);
-        foreach (var (interval, first, last) in new[] {
-            (even, long.MinValue, long.MaxValue - 1), (odd, long.MinValue + 1, long.MaxValue) })
+        foreach (var (interval, first, last) in ImmutableArray.Create((even, long.MinValue, long.MaxValue - 1), (odd, long.MinValue + 1, long.MaxValue)))
         {
             var sum = CoreIrScalarIntervalTransfer.Binary(IrBinaryOperator.Add, type,
                 interval, IntervalValue.Constant(0));
@@ -165,7 +163,7 @@ public sealed class CoreIrScalarIntervalTransferTests
     [Test]
     public void CastsPreserveSafeCongruenceAndCompleteWrapping()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var source = factory.GetTypeInfo(factory.IntegerType);
         var wide = factory.GetTypeInfo(factory.GetOrCreateIntegerType(64, true));
         var unsigned = factory.GetTypeInfo(factory.GetOrCreateIntegerType(32, false));
@@ -182,7 +180,5 @@ public sealed class CoreIrScalarIntervalTransferTests
             Is.EqualTo(IntervalValue.Top));
         Assert.That(CoreIrScalarIntervalTransfer.TryTypeRange(
             factory.GetTypeInfo(factory.GetOrCreateIntegerType(64, false)), out _), Is.False);
-        var legacy = new IrFactory();
-        Assert.That(CoreIrScalarIntervalTransfer.TryTypeRange(legacy.GetTypeInfo(legacy.IntegerType), out _), Is.False);
     }
 }

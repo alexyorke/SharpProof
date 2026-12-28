@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
@@ -16,7 +17,7 @@ public sealed class CompoundShiftPromotionAlgebraCoverageTests
     public void OwnedScalarPromotionPreservesWidthAndMaskedCount(
         int width, bool isSigned, long input, int count, long expected)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(width, isSigned);
         var valueVariable = factory.CreateVariable("value", type);
         var countVariable = factory.CreateVariable("count", factory.IntegerType);
@@ -25,11 +26,7 @@ public sealed class CompoundShiftPromotionAlgebraCoverageTests
         Assert.That(rule.Classification.IsExact, Is.True);
         Assert.That(rule.Throws, Is.Empty);
         Assert.That(rule.Value.Type, Is.EqualTo(width < 32 ? factory.IntegerType : type));
-        var environment = new Dictionary<IrVarId, IrValue>
-        {
-            [valueVariable] = factory.CreateIntegerValue(type, input),
-            [countVariable] = factory.CreateIntegerValue(factory.IntegerType, count)
-        };
+        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(valueVariable, factory.CreateIntegerValue(type, input)).SetItem(countVariable, factory.CreateIntegerValue(factory.IntegerType, count));
         Assert.That(new IrInterpreter(factory).Evaluate(rule.Value, environment).Value!.IntegerNumericValue,
             Is.EqualTo(new BigInteger(expected)));
     }
@@ -40,7 +37,7 @@ public sealed class CompoundShiftPromotionAlgebraCoverageTests
     [TestCase(0, false)]
     public void OwnedScalarPromotionRejectsNonInt32SignedCount(int countWidth, bool isSigned)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var countType = countWidth == 0 ? factory.BooleanType : factory.GetOrCreateIntegerType(countWidth, isSigned);
         var valueVariable = factory.CreateVariable("value", factory.IntegerType);
         var countVariable = factory.CreateVariable("count", countType);
@@ -52,6 +49,16 @@ public sealed class CompoundShiftPromotionAlgebraCoverageTests
         Assert.That(new IrInterpreter(factory).Evaluate(rule.Value).Value!.Boolean, Is.False);
     }
 
+    [Test]
+    public void ABooleanShiftOperandAbstainsBeforePromotion()
+    {
+        var factory = new IrFactory();
+        var rule = CSharpOperationSemantics.PromoteCompoundShift(factory, BinaryOperatorKind.LeftShift,
+            factory.Boolean(true), factory.Integer(1));
+        Assert.That(rule.Classification.IsExact, Is.False);
+        Assert.That(rule.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedMutation));
+    }
+
     [TestCase("sbyte Target(sbyte value, int count) { value <<= count; return value; }", (sbyte)64, 1, -128L)]
     [TestCase("int Target(int value, int count) { value <<= count; return value; }", 1, -1, int.MinValue)]
     [TestCase("long Target(long value, int count) { value <<= count; return value; }", 1L, 65, 2L)]
@@ -61,7 +68,7 @@ public sealed class CompoundShiftPromotionAlgebraCoverageTests
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(source);
         using var subject = TypedProgramSubject.Create(source);
-        object[] inputs = [input, count];
+        ImmutableArray<object> inputs = [input, count];
         Assert.That(subject.Invoke(inputs), Is.EqualTo(input is sbyte ? (object)(sbyte)expected
             : input is long ? expected : (object)(int)expected));
         var tree = subject.Compilation.SyntaxTrees.Single();
@@ -78,8 +85,8 @@ public sealed class CompoundShiftPromotionAlgebraCoverageTests
         var rule = CSharpOperationSemantics.Compound(subject.Factory, operation, left.Value, right.Value, false);
         Assert.That(rule.Classification.IsExact, Is.True);
         Assert.That(rule.Throws, Is.Empty);
-        var environment = subject.Context.Parameters.ToDictionary(binding => binding is null ? throw new System.ArgumentNullException(nameof(binding)) : (binding.Current),
-            binding => binding is null ? throw new System.ArgumentNullException(nameof(binding)) : (subject.Value(binding.Current, inputs[binding.Parameter.Ordinal])));
+        var environment = ImmutableDictionaryCapture.Create(subject.Context.Parameters, binding => binding.Current,
+            binding => subject.Value(binding.Current, inputs[binding.Parameter.Ordinal]));
         Assert.That(new IrInterpreter(subject.Factory).Evaluate(rule.Value, environment).Value!.IntegerNumericValue,
             Is.EqualTo(new BigInteger(expected)));
         var lowering = subject.Lower();

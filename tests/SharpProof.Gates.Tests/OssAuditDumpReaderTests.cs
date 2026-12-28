@@ -1,0 +1,308 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using NUnit.Framework;
+using SharpProof.Gates.Audit;
+
+namespace SharpProof.Gates.Test;
+
+[TestFixture]
+public sealed class OssAuditDumpReaderTests
+{
+    private static readonly string[] ExpectedCompile = ["/work/src/Program.cs"];
+
+    [TestCase("Exe", OutputKind.ConsoleApplication)]
+    [TestCase("exe", OutputKind.ConsoleApplication)]
+    [TestCase("WINEXE", OutputKind.WindowsApplication)]
+    [TestCase("module", OutputKind.NetModule)]
+    [TestCase("Library", OutputKind.DynamicallyLinkedLibrary)]
+    public void OutputKindAcceptsMsBuildPropertyCasing(string value, OutputKind expected)
+    {
+        Assert.That(OssAudit.OutputKindOf(value), Is.EqualTo(expected));
+    }
+
+    [TestCase("enable", NullableContextOptions.Enable)]
+    [TestCase("Annotations", NullableContextOptions.Annotations)]
+    [TestCase("WARNINGS", NullableContextOptions.Warnings)]
+    [TestCase("disable", NullableContextOptions.Disable)]
+    [TestCase("", NullableContextOptions.Disable)]
+    public void ReadDumpPreservesNullableMode(string value, NullableContextOptions expected)
+    {
+        using var directory = new TempDirectory("oss-dump-nullable-");
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllLines(path, ["PROJECT=/work/src/Sample.csproj", $"NULLABLE={value}"]);
+
+        Assert.That(OssAudit.ReadDump(path).Nullable, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void CompilationPreservesCSharp8NullableAnnotations()
+    {
+        using var directory = new TempDirectory("oss-replay-nullable-");
+        const string sourcePath = "/fixture/Client.cs";
+        const string corePath = "/fixture/Core.dll";
+        var files = Directory.CreateDirectory(Path.Combine(directory.FullName, "files")).FullName;
+        var refs = Directory.CreateDirectory(Path.Combine(directory.FullName, "refs")).FullName;
+        File.WriteAllText(Path.Combine(files, Hash(sourcePath)),
+            "public class Client { public T? Identity<T>(T? value) where T : class => value; }");
+        File.Copy(typeof(object).Assembly.Location, Path.Combine(refs, Hash(corePath)));
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllLines(path,
+        [
+            "PROJECT=/fixture/Client.csproj",
+            "LANG=8.0",
+            "NULLABLE=annotations",
+            $"COMPILE={sourcePath}",
+            $"REF={corePath}",
+        ]);
+
+        var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
+        var compilation = OssAudit.BuildCompilation(directory.FullName, OssAudit.ReadDump(path), cache).Compilation;
+        var diagnostics = compilation.GetDiagnostics(TestContext.CurrentContext.CancellationToken);
+        Assert.That(diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty, string.Join(Environment.NewLine, diagnostics));
+
+        static string Hash(string logicalPath)
+        {
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
+        }
+    }
+
+    [Test]
+    public void ReadDumpJoinsMultiLineNoWarnToItsKey()
+    {
+        // MSBuild writes a long NoWarn list across lines. SKEXP0080 sits on a continuation line
+        // that carries no key, and it must still reach the audit's suppressions.
+        using var directory = new TempDirectory("oss-dump-");
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllLines(path,
+        [
+            "PROJECT=/work/src/Sample.csproj",
+            "TFM=net10.0",
+            "ASSEMBLY=Sample",
+            "NOWARN=",
+            "      ,IDE0290,SKEXP0080,OPENAI001",
+            "    ,1701,1702,8002",
+            "COMPILE=/work/src/Program.cs",
+        ]);
+
+        var dump = OssAudit.ReadDump(path);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(dump.NoWarn, Does.Contain("SKEXP0080"));
+            Assert.That(dump.NoWarn, Does.Contain("8002"));
+            Assert.That(dump.NoWarn.Length, Is.EqualTo(6));
+            Assert.That(dump.Compile, Is.EqualTo(ExpectedCompile));
+        }
+    }
+
+    [Test]
+    public void ReadDumpMapsOutputStartupAndFeatures()
+    {
+        // The dump writes each list on one line, comma-separated. The output kind, the entry
+        // point and the features reach the compilation the audit builds.
+        using var directory = new TempDirectory("oss-dump-");
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllLines(path,
+        [
+            "PROJECT=/work/src/App.csproj",
+            "TFM=net10.0",
+            "ASSEMBLY=App",
+            "NOWARN=,CA2007,SKEXP0080",
+            "OUTPUT=Exe",
+            "STARTUP=App.Program",
+            "FEATURES=run-nullable-analysis=never,strict",
+            "INTERCEPTORS=,Sample.Generated,Other.Generated",
+            "COMPILE=/work/src/Program.cs",
+        ]);
+
+        var dump = OssAudit.ReadDump(path);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(dump.OutputType, Is.EqualTo("Exe"));
+            Assert.That(dump.StartupObject, Is.EqualTo("App.Program"));
+            Assert.That(dump.NoWarn, Does.Contain("SKEXP0080"));
+            Assert.That(dump.Features, Does.Contain(new KeyValuePair<string, string>("run-nullable-analysis", "never")));
+            Assert.That(dump.Features, Does.Contain(new KeyValuePair<string, string>("strict", string.Empty)));
+            Assert.That(dump.Features, Does.Contain(new KeyValuePair<string, string>("InterceptorsNamespaces", "Sample.Generated;Other.Generated")));
+        }
+    }
+
+    [Test]
+    public void ReadDumpRejectsUnkeyedLineOutsideAList()
+    {
+        // A line with no key that does not continue a list is not a reader case we handle, so
+        // it must fail the audit rather than vanish from the dump.
+        using var directory = new TempDirectory("oss-dump-");
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllLines(path,
+        [
+            "PROJECT=/work/src/Sample.csproj",
+            "TFM=net10.0",
+            "stray line with no key",
+        ]);
+
+        Assert.Throws<InvalidDataException>((Action)(() => OssAudit.ReadDump(path)));
+    }
+
+    [Test]
+    public void ReferenceAliasesAreAlignedWithTheirReferences()
+    {
+        using var directory = new TempDirectory("oss-dump-aliases-");
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllLines(path,
+        [
+            "REFERENCEALIASES=1",
+            "REF=/first.dll",
+            "REF=/second.dll",
+            "REFALIAS=first,global",
+            "REFALIAS=",
+        ]);
+
+        var dump = OssAudit.ReadDump(path);
+        Assert.That(dump.References, Has.Count.EqualTo(2));
+        Assert.That(dump.ReferenceAliases[0], Is.EqualTo(ImmutableArray.Create("first", "global")));
+        Assert.That(dump.ReferenceAliases[1], Is.Empty);
+    }
+
+    [TestCase("REFERENCEALIASES=1\nREF=/first.dll\n")]
+    [TestCase("REF=/first.dll\nREFALIAS=alias\n")]
+    [TestCase("REFERENCEALIASES=1\nREFERENCEALIASES=1\n")]
+    public void IncompleteOrAmbiguousReferenceAliasesFailClosed(string text)
+    {
+        using var directory = new TempDirectory("oss-dump-aliases-");
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllText(path, text);
+        Assert.Throws<InvalidDataException>((Action)(() => OssAudit.ReadDump(path)));
+    }
+
+    [Test]
+    public void CompilationUsesAliasesWithoutChangingCachedReferences()
+    {
+        using var directory = new TempDirectory("oss-reference-aliases-");
+        var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        var fixture = CSharpCompilation.Create("AliasFixture",
+            [CSharpSyntaxTree.ParseText("namespace AliasFixture { public class Widget { } }")],
+            [core], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var image = new MemoryStream();
+        var emitted = fixture.Emit(image);
+        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
+        const string sourcePath = "/fixture/Client.cs";
+        const string corePath = "/fixture/Core.dll";
+        const string aliasPath = "/fixture/Alias.dll";
+        WriteHashed("files", sourcePath, Encoding.UTF8.GetBytes(
+            "extern alias pkg; public class Client { public pkg::AliasFixture.Widget Value; }"));
+        WriteHashed("refs", corePath, File.ReadAllBytes(typeof(object).Assembly.Location));
+        WriteHashed("refs", aliasPath, image.ToArray());
+        var dump = new OssAudit.ProjectDump
+        {
+            AssemblyName = "AliasConsumer",
+            Compile = [sourcePath],
+            References = [corePath, aliasPath],
+            ReferenceAliases = [[], ["pkg"]],
+        };
+        var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
+        var aliased = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        Assert.That(aliased.MissingReferences, Is.Zero);
+        Assert.That(aliased.MissingInputs, Is.Zero);
+        Assert.That(aliased.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        // A later old-format dump uses global references, even when the
+        // aliased reference was first in the shared path cache.
+        WriteHashed("files", sourcePath, Encoding.UTF8.GetBytes("public class Client { public AliasFixture.Widget Value; }"));
+        dump.ReferenceAliases = [];
+        var global = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        Assert.That(global.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        void WriteHashed(string folder, string logicalPath, byte[] bytes)
+        {
+            var target = Path.Combine(directory.FullName, folder);
+            Directory.CreateDirectory(target);
+            var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
+            File.WriteAllBytes(Path.Combine(target, name), bytes);
+        }
+    }
+
+    // The API specs take a framework assembly's reference family from the path
+    // it is loaded from, so the audit's reference keeps the path the build
+    // recorded, not the hash its copy is named by.
+    [Test]
+    public void AReferenceKeepsThePathTheBuildRecorded()
+    {
+        using var directory = new TempDirectory("oss-reference-paths-");
+        const string corePath = "/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.dll";
+        var target = Path.Combine(directory.FullName, "refs");
+        Directory.CreateDirectory(target);
+        var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(corePath)));
+        File.WriteAllBytes(Path.Combine(target, name), File.ReadAllBytes(typeof(object).Assembly.Location));
+        var dump = new OssAudit.ProjectDump { AssemblyName = "Recorded", Compile = [], References = [corePath] };
+        var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
+        var built = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        Assert.That(built.MissingReferences, Is.Zero);
+        Assert.That(built.Compilation.References.OfType<PortableExecutableReference>().Select(static reference => reference.FilePath),
+            Does.Contain(corePath));
+        Assert.That(cache.Values.OfType<PortableExecutableReference>().Select(static reference => reference.FilePath),
+            Does.Contain(corePath));
+    }
+
+    // A severity set in .editorconfig decides whether the audit compilation has
+    // an error the project's own build did not have, and `generated_code`
+    // decides which files are classified.
+    [Test]
+    public void BuildCompilationAppliesCapturedAnalyzerConfigs()
+    {
+        using var directory = new TempDirectory("oss-analyzer-config-");
+        const string librarySource = "/fixture/Library.cs";
+        const string markedSource = "/fixture/Marked/Client.cs";
+        const string configPath = "/fixture/.editorconfig";
+        const string corePath = "/fixture/Core.dll";
+        WriteHashed("files", librarySource, "[System.Diagnostics.CodeAnalysis.Experimental(\"AUD001\")] public class Preview { }");
+        WriteHashed("files", markedSource, "public class Client { public Preview Value; }");
+        WriteHashed("files", configPath, "root = true\n[*.cs]\ndotnet_diagnostic.AUD001.severity = none\n[Marked/*.cs]\ngenerated_code = true\n");
+        var core = Path.Combine(directory.FullName, "refs");
+        Directory.CreateDirectory(core);
+        File.Copy(typeof(object).Assembly.Location, Path.Combine(core, Hash(corePath)));
+        var dump = new OssAudit.ProjectDump
+        {
+            AssemblyName = "ConfigConsumer",
+            Compile = [librarySource, markedSource],
+            References = [corePath],
+        };
+        var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        var unconfigured = OssAudit.BuildCompilation(directory.FullName, dump, cache).Compilation;
+        Assert.That(unconfigured.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(static diagnostic => diagnostic.Id), Does.Contain("AUD001"));
+
+        dump.AnalyzerConfigs = [configPath];
+        var configured = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        Assert.That(configured.MissingInputs, Is.Zero);
+        var trees = configured.Compilation.SyntaxTrees.ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(configured.Compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            Assert.That(OssAudit.IsGenerated(configured.Compilation, trees[0], token), Is.False);
+            Assert.That(OssAudit.IsGenerated(configured.Compilation, trees[1], token), Is.True);
+        }
+
+        void WriteHashed(string folder, string logicalPath, string text)
+        {
+            var target = Path.Combine(directory.FullName, folder);
+            Directory.CreateDirectory(target);
+            File.WriteAllText(Path.Combine(target, Hash(logicalPath)), text);
+        }
+
+        static string Hash(string logicalPath)
+        {
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
+        }
+    }
+}

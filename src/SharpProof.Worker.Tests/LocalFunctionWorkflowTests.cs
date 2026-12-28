@@ -7,7 +7,7 @@ namespace SharpProof.Worker.Test;
 // private static method: the native verifier decides a caller of either
 // alike, and a false postcondition never yields a proof.
 [TestFixture]
-public sealed class LocalFunctionWorkflowTests
+internal sealed class LocalFunctionWorkflowTests
 {
     [TestCase("return Add(0, 1); static int Add(int a, int b) => a + b;", "return Add(0, 1);", 1, WorkerClaimOutcome.Proven)]
     [TestCase("int Add(int a, int b) { return a + b; } return Add(0, 1);", "return Add(0, 1);", 1, WorkerClaimOutcome.Proven)]
@@ -43,6 +43,18 @@ public sealed class LocalFunctionWorkflowTests
         System.ArgumentNullException.ThrowIfNull(local);
         System.ArgumentNullException.ThrowIfNull(method);
         Assert.That(await Verify(local, result), Is.EqualTo(await Verify(method, result)));
+    }
+
+    [TestCase("void Bump() { input++; } Bump(); return input;", 6, WorkerClaimOutcome.Proven)]
+    [TestCase("void Bump() { input++; } Bump(); return input;", 5, WorkerClaimOutcome.Refuted)]
+    [TestCase("var y = input; void Set() { y = 8; } Set(); return y;", 8, WorkerClaimOutcome.Proven)]
+    [TestCase("var y = input; void Set() { y = 8; } Set(); return y;", 5, WorkerClaimOutcome.Refuted)]
+    [TestCase("var y = input; void Bump() { y++; } int Read() => y; Bump(); Bump(); return Read();", 7, WorkerClaimOutcome.Proven)]
+    public async Task DirectLocalCallsShareMutableScalarStorage(string body, int result, WorkerClaimOutcome expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        var (outcome, reason) = await Verify(body, result);
+        Assert.That(outcome, Is.EqualTo(expected), reason);
     }
 
     // A local function that reads its caller's state does not run from its
@@ -88,7 +100,7 @@ public sealed class LocalFunctionWorkflowTests
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
-        var claim = response.ClaimResults.Single();
+        var claim = response.DeclaredClaims().Single();
         return (claim.Outcome, claim.Reason.ToString());
     }
 }

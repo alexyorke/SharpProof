@@ -12,6 +12,7 @@ provenance = catalog['windowsCrossBuild']
 for rid, catalog_key, machine in (
     ('win-x64', 'windows', '0x8664'),
     ('win-arm64', 'windowsArm64', '0xaa64'),
+    ('win-x86', 'windowsX86', '0x014c'),
 ):
     expected = catalog[catalog_key]
     payload = output / rid

@@ -1,6 +1,6 @@
 using NUnit.Framework;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -12,7 +12,7 @@ public sealed class NativeLoopCallObligationTests
     [TestCase(true)]
     public async Task NaturalLoopObligationsKeepOriginalCallWitnesses(bool predicate)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var parameter = new PassiveParameterBinding(factory.CreateVariable("entry", factory.IntegerType),
             factory.CreateVariable("current", factory.IntegerType), factory.CreateVariable("old", factory.IntegerType));
         var builder = new IrProgramBuilder(factory);
@@ -45,7 +45,7 @@ public sealed class NativeLoopCallObligationTests
         {
             var integer = factory.CreateIntegerValue(factory.IntegerType, input);
             var execution = new IrProgramInterpreter(factory).Execute(candidate.Program,
-                new Dictionary<IrVarId, IrValue> { [parameter.Entry] = integer, [parameter.Current] = integer, [parameter.Old] = integer });
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter.Entry, integer).SetItem(parameter.Current, integer).SetItem(parameter.Old, integer));
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(execution.ConsumedApproximation, Is.False);
             Assert.That(execution.Unsupported, Is.Null);
@@ -80,7 +80,7 @@ public sealed class NativeLoopCallObligationTests
     public async Task LoopObligationsReadTheActualMarkerPrefixState(string kind, bool proven)
     {
         System.ArgumentNullException.ThrowIfNull(kind);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var parameter = new PassiveParameterBinding(factory.CreateVariable("entry", factory.IntegerType),
             factory.CreateVariable("current", factory.IntegerType), factory.CreateVariable("old", factory.IntegerType));
         var builder = new IrProgramBuilder(factory);
@@ -122,7 +122,7 @@ public sealed class NativeLoopCallObligationTests
         {
             var integer = factory.CreateIntegerValue(factory.IntegerType, input);
             var execution = new IrProgramInterpreter(factory).Execute(candidate.Program,
-                new Dictionary<IrVarId, IrValue> { [parameter.Entry] = integer, [parameter.Current] = integer, [parameter.Old] = integer });
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter.Entry, integer).SetItem(parameter.Current, integer).SetItem(parameter.Old, integer));
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(execution.ConsumedApproximation, Is.False);
             Assert.That(execution.Unsupported, Is.Null);

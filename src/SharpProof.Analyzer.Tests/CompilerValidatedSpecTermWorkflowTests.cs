@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
 using SharpProof.Specs;
 
@@ -10,26 +11,24 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class CompilerValidatedSpecTermWorkflowTests
 {
-    [TestCase(int.MinValue, false)]
-    [TestCase(int.MinValue + 1, true)]
-    public void DefaultAbsNormalCompletionPreservesTheOverflowBoundary(int value, bool expected)
+    [Test]
+    public void DefaultAbsCatalogDoesNotCloseTheResourceCallbackExceptionSet()
     {
-        var template = ApiSpecTable.Default.Templates.Single(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Target.WitnessIdentifier == "bcl.math.abs.int32"));
+        var template = ApiSpecTable.Default.Templates.Single(item => item.Target.WitnessIdentifier == "bcl.math.abs.int32");
         Assert.That(template.Target.DocumentationCommentId, Is.EqualTo("M:System.Math.Abs(System.Int32)"));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
-        var integer = factory.GetOrCreateIntegerType(32, true);
-        var term = CompilerTotalSpecTermInstantiator.Instantiate(factory,
-            template.Facets.Throws.NormalCompletion!, [factory.Integer(integer, value)], integer, 0);
-        AssertBoolean(factory, term, expected);
+        Assert.That(template.Facets.Throws.Behavior, Is.EqualTo(SpecThrowBehavior.Unknown));
+        Assert.That(template.Facets.Throws.NormalCompletion, Is.Null);
+        // The compiler's scalar body model retains the overflow guard. The
+        // generic catalog cannot describe the callback's exception identity.
+        Assert.That(template.Postconditions, Has.Length.EqualTo(1));
     }
-
     [TestCase(true, false)]
     [TestCase(false, true)]
     public void ValidatedBooleanNegationPreservesItsValue(bool value, bool expected)
     {
         var condition = ValidateMaxPostcondition(new SpecUnaryDeclaration(IrUnaryOperator.Not,
             new SpecBooleanDeclaration(value), IrTypeKind.Boolean));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var integer = factory.GetOrCreateIntegerType(32, true);
         AssertBoolean(factory, CompilerTotalSpecTermInstantiator.Instantiate(factory,
             condition, [factory.Integer(integer, 1), factory.Integer(integer, 2)], integer, 0), expected);
@@ -46,7 +45,7 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
             first, second, IrTypeKind.Integer);
         var condition = ValidateMaxPostcondition(new SpecBinaryDeclaration(IrBinaryOperator.Equal,
             maximum, new SpecIntegerDeclaration(7), IrTypeKind.Boolean));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var integer = factory.GetOrCreateIntegerType(32, true);
         AssertBoolean(factory, CompilerTotalSpecTermInstantiator.Instantiate(factory, condition,
             [factory.Integer(integer, left), factory.Integer(integer, right)], integer, 0), true);
@@ -58,7 +57,7 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
         var condition = ValidateMaxPostcondition(new SpecBinaryDeclaration(IrBinaryOperator.Equal,
             new SpecVariableDeclaration(SpecVariableRole.Parameter, 0, IrTypeKind.Integer),
             new SpecIntegerDeclaration(long.MaxValue), IrTypeKind.Boolean), wide: true);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var integer = factory.GetOrCreateIntegerType(64, true);
         AssertBoolean(factory, CompilerTotalSpecTermInstantiator.Instantiate(factory, condition,
             [factory.Integer(integer, long.MaxValue), factory.Integer(integer, 0)], integer, 0), true);
@@ -70,7 +69,7 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
         var condition = ValidateMaxPostcondition(new SpecBinaryDeclaration(IrBinaryOperator.LessThan,
             new SpecUnaryDeclaration(IrUnaryOperator.Negate, new SpecIntegerDeclaration(1), IrTypeKind.Integer),
             new SpecIntegerDeclaration(0), IrTypeKind.Boolean));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var integer = factory.GetOrCreateIntegerType(32, true);
         Assert.That((Action)(() => CompilerTotalSpecTermInstantiator.Instantiate(factory, condition,
             [factory.Integer(integer, 1), factory.Integer(integer, 2)], integer, 0)),
@@ -81,10 +80,10 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
     public void ValidatedStringParameterRemainsOutsideTheScalarConverterTypes()
     {
         var template = ApiSpecTable.Default.Templates.Single(item =>
-            item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Target.DocumentationCommentId == "M:System.String.IsNullOrEmpty(System.String)"));
+            item.Target.DocumentationCommentId == "M:System.String.IsNullOrEmpty(System.String)");
         var compilation = AnalyzerTestHost.CreateCompilation(
             "internal class Subject { bool Run(string value) => System.String.IsNullOrEmpty(value); }", []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(invocation).Symbol!;
@@ -96,7 +95,7 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
         var table = ApiSpecTable.Create([new ApiSpecDeclaration(template.Target, template.Facets,
             [new SpecPostconditionDeclaration(condition, template.Facets.Effects.Evidence)])]);
         var validated = table.Templates.Single().Postconditions.Single().Condition;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         Assert.That((Action)(() => CompilerTotalSpecTermInstantiator.Instantiate(factory, validated,
             [factory.String("text")], factory.IntegerType, 0)),
             Throws.TypeOf<ArgumentException>().With.Message.EqualTo("A specification-pack Total term has an invalid type."));
@@ -105,15 +104,15 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
     private static SpecTermDeclaration ValidateMaxPostcondition(SpecTermDeclaration condition, bool wide = false)
     {
         System.ArgumentNullException.ThrowIfNull(condition);
-        var template = ApiSpecTable.Default.Templates.Single(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Target.WitnessIdentifier == "bcl.math.max.int32-int32"));
+        var template = ApiSpecTable.Default.Templates.Single(item => item.Target.WitnessIdentifier == "bcl.math.max.int32-int32");
         var arguments = wide ? "1L, 2L" : "1, 2";
         var compilation = AnalyzerTestHost.CreateCompilation($"internal class Subject {{ object Run() => System.Math.Max({arguments}); }}", []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
         var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(invocation).Symbol!;
-        Assert.That(method.Parameters.All(parameter => parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (parameter.Type.SpecialType ==
-            (wide ? SpecialType.System_Int64 : SpecialType.System_Int32))), Is.True);
+        Assert.That(method.Parameters.All(parameter => parameter.Type.SpecialType ==
+            (wide ? SpecialType.System_Int64 : SpecialType.System_Int32)), Is.True);
         var target = template.Target with
         {
             DocumentationCommentId = method.GetDocumentationCommentId()!,

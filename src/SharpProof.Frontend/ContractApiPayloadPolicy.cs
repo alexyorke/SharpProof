@@ -9,13 +9,16 @@ namespace SharpProof.Frontend;
 internal sealed class ContractApiPayloadPolicy
 {
     private const string AttributesAssemblyMvidMetadataKey = ContractApiMetadata.AttributesAssemblyMvidMetadataKey;
+    private const string AttributesAdditionalPayloadMetadataKey = ContractApiMetadata.AttributesAdditionalPayloadMetadataKey;
     private readonly ImmutableArray<byte> _payloadSha256;
     private readonly Guid _moduleVersionId;
+    private readonly ImmutableArray<(ImmutableArray<byte> Sha256, Guid ModuleVersionId)> _additionalPayloads;
 
     private ContractApiPayloadPolicy(Assembly owner)
     {
         _payloadSha256 = ReadExpectedPayloadSha256(owner);
         _moduleVersionId = ReadExpectedModuleVersionId(owner);
+        _additionalPayloads = ReadAdditionalPayloads(owner);
         ExpectedAssemblyVersion = owner.GetName().Version ??
             throw new InvalidOperationException("SharpProof.Frontend has no assembly version.");
     }
@@ -39,7 +42,7 @@ internal sealed class ContractApiPayloadPolicy
             return false;
         }
 
-        var matches = new List<PortableExecutableReference>();
+        var matches = ImmutableArray.CreateBuilder<PortableExecutableReference>();
         foreach (var reference in compilation.References)
         {
             if (!SymbolEqualityComparer.Default.Equals(
@@ -60,7 +63,7 @@ internal sealed class ContractApiPayloadPolicy
         }
 
         var trusted = true;
-        foreach (var match in matches)
+        foreach (var match in matches.ToImmutable())
         {
             var current = match.FilePath is { Length: > 0 } path
                 ? MatchesBoundFilePayload(path, match, out var currentReason)
@@ -70,6 +73,37 @@ internal sealed class ContractApiPayloadPolicy
         }
 
         return trusted;
+    }
+
+    /// <summary>
+    /// Returns the metadata of the module that the payload check accepted, so a caller
+    /// reads the same bytes it authenticated. Null unless exactly one reference maps to the
+    /// assembly and it has a single module.
+    /// </summary>
+    internal static MetadataReader? TryGetTrustedMetadataReader(
+        Compilation compilation, IAssemblySymbol assembly)
+    {
+        assembly = RepositoryParameterGuard.NotNull(assembly, nameof(assembly));
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        PortableExecutableReference? match = null;
+        var count = 0;
+        foreach (var reference in compilation.References)
+        {
+            if (reference is PortableExecutableReference portable &&
+                SymbolEqualityComparer.Default.Equals(
+                    assembly,
+                    compilation.GetAssemblyOrModuleSymbol(reference)))
+            {
+                match = portable;
+                count++;
+            }
+        }
+
+        return count == 1 &&
+            match!.GetMetadata() is AssemblyMetadata metadata &&
+            metadata.GetModules() is { Length: 1 } modules
+                ? modules[0].GetMetadataReader()
+                : null;
     }
 
     /// <summary>
@@ -101,8 +135,9 @@ internal sealed class ContractApiPayloadPolicy
             }
             stream.Position = 0;
             using var algorithm = SHA256.Create();
-            return algorithm.ComputeHash(stream).SequenceEqual(
-                _payloadSha256);
+            var computed = algorithm.ComputeHash(stream);
+            return computed.SequenceEqual(_payloadSha256) ||
+                _additionalPayloads.Any(entry => computed.SequenceEqual(entry.Sha256));
         }
         catch (Exception exception) when (
             exception is ArgumentException or
@@ -121,7 +156,6 @@ internal sealed class ContractApiPayloadPolicy
 
     private static Guid GetBoundModuleVersionId(PortableExecutableReference reference)
     {
-        reference = RepositoryParameterGuard.NotNull(reference, nameof(reference));
         return reference.GetMetadata() is AssemblyMetadata metadata &&
             metadata.GetModules() is { Length: 1 } modules
                 ? modules[0].GetModuleVersionId()
@@ -143,8 +177,8 @@ internal sealed class ContractApiPayloadPolicy
 
             var modules = metadata.GetModules();
             return modules.Length == 1 &&
-                modules[0].GetModuleVersionId() ==
-                    _moduleVersionId;
+                (modules[0].GetModuleVersionId() == _moduleVersionId ||
+                    _additionalPayloads.Any(entry => entry.ModuleVersionId == modules[0].GetModuleVersionId()));
         }
         catch (Exception exception) when (
             exception is BadImageFormatException or
@@ -162,11 +196,12 @@ internal sealed class ContractApiPayloadPolicy
     {
         var values = ReadAssemblyMetadataValues(
             owner, ContractApiMetadata.AttributesPayloadSha256MetadataKey);
-        if (values.Length != 1 ||
-            values[0] is not
-            {
-                Length: 64
-            } value)
+        return values.Length == 1 ? ParseSha256Hex(values[0]) : [];
+    }
+
+    private static ImmutableArray<byte> ParseSha256Hex(string? value)
+    {
+        if (value is not { Length: 64 })
         {
             return [];
         }
@@ -189,9 +224,27 @@ internal sealed class ContractApiPayloadPolicy
         return result.MoveToImmutable();
     }
 
+    private static ImmutableArray<(ImmutableArray<byte> Sha256, Guid ModuleVersionId)> ReadAdditionalPayloads(Assembly owner)
+    {
+        var builder = ImmutableArray.CreateBuilder<(ImmutableArray<byte>, Guid)>();
+        foreach (var raw in ReadAssemblyMetadataValues(owner, AttributesAdditionalPayloadMetadataKey))
+        {
+            var separator = raw is null ? -1 : raw.IndexOf(':');
+            if (separator <= 0 || separator >= raw!.Length - 1)
+            {
+                continue;
+            }
+            var sha = ParseSha256Hex(raw.Substring(0, separator));
+            if (!sha.IsDefaultOrEmpty && Guid.TryParseExact(raw.Substring(separator + 1), "D", out var mvid))
+            {
+                builder.Add((sha, mvid));
+            }
+        }
+        return builder.ToImmutable();
+    }
+
     private static Guid ReadExpectedModuleVersionId(Assembly owner)
     {
-        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         var values = ReadAssemblyMetadataValues(
             owner, AttributesAssemblyMvidMetadataKey);
         return values.Length == 1 &&
@@ -203,14 +256,12 @@ internal sealed class ContractApiPayloadPolicy
     private static ImmutableArray<string> ReadAssemblyMetadataValues(
         Assembly owner, string key)
     {
-        key = RepositoryParameterGuard.NotNull(key, nameof(key));
-        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         return owner.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Where(attribute => attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (string.Equals(
+            .Where(attribute => string.Equals(
                 attribute.Key,
                 key,
-                StringComparison.Ordinal)))
-            .Select(static attribute => attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.Value))
+                StringComparison.Ordinal))
+            .Select(static attribute => attribute.Value)
             .Distinct(StringComparer.Ordinal)
             .ToImmutableArray();
     }

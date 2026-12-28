@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -20,7 +21,7 @@ public sealed class StaticMutationInstanceApiRejectionCoverageTests
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
         var compilation = CSharpCompilation.Create("StaticMutationInstanceApi", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -48,7 +49,7 @@ public sealed class StaticMutationInstanceApiRejectionCoverageTests
             Assert.That(field.Field.IsStatic, Is.True);
             Assert.That(field.Instance, Is.Null);
             Assert.That(SymbolEqualityComparer.Default.Equals(field.Field.ContainingAssembly, compilation.Assembly), Is.True);
-            var factory = new IrFactory(IrExecutionSemantics.Total);
+            var factory = new IrFactory();
             var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(syntax)!);
             var graph = ControlFlowGraph.Create(syntax, model)!;
             Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
@@ -69,13 +70,13 @@ public sealed class StaticMutationInstanceApiRejectionCoverageTests
 
             void CheckStaticWorkflow()
             {
-                var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+                var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
                 Assert.That(lowered.IsExact, Is.True);
                 Assert.That(lowered.ConstructionLimitExceeded, Is.False);
-                var writes = lowered.Program.Blocks.SelectMany(b => b is null ? throw new System.ArgumentNullException(nameof(b)) : (b.Instructions)).OfType<IrWriteInstruction>().ToArray();
+                var writes = lowered.Program.Blocks.SelectMany(b => b.Instructions).OfType<IrWriteInstruction>().ToImmutableArray();
                 Assert.That(writes, Has.Length.EqualTo(1));
                 Assert.That(writes[0].Region, Is.EqualTo(IrWriteRegion.Static));
-                var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, new Dictionary<IrVarId, IrValue>());
+                var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(BigInteger.Zero));

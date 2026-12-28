@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using Microsoft.CodeAnalysis;
@@ -18,6 +19,40 @@ namespace SharpProof.Package.Test;
 [TestFixture]
 public sealed class BuildTaskTests
 {
+    [TestCase("SP0047", "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#sp0047")]
+    [TestCase("SP0051", "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#sp0051")]
+    [TestCase("SPB030", "")]
+    [TestCase("SP00X1", "")]
+    [TestCase("", "")]
+    public void VerifierDiagnosticsLinkToTheirDocumentationSection(string code, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(expected);
+        Assert.That(RunVerifier.HelpLink(code), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void PresentPathVectorsRejectDefaultAndPreserveNonblankOrderAndDuplicates()
+    {
+        var failure = Assert.Throws<ArgumentNullException>((Action)(() =>
+            PresentPathsProbe.Capture(default)));
+        Assert.That(failure!.ParamName, Is.EqualTo("paths"));
+        Assert.That(PresentPathsProbe.Capture(ImmutableArray<string?>.Empty), Is.Empty);
+        ImmutableArray<string?> paths = [null, "", " ", " a ", "b", "a", "b"];
+        Assert.That(PresentPathsProbe.Capture(paths),
+            Is.EqualTo(ImmutableArray.Create(" a ", "b", "a", "b")));
+        Assert.That(paths, Has.Length.EqualTo(7));
+    }
+
+    private abstract class PresentPathsProbe : CancelableBuildTask
+    {
+        internal static ImmutableArray<string> Capture(
+            ImmutableArray<string?> paths /* SPINT001: all values valid - the probe forwards default to the protected method under test */)
+        {
+            return Present(paths);
+        }
+    }
+
     private static readonly string DotNetHost =
         Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
 
@@ -43,20 +78,17 @@ public sealed class BuildTaskTests
             declared = Path.Combine(alias, "worker.dll");
             File.CreateSymbolicLink(declared, worker);
         }
-        var arguments = new List<string> { workerIdentity == "launch" ? worker : "verify",
-            "--request", Path.Combine(directory.FullName, "request.json"),
-            "--result", Path.Combine(directory.FullName, "result.json"),
-            "--publish-request", Path.Combine(directory.FullName, "published-request.json"),
-            "--publish-result", companion,
-            "--publish-compiler-manifest", Path.Combine(directory.FullName, "manifest.json") };
+        var arguments = ImmutableArray.CreateBuilder<string>();
+        arguments.AddRange((ImmutableArray<string>)[workerIdentity == "launch" ? worker : "verify", "--request", Path.Combine(directory.FullName, "request.json"), "--result", Path.Combine(directory.FullName, "result.json"), "--publish-request", Path.Combine(directory.FullName, "published-request.json"), "--publish-result", companion, "--publish-compiler-manifest", Path.Combine(directory.FullName, "manifest.json")]);
         if (workerIdentity != "launch")
         {
-            arguments.AddRange(["--worker", declared]);
+            arguments.AddRange((ImmutableArray<string>)["--worker", declared]);
         }
-        var invocation = arguments.ToArray();
+        var expectedArguments = arguments.ToImmutable();
+        var invocation = expectedArguments.ToArray();
         Action prepare = () => { VerificationPublication.Prepare(invocation, directory.FullName); };
         Assert.That(prepare, Throws.ArgumentException);
-        Assert.That(invocation, Is.EqualTo(arguments));
+        Assert.That(invocation, Is.EqualTo(expectedArguments));
         Assert.That(File.ReadAllText(worker), Is.EqualTo("preserved worker"));
         Assert.That(File.ReadAllText(companion), Is.EqualTo("preserved companion"));
     }
@@ -189,18 +221,16 @@ public sealed class BuildTaskTests
     public void PublicationEvidenceMessageUsesResolvedStablePathsAndOptionalSarif(bool includeSarif)
     {
         using var directory = new TempDirectory("sharpproof-publication-message-");
-        var arguments = new List<string>
-        {
-            "verify", "--request", "private-request.json", "--result", "private-result.json",
-            "--publish-request", "request.json", "--publish-result", "result.json",
-            "--publish-compiler-manifest", "manifest.json"
-        };
+        var arguments = ImmutableArray.CreateBuilder<string>();
+        arguments.AddRange((ImmutableArray<string>)[            "verify","--request","private-request.json","--result","private-result.json",            "--publish-request","request.json","--publish-result","result.json",            "--publish-compiler-manifest","manifest.json"
+        ]);
         if (includeSarif)
         {
             arguments.Add("--publish-sarif");
             arguments.Add("report.sarif");
         }
-        var invocation = arguments.ToArray();
+        var expectedArguments = arguments.ToImmutable();
+        var invocation = expectedArguments.ToArray();
         var publication = VerificationPublication.Prepare(invocation, directory.FullName)!;
         var expected = "SharpProof evidence: request=" + Path.Combine(directory.FullName, "request.json") +
             "; result=" + Path.Combine(directory.FullName, "result.json") +
@@ -211,9 +241,10 @@ public sealed class BuildTaskTests
     }
 
     private static VerificationPublication PreparePublication(string root, string name, char inputIdentity,
-        string[] stablePaths, out string[] arguments)
+        ImmutableArray<string> stablePaths, out string[] arguments)
     {
-        System.ArgumentNullException.ThrowIfNull(stablePaths, nameof(stablePaths));
+        if (stablePaths.IsDefault)
+        { throw new ArgumentNullException(nameof(stablePaths)); }
         System.ArgumentNullException.ThrowIfNull(name);
         System.ArgumentNullException.ThrowIfNull(root);
         var invocation = Path.Combine(root, name);
@@ -231,7 +262,7 @@ public sealed class BuildTaskTests
         var boundRequest = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference
-            { Path = inputManifest, Sha256 = WorkerProtocolJson.ComputeFileSha256(inputManifest) }
+            { Path = inputManifest, Sha256 = WorkerProtocolJson.ComputeCompilerManifestSha256(inputManifest) }
         };
         var declarations = new WorkerClaimManifest();
         WorkerProtocolJson.SealManifest(declarations);
@@ -251,8 +282,8 @@ public sealed class BuildTaskTests
         };
         File.WriteAllText(arguments[2], WorkerProtocolJson.SerializeRequest(boundRequest));
         File.WriteAllText(arguments[4], WorkerProtocolJson.SerializeResponse(response));
-        boundRequest.CompilerManifest.Path = preparedManifest;
-        response.RequestHash = WorkerProtocolJson.ComputeRequestHash(boundRequest);
+        { boundRequest = boundRequest with { CompilerManifest = boundRequest.CompilerManifest with { Path = preparedManifest } }; }
+        { response = response with { RequestHash = WorkerProtocolJson.ComputeRequestHash(boundRequest) }; }
         File.WriteAllText(arguments[6], WorkerProtocolJson.SerializeRequest(boundRequest));
         File.WriteAllText(arguments[8], WorkerProtocolJson.SerializeResponse(response));
         File.WriteAllText(arguments[12], "{\"version\":\"2.1.0\",\"runs\":[{}]}");
@@ -276,7 +307,7 @@ public sealed class BuildTaskTests
         using var directory = new TempDirectory("sharpproof-publication-binding-");
         var stableDirectory = Path.Combine(directory.FullName, "stable");
         Directory.CreateDirectory(stableDirectory);
-        string[] stable = [Path.Combine(stableDirectory, "request.json"), Path.Combine(stableDirectory, "result.json"),
+        ImmutableArray<string> stable = [Path.Combine(stableDirectory, "request.json"), Path.Combine(stableDirectory, "result.json"),
             Path.Combine(stableDirectory, "manifest.json"), Path.Combine(stableDirectory, "result.sarif")];
         var plan = PreparePublication(directory.FullName, "private", 'a', stable, out var arguments);
         foreach (var path in stable)
@@ -288,7 +319,7 @@ public sealed class BuildTaskTests
         var privateResponse = WorkerProtocolJson.DeserializeResponse(File.ReadAllText(arguments[4]))!;
         if (change == "policy")
         {
-            request.VerifyPolicy = WorkerVerifyPolicy.RequireProven;
+            { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         }
         else if (change == "budget")
         {
@@ -296,15 +327,15 @@ public sealed class BuildTaskTests
         }
         else if (change == "private-hash")
         {
-            privateResponse.RequestHash = new string('0', 64);
+            { privateResponse = privateResponse with { RequestHash = new string('0', 64) }; }
         }
         else if (change == "private-result-invalid")
         {
-            privateResponse.InputHash = "invalid";
+            { privateResponse = privateResponse with { InputHash = "invalid" }; }
         }
         else if (change == "published-request-invalid")
         {
-            request.CompilerManifest.Sha256 = "invalid";
+            { request = request with { CompilerManifest = request.CompilerManifest with { Sha256 = "invalid" } }; }
         }
         else if (change is "sarif-version" or "sarif-runs")
         {
@@ -318,14 +349,14 @@ public sealed class BuildTaskTests
         }
         else if (change == "published-result-version")
         {
-            response.Summary.Versions.WorkerVersion = "different-invocation";
+            { response = response with { Summary = response.Summary with { Versions = response.Summary.Versions with { WorkerVersion = "different-invocation" } } }; }
         }
         else
         {
             response.Summary.Budgets.MethodRlimit++;
             privateResponse.Summary.Budgets.MethodRlimit++;
         }
-        response.RequestHash = WorkerProtocolJson.ComputeRequestHash(request);
+        { response = response with { RequestHash = WorkerProtocolJson.ComputeRequestHash(request) }; }
         File.WriteAllText(arguments[6], WorkerProtocolJson.SerializeRequest(request));
         File.WriteAllText(arguments[8], WorkerProtocolJson.SerializeResponse(response));
         File.WriteAllText(arguments[4], WorkerProtocolJson.SerializeResponse(privateResponse));
@@ -375,7 +406,7 @@ public sealed class BuildTaskTests
         using var directory = new TempDirectory("sharpproof-publication-count-");
         var paths = Enumerable.Range(0, count)
             .Select(index => Path.Combine(directory.FullName, $"member-{index}.json"))
-            .ToArray();
+            .ToImmutableArray();
 
         var exception = Assert.Throws<ArgumentException>((Action)(() =>
             PublicationLease.Acquire(paths, TestContext.CurrentContext.CancellationToken)));
@@ -468,8 +499,8 @@ public sealed class BuildTaskTests
         var invocationResultPath = Path.Combine(
             directory.FullName,
             "invocation-result.json");
-        var manifestBytes = "{}"u8.ToArray();
-        File.WriteAllBytes(manifestPath, manifestBytes);
+        var manifestBytes = ImmutableArray.Create<byte>("{}"u8);
+        File.WriteAllBytes(manifestPath, manifestBytes.AsSpan());
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference
@@ -563,8 +594,8 @@ public sealed class BuildTaskTests
         var invocationResultPath = Path.Combine(
             directory.FullName,
             "invocation-result.json");
-        var manifestBytes = "{}"u8.ToArray();
-        File.WriteAllBytes(manifest, manifestBytes);
+        var manifestBytes = ImmutableArray.Create<byte>("{}"u8);
+        File.WriteAllBytes(manifest, manifestBytes.AsSpan());
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference
@@ -615,13 +646,17 @@ public sealed class BuildTaskTests
             _ => throw new InvalidOperationException(
                 "Unknown oversized protocol member.")
         };
+        // Compiler manifests have their own, larger bound.
+        var limit = oversizedMember == "manifest"
+            ? WorkerProtocolJson.MaximumCompilerManifestBytes
+            : WorkerProtocolJson.MaximumJsonBytes;
         using (var stream = new FileStream(
                    oversizedPath,
                    FileMode.OpenOrCreate,
                    FileAccess.Write,
                    FileShare.None))
         {
-            stream.SetLength(WorkerProtocolJson.MaximumJsonBytes + 1L);
+            stream.SetLength(limit + 1L);
         }
 
         var engine = new RecordingBuildEngine();
@@ -639,8 +674,68 @@ public sealed class BuildTaskTests
         Assert.That(task.Execute(), Is.False);
         Assert.That(
             engine.Errors.Single().Message,
-            Does.Contain(
-                $"exceeds the {WorkerProtocolJson.MaximumJsonBytes} byte limit"));
+            Does.Contain($"'{oversizedPath}' is {limit + 1L} bytes, which exceeds the {limit} byte limit"));
+    }
+
+    // Regression: perf-self on SharpProof.Worker.Tests wrote a valid compiler
+    // manifest above 16 MiB (one line map entry per source line), and the
+    // publication validator rejected it with the protocol JSON bound.
+    [Test]
+    [Platform("Linux")]
+    public void PublishedResultValidatorAcceptsCompilerManifestsAboveTheProtocolJsonBound()
+    {
+        using var directory = new TempDirectory("sharpproof-result-large-manifest-");
+        var manifest = Path.Combine(directory.FullName, "compiler-manifest.json");
+        var requestPath = Path.Combine(directory.FullName, "request.json");
+        var resultPath = Path.Combine(directory.FullName, "result.json");
+        var manifestBytes = new byte[WorkerProtocolJson.MaximumJsonBytes + 1];
+        manifestBytes.AsSpan().Fill((byte)' ');
+        manifestBytes[0] = (byte)'{';
+        manifestBytes[^1] = (byte)'}';
+        File.WriteAllBytes(manifest, manifestBytes);
+        var request = new WorkerVerifyRequest
+        {
+            CompilerManifest = new WorkerFileReference
+            {
+                Path = manifest,
+                Sha256 = WorkerProtocolJson.ComputeSha256([.. manifestBytes])
+            }
+        };
+        var responseManifest = new WorkerClaimManifest();
+        WorkerProtocolJson.SealManifest(responseManifest);
+        var response = new WorkerVerifyResponse
+        {
+            RequestHash = WorkerProtocolJson.ComputeRequestHash(request),
+            InputHash = new('a', 64),
+            Manifest = responseManifest,
+            RunStatus = WorkerRunStatus.Complete,
+            FailureReason = WorkerRunFailureReason.None,
+            Summary = new WorkerVerificationSummary
+            {
+                CacheStatus = WorkerCacheStatus.Miss,
+                Versions = new WorkerVersionSummary
+                {
+                    WorkerVersion = "build-task-test",
+                    ApiSpecVersion = "build-task-test"
+                },
+                Budgets = request.Budgets
+            }
+        };
+        File.WriteAllText(requestPath, WorkerProtocolJson.SerializeRequest(request));
+        File.WriteAllText(resultPath, WorkerProtocolJson.SerializeResponse(response));
+        var engine = new RecordingBuildEngine();
+        var task = new ValidatePublishedVerificationResult
+        {
+            BuildEngine = engine,
+            RequestPath = requestPath,
+            ResultPath = resultPath,
+            ManifestPath = manifest
+        };
+
+        Assert.That(task.Execute(), Is.True, string.Join(Environment.NewLine, engine.Errors.Select(static error => error.Message)));
+        Assert.That(
+            WorkerProtocolJson.ComputeCompilerManifestSha256(manifest),
+            Is.EqualTo(request.CompilerManifest.Sha256));
     }
 
     [Test]
@@ -705,7 +800,7 @@ public sealed class BuildTaskTests
         Directory.CreateDirectory(runtime);
         var helper = CreateTimedProcessAssembly(runtime, fixture.Source);
         var marker = Path.Combine(directory.FullName, "ready.pid");
-        string[] stable = [Path.Combine(directory.FullName, "request.json"),
+        ImmutableArray<string> stable = [Path.Combine(directory.FullName, "request.json"),
             Path.Combine(directory.FullName, "result.json"), Path.Combine(directory.FullName, "manifest.json")];
         foreach (var path in stable)
         { await File.WriteAllTextAsync(path, "preserved publication"); }
@@ -726,12 +821,24 @@ public sealed class BuildTaskTests
             { await System.Threading.Tasks.Task.Delay(10); }
             Assert.That(File.Exists(marker), Is.True,
                 "The actual child must publish its closed PID before its process deadline. Exit=" + task.ExitCode +
-                "; messages=" + string.Join(";", engine.Messages.Select(message => message is null ? throw new System.ArgumentNullException(nameof(message)) : (message.Message))));
+                "; messages=" + string.Join(";", engine.Messages.Select(message => message.Message)));
             var processId = int.Parse(await File.ReadAllTextAsync(marker), CultureInfo.InvariantCulture);
             Assert.That(processId, Is.GreaterThan(0));
             Assert.That(IsProcessRunning(processId), Is.True);
             Assert.That(execution.IsCompleted, Is.False);
-            Assert.That(await execution.WaitAsync(TimeSpan.FromMilliseconds(expectedTimeout + 5_000)), Is.True);
+            // Observe the actual child deadline independently of bounded publication cleanup. The
+            // child's deadline runs from its launch, which under load can trail this task's start by
+            // several seconds, so the window is anchored at the moment its PID is published.
+            var childDeadline = elapsed.Elapsed + TimeSpan.FromMilliseconds(expectedTimeout + 10_000);
+            while (IsProcessRunning(processId) && elapsed.Elapsed < childDeadline && !execution.IsCompleted)
+            { await System.Threading.Tasks.Task.Delay(10); }
+            // The task can return before the kernel has finished ending the child it killed.
+            var settled = elapsed.Elapsed + TimeSpan.FromSeconds(5);
+            while (IsProcessRunning(processId) && elapsed.Elapsed < settled)
+            { await System.Threading.Tasks.Task.Delay(10); }
+            Assert.That(IsProcessRunning(processId), Is.False, "The ready verifier child must stop by its process deadline.");
+            Assert.That(await execution.WaitAsync(TimeSpan.FromMilliseconds(
+                WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds + 5_000)), Is.True);
             Assert.That(elapsed.ElapsedMilliseconds, Is.GreaterThanOrEqualTo(expectedTimeout));
             using (Assert.EnterMultipleScope())
             {
@@ -833,7 +940,7 @@ public sealed class BuildTaskTests
     {
         var engine = new RecordingBuildEngine();
         using var task = new RunVerifier { BuildEngine = engine };
-        var path = "/tmp/line\nbreak: warning SP0047: (draft), \u03c0.cs";
+        const string path = "/tmp/line\nbreak: warning SP0047: (draft), \u03c0.cs";
         var warning = VerifierDiagnosticTransport.Serialize(
             new VerifierDiagnostic(
                 "warning",
@@ -863,7 +970,7 @@ public sealed class BuildTaskTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(engine.Warnings, Has.Count.EqualTo(1));
+            Assert.That(engine.Warnings, Has.Length.EqualTo(1));
             Assert.That(engine.Warnings[0].Code, Is.EqualTo("SP0048"));
             Assert.That(engine.Warnings[0].File, Is.EqualTo(path));
             Assert.That(engine.Warnings[0].LineNumber, Is.EqualTo(12));
@@ -871,11 +978,11 @@ public sealed class BuildTaskTests
             Assert.That(
                 engine.Warnings[0].Message,
                 Is.EqualTo("assumptions: (user, trusted)"));
-            Assert.That(engine.Errors, Has.Count.EqualTo(1));
+            Assert.That(engine.Errors, Has.Length.EqualTo(1));
             Assert.That(engine.Errors[0].Code, Is.EqualTo("SP0047"));
             Assert.That(engine.Errors[0].File, Is.Empty);
             Assert.That(task.HasStructuredError, Is.True);
-            Assert.That(engine.Messages, Has.Count.EqualTo(2));
+            Assert.That(engine.Messages, Has.Length.EqualTo(2));
         }
     }
 
@@ -919,7 +1026,7 @@ public sealed class BuildTaskTests
         {
             Assert.That(task.ExitCode, Is.EqualTo(exitCode));
             Assert.That(
-                engine.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)),
+                engine.Errors.Select(static error => error.Code),
                 Does.Contain("SP0047"));
             Assert.That(
                 task.HasStructuredError,
@@ -959,6 +1066,42 @@ public sealed class BuildTaskTests
             Assert.That(errorTask.Execute(), Is.True);
             Assert.That(errorTask.ExitCode, Is.Not.Zero);
             Assert.That(errorEngine.Messages, Is.Not.Empty);
+        }
+    }
+
+    [Test]
+    [Platform("Linux")]
+    [NonParallelizable]
+    public void VerifierTaskAppliesValidAndRejectsRelativeNativeCacheDirectory()
+    {
+        using var cacheDir = new TempDirectory("SharpProof.RunVerifier.NativeCache.");
+        var validEngine = new RecordingBuildEngine();
+        using var validTask = new RunVerifier
+        {
+            BuildEngine = validEngine,
+            Executable = "dotnet",
+            WorkingDirectory = TestContext.CurrentContext.WorkDirectory,
+            Arguments = [new TaskItem("--info")],
+            NativeCacheDirectory = cacheDir.FullName
+        };
+        var invalidEngine = new RecordingBuildEngine();
+        using var invalidTask = new RunVerifier
+        {
+            BuildEngine = invalidEngine,
+            Executable = "dotnet",
+            WorkingDirectory = TestContext.CurrentContext.WorkDirectory,
+            Arguments = [new TaskItem("--info")],
+            NativeCacheDirectory = "relative/native-cache"
+        };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(validTask.Execute(), Is.True);
+            Assert.That(validTask.ExitCode, Is.Zero);
+            Assert.That(invalidTask.Execute(), Is.True);
+            Assert.That(invalidTask.ExitCode, Is.EqualTo(2));
+            Assert.That(invalidEngine.Messages.Any(static message =>
+                message.Message!.Contains("SharpProof native cache directory is invalid", StringComparison.Ordinal)), Is.True);
         }
     }
 
@@ -1023,7 +1166,7 @@ public sealed class BuildTaskTests
                 Assert.That(task.ExitCode, Is.Zero);
                 Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(6)));
                 Assert.That(
-                    engine.Messages.Select(static message => message is null ? throw new System.ArgumentNullException(nameof(message)) : (message.Message)),
+                    engine.Messages.Select(static message => message.Message),
                     Has.Some.Contains("descendant holding its output"));
             }
         }
@@ -1034,6 +1177,22 @@ public sealed class BuildTaskTests
                 Process.GetProcessById(descendantId.Value).Kill(entireProcessTree: true);
             }
         }
+    }
+
+    [Test]
+    public void VerifierThatSurvivesTerminationIsReportedAsAbandoned()
+    {
+        using var directory = new TempDirectory("sharpproof-abandoned-verifier-");
+        var helper = CreateTimedProcessAssembly(directory.FullName, "using System.Threading; Thread.Sleep(10000);");
+        var engine = new RecordingBuildEngine();
+        using var task = CreateVerifier(directory, helper, 1, 1, engine);
+        task.WaitForExitAfterTermination = static (_, _) => false;
+
+        task.Execute();
+
+        Assert.That(
+            engine.Messages.Select(static message => message.Message),
+            Has.Some.Contains("did not exit after termination"));
     }
 
     [Test]
@@ -1060,7 +1219,7 @@ public sealed class BuildTaskTests
     {
         using var directory = new TempDirectory("sharpproof-invalidation-");
         Directory.CreateDirectory(Path.Combine(directory.FullName, "runtime"));
-        string[] names = ["result.json", "result.sarif", "request.json", "manifest.json",
+        ImmutableArray<string> names = ["result.json", "result.sarif", "request.json", "manifest.json",
             "invocation-request.json", "invocation-result.json", "invocation-manifest.json",
             "compiler.dll", "runtime/worker.dll", "runtime/protocol.dll"];
         foreach (var name in names)
@@ -1149,7 +1308,7 @@ public sealed class BuildTaskTests
         }
 
         Assert.That(task.Execute(), Is.False);
-        Assert.That(engine.Errors.Select(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Message)), Has.Some.Contains(expectedError));
+        Assert.That(engine.Errors.Select(static item => item.Message), Has.Some.Contains(expectedError));
         using (Assert.EnterMultipleScope())
         {
             Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "result.json")), Is.EqualTo("result"));
@@ -1162,7 +1321,7 @@ public sealed class BuildTaskTests
     public void ResetRemovesOnlyTheConfiguredPublicationSet()
     {
         using var directory = new TempDirectory("sharpproof-reset-publication-");
-        string[] names = ["request.json", "result.json", "manifest.json", "result.sarif", "unrelated.txt"];
+        ImmutableArray<string> names = ["request.json", "result.json", "manifest.json", "result.sarif", "unrelated.txt"];
         foreach (var name in names)
         {
             File.WriteAllText(Path.Combine(directory.FullName, name), name);
@@ -1181,7 +1340,7 @@ public sealed class BuildTaskTests
         Assert.That(task.Execute(), Is.True);
         Assert.That(engine.Errors, Is.Empty);
         Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "unrelated.txt")), Is.EqualTo("unrelated.txt"));
-        Assert.That(names.Take(4).Select(name => name is null ? throw new System.ArgumentNullException(nameof(name)) : (File.Exists(Path.Combine(directory.FullName, name)))), Is.All.False);
+        Assert.That(names.Take(4).Select(name => File.Exists(Path.Combine(directory.FullName, name))), Is.All.False);
     }
 
     [Test]
@@ -1201,7 +1360,7 @@ public sealed class BuildTaskTests
         };
 
         Assert.That(task.Execute(), Is.False);
-        Assert.That(engine.Errors, Has.Count.EqualTo(1));
+        Assert.That(engine.Errors, Has.Length.EqualTo(1));
         Assert.That(File.ReadAllText(result), Is.EqualTo("preserved result"));
     }
 
@@ -1213,7 +1372,7 @@ public sealed class BuildTaskTests
         var request = Path.Combine(directory.FullName, "a-request.json");
         var result = Path.Combine(directory.FullName, "b-result.json");
         var manifest = Path.Combine(directory.FullName, "z-manifest.json");
-        foreach (var path in new[] { request, result, manifest })
+        foreach (var path in ImmutableArray.Create<string>(request, result, manifest))
         {
             await File.WriteAllTextAsync(path, "preserved publication");
         }
@@ -1242,7 +1401,7 @@ public sealed class BuildTaskTests
 
             Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(5)), Is.False);
             Assert.That(engine.Errors, Is.Empty);
-            foreach (var path in new[] { request, result, manifest })
+            foreach (var path in ImmutableArray.Create<string>(request, result, manifest))
             {
                 Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("preserved publication"));
             }
@@ -1288,7 +1447,7 @@ public sealed class BuildTaskTests
         };
 
         Assert.That(task.Execute(), Is.False);
-        Assert.That(engine.Errors, Has.Count.EqualTo(1));
+        Assert.That(engine.Errors, Has.Length.EqualTo(1));
         Assert.That(File.ReadAllText(blocker), Is.EqualTo("preserved blocker"));
     }
 
@@ -1300,7 +1459,7 @@ public sealed class BuildTaskTests
         System.ArgumentNullException.ThrowIfNull(option);
         using var directory = new TempDirectory("sharpproof-publication-incomplete-");
         string[] arguments = ["verify", option, Path.Combine(directory.FullName, "stable.json")];
-        var original = arguments.ToArray();
+        var original = arguments.ToImmutableArray();
         Action prepare = () => { VerificationPublication.Prepare(arguments, directory.FullName); };
 
         Assert.That(prepare, Throws.ArgumentException);
@@ -1317,7 +1476,7 @@ public sealed class BuildTaskTests
         Directory.CreateDirectory(runtime);
         var helper = CreateTimedProcessAssembly(runtime,
             "System.IO.File.WriteAllText(\"completed.txt\", \"completed\"); return 0;");
-        string[] stable = [Path.Combine(directory.FullName, "request.json"),
+        ImmutableArray<string> stable = [Path.Combine(directory.FullName, "request.json"),
             Path.Combine(directory.FullName, "result.json"), Path.Combine(directory.FullName, "manifest.json")];
         foreach (var path in stable)
         {
@@ -1335,9 +1494,9 @@ public sealed class BuildTaskTests
         Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "completed.txt")), Is.EqualTo("completed"));
         Assert.That(task.ExitCode, Is.EqualTo(3));
         Assert.That(task.HasStructuredError, Is.False);
-        Assert.That(engine.Messages.Select(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Message)),
+        Assert.That(engine.Messages.Select(static item => item.Message),
             Has.Some.Contains("SharpProof worker result could not be published"));
-        Assert.That(engine.Messages.Select(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Message)),
+        Assert.That(engine.Messages.Select(static item => item.Message),
             Has.None.Contains("SharpProof evidence:"));
         foreach (var path in stable)
         {
@@ -1350,7 +1509,7 @@ public sealed class BuildTaskTests
     public async System.Threading.Tasks.Task LauncherCancellationWhilePublishingPreservesThePreviousPublication()
     {
         using var directory = new TempDirectory("sharpproof-launcher-publication-cancel-");
-        string[] stable = [Path.Combine(directory.FullName, "a-request.json"),
+        ImmutableArray<string> stable = [Path.Combine(directory.FullName, "a-request.json"),
             Path.Combine(directory.FullName, "b-result.json"), Path.Combine(directory.FullName, "z-manifest.json"),
             Path.Combine(directory.FullName, "c-result.sarif")];
         PreparePublication(directory.FullName, "private", 'a', stable, out var fixtureArguments);
@@ -1418,7 +1577,7 @@ public sealed class BuildTaskTests
                 }
             }
             Assert.That(publishing, Is.True, "The launcher must acquire a publication member after the child exits. " +
-                string.Join(Environment.NewLine, engine.Messages.Select(static message => message is null ? throw new System.ArgumentNullException(nameof(message)) : (message.Message))));
+                string.Join(Environment.NewLine, engine.Messages.Select(static message => message.Message)));
             task.Cancel();
 
             Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(5)), Is.True);
@@ -1462,11 +1621,14 @@ public sealed class BuildTaskTests
             start.ArgumentList.Add(Environment.GetCommandLineArgs()[0]);
             start.ArgumentList.Add("descendant");
             using var descendant = Process.Start(start)!;
-            Thread.Sleep(29000);
+            var completion = long.Parse(File.ReadAllText("completion-deadline.txt"), CultureInfo.InvariantCulture);
+            var remaining = completion - Stopwatch.GetTimestamp();
+            if (remaining > 0)
+            { Thread.Sleep(TimeSpan.FromSeconds(remaining / (double)Stopwatch.Frequency)); }
             File.WriteAllText("completed.txt", "completed");
             return 0;
             """);
-        string[] stable = [Path.Combine(directory.FullName, "request.json"),
+        ImmutableArray<string> stable = [Path.Combine(directory.FullName, "request.json"),
             Path.Combine(directory.FullName, "result.json"), Path.Combine(directory.FullName, "manifest.json")];
         foreach (var path in stable)
         {
@@ -1481,13 +1643,17 @@ public sealed class BuildTaskTests
             new TaskItem("--publish-compiler-manifest"), new TaskItem(stable[2])];
         try
         {
+            // Anchor completion to the parent operation so helper startup consumes
+            // the sleep interval rather than delaying completion past the deadline.
+            File.WriteAllText(Path.Combine(directory.FullName, "completion-deadline.txt"),
+                (Stopwatch.GetTimestamp() + Stopwatch.Frequency * 29).ToString(CultureInfo.InvariantCulture));
             Assert.That(task.Execute(), Is.True);
             Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "completed.txt")), Is.EqualTo("completed"),
                 "The verifier child must exit successfully before its process wait times out.");
             Assert.That(task.ExitCode, Is.EqualTo(LinuxProcessControlConstants.TimeoutExitCode));
             Assert.That(task.HasStructuredError, Is.False);
             Assert.That(engine.Errors, Is.Empty);
-            Assert.That(engine.Messages.Select(static message => message is null ? throw new System.ArgumentNullException(nameof(message)) : (message.Message)),
+            Assert.That(engine.Messages.Select(static message => message.Message),
                 Has.Some.Contains("descendant holding its output"));
             foreach (var path in stable)
             {
@@ -1520,7 +1686,7 @@ public sealed class BuildTaskTests
             "--publish-request", Path.Combine(directory.FullName, "request.json"),
             "--publish-result", Path.Combine(directory.FullName, "result.json"),
             "--publish-compiler-manifest", manifest, "--compiler-manifest", manifest];
-        var original = arguments.ToArray();
+        var original = arguments.ToImmutableArray();
         Action prepare = () => { VerificationPublication.Prepare(arguments, directory.FullName); };
 
         Assert.That(prepare, Throws.ArgumentException);
@@ -1710,11 +1876,11 @@ public sealed class BuildTaskTests
     {
         ArgumentNullException.ThrowIfNull(root);
         var muxer = Path.Combine(root, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
-        var appHost = Path.Combine(root, "sdk", "10.0.402", OperatingSystem.IsWindows() ? "MSBuild.exe" : "MSBuild");
+        var appHost = Path.Combine(root, "sdk", "10.0.405", OperatingSystem.IsWindows() ? "MSBuild.exe" : "MSBuild");
         var coreLibrary = Path.Combine(root, "shared", "Microsoft.NETCore.App", "10.0.12", "System.Private.CoreLib.dll");
-        var entryAssembly = Path.Combine(root, "sdk", "10.0.402", "MSBuild.dll");
+        var entryAssembly = Path.Combine(root, "sdk", "10.0.405", "MSBuild.dll");
         Directory.CreateDirectory(Path.Combine(root, "host", "fxr"));
-        foreach (var file in new[] { muxer, appHost, coreLibrary, entryAssembly })
+        foreach (var file in ImmutableArray.Create<string>(muxer, appHost, coreLibrary, entryAssembly))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllText(file, "filesystem identity fixture; never executed");
@@ -1792,6 +1958,13 @@ public sealed class BuildTaskTests
         {
             return false;
         }
+        catch (IOException)
+        {
+            // The kernel reports a process that exited between the existence check and the read as
+            // ESRCH ("No such process"), which surfaces as a plain IOException rather than a
+            // FileNotFoundException. An exited process is not running.
+            return false;
+        }
     }
 
     private static RunVerifier CreateVerifier(
@@ -1816,9 +1989,25 @@ public sealed class BuildTaskTests
 
     internal sealed class RecordingBuildEngine : IBuildEngine
     {
-        public List<BuildErrorEventArgs> Errors { get; } = [];
-        public List<BuildWarningEventArgs> Warnings { get; } = [];
-        public List<BuildMessageEventArgs> Messages { get; } = [];
+        private readonly object _eventGate = new();
+        private readonly ImmutableArray<BuildErrorEventArgs>.Builder _errors = ImmutableArray.CreateBuilder<BuildErrorEventArgs>();
+        private readonly ImmutableArray<BuildWarningEventArgs>.Builder _warnings = ImmutableArray.CreateBuilder<BuildWarningEventArgs>();
+        private readonly ImmutableArray<BuildMessageEventArgs>.Builder _messages = ImmutableArray.CreateBuilder<BuildMessageEventArgs>();
+
+        public ImmutableArray<BuildErrorEventArgs> Errors
+        {
+            get { lock (_eventGate) { return _errors.ToImmutable(); } }
+        }
+
+        public ImmutableArray<BuildWarningEventArgs> Warnings
+        {
+            get { lock (_eventGate) { return _warnings.ToImmutable(); } }
+        }
+
+        public ImmutableArray<BuildMessageEventArgs> Messages
+        {
+            get { lock (_eventGate) { return _messages.ToImmutable(); } }
+        }
         internal Action<BuildMessageEventArgs>? MessageObserver { get; init; }
         internal System.Threading.Tasks.TaskCompletionSource WorkerReported { get; } = new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1833,19 +2022,22 @@ public sealed class BuildTaskTests
         public void LogErrorEvent(BuildErrorEventArgs e)
         {
             System.ArgumentNullException.ThrowIfNull(e);
-            Errors.Add(e);
+            lock (_eventGate)
+            { _errors.Add(e); }
         }
 
         public void LogWarningEvent(BuildWarningEventArgs e)
         {
             System.ArgumentNullException.ThrowIfNull(e);
-            Warnings.Add(e);
+            lock (_eventGate)
+            { _warnings.Add(e); }
         }
 
         public void LogMessageEvent(BuildMessageEventArgs e)
         {
             System.ArgumentNullException.ThrowIfNull(e);
-            Messages.Add(e);
+            lock (_eventGate)
+            { _messages.Add(e); }
             MessageObserver?.Invoke(e);
             if (e.Message?.Contains("SharpProof summary", StringComparison.Ordinal) == true)
             {

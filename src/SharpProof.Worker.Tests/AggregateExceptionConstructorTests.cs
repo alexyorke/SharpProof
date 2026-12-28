@@ -1,6 +1,7 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -35,18 +36,18 @@ public sealed class AggregateExceptionConstructorTests
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
-    [TestCase("new System.AggregateException()")]
-    [TestCase("new System.AggregateException(\"outer\")")]
-    [TestCase("new System.AggregateException(\"outer\", new System.Exception())")]
-    [TestCase("new System.AggregateException(innerException: new System.Exception(), message: \"outer\")")]
-    public async Task KnownSafeAggregateConstructionRetainsExactExceptionProof(string expression)
+    [TestCase("new System.AggregateException()", false)]
+    [TestCase("new System.AggregateException(\"outer\")", true)]
+    [TestCase("new System.AggregateException(\"outer\", new System.Exception())", true)]
+    [TestCase("new System.AggregateException(innerException: new System.Exception(), message: \"outer\")", true)]
+    public async Task AggregateConstructionSeparatesResourceAndExplicitMessageProofs(string expression, bool proven)
     {
         System.ArgumentNullException.ThrowIfNull(expression);
         var source = "using SharpProof.Attributes; public static class Subject { " +
             "[AllowedExceptions(typeof(System.AggregateException))] public static void Target() { throw " + expression + "; } }";
         AssertRuntimeException<AggregateException>(source);
         var result = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(source), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+        Assert.That(result.Outcome, proven ? Is.TypeOf<ProvenOutcome>() : Is.Null, result.Reason.ToString());
     }
 
     [Test]
@@ -77,13 +78,13 @@ public sealed class AggregateExceptionConstructorTests
         return preparations.Single();
     }
 
-    private static void AssertRuntimeException<TException>(string source, object?[]? arguments = null) where TException : Exception
+    private static void AssertRuntimeException<TException>(string source, ImmutableArray<object?> arguments /* SPINT001: all values valid - default preserves reflection's null argument list */ = default) where TException : Exception
     {
         System.ArgumentNullException.ThrowIfNull(source);
         WithRuntimeTarget(source, target =>
         {
             System.ArgumentNullException.ThrowIfNull(target);
-            var error = Assert.Throws<System.Reflection.TargetInvocationException>(new Action(() => target.Invoke(null, arguments)));
+            var error = Assert.Throws<System.Reflection.TargetInvocationException>(new Action(() => target.Invoke(null, arguments.IsDefault ? null : arguments.ToArray())));
             Assert.That(error!.InnerException, Is.TypeOf<TException>());
         });
     }

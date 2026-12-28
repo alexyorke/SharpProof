@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "MQTTnet.AspNetCore": {
+        "type": "Direct",
+        "requested": "[5.1.0.1559, )",
+        "resolved": "5.1.0.1559",
+        "contentHash": "LlX4RNt3t9OplLoMNvnGju0vLqF00rNVVLUtvZLYjWFvg51ViSU9xwoVflzjEwAKQe8cfEGjGwMVOfe4aLLeng==",
+        "dependencies": {
+          "MQTTnet": "5.1.0.1559",
+          "MQTTnet.Server": "5.1.0.1559"
+        }
+      },
+      "MQTTnet.Server": {
+        "type": "Transitive",
+        "resolved": "5.1.0.1559",
+        "contentHash": "pSYkUvtP7F/EohPvStM+PMJlgmVyF1v0wB29KEr0t5x4MXY9kTDqWcCG9L+5sD4Phz6md+C+Fe4heBbh15+gSQ==",
+        "dependencies": {
+          "MQTTnet": "5.1.0.1559"
+        }
+      },
+      "MQTTnet": {
+        "type": "CentralTransitive",
+        "requested": "[5.1.0.1559, )",
+        "resolved": "5.1.0.1559",
+        "contentHash": "9mkk0H+76CToIzp9ru5Uj5BuC3P5hQdkhvXM+CLmmTDdZWqajjICCHuUMbDd1yVBt9BWL77Rvzt0A+/PA4WMCA=="
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 using Microsoft.Z3;
-using Goal = SharpProof.Verify.Goal;
+using Goal = SharpProof.Smt.Goal;
 
 namespace SharpProof.Smt.Test;
 
@@ -27,7 +27,7 @@ public sealed class NativeBooleanEqualityDispatchTests
     [Test]
     public async Task BooleanEqualitySymmetryIsProvenThroughThePublicBackend()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var left = factory.Variable(factory.CreateVariable("left", factory.BooleanType));
         var right = factory.Variable(factory.CreateVariable("right", factory.BooleanType));
         var equality = factory.Binary(IrBinaryOperator.Equal, left, right);

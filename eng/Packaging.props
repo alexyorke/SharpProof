@@ -23,4 +23,15 @@
     <PackageValidationBaselineVersion Condition="'$(SharpProofPackageValidationBaselineVersion)' != ''">$(SharpProofPackageValidationBaselineVersion)</PackageValidationBaselineVersion>
     <RepositoryCommit Condition="'$(RepositoryCommit)' == ''">$(GITHUB_SHA)</RepositoryCommit>
   </PropertyGroup>
+  <Target Name="_SharpProofOptimizePackageArchives"
+          AfterTargets="GenerateNuspec"
+          Condition="'$(ContinuePackingAfterGeneratingNuspec)' == 'true'">
+    <ItemGroup>
+      <_SharpProofPackedNupkg Remove="@(_SharpProofPackedNupkg)" />
+      <_SharpProofPackedNupkg Include="@(NuGetPackOutput)"
+                              Condition="'%(Extension)' == '.nupkg' AND Exists('%(Identity)')" />
+    </ItemGroup>
+    <Exec Command="pwsh -NoLogo -NoProfile -File &quot;$(MSBuildThisFileDirectory)scripts/Optimize-SharpProofPackageArchive.ps1&quot; -PackagePath &quot;%(_SharpProofPackedNupkg.Identity)&quot;"
+          Condition="'@(_SharpProofPackedNupkg)' != ''" />
+  </Target>
 </Project>

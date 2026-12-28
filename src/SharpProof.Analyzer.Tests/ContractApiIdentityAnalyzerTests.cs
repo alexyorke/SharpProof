@@ -29,12 +29,12 @@ public sealed class ContractApiIdentityAnalyzerTests
                 [System.AttributeUsage(
                     System.AttributeTargets.Parameter |
                     System.AttributeTargets.ReturnValue)]
-                public sealed class NotNullAttribute :
+                public sealed class NonNullAttribute :
                     System.Attribute {
                 }
             }
             public static class Subject {
-                [return: SharpProof.Attributes.NotNull]
+                [return: SharpProof.Attributes.NonNull]
                 public static string Read() => "value";
             }
             """;
@@ -77,12 +77,12 @@ public sealed class ContractApiIdentityAnalyzerTests
         const string source =
             """
             namespace Lookalike {
-                public sealed class NotNullAttribute :
+                public sealed class NonNullAttribute :
                     System.Attribute {
                 }
             }
             public static class Subject {
-                [return: Lookalike.NotNull]
+                [return: Lookalike.NonNull]
                 public static string Read() => "value";
             }
             """;
@@ -99,10 +99,47 @@ public sealed class ContractApiIdentityAnalyzerTests
             """
             using SharpProof.Attributes;
             public static class Subject {
-                [return: NotNull]
+                [return: NonNull]
                 public static string Read() => "value";
             }
             """;
+
+        var diagnostics = await Analyze(source);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public async Task ClosedNonNullCoexistsWithNullableAnalysisNamespace()
+    {
+        const string source =
+            """
+            #nullable enable
+            using System.Diagnostics.CodeAnalysis;
+            using SharpProof.Attributes;
+            public static class Subject {
+                [return: NonNull]
+                public static string Read([NonNull] string text) => text;
+
+                public static void Fill([NotNull] ref string? cache) => cache ??= "value";
+            }
+            """;
+        var compilation = AnalyzerTestHost.CreateCompilation(source, []);
+        Assert.That(
+            compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+            Is.Empty);
+        var subject = compilation.GetTypeByMetadataName("Subject")!;
+        var read = subject.GetMembers("Read").OfType<IMethodSymbol>().Single();
+        var fill = subject.GetMembers("Fill").OfType<IMethodSymbol>().Single();
+        Assert.That(
+            read.GetReturnTypeAttributes().Single().AttributeClass!.ToDisplayString(),
+            Is.EqualTo("SharpProof.Attributes.NonNullAttribute"));
+        Assert.That(
+            read.Parameters.Single().GetAttributes().Single().AttributeClass!.ToDisplayString(),
+            Is.EqualTo("SharpProof.Attributes.NonNullAttribute"));
+        Assert.That(
+            fill.Parameters.Single().GetAttributes().Single().AttributeClass!.ToDisplayString(),
+            Is.EqualTo("System.Diagnostics.CodeAnalysis.NotNullAttribute"));
 
         var diagnostics = await Analyze(source);
 
@@ -164,8 +201,8 @@ public sealed class ContractApiIdentityAnalyzerTests
         {
             AnalyzerTestHost.AssertIds(diagnostics, "SP0047", 7);
             Assert.That(
-                diagnostics.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(
-                    System.Globalization.CultureInfo.InvariantCulture))),
+                diagnostics.Select(diagnostic => diagnostic.GetMessage(
+                    System.Globalization.CultureInfo.InvariantCulture)),
                 Has.All.Contain("ContractApiIdentityRejected"));
         }
     }
@@ -208,7 +245,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             profile: "advisory",
             features: "contracts");
 
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0047", "SP0047");
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0047", "SP0047"]);
     }
 
     [Test]
@@ -245,7 +282,7 @@ public sealed class ContractApiIdentityAnalyzerTests
         {
             Assert.That(exact, Is.Empty);
             Assert.That(
-                generatedLookalike.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)),
+                generatedLookalike.Select(static diagnostic => diagnostic.Id),
                 Is.EqualTo(["SP0047"]));
         }
     }
@@ -260,13 +297,13 @@ public sealed class ContractApiIdentityAnalyzerTests
             namespace SharpProof.Attributes {
                 [System.AttributeUsage(
                     System.AttributeTargets.ReturnValue)]
-                public sealed class NotNullAttribute :
+                public sealed class NonNullAttribute :
                     System.Attribute {
                 }
             }
 
             public static class Subject {
-                [return: SharpProof.Attributes.NotNull]
+                [return: SharpProof.Attributes.NonNull]
                 private static string MaybeNull(bool condition) {
                     return condition ? "" : null!;
                 }
@@ -286,17 +323,17 @@ public sealed class ContractApiIdentityAnalyzerTests
             features: "all");
 
         Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)),
+            diagnostics.Select(static diagnostic => diagnostic.Id),
             Is.EquivalentTo(["SP0046", "SP0047"]));
         Assert.That(
             diagnostics.Single(static diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id == "SP0047"))
+                diagnostic.Id == "SP0047")
                 .GetMessage(System.Globalization.CultureInfo.InvariantCulture),
             Does.Contain("MaybeNull")
                 .And.Contain("ContractApiIdentityRejected"));
         Assert.That(
             diagnostics.Single(static diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id == "SP0046"))
+                diagnostic.Id == "SP0046")
                 .GetMessage(System.Globalization.CultureInfo.InvariantCulture),
             Does.Contain("Call")
                 .And.Contain("NullReferenceException"));
@@ -326,7 +363,7 @@ public sealed class ContractApiIdentityAnalyzerTests
         {
             throw new System.ArgumentException("Array must be initialized.", nameof(diagnostics));
         }
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0047");
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
         var message = diagnostics.Single().GetMessage(
             System.Globalization.CultureInfo.InvariantCulture);
         Assert.That(
@@ -369,13 +406,12 @@ public sealed class ContractApiIdentityAnalyzerTests
                 "UnreadableContractApiFixture",
                 [CSharpSyntaxTree.ParseText(source)],
                 references,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)),
-            "SP0050");
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)), ["SP0050"]);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode: null);
 
         Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)),
+            diagnostics.Select(static diagnostic => diagnostic.Id),
             Does.Contain("SP0050"));
     }
 
@@ -404,7 +440,7 @@ public sealed class ContractApiIdentityAnalyzerTests
                          FileAccess.Write,
                          FileShare.None))
         {
-            await stream.WriteAsync(new byte[] { 0x5a });
+            await stream.WriteAsync(ImmutableArray.Create<byte>(0x5a).AsMemory());
         }
 
         var wrongPayload = MetadataReference.CreateFromFile(copied);
@@ -415,8 +451,7 @@ public sealed class ContractApiIdentityAnalyzerTests
                 "WrongPayloadContractApiFixture",
                 [CSharpSyntaxTree.ParseText(source)],
                 references,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)),
-            "SP0047");
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)), ["SP0047"]);
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             compilation,
@@ -424,7 +459,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             profile: "advisory",
             features: "contracts");
 
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0047");
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
         Assert.That(
             diagnostics.Single().GetMessage(
                 System.Globalization.CultureInfo.InvariantCulture),
@@ -457,7 +492,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             features: "contracts");
 
         Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)),
+            diagnostics.Select(static diagnostic => diagnostic.Id),
             Does.Not.Contain("SP0047"));
     }
 

@@ -13,12 +13,15 @@ public sealed class DirectConsoleWriteAnalyzerTests
     [TestCase("System.Console.Out.WriteLine(1);")]
     [TestCase("((System.IO.TextWriter)System.Console.Out).WriteLine(1);")]
     [TestCase("System.Console.Error.WriteLineAsync(\"failure\");")]
+    [TestCase("System.Console.Out?.WriteLine(\"line\");")]
+    [TestCase("System.Console.Error?.WriteLineAsync(\"failure\");")]
+    [TestCase("((System.IO.TextWriter)System.Console.Out)?.WriteLine(1);")]
     public async Task DirectConsoleLineWritesAreRejected(string call)
     {
         System.ArgumentNullException.ThrowIfNull(call);
         var diagnostics = await AnalyzeAsync("class Subject { void Run() { " + call + " } }");
-        Assert.That(diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)),
-            Is.EqualTo(new[] { DirectConsoleWriteAnalyzer.DiagnosticId }));
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id),
+            Is.EqualTo(ImmutableArray.Create(DirectConsoleWriteAnalyzer.DiagnosticId)));
     }
 
     [Test]
@@ -47,6 +50,8 @@ public sealed class DirectConsoleWriteAnalyzerTests
                 void Run(TextWriter writer) {
                     writer.WriteLine("line");
                     writer.WriteLineAsync("line");
+                    writer?.WriteLine("line");
+                    writer?.WriteLineAsync("line");
                     new Logger(writer).Info("line");
                 }
             }
@@ -83,7 +88,7 @@ public sealed class DirectConsoleWriteAnalyzerTests
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         return await compilation.WithAnalyzers(
             [new DirectConsoleWriteAnalyzer()]).GetAnalyzerDiagnosticsAsync();
     }

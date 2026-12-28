@@ -7,10 +7,10 @@ using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
 using SharpProof.Host;
 using SharpProof.Smt;
-using SharpProof.Verify;
 using SharpProof.Worker.Protocol;
 using Program = SharpProof.Worker.Launcher.Program;
 
@@ -45,12 +45,13 @@ public sealed class GoldenWorkerTests
             : scenario == "total-artifact" ? await TotalArtifact(fixture.Source)
             : scenario == "reachable-source" ? await ReachableSource(fixture.Source)
             : scenario == "total-claim-results" ? await TotalClaimResults(fixture.Source)
+            : scenario == "call-precondition-claims" ? await CallPreconditionClaims(fixture.Source)
             : scenario == "artifact-passive-enrollment" ? await ArtifactPassiveEnrollment(fixture.Source)
             : scenario == "vc-shadow" ? await NativeVc(fixture.Source)
             : scenario == "vc-shadow-reference" ? await NativeVc(fixture.Source)
             : scenario == "typed-il-call-requires" ? await TypedIlCallRequires(fixture.Source)
-            : scenario == "typed-il-shadow" ? await TypedIlGolden(fixture.Source, artifact => artifact is null ? throw new System.ArgumentNullException(nameof(artifact)) : (NativeVc(artifact)))
-            : scenario == "typed-il-artifact" ? await TypedIlGolden(fixture.Source, artifact => artifact is null ? throw new System.ArgumentNullException(nameof(artifact)) : (TotalArtifact(artifact)))
+            : scenario == "typed-il-shadow" ? await TypedIlGolden(fixture.Source, artifact => NativeVc(artifact))
+            : scenario == "typed-il-artifact" ? await TypedIlGolden(fixture.Source, artifact => TotalArtifact(artifact))
             : scenario == "vc-loop-prologue-reentry" ? VcLoopPrologueReentry(fixture.Source)
             : scenario == "vc-exception-multi-entry" ? await VcExceptionMultiEntry()
             : scenario == "vc-assume-placement" ? VcAssumePlacement(fixture.Source)
@@ -65,11 +66,11 @@ public sealed class GoldenWorkerTests
     private static async Task<string> MixedSnapshotOwners()
     {
         var output = new StringBuilder();
-        foreach (var array in new[] { false, true })
+        foreach (var array in ImmutableArray.Create(false, true))
         {
-            foreach (var chooseOld in new[] { false, true })
+            foreach (var chooseOld in ImmutableArray.Create(false, true))
             {
-                var factory = new IrFactory(IrExecutionSemantics.Total);
+                var factory = new IrFactory();
                 var type = array ? factory.GetOrCreateSequenceType(factory.IntegerType) : factory.ObjectType;
                 PassiveParameterBinding Parameter(string name, IrTypeId parameterType)
                 {
@@ -90,8 +91,8 @@ public sealed class GoldenWorkerTests
                 IrTerm Equal(IrTerm left, IrTerm right)
                 { System.ArgumentNullException.ThrowIfNull(left, nameof(left)); System.ArgumentNullException.ThrowIfNull(right, nameof(right)); return factory.Binary(IrBinaryOperator.Equal, left, right); }
                 var site = factory.CreateOperation();
-                var requires = new List<PassiveContractClause>();
-                foreach (var parameter in new[] { a, b })
+                var requires = ImmutableArray.CreateBuilder<PassiveContractClause>();
+                foreach (var parameter in ImmutableArray.Create(a, b))
                 {
                     requires.Add(new(factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(parameter.Entry), factory.Null(type)), factory.Boolean(true), site));
                     if (array)
@@ -108,7 +109,7 @@ public sealed class GoldenWorkerTests
                 builder.Return(block, site, factory.Integer(0));
                 var result = factory.CreateVariable("result", factory.IntegerType);
                 var mixed = factory.Conditional(factory.Variable(flag.Current), factory.Variable(a.Old), factory.Variable(b.Current));
-                var candidate = new PassiveCallableCandidate("mixed-snapshot", builder.Build(), [a, b, flag], result, [.. requires],
+                var candidate = new PassiveCallableCandidate("mixed-snapshot", builder.Build(), [a, b, flag], result, requires.ToImmutable(),
                     [new(Equal(Read(mixed), factory.Integer(1)), factory.Boolean(true), site)]);
                 Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
                 using var solver = new PassiveCallableSolver(plan!);
@@ -119,12 +120,12 @@ public sealed class GoldenWorkerTests
                     .Append(verified.Outcome!.GetType().Name).Append('/').Append(verified.Reason).Append('\n');
             }
         }
-        foreach (var array in new[] { false, true })
+        foreach (var array in ImmutableArray.Create(false, true))
         {
             var (candidate, _) = PassiveCallableVcTests.BodyOldHeapCandidate(array);
             Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
             using var solver = new PassiveCallableSolver(plan!);
-            foreach (var correct in new[] { false, true })
+            foreach (var correct in ImmutableArray.Create(false, true))
             {
                 var verified = await solver.VerifyEnsuresAsync(correct ? 1 : 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
                 output.Append(array ? "array-" : "field-").Append(correct ? "body-old-true: " : "body-old-false: ")
@@ -153,7 +154,7 @@ public sealed class GoldenWorkerTests
         var result = await solver.VerifyPurityAsync(cancellationToken: TestContext.CurrentContext.CancellationToken);
         var output = new StringBuilder("outcome: " + (result.Outcome == null ? "Unknown" : result.Outcome.GetType().Name) + "\nreason: " +
             result.Reason + "\nwrite-witness: " + (result.WriteWitness != null) + "\n");
-        foreach (var approximate in new[] { false, true })
+        foreach (var approximate in ImmutableArray.Create(false, true))
         {
             var call = PassiveCallableVcTests.SkippedCallEffectCandidate(approximate);
             Assert.That(PassiveCallableVcBuilder.TryBuild(call.Candidate, out var callPlan, out failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
@@ -162,14 +163,14 @@ public sealed class GoldenWorkerTests
             output.AppendLine("skipped-call-" + (approximate ? "approximation" : "constant") + ": " +
                 (callResult.Outcome?.GetType().Name ?? "Unknown") + "/" + callResult.Reason + "/witness=" + (callResult.WriteWitness != null));
         }
-        foreach (var array in new[] { false, true })
+        foreach (var array in ImmutableArray.Create(false, true))
         {
             var unchanged = PassiveCallableVcTests.OpaqueWriterHeapCandidate(array, restore: false, nonwriter: true);
             Assert.That(PassiveCallableVcBuilder.TryBuild(unchanged, out var unchangedPlan, out failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
             using var unchangedSolver = new PassiveCallableSolver(unchangedPlan!);
             var unchangedResult = await unchangedSolver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
             output.AppendLine((array ? "array" : "field") + "-nonwriter: " + unchangedResult.Outcome!.GetType().Name);
-            foreach (var restore in new[] { false, true })
+            foreach (var restore in ImmutableArray.Create(false, true))
             {
                 var heap = PassiveCallableVcTests.OpaqueWriterHeapCandidate(array, restore);
                 Assert.That(PassiveCallableVcBuilder.TryBuild(heap, out var heapPlan, out failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
@@ -182,20 +183,45 @@ public sealed class GoldenWorkerTests
         return output.ToString();
     }
 
+    private static async Task<string> CallPreconditionClaims(string source)
+    {
+        System.ArgumentNullException.ThrowIfNull(source);
+        using var project = new ShadowTestProject(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var output = new StringBuilder();
+        output.AppendLine("run: " + response.RunStatus);
+        foreach (var claim in response.Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.CallPrecondition))
+        {
+            var result = response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+            output.AppendLine("claim: " + claim.CallableId + "#" + claim.Ordinal.ToString(CultureInfo.InvariantCulture));
+            output.AppendLine(FormattableString.Invariant($"  call: {claim.Location.Line}:{claim.Location.Column}"));
+            output.AppendLine("  callee: " + WorkerCallPreconditionTarget.StableCallee(claim.CallPrecondition!.Callee));
+            output.AppendLine(FormattableString.Invariant($"  clause: {claim.CallPrecondition.ClauseOrdinal} at line {claim.CallPrecondition.ClauseLocation!.Line}"));
+            output.AppendLine("  outcome: " + result.Outcome);
+            output.AppendLine("  reason: " + result.Reason);
+            output.AppendLine("  vacuity: " + result.Vacuity);
+            foreach (var value in result.Model)
+            { output.AppendLine("  model: " + value.Variable); }
+        }
+        return output.ToString();
+    }
+
     private static async Task<string> TotalClaimResults(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         using var project = new ShadowTestProject(source);
-        var claims = new Dictionary<string, WorkerClaimResult>(StringComparer.Ordinal);
+        var claimBuilder = ImmutableDictionary.CreateBuilder<string, WorkerClaimResult>(StringComparer.Ordinal);
         foreach (var preparation in project.Snapshot.Callables)
         {
             await TotalCallableVerifier.VerifyAsync(preparation, project.Request.Budgets,
-                check => { System.ArgumentNullException.ThrowIfNull(check); claims[check.ClaimId] = CallableClaimResultAssembler.FromTotal(preparation, check); }, TestContext.CurrentContext.CancellationToken);
+                check => { System.ArgumentNullException.ThrowIfNull(check); claimBuilder[check.ClaimId] = CallableClaimResultAssembler.FromTotal(preparation, check); }, TestContext.CurrentContext.CancellationToken);
         }
+        var claims = claimBuilder.ToImmutable();
         var callables = project.Snapshot.Callables.Select(preparation =>
         {
             System.ArgumentNullException.ThrowIfNull(preparation);
-            var reason = WorkerResultAssembler.ProjectCallableReasons(preparation.Entry.ClaimIds.Select(id => id is null ? throw new System.ArgumentNullException(nameof(id)) : (claims[id]))).Reason;
+            var reason = WorkerResultAssembler.ProjectCallableReason(preparation.Entry.ClaimIds.Select(id => claims[id]));
             return new WorkerCallableResult
             {
                 CallableId = preparation.Entry.CallableId,
@@ -203,19 +229,19 @@ public sealed class GoldenWorkerTests
                 Reason = reason,
                 Assumptions = preparation.Entry.Assumptions
             };
-        }).ToArray();
+        }).ToImmutableArray();
         Assert.That(WorkerResultAssembler.TryProjectRunState(callables, claims.Values, [], out var runStatus, out var failureReason), Is.True);
         var response = WorkerResultAssembler.Create(project.Bind().InputHash, project.Snapshot.CompilerManifest.Manifest,
             runStatus, failureReason, callables, claims.Values, project.Request.Budgets, WorkerCacheStatus.Disabled, 0);
         var json = WorkerProtocolJson.SerializeResponse(response);
         var validation = WorkerProtocolJson.Validate(response, response.InputHash, response.Manifest);
-        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error.Code)));
         var output = new StringBuilder();
         output.AppendLine("candidate-authority: Total IR (legacy worker routing retained)");
         output.AppendLine("run: " + response.RunStatus);
         output.AppendLine("wire-valid: True");
         output.AppendLine("serialized: " + (json.Length > 0));
-        foreach (var claim in response.Manifest.Claims.OrderBy(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.CallableId), StringComparer.Ordinal).ThenBy(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Ordinal)))
+        foreach (var claim in response.Manifest.Claims.OrderBy(claim => claim.CallableId, StringComparer.Ordinal).ThenBy(claim => claim.Ordinal))
         {
             var result = claims[claim.ClaimId];
             output.AppendLine("claim: " + claim.CallableId + "#" + claim.Ordinal);
@@ -254,7 +280,7 @@ public sealed class GoldenWorkerTests
         output.AppendLine("false-ensures: " + ensures.Outcome!.GetType().Name);
         output.AppendLine("replay: unchanged owned original");
         output.AppendLine("projection-canonical: " + ensures.EntryModel.IsEmpty);
-        foreach (var array in new[] { false, true })
+        foreach (var array in ImmutableArray.Create(false, true))
         {
             var (heapCandidate, inputs) = PassiveLoopCutterTests.ExceptionLoopHeapCandidate(array);
             var heapExecution = new IrProgramInterpreter(heapCandidate.Factory).Execute(heapCandidate.Program, inputs);
@@ -264,27 +290,28 @@ public sealed class GoldenWorkerTests
             output.AppendLine((array ? "element" : "field") + "-loop-original-return: " + heapExecution.ReturnValue!.IntegerNumericValue);
             output.AppendLine((array ? "element" : "field") + "-loop-false-ensures: " + heapEnsures.Outcome!.GetType().Name);
         }
-        foreach (var explicitThrows in new[] { false, true })
+        foreach (var explicitThrows in ImmutableArray.Create(false, true))
         {
             var pendingCandidate = PassiveExceptionLoopTests.ChangingPendingExceptionCandidate(explicitThrows);
             var pendingExecution = new IrProgramInterpreter(pendingCandidate.Factory).Execute(pendingCandidate.Program);
-            var sites = pendingCandidate.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrThrowInstruction>()
-                .Select(thrown => thrown is null ? throw new System.ArgumentNullException(nameof(thrown)) : (thrown.Operation)).ToArray();
+            var sites = pendingCandidate.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrThrowInstruction>()
+                .Select(thrown => thrown.Operation).ToImmutableArray();
             var prefix = explicitThrows ? "explicit-pending" : "builtin-pending";
             output.AppendLine(prefix + "-original-kind: " + pendingExecution.Exception!.Kind);
             Assert.That(PassiveCallableVcBuilder.TryBuild(pendingCandidate, out var pendingPlan, out reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
             using var pendingSolver = new PassiveCallableSolver(pendingPlan!);
-            foreach (var allowReplacement in new[] { false, true })
+            foreach (var allowReplacement in ImmutableArray.Create(false, true))
             {
-                var allowed = explicitThrows ? ImmutableHashSet<IrExceptionKind>.Empty : ImmutableHashSet.Create(IrExceptionKind.Overflow);
+                var allowedBuilder = (explicitThrows ? ImmutableHashSet<IrExceptionKind>.Empty : ImmutableHashSet.Create(IrExceptionKind.Overflow)).ToBuilder();
                 if (!explicitThrows && allowReplacement)
-                { allowed = allowed.Add(IrExceptionKind.DivideByZero); }
+                { allowedBuilder.Add(IrExceptionKind.DivideByZero); }
+                var allowed = allowedBuilder.ToImmutable();
                 var pendingPolicy = await pendingSolver.VerifyExceptionsAsync(allowed,
                     allowedSite: site => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (site == sites[0] || allowReplacement && site == sites[1]), exactSite: _ => true, cancellationToken: TestContext.CurrentContext.CancellationToken);
                 output.AppendLine(prefix + (allowReplacement ? "-complete-policy: " : "-restricted-policy: ") + pendingPolicy.Outcome!.GetType().Name);
             }
         }
-        foreach (var conditional in new[] { false, true })
+        foreach (var conditional in ImmutableArray.Create(false, true))
         {
             var (receiverCandidate, inputs, _) = PassiveLoopCutterTests.ChangingHeapReceiverCandidate(conditional);
             var receiverExecution = new IrProgramInterpreter(receiverCandidate.Factory).Execute(receiverCandidate.Program, inputs);
@@ -361,7 +388,7 @@ public sealed class GoldenWorkerTests
         await cancellation.CancelAsync();
         var canceled = await worker.VerifyAsync(project.Request, project.Snapshot, cancellation.Token);
         var next = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
-        foreach (var response in new[] { completed, canceled, next })
+        foreach (var response in ImmutableArray.Create(completed, canceled, next))
         { Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True); }
         Assert.That(completed.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(canceled.RunStatus, Is.EqualTo(WorkerRunStatus.Canceled));
@@ -390,6 +417,7 @@ public sealed class GoldenWorkerTests
     {
         System.ArgumentNullException.ThrowIfNull(artifact);
         using var project = new ShadowTestProject(artifact, cacheEnabled: true);
+        artifact = project.Artifact;
         return await NativeVc(project);
     }
 
@@ -400,11 +428,12 @@ public sealed class GoldenWorkerTests
         const string boundaryMarker = "// golden-library:";
         var boundary = source.IndexOf(boundaryMarker, StringComparison.Ordinal);
         Assert.That(boundary, Is.GreaterThan(0));
-        using var subject = new MetadataTestSubject(source[(boundary + boundaryMarker.Length)..], source[..boundary]);
+        using var subject = new MetadataTestSubject(source[(boundary + boundaryMarker.Length)..], source[..boundary],
+            includeSharpProofReference: true);
         var references = CompilerCompilationCapture.CaptureReferences(subject.Compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(subject.Compilation, WorkerFeatureSet.All,
-            CompilerCompilationCapture.CaptureTrees(subject.Compilation, TestContext.CurrentContext.CancellationToken), references,
+            CompilerCompilationCapture.CaptureTrees(subject.Compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), references,
             CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken, enableMetadataRequires: true);
         Assert.That(batch.Gaps, Is.Empty);
         var body = batch.Callers.Single().Body;
@@ -429,11 +458,11 @@ public sealed class GoldenWorkerTests
         var entry = original.Parameters.Single().Entry;
         var nominalInputs = source.Contains("// golden-nominal-inputs", StringComparison.Ordinal);
         var referenceInputs = nominalInputs || source.Contains("// golden-reference-inputs", StringComparison.Ordinal);
-        object?[] inputs = nominalInputs ? [null, Activator.CreateInstance(subject.RootMethod.GetParameters()[0].ParameterType)] :
+        ImmutableArray<object?> inputs = nominalInputs ? [null, Activator.CreateInstance(subject.RootMethod.GetParameters()[0].ParameterType)] :
             referenceInputs ? [null, "hello"] : [0, 1];
         foreach (var input in inputs)
         {
-            var observations = new List<bool>();
+            var observations = ImmutableArray.CreateBuilder<bool>();
             var marker = original.CallPreconditions.Single().Instruction;
             var replay = new IrProgramReplayOptions(static _ => null)
             {
@@ -443,7 +472,7 @@ public sealed class GoldenWorkerTests
             var concrete = referenceInputs ? input == null ? factory.CreateNullValue(factory.GetVariableInfo(entry).Type) :
                 nominalInputs ? factory.CreateReferenceValue(factory.GetVariableInfo(entry).Type, input) : factory.CreateStringValue((string)input) : factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, (long)(int)input!);
             var execution = new IrProgramInterpreter(factory).Execute(original.Program,
-                new Dictionary<IrVarId, IrValue> { [entry] = concrete },
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, concrete),
                 10000, replay);
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(execution.ConsumedApproximation, Is.False);
@@ -467,7 +496,7 @@ public sealed class GoldenWorkerTests
             var renderedReturn = nominalInputs ? execution.ReturnValue!.Kind == IrValueKind.Null ? "null" : "token" : referenceInputs ? execution.ReturnValue!.Kind == IrValueKind.Null ? "null" : execution.ReturnValue.String :
                 execution.ReturnValue!.IntegerNumericValue.ToString(CultureInfo.InvariantCulture);
             output.AppendLine("input " + renderedInput + ": marker " +
-                (observations.Single() ? "true" : "false") + ", return " + renderedReturn);
+                (observations.ToImmutable().Single() ? "true" : "false") + ", return " + renderedReturn);
         }
         return output.ToString();
     }
@@ -485,48 +514,53 @@ public sealed class GoldenWorkerTests
 
     private static async Task<string> NativeVc(ShadowTestProject project)
     {
-        var checks = new Dictionary<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
+        var checkBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
         foreach (var preparation in project.Snapshot.Callables)
         {
             await TotalCallableVerifier.VerifyAsync(preparation, project.Request.Budgets,
-                check => { System.ArgumentNullException.ThrowIfNull(check); checks[check.ClaimId] = check; }, TestContext.CurrentContext.CancellationToken);
+                check => { System.ArgumentNullException.ThrowIfNull(check); checkBuilder[check.ClaimId] = check; }, TestContext.CurrentContext.CancellationToken);
         }
+        var checks = checkBuilder.ToImmutable();
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var output = new StringBuilder();
-        WorkerClaimResult[]? original = null;
-        foreach (var run in new[] { "normal", "cache-hit" })
+        ImmutableArray<WorkerClaimResult> original = default;
+        foreach (var run in ImmutableArray.Create("normal", "cache-hit"))
         {
             var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
             Assert.That(response.Errors, Is.Empty);
             Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
-            if (original != null)
+            if (!original.IsDefault)
             {
                 Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
                 Assert.That(JsonSerializer.Serialize(response.ClaimResults, WorkerProtocolJson.SharedOptions),
                     Is.EqualTo(JsonSerializer.Serialize(original, WorkerProtocolJson.SharedOptions)));
             }
             original = response.ClaimResults;
-            var claims = response.Manifest.Claims.Where(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == WorkerClaimKind.Postcondition)).ToArray();
-            var ids = claims.Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId)).ToHashSet(StringComparer.Ordinal);
-            var results = response.ClaimResults.Where(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (ids.Contains(result.ClaimId))).ToDictionary(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.ClaimId), StringComparer.Ordinal);
+            var claims = response.Manifest.Claims.Where(claim => claim.Kind == WorkerClaimKind.Postcondition).ToImmutableArray();
+            var ids = claims.Select(claim => claim.ClaimId).ToImmutableHashSet(StringComparer.Ordinal);
+            var results = ImmutableDictionaryCapture.Create(
+                response.ClaimResults.Where(result => ids.Contains(result.ClaimId)),
+                result => result.ClaimId,
+                static item => item,
+                StringComparer.Ordinal);
             Assert.That(results.Keys, Is.EquivalentTo(ids));
             output.AppendLine("run: " + run);
             output.AppendLine("authority: native");
             output.AppendLine("request-bindings: True");
             output.AppendLine("cache: " + response.Summary.CacheStatus);
             output.AppendLine("postconditions: " + claims.Length);
-            output.AppendLine("enrolled: " + checks.Values.Count(check => check is null ? throw new System.ArgumentNullException(nameof(check)) : (check.Enrolled)));
-            output.AppendLine("checked: " + checks.Values.Count(check => check is null ? throw new System.ArgumentNullException(nameof(check)) : (check.Checked)));
-            output.AppendLine("unknown: " + results.Values.Count(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome == WorkerClaimOutcome.Unknown)));
-            output.AppendLine("proven: " + results.Values.Count(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome == WorkerClaimOutcome.Proven)));
-            output.AppendLine("refuted: " + results.Values.Count(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome == WorkerClaimOutcome.Refuted)));
+            output.AppendLine("enrolled: " + checks.Values.Count(check => check.Enrolled));
+            output.AppendLine("checked: " + checks.Values.Count(check => check.Checked));
+            output.AppendLine("unknown: " + results.Values.Count(result => result.Outcome == WorkerClaimOutcome.Unknown));
+            output.AppendLine("proven: " + results.Values.Count(result => result.Outcome == WorkerClaimOutcome.Proven));
+            output.AppendLine("refuted: " + results.Values.Count(result => result.Outcome == WorkerClaimOutcome.Refuted));
             // Artifact claim hashes can include temporary metadata document paths.
             // Callable identity and source ordinal give every fixture stable ordering.
-            var ordered = claims.OrderBy(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.CallableId), StringComparer.Ordinal).ThenBy(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Ordinal));
+            var ordered = claims.OrderBy(claim => claim.CallableId, StringComparer.Ordinal).ThenBy(claim => claim.Ordinal);
             foreach (var claim in ordered)
             {
                 var result = results[claim.ClaimId];
-                var preparation = project.Snapshot.Callables.Single(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.Entry.CallableId == claim.CallableId));
+                var preparation = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId == claim.CallableId);
                 checks.TryGetValue(claim.ClaimId, out var check);
                 if (check != null)
                 {
@@ -541,8 +575,8 @@ public sealed class GoldenWorkerTests
                 output.AppendLine("  reason: " + result.Reason);
                 output.AppendLine("  vacuity: " + result.Vacuity);
                 output.AppendLine("  feasibility: " + (check?.Feasibility ?? PassiveCallableFeasibilityKind.Unknown));
-                output.AppendLine("  conditional: " + result.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Used &&
-                    assumption.Kind is WorkerAssumptionKind.UserAssume or WorkerAssumptionKind.TrustedBoundary or WorkerAssumptionKind.ApiSpecification)));
+                output.AppendLine("  conditional: " + result.Assumptions.Any(assumption => assumption.Used &&
+                    assumption.Kind is WorkerAssumptionKind.UserAssume or WorkerAssumptionKind.TrustedBoundary or WorkerAssumptionKind.ApiSpecification));
             }
         }
         return output.ToString();
@@ -557,25 +591,32 @@ public sealed class GoldenWorkerTests
         var output = new StringBuilder();
         output.AppendLine(CultureInfo.InvariantCulture, $"collection-complete: {reachable.CollectionComplete}");
         output.AppendLine(CultureInfo.InvariantCulture, $"bodies: {reachable.Bodies.Length}");
-        output.AppendLine(CultureInfo.InvariantCulture, $"incomplete-calls: {reachable.Bodies.Count(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (!body.CallsComplete))}");
-        output.AppendLine(CultureInfo.InvariantCulture, $"preserved-calls: {reachable.Bodies.Sum(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.SourceCalls.Length))}");
+        output.AppendLine(CultureInfo.InvariantCulture, $"incomplete-calls: {reachable.Bodies.Count(body => !body.CallsComplete)}");
+        output.AppendLine(CultureInfo.InvariantCulture, $"preserved-calls: {reachable.Bodies.Sum(body => body.SourceCalls.Length)}");
         if (source.Contains("// golden-total-call-preconditions: true", StringComparison.Ordinal))
         {
             CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var prepared, cancellationToken: TestContext.CurrentContext.CancellationToken);
-            var encodedCount = artifact.Callables.Sum(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.Total?.CallPreconditions.Length ?? 0));
-            var decodedCount = prepared.Sum(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.Total?.CallPreconditions.Length ?? 0));
+            var encodedCount = artifact.Callables.Sum(callable => callable.Total?.CallPreconditions.Length ?? 0);
+            var decodedCount = prepared.Sum(callable => callable.Total?.CallPreconditions.Length ?? 0);
             Assert.That(encodedCount, Is.EqualTo(2));
             Assert.That(decodedCount, Is.EqualTo(encodedCount));
             output.AppendLine(CultureInfo.InvariantCulture, $"total-call-preconditions: encoded={encodedCount} decoded={decodedCount}");
         }
         if (source.Contains("// golden-mutation: void-call-return", StringComparison.Ordinal))
         {
-            var graph = reachable.Bodies.Single(body => body is null ? throw new System.ArgumentNullException(nameof(body)) : (body.IsCallSkeleton)).Graph!;
+            var graph = reachable.Bodies.Single(body => body.IsCallSkeleton).Graph!;
             // Keep the first void member unchanged so canonical graph closure
             // cannot mask the second member's invalid return signature.
-            var member = graph.Members.Single(value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Name.Contains("Helper", StringComparison.Ordinal)));
-            member.ReturnType = Array.FindIndex(graph.Types,
-                type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.Kind == IrTypeKind.Integer && type.Width == 32 && type.Signed));
+            var member = graph.Members.Single(value => value.Name.Contains("Helper", StringComparison.Ordinal));
+            (member, graph) = graph.ChangeRow(member, member with
+            {
+                ReturnType = PortableGraphChanges.FindIndex(graph.Types,
+                            type => type.Kind == IrTypeKind.Integer && type.Width == 32 && type.Signed)
+            });
+            {
+                reachable = reachable with { Bodies = reachable.Bodies.ReplaceReference(reachable.Bodies.Single(body => body.IsCallSkeleton), reachable.Bodies.Single(body => body.IsCallSkeleton) with { Graph = graph }) };
+                artifact = artifact with { ReachableSource = reachable };
+            }
             Assert.That(member.ReturnType, Is.GreaterThanOrEqualTo(0));
             PortableIrGraphCodec.Decode(graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
             Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.DeserializePrepared(
@@ -586,7 +627,7 @@ public sealed class GoldenWorkerTests
         {
             CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var prepared, cancellationToken: TestContext.CurrentContext.CancellationToken);
             var count = 0;
-            foreach (var owner in prepared.Where(owner => owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (owner.Total?.CallPreconditions.Length > 0)))
+            foreach (var owner in prepared.Where(owner => owner.Total?.CallPreconditions.Length > 0))
             {
                 var candidate = PassiveCallableArtifactAdapter.Enroll(owner)!;
                 Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var reason, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
@@ -615,7 +656,7 @@ public sealed class GoldenWorkerTests
     private static async Task<string> InputHavocWitnesses()
     {
         var output = new StringBuilder();
-        foreach (var kind in new[] { "call", "allocation", "write", "exception" })
+        foreach (var kind in ImmutableArray.Create("call", "allocation", "write", "exception"))
         {
             var subject = new PassiveCallableVcTests.ScalarSubject();
             var factory = subject.Factory;
@@ -682,14 +723,14 @@ public sealed class GoldenWorkerTests
         var output = new StringBuilder(await TotalArtifact(artifact));
         using var project = new ShadowTestProject(NativeAliasingBoundaryTests.DistinctSealedSource);
         var total = project.Snapshot.Callables.Single().Total!;
-        output.AppendLine("disjoint-entry-pairs: " + string.Join(",", total.DisjointInputs.Select(pair => pair is null ? throw new System.ArgumentNullException(nameof(pair)) : (pair.Left + ":" + pair.Right))));
+        output.AppendLine("disjoint-entry-pairs: " + string.Join(",", total.DisjointInputs.Select(pair => pair.Left + ":" + pair.Right)));
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
         output.AppendLine("distinct-sealed-identity: " + response.ClaimResults.Single().Outcome);
         using var fields = new ShadowTestProject(NativeAliasingBoundaryTests.DistinctSealedFieldSource);
         var fieldArtifact = CompilerTotalCallableArtifactCodec.Encode(fields.Snapshot.Callables.Single().Total)!;
-        output.AppendLine("closed-sealed-field-types: " + fieldArtifact.Graph.Types.Count(type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.ClosedSealedReference)));
+        output.AppendLine("closed-sealed-field-types: " + fieldArtifact.Graph.Types.Count(type => type.ClosedSealedReference));
         using var fieldWorker = SharpProofWorker.Create(fields.Request.Budgets);
         var fieldResponse = await fieldWorker.VerifyAsync(fields.Request, fields.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(fieldResponse.Errors, Is.Empty);
@@ -717,7 +758,7 @@ public sealed class GoldenWorkerTests
         output.AppendLine("integer-width: " + type.Width);
         output.AppendLine("unsigned: " + !type.Signed);
         output.AppendLine("roots-interleaved: " + row.Total!.Clauses.Select((clause, ordinal) => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.ValueRoot == ordinal * 2 && clause.SafeRoot == ordinal * 2 + 1)).All(value => value));
-        output.AppendLine("same-claim-ids: " + total.Clauses.Where(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind == CompilerContractKind.Ensures)).Select(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.ClaimId)).SequenceEqual(artifact.Manifest.Claims.Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
+        output.AppendLine("same-claim-ids: " + total.Clauses.Where(clause => clause.Kind == CompilerContractKind.Ensures).Select(clause => clause.ClaimId).SequenceEqual(artifact.Manifest.Claims.Select(claim => claim.ClaimId)));
         output.AppendLine("full-ulong-wrap: " + proven.Outcome!.GetType().Name);
         return output.ToString();
     }
@@ -738,7 +779,7 @@ public sealed class GoldenWorkerTests
         output.AppendLine("diamond-old: " + proven.Outcome!.GetType().Name);
         output.AppendLine("mutated-equality: " + refuted.Outcome!.GetType().Name);
         output.AppendLine("unused-entry-present: " + refuted.EntryModel.ContainsKey(candidate.Parameters[2].Entry));
-        output.AppendLine("projection-canonical: " + refuted.EntryModel.Keys.ToHashSet().SetEquals(candidate.Parameters.Select(parameter => parameter.Entry)));
+        output.AppendLine("projection-canonical: " + refuted.EntryModel.Keys.ToImmutableHashSet().SetEquals(candidate.Parameters.Select(parameter => parameter.Entry)));
         return output.ToString();
     }
 
@@ -756,14 +797,14 @@ public sealed class GoldenWorkerTests
         output.AppendLine("diamond-old: " + proven.Outcome!.GetType().Name);
         output.AppendLine("mutated-equality: " + refuted.Outcome!.GetType().Name);
         output.AppendLine("unused-entry-present: " + refuted.EntryModel.ContainsKey(candidate.Parameters[2].Entry));
-        output.AppendLine("projection-canonical: " + refuted.EntryModel.Keys.ToHashSet().SetEquals(candidate.Parameters.Select(parameter => parameter.Entry)));
+        output.AppendLine("projection-canonical: " + refuted.EntryModel.Keys.ToImmutableHashSet().SetEquals(candidate.Parameters.Select(parameter => parameter.Entry)));
         return output.ToString();
     }
 
     private static string PassiveOwnership()
     {
         var output = new StringBuilder();
-        foreach (var alias in new[] { "old-current", "old-entry", "cross-input", "result" })
+        foreach (var alias in ImmutableArray.Create("old-current", "old-entry", "cross-input", "result"))
         {
             var subject = new PassiveCallableVcTests.ScalarSubject();
             subject.Builder.Return(subject.Builder.CreateBlock(), subject.Site, subject.Factory.Integer(0));
@@ -773,13 +814,15 @@ public sealed class GoldenWorkerTests
                 "old-entry" => subject.Parameter with { Old = subject.Parameter.Entry },
                 _ => subject.Parameter
             };
-            ImmutableArray<PassiveParameterBinding> parameters = [first];
+            var parameterBuilder = ImmutableArray.CreateBuilder<PassiveParameterBinding>();
+            parameterBuilder.Add(first);
             if (alias == "cross-input")
             {
-                parameters = parameters.Add(new(subject.Parameter.Current,
+                parameterBuilder.Add(new(subject.Parameter.Current,
                     subject.Factory.CreateVariable("other-current", subject.Factory.IntegerType),
                     subject.Factory.CreateVariable("other-old", subject.Factory.IntegerType)));
             }
+            var parameters = parameterBuilder.ToImmutable();
             var rejected = false;
             try
             {
@@ -830,15 +873,15 @@ public sealed class GoldenWorkerTests
         System.ArgumentNullException.ThrowIfNull(fixture);
         using var directory = new TempDirectory("sharpproof-golden-worker-");
         var sourcePath = Path.Combine(directory.FullName, Path.GetFileName(fixture.RelativePath));
-        var compilation = TestCompilation.Create("GoldenWorker", OutputKind.DynamicallyLinkedLibrary,
+        var compilation = TestCompilation.CreateExact("GoldenWorker", OutputKind.DynamicallyLinkedLibrary,
             [(sourcePath, fixture.Source)]);
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation, WorkerFeatureSet.All).Build();
         var artifact = CompilerManifestArtifactProducer.Create(compilation, directory.FullName, "net9.0",
             WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
-        var bytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));
+        var bytes = Encoding.UTF8.GetBytes(CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         var path = Path.Combine(directory.FullName, "artifact.json");
-        await File.WriteAllBytesAsync(path, bytes);
+        await File.WriteAllBytesAsync(path, bytes.AsMemory());
         var request = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference { Path = path, Sha256 = WorkerProtocolJson.ComputeSha256(bytes) },
@@ -903,15 +946,15 @@ public sealed class GoldenWorkerTests
             File.Copy(typeof(SharpProofWorker).Assembly.Location, workerPath);
             var companionPath = Path.ChangeExtension(workerPath, ".deps.json");
             await File.WriteAllTextAsync(companionPath, "Preserved declared runtime companion.");
-            var workerBytes = await File.ReadAllBytesAsync(workerPath);
-            var companionBytes = await File.ReadAllBytesAsync(companionPath);
+            var workerBytes = (await File.ReadAllBytesAsync(workerPath)).ToImmutableArray();
+            var companionBytes = (await File.ReadAllBytesAsync(companionPath)).ToImmutableArray();
             var runtimeOutput = new StringBuilder();
-            foreach (var name in new[] { "direct", "leaf", "worker-leaf", "executing" })
+            foreach (var name in ImmutableArray.Create("direct", "leaf", "worker-leaf", "executing"))
             {
                 var protectedWorker = name == "executing" ? typeof(Program).Assembly.Location : workerPath;
                 var protectedCompanion = name == "executing" ? Path.ChangeExtension(protectedWorker, ".deps.json") : companionPath;
-                var protectedWorkerBytes = name == "executing" ? await File.ReadAllBytesAsync(protectedWorker) : workerBytes;
-                var protectedCompanionBytes = name == "executing" ? await File.ReadAllBytesAsync(protectedCompanion) : companionBytes;
+                var protectedWorkerBytes = name == "executing" ? (await File.ReadAllBytesAsync(protectedWorker)).ToImmutableArray() : workerBytes;
+                var protectedCompanionBytes = name == "executing" ? (await File.ReadAllBytesAsync(protectedCompanion)).ToImmutableArray() : companionBytes;
                 var declaredWorker = workerPath;
                 var destination = protectedCompanion;
                 if (name == "leaf")
@@ -933,17 +976,18 @@ public sealed class GoldenWorkerTests
                 try
                 {
                     Console.SetError(errors);
-                    var arguments = new List<string> { "verify",
+                    var arguments = ImmutableArray.CreateBuilder<string>();
+                    arguments.AddRange((ImmutableArray<string>)[ "verify",
                         "--request", Path.Combine(directory.FullName, name + "-request.json"),
                         "--result", Path.Combine(directory.FullName, name + "-result.json"),
                         "--compiler-manifest", path, "--verify-policy", "advisory", "--assumption-policy", "allow",
                         "--cache-enabled", "false", "--publish-request", Path.Combine(directory.FullName, name + "-published-request.json"),
-                        "--publish-result", destination, "--publish-compiler-manifest", Path.Combine(directory.FullName, name + "-published-manifest.json") };
+                        "--publish-result", destination, "--publish-compiler-manifest", Path.Combine(directory.FullName, name + "-published-manifest.json") ]);
                     if (name != "executing")
                     {
-                        arguments.AddRange(["--worker", declaredWorker]);
+                        arguments.AddRange((ImmutableArray<string>)["--worker", declaredWorker]);
                     }
-                    runtimeExit = await Program.RunMain(arguments.ToArray(),
+                    runtimeExit = await Program.RunMain(arguments.ToImmutable(),
                         async (invocation, token) =>
                         {
                             System.ArgumentNullException.ThrowIfNull(invocation);
@@ -972,7 +1016,7 @@ public sealed class GoldenWorkerTests
         if (scenario == "publication-phases")
         {
             var phaseOutput = new StringBuilder();
-            foreach (var invalidInput in new[] { true, false })
+            foreach (var invalidInput in ImmutableArray.Create(true, false))
             {
                 var name = invalidInput ? "invalid" : "blocked";
                 var privateRequest = Path.Combine(directory.FullName, name + "-request.json");
@@ -1021,13 +1065,13 @@ public sealed class GoldenWorkerTests
         {
             var input = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
             var mixedOutput = new StringBuilder();
-            foreach (var reverseRecords in new[] { false, true })
+            foreach (var reverseRecords in ImmutableArray.Create(false, true))
             {
                 var mixed = WorkerTests.AssembleFatalAndTimedOut(request, input, reverseRecords);
                 mixed = WorkerProtocolJson.DeserializeResponse(WorkerProtocolJson.SerializeResponse(mixed))!;
                 var bound = WorkerProtocolJson.ValidateForRequest(mixed, WorkerProtocolJson.ComputeRequestHash(request),
                     input.InputHash, artifact.Manifest, request, Program.ExpectedVersions());
-                Assert.That(bound.IsValid, Is.True, string.Join(';', bound.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+                Assert.That(bound.IsValid, Is.True, string.Join(';', bound.Errors.Select(error => error.Code)));
                 mixedOutput.AppendLine("record-order: " + (reverseRecords ? "timeout-first" : "fatal-first"));
                 mixedOutput.AppendLine(CultureInfo.InvariantCulture, $"run: {mixed.RunStatus}/{mixed.FailureReason}");
                 mixedOutput.AppendLine(CultureInfo.InvariantCulture, $"request-bound: {bound.IsValid}");
@@ -1093,7 +1137,7 @@ public sealed class GoldenWorkerTests
             Assert.That(scenario, Is.AnyOf("empty-timeout", "empty-canceled", "promotion"));
             var resultPath = Path.Combine(directory.FullName, "result.json");
             var requestPath = Path.Combine(directory.FullName, "request.json");
-            string[] arguments = ["verify", "--worker", typeof(SharpProofWorker).Assembly.Location,
+            ImmutableArray<string> arguments = ["verify", "--worker", typeof(SharpProofWorker).Assembly.Location,
                 "--request", requestPath, "--result", resultPath, "--compiler-manifest", path,
                 "--verify-policy", scenario == "empty-timeout" ? "require-proven" : "advisory",
                 "--assumption-policy", "allow", "--cache-enabled", "false"];
@@ -1126,7 +1170,7 @@ public sealed class GoldenWorkerTests
         var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
         var binding = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(request),
             snapshot.InputHash, artifact.Manifest, request, Program.ExpectedVersions());
-        Assert.That(binding.IsValid, Is.True, string.Join(';', binding.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+        Assert.That(binding.IsValid, Is.True, string.Join(';', binding.Errors.Select(error => error.Code)));
         Assert.That(response.RunStatus, Is.EqualTo(scenario is "identity" or "publication" or "publication-private-binding" ? WorkerRunStatus.Complete
             : scenario == "empty-canceled" ? WorkerRunStatus.Canceled : WorkerRunStatus.TimedOut));
         var output = new StringBuilder();
@@ -1137,9 +1181,9 @@ public sealed class GoldenWorkerTests
         if (scenario == "publication-private-binding")
         {
             var substitutedRequest = WorkerProtocolJson.DeserializeRequest(WorkerProtocolJson.SerializeRequest(request))!;
-            substitutedRequest.VerifyPolicy = WorkerVerifyPolicy.RequireProven;
+            { substitutedRequest = substitutedRequest with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
             var substitutedResponse = WorkerProtocolJson.DeserializeResponse(WorkerProtocolJson.SerializeResponse(response))!;
-            substitutedResponse.RequestHash = WorkerProtocolJson.ComputeRequestHash(substitutedRequest);
+            { substitutedResponse = substitutedResponse with { RequestHash = WorkerProtocolJson.ComputeRequestHash(substitutedRequest) }; }
             var preparedBinding = WorkerProtocolJson.ValidateForRequest(substitutedResponse, WorkerProtocolJson.ComputeRequestHash(request),
                 snapshot.InputHash, artifact.Manifest, request, Program.ExpectedVersions());
             output.AppendLine(CultureInfo.InvariantCulture, $"prepared-request-bound: {preparedBinding.IsValid}");
@@ -1152,10 +1196,10 @@ public sealed class GoldenWorkerTests
         }
         foreach (var claim in response.ClaimResults)
         {
-            var declaration = artifact.Manifest.Claims.Single(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.ClaimId == claim.ClaimId));
+            var declaration = artifact.Manifest.Claims.Single(item => item.ClaimId == claim.ClaimId);
             output.AppendLine(CultureInfo.InvariantCulture, $"claim: {declaration.Kind}[{declaration.Ordinal}] {claim.Outcome}/{claim.Reason} vacuity={claim.Vacuity}");
         }
-        foreach (var error in response.Errors.OrderBy(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code), StringComparer.Ordinal))
+        foreach (var error in response.Errors.OrderBy(error => error.Code, StringComparer.Ordinal))
         {
             output.AppendLine("error: " + error.Code);
             if (scenario == "promotion")
@@ -1176,7 +1220,7 @@ public sealed class GoldenWorkerTests
         Assert.That(scenario, Is.AnyOf("replay-postcondition-approximation", "replay-guard-approximation",
             "replay-spec-result-unbound", "replay-spec-result-substitution", "replay-input-bound", "replay-input-no-provider",
             "replay-guard-unresolved"));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var parameter = factory.CreateVariable("entry", factory.IntegerType);
         var body = factory.CreateVariable("body", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
@@ -1211,23 +1255,20 @@ public sealed class GoldenWorkerTests
     private static async Task<string> BooleanModels()
     {
         var output = new StringBuilder();
-        foreach (var semantics in new[] { IrExecutionSemantics.Total })
+        var factory = new IrFactory();
+        var parameter = factory.CreateVariable("entry", factory.BooleanType);
+        using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
+        foreach (var expected in ImmutableArray.Create(false, true))
         {
-            var factory = new IrFactory(semantics);
-            var parameter = factory.CreateVariable("entry", factory.BooleanType);
-            using var backend = new CallableSolverSession(factory, new IrSmtBackendOptions());
-            foreach (var expected in new[] { false, true })
-            {
-                var bound = factory.Binary(IrBinaryOperator.Equal, factory.Variable(parameter), factory.Boolean(expected));
-                var query = new VerificationQuery(factory,
-                    [new Assumption(factory, bound, new LoweredJustification(factory.CreateOperation()))],
-                    new Goal(factory, factory.Boolean(false), ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [parameter]);
-                var outcome = await new ProofKernel(backend).VerifyAsync(query, cancellationToken: TestContext.CurrentContext.CancellationToken);
-                Assert.That(outcome, Is.TypeOf<RefutedOutcome>());
-                var value = ((RefutedOutcome)outcome).Model.Assignments[parameter];
-                Assert.That(value.Boolean, Is.EqualTo(expected));
-                output.AppendLine(CultureInfo.InvariantCulture, $"model: {semantics} {value.Boolean} outcome=Refuted");
-            }
+            var bound = factory.Binary(IrBinaryOperator.Equal, factory.Variable(parameter), factory.Boolean(expected));
+            var query = new VerificationQuery(factory,
+                [new Assumption(factory, bound, new LoweredJustification(factory.CreateOperation()))],
+                new Goal(factory, factory.Boolean(false), ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [parameter]);
+            var outcome = await new ProofKernel(backend).VerifyAsync(query, cancellationToken: TestContext.CurrentContext.CancellationToken);
+            Assert.That(outcome, Is.TypeOf<RefutedOutcome>());
+            var value = ((RefutedOutcome)outcome).Model.Assignments[parameter];
+            Assert.That(value.Boolean, Is.EqualTo(expected));
+            output.AppendLine(CultureInfo.InvariantCulture, $"model: {value.Boolean} outcome=Refuted");
         }
         return output.ToString();
     }
@@ -1238,7 +1279,7 @@ public sealed class GoldenWorkerTests
         var isSigned = scenario[6] == 's';
         Assert.That(scenario[6], Is.AnyOf('s', 'u'));
         var width = int.Parse(scenario[7..], CultureInfo.InvariantCulture);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(width, isSigned);
         var bits = width == 64 ? ulong.MaxValue : (1UL << width) - 1;
         var parameter = factory.CreateVariable("entry", type);

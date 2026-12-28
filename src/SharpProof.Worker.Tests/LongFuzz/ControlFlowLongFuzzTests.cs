@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -6,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Attributes;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
@@ -27,7 +29,7 @@ public sealed class ControlFlowLongFuzzTests
 
     // @@ is the nested body; %% marks a loop head, where the runtime copy
     // spends fuel so a nonterminating input stops instead of spinning.
-    private static readonly string[] s_wrappers =
+    private static readonly ImmutableArray<string> s_wrappers =
     [
         "try { @@ } finally { x++; }",
         "try { @@ } catch (System.DivideByZeroException) { x--; }",
@@ -72,7 +74,7 @@ public sealed class ControlFlowLongFuzzTests
     private const string BreakLeaf = "if (x == 3) break;";
     private const string ContinueLeaf = "if (x == 3) continue;";
 
-    private static readonly string[] s_leaves =
+    private static readonly ImmutableArray<string> s_leaves =
     [
         "x = 10 / x;",
         BreakLeaf,
@@ -104,7 +106,7 @@ public sealed class ControlFlowLongFuzzTests
 
     // Hand-written filter-versus-finally ordering cases: a filter observes
     // state before inner finally blocks run.
-    private static readonly string[] s_manual =
+    private static readonly ImmutableArray<string> s_manual =
     [
         "try { try { x = 1; throw new System.InvalidOperationException(); } finally { x = 2; } } catch (System.Exception) when (x == 2) { return 100; }",
         "try { try { x = 1; throw new System.InvalidOperationException(); } finally { x = 2; } } catch (System.Exception) when (x == 1) { return 100; }",
@@ -126,7 +128,7 @@ public sealed class ControlFlowLongFuzzTests
     // region, and the original disposable has no observable Dispose effect.
     // Every combination below is well-formed and runs on the full CLR input
     // grid, so cleanup order and exception precedence are exercised regularly.
-    private static readonly (string Name, string Body)[] s_cleanupScopes =
+    private static readonly ImmutableArray<(string Name, string Body)> s_cleanupScopes =
     [
         ("finally-write", "try { @@ } finally { State = x; }"),
         ("finally-throw", "try { @@ } finally { State = x; if (x == 2) throw new System.InvalidOperationException(); }"),
@@ -136,7 +138,7 @@ public sealed class ControlFlowLongFuzzTests
         ("using-statement", "using (var d = new ObservableDisposal(x, false)) { @@ }"),
     ];
 
-    private static readonly (string Name, string Body)[] s_cleanupExits =
+    private static readonly ImmutableArray<(string Name, string Body)> s_cleanupExits =
     [
         ("normal", "x += 1;"),
         ("return", "if (x == 0) return x; x += 1;"),
@@ -147,7 +149,7 @@ public sealed class ControlFlowLongFuzzTests
 
     // An outer filter runs before the inner using scope is unwound. The two
     // predicates give both a matching and a nonmatching catch on the grid.
-    private static readonly (string Name, string Body)[] s_disposalCases =
+    private static readonly ImmutableArray<(string Name, string Body)> s_disposalCases =
     [
         ("using-declaration-return", "{ using var d = new ObservableDisposal(x, false); if (x == 0) return x; x++; }"),
         ("using-nested-dispose-order", "{ using var first = new ObservableDisposal(1, false); using var second = new ObservableDisposal(x, false); x++; }"),
@@ -156,12 +158,12 @@ public sealed class ControlFlowLongFuzzTests
         ("filter-before-dispose-miss", "try { using (var d = new ObservableDisposal(2, false)) { State = 1; throw new System.InvalidOperationException(); } } catch (System.Exception) when (State == 2) { x = 5; }"),
     ];
 
-    private static readonly string[] s_modes =
+    private static readonly ImmutableArray<string> s_modes =
         ["dnt-int", "dnt-void", "dnt-long", "dnt-obj", "dnt-bool", "thr-int", "thr-eff", "pure-int", "ens-int"];
 
-    private static readonly string[] s_tails = [" Out: return x;", " return x;"];
+    private static readonly ImmutableArray<string> s_tails = [" Out: return x;", " return x;"];
 
-    private static readonly int[] s_inputs = [int.MinValue, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, int.MaxValue - 1, int.MaxValue];
+    private static readonly ImmutableArray<int> s_inputs = [int.MinValue, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, int.MaxValue - 1, int.MaxValue];
 
     private const string Prelude =
         "using SharpProof.Attributes; public sealed class D : System.IDisposable { public void Dispose() { } } " +
@@ -247,12 +249,13 @@ public sealed class ControlFlowLongFuzzTests
         var firstLeaf = s_leaves[random.Next(s_leaves.Length)];
         var secondLeaf = random.Next(2) == 0 ? s_leaves[random.Next(s_leaves.Length)] : null;
         var depth = 1 + random.Next(4);
-        var wrappers = new int[depth];
+        var wrapperBuilder = ImmutableArray.CreateBuilder<int>(depth);
         for (var level = 0; level < depth; level++)
         {
-            wrappers[level] = random.Next(s_wrappers.Length);
+            wrapperBuilder.Add(random.Next(s_wrappers.Length));
         }
 
+        var wrappers = wrapperBuilder.ToImmutable();
         var canBreak = false;
         var canContinue = false;
         foreach (var wrapper in wrappers)
@@ -299,7 +302,7 @@ public sealed class ControlFlowLongFuzzTests
         System.ArgumentNullException.ThrowIfNull(mode);
         System.ArgumentNullException.ThrowIfNull(session);
         var template = generated.Body;
-        var parts = mode.Split('-');
+        var parts = mode.Split('-').ToImmutableArray();
         var kind = parts[0];
         var type = parts[1];
         string? methodBody = null;
@@ -326,8 +329,8 @@ public sealed class ControlFlowLongFuzzTests
             session.Count("retype-error");
             return;
         }
-        var runs = Run(runtimeCompilation);
-        if (runs is null)
+        var optionalRuns = Run(runtimeCompilation);
+        if (optionalRuns is not { } runs)
         {
             session.Count("nonterminating");
             return;
@@ -340,7 +343,7 @@ public sealed class ControlFlowLongFuzzTests
             case "dnt":
                 {
                     header = "[DoesNotThrow] " + signature;
-                    var run = runs.FirstOrDefault(r => r is null ? throw new System.ArgumentNullException(nameof(r)) : (r.ExceptionType is not null));
+                    var run = runs.FirstOrDefault(r => r.ExceptionType is not null);
                     truthViolation = run is null ? null : "threw " + run.ExceptionType!.Name + " at x=" + run.X;
                     break;
                 }
@@ -351,16 +354,16 @@ public sealed class ControlFlowLongFuzzTests
                             "SharpProofEffect.Allocates | SharpProofEffect.Throws, ThrownExceptions = new[] { " +
                             "typeof(System.ArgumentException), typeof(System.InvalidOperationException) })] " + signature
                         : "[AllowedExceptions(typeof(System.ArgumentException), typeof(System.InvalidOperationException))] " + signature;
-                    var run = runs.FirstOrDefault(r => r is null ? throw new System.ArgumentNullException(nameof(r)) : (r.ExceptionType is not null &&
+                    var run = runs.FirstOrDefault(r => r.ExceptionType is not null &&
                         !typeof(ArgumentException).IsAssignableFrom(r.ExceptionType) &&
-                        !typeof(InvalidOperationException).IsAssignableFrom(r.ExceptionType)));
+                        !typeof(InvalidOperationException).IsAssignableFrom(r.ExceptionType));
                     truthViolation = run is null ? null : "threw " + run.ExceptionType!.Name + " at x=" + run.X;
                     break;
                 }
             case "pure":
                 {
                     header = "[EnforcePure] " + signature;
-                    var run = runs.FirstOrDefault(r => r is null ? throw new System.ArgumentNullException(nameof(r)) : (r.StateWrites != 0 || r.LockEntries != 0));
+                    var run = runs.FirstOrDefault(r => r.StateWrites != 0 || r.LockEntries != 0);
                     truthViolation = run is null ? null : run.StateWrites != 0
                         ? "wrote State " + run.StateWrites + " time(s), final " + run.State + ", at x=" + run.X
                         : "entered lock " + run.LockEntries + " time(s) at x=" + run.X;
@@ -368,7 +371,7 @@ public sealed class ControlFlowLongFuzzTests
                 }
             default:
                 {
-                    var run = runs.FirstOrDefault(r => r is null ? throw new System.ArgumentNullException(nameof(r)) : (r.ExceptionType is null));
+                    var run = runs.FirstOrDefault(r => r.ExceptionType is null);
                     if (run is null)
                     {
                         session.Count("no-normal-run");
@@ -382,7 +385,7 @@ public sealed class ControlFlowLongFuzzTests
         }
         var source = Source(VerifiedState, header, Verified(methodBody));
         var claim = header.Trim();
-        var runtime = truthViolation ?? "no violation on " + runs.Count + " inputs";
+        var runtime = truthViolation ?? "no violation on " + runs.Length + " inputs";
         WorkerClaimResult claimResult;
         try
         {
@@ -391,12 +394,13 @@ public sealed class ControlFlowLongFuzzTests
             var artifact = CompilerManifestArtifactProducer.Create(final, "/project", "net9.0", WorkerFeatureSet.All, discovery,
                 WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
             using var project = new ShadowTestProject(artifact);
+            artifact = project.Artifact;
             using var worker = SharpProofWorker.Create(project.Request.Budgets);
             var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
             if (response.Errors.Length > 0)
             {
                 session.RecordHit(new LongFuzzHit("WorkerErrors", LongFuzzHit.Error, seed, claim, "", "", runtime,
-                    string.Join(" | ", response.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ":" + error.Message))), source));
+                    string.Join(" | ", response.Errors.Select(error => error.Code + ":" + error.Message)), source));
                 return;
             }
             if (response.ClaimResults.Length != 1)
@@ -479,9 +483,9 @@ public sealed class ControlFlowLongFuzzTests
         var root = CSharpSyntaxTree.ParseText(prefix + parseable + " } }",
             new CSharpParseOptions(LanguageVersion.CSharp12)).GetRoot();
         var returns = root.DescendantNodes().OfType<ReturnStatementSyntax>()
-            .Where(statement => statement is null ? throw new System.ArgumentNullException(nameof(statement)) : (statement.Expression is not null &&
-                !statement.Ancestors().Any(ancestor => ancestor is null ? throw new System.ArgumentNullException(nameof(ancestor)) : (ancestor is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax))))
-            .OrderByDescending(statement => statement is null ? throw new System.ArgumentNullException(nameof(statement)) : (statement.SpanStart));
+            .Where(statement => statement.Expression is not null &&
+                !statement.Ancestors().Any(ancestor => ancestor is null ? throw new System.ArgumentNullException(nameof(ancestor)) : (ancestor is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)))
+            .OrderByDescending(statement => statement.SpanStart);
         foreach (var statement in returns)
         {
             var expression = statement.Expression!;
@@ -504,7 +508,7 @@ public sealed class ControlFlowLongFuzzTests
     private static bool HasErrors(CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        return compilation.GetDiagnostics().Any(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error));
+        return compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
     private static CSharpCompilation Compile(string source)
@@ -519,7 +523,7 @@ public sealed class ControlFlowLongFuzzTests
     private sealed record RunResult(int X, Type? ExceptionType, int Result, int State, int StateWrites, int LockEntries);
 
     // Returns null when an input does not terminate within the loop fuel.
-    private static List<RunResult>? Run(CSharpCompilation compilation)
+    private static ImmutableArray<RunResult>? Run(CSharpCompilation compilation)
     {
         using var stream = new MemoryStream();
         if (!compilation.Emit(stream).Success)
@@ -537,7 +541,7 @@ public sealed class ControlFlowLongFuzzTests
             var writes = type.GetField("StateWrites")!;
             var locks = type.GetField("LockEntries")!;
             var exhausted = type.GetNestedType("R")!.GetField("Exhausted")!;
-            var results = new List<RunResult>();
+            var results = ImmutableArray.CreateBuilder<RunResult>();
             foreach (var x in s_inputs)
             {
                 Type? exceptionType = null;
@@ -577,7 +581,7 @@ public sealed class ControlFlowLongFuzzTests
                 results.Add(new RunResult(x, exceptionType, result, (int)state.GetValue(null)!,
                     (int)writes.GetValue(null)!, lockCount));
             }
-            return results;
+            return results.ToImmutable();
         }
         finally
         {

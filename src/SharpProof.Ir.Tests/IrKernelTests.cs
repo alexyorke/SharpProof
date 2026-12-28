@@ -1,10 +1,11 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
 
 namespace SharpProof.Ir.Test;
 
 [TestFixture]
-public sealed class IrKernelTests
+internal sealed class IrKernelTests
 {
     [Test]
     public void FactoryInternsStringsTypesMembersAndLiteralTerms()
@@ -81,11 +82,10 @@ public sealed class IrKernelTests
             Is.SameAs(factory.Boolean(true)));
     }
 
-    [TestCase(IrExecutionSemantics.Legacy)]
-    [TestCase(IrExecutionSemantics.Total)]
-    public void StringEqualityComparesContentAndNullness(IrExecutionSemantics semantics)
+    [Test]
+    public void StringEqualityComparesContentAndNullness()
     {
-        var factory = new IrFactory(semantics);
+        var factory = new IrFactory();
         var left = factory.CreateVariable("left", factory.StringType);
         var right = factory.CreateVariable("right", factory.StringType);
         var equal = factory.Binary(IrBinaryOperator.StringEquals, factory.Variable(left), factory.Variable(right));
@@ -96,7 +96,7 @@ public sealed class IrKernelTests
             System.ArgumentNullException.ThrowIfNull(a);
             System.ArgumentNullException.ThrowIfNull(b);
             System.ArgumentNullException.ThrowIfNull(term);
-            return interpreter.Evaluate(term, new Dictionary<IrVarId, IrValue> { [left] = a, [right] = b }).Value!.Boolean;
+            return interpreter.Evaluate(term, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(left, a).SetItem(right, b)).Value!.Boolean;
         }
         var text = factory.CreateStringValue(new string('a', 2));
         var copy = factory.CreateStringValue(new string('a', 2));
@@ -110,7 +110,7 @@ public sealed class IrKernelTests
             Assert.That(Evaluate(equal, text, nil), Is.False);
             Assert.That(Evaluate(equal, nil, text), Is.False);
             // Total equality on strings is reference identity.
-            Assert.That(Evaluate(reference, text, copy), Is.EqualTo(semantics == IrExecutionSemantics.Legacy));
+            Assert.That(Evaluate(reference, text, copy), Is.False);
             Assert.That(factory.Binary(IrBinaryOperator.StringEquals, factory.String("ab"), factory.String("ab")),
                 Is.SameAs(factory.Boolean(true)));
             Assert.That(factory.Binary(IrBinaryOperator.StringEquals, factory.String("ab"), factory.String("ba")),
@@ -121,7 +121,7 @@ public sealed class IrKernelTests
     }
 
     [Test]
-    public void EqualityIdentityDoesNotEraseOperandEvaluation()
+    public void EqualityOfIdenticalOperandsIsNotFolded()
     {
         var factory = new IrFactory();
         var divisor =
@@ -138,10 +138,7 @@ public sealed class IrKernelTests
             IrBinaryOperator.NotEqual,
             quotient,
             quotient);
-        var variables = new Dictionary<IrVarId, IrValue>
-        {
-            [divisor] = factory.CreateIntegerValue(0)
-        };
+        var variables = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(divisor, factory.CreateIntegerValue(0));
         var interpreter = new IrInterpreter(factory);
 
         var equalResult = interpreter.Evaluate(equal, variables);
@@ -149,16 +146,13 @@ public sealed class IrKernelTests
 
         Assert.That(equal, Is.TypeOf<IrBinaryTerm>());
         Assert.That(notEqual, Is.TypeOf<IrBinaryTerm>());
-        Assert.That(
-            equalResult.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.DivideByZero));
-        Assert.That(
-            notEqualResult.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.DivideByZero));
+        // Total division by zero is defined, so both comparisons evaluate.
+        Assert.That(equalResult.Value!.Boolean, Is.True);
+        Assert.That(notEqualResult.Value!.Boolean, Is.False);
     }
 
     [Test]
-    public void IdenticalConditionalBranchesDoNotEraseGuardEvaluation()
+    public void IdenticalConditionalBranchesAreNotFolded()
     {
         var factory = new IrFactory();
         var divisor =
@@ -177,22 +171,18 @@ public sealed class IrKernelTests
 
         var result = new IrInterpreter(factory).Evaluate(
             conditional,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [divisor] = factory.CreateIntegerValue(0)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(divisor, factory.CreateIntegerValue(0)));
 
         Assert.That(conditional, Is.TypeOf<IrConditionalTerm>());
-        Assert.That(
-            result.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.DivideByZero));
+        Assert.That(result.Value!.Integer, Is.EqualTo(7));
     }
 
     [Test]
     public void InterpreterMemoizesSharedDagOnlyWithinOneEnvironment()
     {
         var factory = new IrFactory();
-        var variable = factory.CreateVariable("value", factory.IntegerType);
+        var wide = factory.GetOrCreateIntegerType(64, signed: true);
+        var variable = factory.CreateVariable("value", wide);
         IrTerm term = factory.Variable(variable);
         for (var depth = 0; depth < 60; depth++)
         {
@@ -204,17 +194,11 @@ public sealed class IrKernelTests
 
         var first = interpreter.Evaluate(
             term,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [variable] = factory.CreateIntegerValue(1)
-            },
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(variable, factory.CreateIntegerValue(wide, 1)),
             timeout.Token);
         var second = interpreter.Evaluate(
             term,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [variable] = factory.CreateIntegerValue(2)
-            },
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(variable, factory.CreateIntegerValue(wide, 2)),
             timeout.Token);
 
         Assert.That(first.Status, Is.EqualTo(IrEvaluationStatus.Value));
@@ -460,10 +444,7 @@ public sealed class IrKernelTests
             factory.Integer(5));
         var evaluation = new IrInterpreter(factory).Evaluate(
             substituted,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [second] = factory.CreateIntegerValue(7)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(second, factory.CreateIntegerValue(7)));
 
         Assert.That(first, Is.Not.EqualTo(second));
         Assert.That(
@@ -504,11 +485,7 @@ public sealed class IrKernelTests
         var substituted = IrSubstitution.Substitute(
             factory,
             root,
-            new Dictionary<IrVarId, IrTerm>
-            {
-                [receiver] = factory.Null(receiverType),
-                [argument] = factory.Integer(4)
-            });
+            ImmutableDictionary<IrVarId, IrTerm>.Empty.SetItem(receiver, factory.Null(receiverType)).SetItem(argument, factory.Integer(4)));
 
         Assert.That(substituted, Is.TypeOf<IrOpaqueTerm>());
         var opaque = (IrOpaqueTerm)substituted;
@@ -534,15 +511,11 @@ public sealed class IrKernelTests
         var unchanged = IrSubstitution.Substitute(
             factory,
             root,
-            new Dictionary<IrVarId, IrTerm>());
+            ImmutableDictionary<IrVarId, IrTerm>.Empty);
         var substituted = IrSubstitution.Substitute(
             factory,
             root,
-            new Dictionary<IrVarId, IrTerm>
-            {
-                [first] = factory.Variable(second),
-                [second] = factory.Integer(1)
-            });
+            ImmutableDictionary<IrVarId, IrTerm>.Empty.SetItem(first, factory.Variable(second)).SetItem(second, factory.Integer(1)));
 
         Assert.That(unchanged, Is.SameAs(root));
         Assert.That(
@@ -551,6 +524,25 @@ public sealed class IrKernelTests
                 IrBinaryOperator.Add,
                 factory.Variable(second),
                 factory.Integer(1))));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SubstitutionRejectsRepeatedKeysEvenWithIdenticalReplacementTerms(bool many)
+    {
+        var factory = new IrFactory();
+        var variable = factory.CreateVariable("value", factory.IntegerType);
+        var root = factory.Variable(variable);
+        var replacements = new RepeatedReplacementMap(variable, factory.Integer(7));
+
+        if (many)
+        {
+            Assert.Throws<ArgumentException>((Action)(() => IrSubstitution.SubstituteMany(factory, [root], replacements)));
+        }
+        else
+        {
+            Assert.Throws<ArgumentException>((Action)(() => IrSubstitution.Substitute(factory, root, replacements)));
+        }
     }
 
     [TestCase(false)]
@@ -564,11 +556,8 @@ public sealed class IrKernelTests
         var foreignRoot = foreignFactory.Integer(9);
         var changingRoots = new ChangingIrTermList(root, foreignRoot);
         IReadOnlyDictionary<IrVarId, IrTerm> replacements = hasReplacement
-            ? new Dictionary<IrVarId, IrTerm>
-            {
-                [variable] = factory.Integer(7)
-            }
-            : new Dictionary<IrVarId, IrTerm>();
+            ? ImmutableDictionary<IrVarId, IrTerm>.Empty.SetItem(variable, factory.Integer(7))
+            : ImmutableDictionary<IrVarId, IrTerm>.Empty;
 
         var result = IrSubstitution.SubstituteMany(
             factory,
@@ -586,7 +575,7 @@ public sealed class IrKernelTests
 
         var stableResult = IrSubstitution.SubstituteMany(
             factory,
-            new[] { root },
+            ImmutableArray.Create(root),
             replacements);
         Assert.That(
             stableResult[0],
@@ -783,14 +772,14 @@ public sealed class IrKernelTests
     public void BinaryOperatorKeysAreDistinctWithinEachTypedDomain()
     {
         var factory = new IrFactory();
-        var integers = new[] {
+        var integers = ImmutableArray.Create<IrTerm>(
             factory.Variable(factory.CreateVariable("left", factory.IntegerType)),
             factory.Variable(factory.CreateVariable("right", factory.IntegerType))
-        };
-        var booleans = new[] {
+        );
+        var booleans = ImmutableArray.Create<IrTerm>(
             factory.Variable(factory.CreateVariable("first", factory.BooleanType)),
             factory.Variable(factory.CreateVariable("second", factory.BooleanType))
-        };
+        );
 
         AssertDistinct(
             [IrBinaryOperator.Add, IrBinaryOperator.Subtract,
@@ -809,18 +798,20 @@ public sealed class IrKernelTests
             booleans);
 
         void AssertDistinct(
-            IrBinaryOperator[] operators,
-            IrTerm[] operands)
+            ImmutableArray<IrBinaryOperator> operators,
+            ImmutableArray<IrTerm> operands)
         {
-            System.ArgumentNullException.ThrowIfNull(operands, nameof(operands));
-            System.ArgumentNullException.ThrowIfNull(operators, nameof(operators));
+            if (operands.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(operands)); }
+            if (operators.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(operators)); }
             var terms = operators
                 .Select(value => factory.Binary(value, operands[0], operands[1]))
                 .Cast<IrBinaryTerm>()
-                .ToArray();
+                .ToImmutableArray();
             Assert.That(terms, Is.Unique);
             Assert.That(
-                terms.Select(static term => term is null ? throw new System.ArgumentNullException(nameof(term)) : (term.Operator)),
+                terms.Select(static term => term.Operator),
                 Is.EqualTo(operators));
         }
     }
@@ -848,18 +839,10 @@ public sealed class IrKernelTests
 
         var skipped = interpreter.Evaluate(
             term,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [enabled] = factory.CreateBooleanValue(false),
-                [divisor] = factory.CreateIntegerValue(0)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(enabled, factory.CreateBooleanValue(false)).SetItem(divisor, factory.CreateIntegerValue(0)));
         var evaluated = interpreter.Evaluate(
             term,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [enabled] = factory.CreateBooleanValue(true),
-                [divisor] = factory.CreateIntegerValue(2)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(enabled, factory.CreateBooleanValue(true)).SetItem(divisor, factory.CreateIntegerValue(2)));
 
         Assert.That(skipped.Status, Is.EqualTo(IrEvaluationStatus.Value));
         Assert.That(skipped.Value!.Boolean, Is.False);
@@ -868,7 +851,7 @@ public sealed class IrKernelTests
     }
 
     [Test]
-    public void InterpreterClassifiesArithmeticAndEnvironmentFailures()
+    public void InterpreterDefinesDivisionAndClassifiesEnvironmentFailures()
     {
         var factory = new IrFactory();
         var dividend =
@@ -883,50 +866,27 @@ public sealed class IrKernelTests
 
         var divideByZero = interpreter.Evaluate(
             division,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [dividend] = factory.CreateIntegerValue(1),
-                [divisor] = factory.CreateIntegerValue(0)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(dividend, factory.CreateIntegerValue(1)).SetItem(divisor, factory.CreateIntegerValue(0)));
         var overflow = interpreter.Evaluate(
             division,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [dividend] = factory.CreateIntegerValue(long.MinValue),
-                [divisor] = factory.CreateIntegerValue(-1)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(dividend, factory.CreateIntegerValue(int.MinValue)).SetItem(divisor, factory.CreateIntegerValue(-1)));
         var remainder = interpreter.Evaluate(
             factory.Binary(
                 IrBinaryOperator.Remainder,
                 factory.Variable(dividend),
                 factory.Variable(divisor)),
-            new Dictionary<IrVarId, IrValue>
-            {
-                [dividend] = factory.CreateIntegerValue(long.MinValue),
-                [divisor] = factory.CreateIntegerValue(-1)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(dividend, factory.CreateIntegerValue(int.MinValue)).SetItem(divisor, factory.CreateIntegerValue(-1)));
         var missing = interpreter.Evaluate(
             division,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [dividend] = factory.CreateIntegerValue(1)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(dividend, factory.CreateIntegerValue(1)));
         var invalid = interpreter.Evaluate(
             factory.Variable(dividend),
-            new Dictionary<IrVarId, IrValue>
-            {
-                [dividend] = factory.CreateBooleanValue(true)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(dividend, factory.CreateBooleanValue(true)));
 
-        Assert.That(
-            divideByZero.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.DivideByZero));
-        Assert.That(
-            overflow.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.Overflow));
-        Assert.That(
-            remainder.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.Overflow));
+        // Division is total: faults are separate guarded terms.
+        Assert.That(divideByZero.Value!.Integer, Is.EqualTo(-1));
+        Assert.That(overflow.Value!.Integer, Is.EqualTo(int.MinValue));
+        Assert.That(remainder.Value!.Integer, Is.Zero);
         Assert.That(
             missing.Unsupported!.Reason,
             Is.EqualTo(IrUnsupportedReason.MissingVariable));
@@ -958,11 +918,7 @@ public sealed class IrKernelTests
 
         var result = new IrInterpreter(factory).Evaluate(
             term,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [left] = wrongKind,
-                [right] = factory.CreateIntegerValue(1)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(left, wrongKind).SetItem(right, factory.CreateIntegerValue(1)));
 
         using (Assert.EnterMultipleScope())
         {
@@ -977,7 +933,7 @@ public sealed class IrKernelTests
     }
 
     [Test]
-    public void InterpreterEvaluatesSequenceLengthAndAccessFailures()
+    public void InterpreterDefaultsInvalidSequenceAccess()
     {
         var factory = new IrFactory();
         var sequenceType =
@@ -996,25 +952,13 @@ public sealed class IrKernelTests
 
         var found = interpreter.Evaluate(
             access,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [sequence] = values,
-                [index] = factory.CreateIntegerValue(1)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(sequence, values).SetItem(index, factory.CreateIntegerValue(1)));
         var outside = interpreter.Evaluate(
             access,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [sequence] = values,
-                [index] = factory.CreateIntegerValue(2)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(sequence, values).SetItem(index, factory.CreateIntegerValue(2)));
         var nullAccess = interpreter.Evaluate(
             access,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [sequence] = factory.CreateNullValue(sequenceType),
-                [index] = factory.CreateIntegerValue(0)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(sequence, factory.CreateNullValue(sequenceType)).SetItem(index, factory.CreateIntegerValue(0)));
         var failingIndex = interpreter.Evaluate(
             factory.SequenceAccess(
                 factory.Null(sequenceType),
@@ -1024,26 +968,18 @@ public sealed class IrKernelTests
                     factory.Integer(0))));
         var length = interpreter.Evaluate(
             factory.Length(factory.Variable(sequence)),
-            new Dictionary<IrVarId, IrValue>
-            {
-                [sequence] = values
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(sequence, values));
 
+        // Term access is total: an invalid access reads the element default.
         Assert.That(found.Value!.Integer, Is.EqualTo(8));
-        Assert.That(
-            outside.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.IndexOutOfRange));
-        Assert.That(
-            nullAccess.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.NullReference));
-        Assert.That(
-            failingIndex.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.DivideByZero));
+        Assert.That(outside.Value!.Integer, Is.Zero);
+        Assert.That(nullAccess.Value!.Integer, Is.Zero);
+        Assert.That(failingIndex.Value!.Integer, Is.Zero);
         Assert.That(length.Value!.Integer, Is.EqualTo(2));
     }
 
     [Test]
-    public void InterpreterClassifiesReferenceCastsWithoutInventingTypeRelations()
+    public void InterpreterKeepsReferencesAcrossClassCasts()
     {
         var factory = new IrFactory();
         var sourceType = factory.GetOrCreateReferenceType(
@@ -1060,18 +996,15 @@ public sealed class IrKernelTests
 
         var unsupported = interpreter.Evaluate(
             cast,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [source] = factory.CreateReferenceValue(
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(source, factory.CreateReferenceValue(
                     sourceType,
-                    new object())
-            });
+                    new object())));
         var nullCast = interpreter.Evaluate(
             factory.Cast(targetType, factory.Null(sourceType)));
 
-        Assert.That(
-            unsupported.Unsupported!.Reason,
-            Is.EqualTo(IrUnsupportedReason.UnsupportedCast));
+        // A class cast keeps the reference; its type test is a separate guard.
+        Assert.That(unsupported.Status, Is.EqualTo(IrEvaluationStatus.Value));
+        Assert.That(unsupported.Value!.Type, Is.EqualTo(targetType));
         Assert.That(nullCast.Status, Is.EqualTo(IrEvaluationStatus.Value));
         Assert.That(nullCast.Value!.Kind, Is.EqualTo(IrValueKind.Null));
         Assert.That(nullCast.Value.Type, Is.EqualTo(targetType));
@@ -1099,8 +1032,30 @@ public sealed class IrKernelTests
             factory.Cast(factory.ObjectType, Operand()),
             factory.Cast(factory.ObjectType, Operand()));
         var result = new IrInterpreter(factory).Evaluate(comparison,
-            new Dictionary<IrVarId, IrValue> { [flag] = factory.CreateBooleanValue(true) });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(flag, factory.CreateBooleanValue(true)));
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
+    }
+
+    [Test]
+    public void DirectStringIdentityDoesNotDependOnReusingAConcatenationTerm()
+    {
+        var factory = new IrFactory();
+        var input = factory.CreateVariable("input", factory.StringType);
+        var interpreter = new IrInterpreter(factory);
+        var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(input, factory.CreateStringValue("a"));
+        var text = factory.Binary(IrBinaryOperator.StringConcat, factory.Variable(input), factory.String("b"));
+        var literal = factory.String("ab");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(interpreter.Evaluate(factory.Binary(IrBinaryOperator.Equal, text, text), values).Status,
+                Is.EqualTo(IrEvaluationStatus.Unsupported));
+            Assert.That(interpreter.Evaluate(factory.Binary(IrBinaryOperator.NotEqual, literal, text), values).Status,
+                Is.EqualTo(IrEvaluationStatus.Unsupported));
+            Assert.That(interpreter.Evaluate(factory.Binary(IrBinaryOperator.StringEquals, text, literal), values).Value!.Boolean, Is.True);
+            Assert.That(interpreter.Evaluate(factory.Binary(IrBinaryOperator.NotEqual, text, factory.String("c")), values).Value!.Boolean, Is.True);
+            Assert.That(interpreter.Evaluate(factory.Binary(IrBinaryOperator.Equal, text, factory.Null(factory.StringType)), values).Value!.Boolean, Is.False);
+        }
     }
 
     [Test]
@@ -1112,10 +1067,10 @@ public sealed class IrKernelTests
         var computed = interpreter.Evaluate(
             factory.Binary(IrBinaryOperator.StringConcat,
                 factory.Variable(input), factory.String("suffix")),
-            new Dictionary<IrVarId, IrValue> { [input] = factory.CreateStringValue("prefix") });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(input, factory.CreateStringValue("prefix")));
         Assert.That(computed.Status, Is.EqualTo(IrEvaluationStatus.Value));
         var result = interpreter.Evaluate(factory.Cast(factory.ObjectType, factory.Variable(input)),
-            new Dictionary<IrVarId, IrValue> { [input] = computed.Value! });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(input, computed.Value!));
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
     }
 
@@ -1130,7 +1085,7 @@ public sealed class IrKernelTests
         var rewritten = IrSubstitution.Substitute(factory, widened, input, factory.String("prefix"));
         var interpreter = new IrInterpreter(factory);
         Assert.That(interpreter.Evaluate(widened,
-            new Dictionary<IrVarId, IrValue> { [input] = factory.CreateStringValue("prefix") })
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(input, factory.CreateStringValue("prefix")))
             .Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
         Assert.That(interpreter.Evaluate(rewritten).Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
         var folded = factory.Binary(IrBinaryOperator.StringConcat,
@@ -1164,7 +1119,7 @@ public sealed class IrKernelTests
         var roundTrip = factory.Cast(factory.ObjectType,
             factory.Cast(factory.StringType, widened));
         var result = new IrInterpreter(factory).Evaluate(roundTrip,
-            new Dictionary<IrVarId, IrValue> { [input] = factory.CreateStringValue(supplied) });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(input, factory.CreateStringValue(supplied)));
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Value));
         Assert.That(result.Value!.Reference, Is.SameAs(supplied));
     }
@@ -1200,20 +1155,14 @@ public sealed class IrKernelTests
 
         var succeeded = interpreter.Evaluate(
             cast,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [source] = factory.CreateReferenceValue(
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(source, factory.CreateReferenceValue(
                     factory.ObjectType,
-                    "sharp")
-            });
+                    "sharp")));
         var failed = interpreter.Evaluate(
             cast,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [source] = factory.CreateReferenceValue(
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(source, factory.CreateReferenceValue(
                     factory.ObjectType,
-                    new object())
-            });
+                    new object())));
         var concatNull = interpreter.Evaluate(
             factory.Binary(
                 IrBinaryOperator.StringConcat,
@@ -1222,10 +1171,8 @@ public sealed class IrKernelTests
 
         Assert.That(succeeded.Status, Is.EqualTo(IrEvaluationStatus.Value));
         Assert.That(succeeded.Value!.String, Is.EqualTo("sharp"));
-        Assert.That(failed.Status, Is.EqualTo(IrEvaluationStatus.Exception));
-        Assert.That(
-            failed.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.InvalidCast));
+        Assert.That(failed.Status, Is.EqualTo(IrEvaluationStatus.Value));
+        Assert.That(failed.Value!.Kind, Is.EqualTo(IrValueKind.Null));
         Assert.That(concatNull.Value!.String, Is.EqualTo("proof"));
     }
 
@@ -1263,32 +1210,21 @@ public sealed class IrKernelTests
         var failingArgument = interpreter.Evaluate(failingArgumentTerm);
         var nullReceiver = interpreter.Evaluate(
             term,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [receiver] = factory.CreateNullValue(receiverType),
-                [argument] = factory.CreateIntegerValue(1)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(receiver, factory.CreateNullValue(receiverType)).SetItem(argument, factory.CreateIntegerValue(1)));
         var missingArgument = interpreter.Evaluate(
             term,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [receiver] = factory.CreateReferenceValue(
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(receiver, factory.CreateReferenceValue(
                     receiverType,
-                    new object())
-            });
+                    new object())));
         var opaque = interpreter.Evaluate(
             term,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [receiver] = factory.CreateReferenceValue(
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(receiver, factory.CreateReferenceValue(
                     receiverType,
-                    new object()),
-                [argument] = factory.CreateIntegerValue(1)
-            });
+                    new object())).SetItem(argument, factory.CreateIntegerValue(1)));
 
         Assert.That(
             failingArgument.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.DivideByZero));
+            Is.EqualTo(IrExceptionKind.NullReference));
         Assert.That(
             nullReceiver.Exception!.Kind,
             Is.EqualTo(IrExceptionKind.NullReference));
@@ -1355,11 +1291,7 @@ public sealed class IrKernelTests
 
         var cachedLeafTerm = Nest(shared);
         var uncachedLeafTerm = Nest(uncached);
-        var environment = new Dictionary<IrVarId, IrValue>
-        {
-            [sharedVariable] = factory.CreateIntegerValue(1),
-            [uncachedVariable] = factory.CreateIntegerValue(1)
-        };
+        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(sharedVariable, factory.CreateIntegerValue(1)).SetItem(uncachedVariable, factory.CreateIntegerValue(1));
         var interpreter = new IrInterpreter(factory);
 
         var cachedLeaf = interpreter.Evaluate(cachedLeafTerm, environment);
@@ -1407,10 +1339,7 @@ public sealed class IrKernelTests
             variableTerm,
             512);
 
-        var environment = new Dictionary<IrVarId, IrValue>
-        {
-            [value] = factory.CreateIntegerValue(1)
-        };
+        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(value, factory.CreateIntegerValue(1));
         var result = new IrInterpreter(factory).Evaluate(term, environment);
 
         // StackOverflowException is uncatchable, so the interpreter has to
@@ -1435,14 +1364,47 @@ public sealed class IrKernelTests
             variableTerm,
             32);
 
-        var environment = new Dictionary<IrVarId, IrValue>
-        {
-            [value] = factory.CreateIntegerValue(1)
-        };
+        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(value, factory.CreateIntegerValue(1));
         var result = new IrInterpreter(factory).Evaluate(term, environment);
 
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Value));
         Assert.That(result.Value!.Integer, Is.EqualTo(33L));
+    }
+
+    private sealed class RepeatedReplacementMap : IReadOnlyDictionary<IrVarId, IrTerm>
+    {
+        private readonly ImmutableDictionary<IrVarId, IrTerm> _values;
+
+        public RepeatedReplacementMap(IrVarId variable, IrTerm replacement)
+        {
+            ArgumentNullException.ThrowIfNull(replacement);
+            if (variable.IsDefault)
+            {
+                throw new ArgumentException("Variable must be initialized.", nameof(variable));
+            }
+            _values = ImmutableDictionary<IrVarId, IrTerm>.Empty.Add(variable, replacement);
+        }
+
+        public int Count => 2;
+        public IEnumerable<IrVarId> Keys => _values.Keys.Concat(_values.Keys);
+        public IEnumerable<IrTerm> Values => _values.Values.Concat(_values.Values);
+        public IrTerm this[IrVarId /* SPINT001: all values valid - absent keys retain dictionary lookup behavior */ key] => _values[key];
+        public bool ContainsKey(IrVarId /* SPINT001: all values valid - absent keys return false */ key)
+        {
+            return _values.ContainsKey(key);
+        }
+        public bool TryGetValue(IrVarId /* SPINT001: all values valid - absent keys return false */ key, out IrTerm value)
+        {
+            return _values.TryGetValue(key, out value!);
+        }
+        public IEnumerator<KeyValuePair<IrVarId, IrTerm>> GetEnumerator()
+        {
+            return _values.Concat(_values).GetEnumerator();
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     private sealed class ChangingIrTermList : IReadOnlyList<IrTerm>
@@ -1469,10 +1431,9 @@ public sealed class IrKernelTests
         public IEnumerator<IrTerm> GetEnumerator()
         {
             EnumerationCount++;
-            return new[]
-            {
+            return ImmutableArray.Create(
                 EnumerationCount == 1 ? _first : _later
-            }.AsEnumerable().GetEnumerator();
+            ).AsEnumerable().GetEnumerator();
         }
 
         System.Collections.IEnumerator

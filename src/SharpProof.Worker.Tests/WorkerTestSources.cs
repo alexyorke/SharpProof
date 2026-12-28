@@ -11,10 +11,11 @@ internal static class WorkerTestSources
             public static object Generic<T>() =>
                 new object();
 
+            // The async void builder admits unknown allocation.
             [ZeroAllocations]
-            public static async Task<object> Async() {
+            public static async void Async() {
                 await Task.Yield();
-                return new object();
+                _ = new object();
             }
 
             [ZeroAllocations]
@@ -36,10 +37,10 @@ internal static class WorkerTestSources
                 return 1;
             }
 
-            public static async Task<int> Async() {
+            // An async body supplies no completion postcondition.
+            public static async void Async() {
                 Contract.Ensures(true);
                 await Task.Yield();
-                return 1;
             }
         }
         """;

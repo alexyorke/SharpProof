@@ -10,18 +10,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         internal IrVarId Selector { get; } = (selector.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(selector)) : selector);
         internal IrBlockId Accepted { get; } = (accepted.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(accepted)) : accepted);
         internal IrBlockId Rejected { get; } = (rejected.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(rejected)) : rejected);
-        internal List<(IrBlockId Accepted, IrBlockId Rejected, OperationId Site)> Transfers { get; } = [];
+        internal ImmutableArray<(IrBlockId Accepted, IrBlockId Rejected, OperationId Site)>.Builder Transfers { get; } = ImmutableArray.CreateBuilder<(IrBlockId Accepted, IrBlockId Rejected, OperationId Site)>();
     }
 
-    private readonly Dictionary<ControlFlowRegion, RegionFilter> _regionFilters = [];
+    private Dictionary<ControlFlowRegion, RegionFilter>? _regionFilters;
 
     private RegionFilter? EnclosingRegionFilter(ControlFlowRegion source)
     {
-        source = RepositoryParameterGuard.NotNull(source, nameof(source));
         for (var region = source; region != null; region = region.EnclosingRegion)
         {
             SpendRegion();
-            if (_regionFilters.TryGetValue(region, out var filter))
+            if (_regionFilters != null && _regionFilters.TryGetValue(region, out var filter))
             { return filter; }
         }
         return null;
@@ -31,7 +30,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        filter = RepositoryParameterGuard.NotNull(filter, nameof(filter));
         if (source.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Throw)
         {
             if (source.BranchValue != null && CSharpOperationSemantics.IsNullThrow(source.BranchValue))
@@ -41,7 +39,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             return;
         }
         var resolver = new RegionFilterEdgeResolver(this, filter.Region, filter.Catch,
-            filter.Accepted, filter.Rejected, _blocks);
+            filter.Accepted, filter.Rejected, _blocks.ToImmutableDictionary());
         var fall = resolver.Resolve(source.FallThroughSuccessor);
         if (source.ConditionKind != ControlFlowConditionKind.None && source.BranchValue is { } condition)
         {
@@ -62,8 +60,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         // Search all matching filters before leaving any try. Each selected
         // handler owns the precise prefix of finally regions being left.
         source = RepositoryParameterGuard.NotNull(source, nameof(source));
-        var unwind = new List<ControlFlowRegion>();
-        var candidates = new List<(ControlFlowRegion Catch, RegionFilter? Filter, ControlFlowRegion[] Unwind, bool Uncertain)>();
+        var unwind = ImmutableArray.CreateBuilder<ControlFlowRegion>();
+        var candidates = ImmutableArray.CreateBuilder<(ControlFlowRegion Catch, RegionFilter? Filter, ImmutableArray<ControlFlowRegion> Unwind, bool Uncertain)>();
         var preserveResult = HasEnclosingRegionFinally(source);
         var complete = false;
         // Declaration ancestors beyond a nested CFG root are not caller frames.
@@ -75,7 +73,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             { continue; }
             if (parent.Kind == ControlFlowRegionKind.TryAndFinally)
             {
-                unwind.Add(parent.NestedRegions.Single(child => child is null ? throw new System.ArgumentNullException(nameof(child)) : (child.Kind == ControlFlowRegionKind.Finally)));
+                unwind.Add(parent.NestedRegions.Single(child => child.Kind == ControlFlowRegionKind.Finally));
                 continue;
             }
             if (parent.Kind != ControlFlowRegionKind.TryAndCatch)
@@ -84,15 +82,15 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 SpendRegion();
                 var caught = handler.Kind == ControlFlowRegionKind.FilterAndHandler
-                    ? handler.NestedRegions.Single(child => child is null ? throw new System.ArgumentNullException(nameof(child)) : (child.Kind == ControlFlowRegionKind.Catch)) : handler;
+                    ? handler.NestedRegions.Single(child => child.Kind == ControlFlowRegionKind.Catch) : handler;
                 var catches = caught.Kind == ControlFlowRegionKind.Catch ? Catches(caught, token) : false;
                 if (catches == false)
                 { continue; }
                 RegionFilter? filter = handler.Kind == ControlFlowRegionKind.FilterAndHandler
-                    ? _regionFilters[handler.NestedRegions.Single(child => child is null ? throw new System.ArgumentNullException(nameof(child)) : (child.Kind == ControlFlowRegionKind.Filter))] : null;
+                    ? _regionFilters![handler.NestedRegions.Single(child => child.Kind == ControlFlowRegionKind.Filter)] : null;
                 foreach (var _ in unwind)
                 { SpendRegion(); }
-                candidates.Add((caught, filter, unwind.ToArray(), catches == null));
+                candidates.Add((caught, filter, unwind.ToImmutable(), catches == null));
                 if (filter == null && catches == true)
                 { complete = true; break; }
             }
@@ -103,7 +101,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // caller's captured lexical point with this immutable unwind prefix.
         foreach (var _ in unwind)
         { SpendRegion(); }
-        var escapingUnwind = unwind.ToArray();
+        var escapingUnwind = unwind.ToImmutable();
         var next = complete ? default : _frame != null
             ? _frame.Search(token.Kind, token.Site, target => target.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(target)) : (Unwind(escapingUnwind, target)))
             : Resume(Unwind(escapingUnwind, _regionExceptionalExit));
@@ -132,10 +130,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         return next;
 
-        IrBlockId Unwind(IReadOnlyList<ControlFlowRegion> prefix, IrBlockId target)
+        IrBlockId Unwind(ImmutableArray<ControlFlowRegion> prefix, IrBlockId target)
         {
             RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
-            prefix = RepositoryParameterGuard.NotNull(prefix, nameof(prefix));
+            RepositoryParameterGuard.ThrowIfMissing(prefix.IsDefault, nameof(prefix));
             target = EnterRegionFinallyChain(prefix, target, token.Site, token, preserveResult);
             return innerUnwind == null ? target : innerUnwind(target);
         }
@@ -151,16 +149,35 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
+    // A filter runs before the finally blocks of the frames being left, and
+    // the handler after them. An expanded body runs its blocks in that order,
+    // but an unknown call's are unseen, so what the filter learned about
+    // anything such a call can write does not hold after it.
+    private void ForgetAfterSearch(IrBlockId block, OperationId structural)
+    {
+        if (!_builder.HasCall)
+        { return; }
+        _builder.Havoc(block, structural, IrHavocKind.Memory, IrHavocOrigin.Approximation);
+        foreach (var target in _builder.CallWritten.OrderBy(static variable => variable.Value))
+        {
+            SpendRegion();
+            var stored = _context.Temporary(_context.Factory.GetVariableInfo(target).Type);
+            _builder.Havoc(block, structural, IrHavocKind.Variables, IrHavocOrigin.Approximation, stored);
+            var written = _builder.Assign(block, structural, target, _context.Factory.Variable(stored));
+            _builder.Write(block, written.Operation, IrWriteRegion.Local);
+        }
+    }
+
     private void FinishRegionFilter(RegionFilter filter, OperationId structural)
     {
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
-        filter = RepositoryParameterGuard.NotNull(filter, nameof(filter));
         Dispatch(filter.Accepted, true);
         Dispatch(filter.Rejected, false);
 
         void Dispatch(IrBlockId block, bool accepted)
         {
             RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+            ForgetAfterSearch(block, structural);
             for (var ordinal = 0; ordinal < filter.Transfers.Count; ordinal++)
             {
                 SpendRegion();

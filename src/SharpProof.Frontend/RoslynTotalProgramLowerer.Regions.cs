@@ -5,9 +5,16 @@ internal sealed partial class RoslynTotalProgramLowerer
     internal const int MaximumRegionSteps = 4096;
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032", Justification = "Private bounded lowering control flow.")]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1064", Justification = "Private bounded lowering control flow never escapes the lowering session.")]
-    internal sealed class RegionIncompleteException(FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow)
-        : FrontendLoweringRejectionException(reason)
+    internal sealed class RegionIncompleteException(
+        FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow,
+        string? detail = null,
+        [System.Runtime.CompilerServices.CallerMemberName] string member = "")
+        : Exception
     {
+        internal FrontendAbstention Reason { get; } = reason;
+        // Where the lowering gave up, so a census can tell the throw sites apart: what the site says, else the member that threw.
+        // A line number would tell sites in one member apart, but it would also change a golden with every edit above it.
+        internal string Site { get; } = detail ?? ArgumentNullGuard.NotNull(member, nameof(member));
     }
     private readonly struct RegionExceptionToken(IrExceptionKind kind, OperationId site, int ordinal)
     {
@@ -20,49 +27,71 @@ internal sealed partial class RoslynTotalProgramLowerer
         internal ControlFlowRegion Region { get; } = (region ?? throw new System.ArgumentNullException(nameof(region)));
         internal IrVarId Selector { get; } = (selector.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(selector)) : selector);
         internal IrBlockId Dispatch { get; } = (dispatch.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(dispatch)) : dispatch);
-        internal List<(IrBlockId Entry, IrBlockId Target, OperationId Site, RegionExceptionToken? Exception)> Transfers { get; } = [];
-        internal Dictionary<(IrBlockId Target, OperationId Site, IrExceptionKind? Kind, bool Return), IrBlockId> Entries { get; } = [];
+        internal ImmutableArray<(IrBlockId Entry, IrBlockId Target, OperationId Site, RegionExceptionToken? Exception)>.Builder Transfers { get; } = ImmutableArray.CreateBuilder<(IrBlockId Entry, IrBlockId Target, OperationId Site, RegionExceptionToken? Exception)>();
+        internal ImmutableDictionary<(IrBlockId Target, OperationId Site, IrExceptionKind? Kind, bool Return), IrBlockId>.Builder Entries { get; } = ImmutableDictionary.CreateBuilder<(IrBlockId Target, OperationId Site, IrExceptionKind? Kind, bool Return), IrBlockId>();
     }
-    private readonly Dictionary<ControlFlowRegion, ImmutableArray<IrExceptionKind>> _regionCatchKinds = [];
-    private readonly Dictionary<ControlFlowRegion, IrVarId> _regionCaught = [];
-    private readonly Dictionary<(ControlFlowRegion Catch, int Token), IrBlockId> _regionCatchEntries = [];
-    private readonly Dictionary<(IrExceptionKind Kind, OperationId Site), RegionExceptionToken> _regionTokens = [];
-    private readonly Dictionary<OperationId, (INamedTypeSymbol Type, bool Exact)> _explicitThrowTypes = [];
-    private readonly List<(IrBlockId Block, ControlFlowRegion Source, ControlFlowRegion Catch, OperationId Site)> _regionRethrows = [];
-    private readonly List<ILocalSymbol> _regionLocals = [];
+    private Dictionary<ControlFlowRegion, ImmutableArray<IrExceptionKind>> _regionCatchKinds = null!;
+    private Dictionary<ControlFlowRegion, IrVarId> _regionCaught = null!;
+    private Dictionary<(ControlFlowRegion Catch, int Token), IrBlockId> _regionCatchEntries = null!;
+    private Dictionary<(IrExceptionKind Kind, OperationId Site), RegionExceptionToken> _regionTokens = null!;
+    private Dictionary<OperationId, (INamedTypeSymbol Type, bool Exact)>? _explicitThrowTypes;
+    private List<(IrBlockId Block, ControlFlowRegion Source, ControlFlowRegion Catch, OperationId Site)> _regionRethrows = null!;
+    private List<ILocalSymbol> _regionLocals = null!;
+    private List<RegionFinally> _regionFinallyOrder = null!;
+    private List<RegionFilter> _regionFilterOrder = null!;
     private ControlFlowGraph _regionGraph = null!;
     private BasicBlock _regionSource = null!;
-    private readonly Dictionary<ControlFlowRegion, RegionFinally> _regionFinallys = [];
+    private Dictionary<ControlFlowRegion, RegionFinally> _regionFinallys = null!;
     private IrBlockId _regionExceptionalExit;
 
-    private void LowerRegions(ControlFlowGraph graph, IrBlockId entry, OperationId structural)
+    private void LowerRegions(ControlFlowGraph graph, IrBlockId entry, OperationId structural, bool freshReceiver)
     {
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
         _regionGraph = graph;
-        var filterRegions = new HashSet<ControlFlowRegion>();
-        var regions = new Stack<ControlFlowRegion>();
-        regions.Push(graph.Root);
-        while (regions.Count != 0)
+        _regionCatchKinds = [];
+        _regionCaught = [];
+        _regionCatchEntries = [];
+        _regionTokens = [];
+        _regionRethrows = [];
+        _regionLocals = [];
+        _regionFinallyOrder = [];
+        _regionFilterOrder = [];
+        _regionFinallys = [];
+        _regionFilters = [];
+        var aliases = ElementAliasLocals(graph);
+        var filterRegions = ImmutableHashSet.CreateBuilder<ControlFlowRegion>();
+        var regions = ImmutableStack<ControlFlowRegion>.Empty.Push(graph.Root);
+        while (!regions.IsEmpty)
         {
             SpendRegion();
-            var region = regions.Pop();
+            regions = regions.Pop(out var region);
             if (region.Kind == ControlFlowRegionKind.Filter ||
                 region.EnclosingRegion is { } enclosing && filterRegions.Contains(enclosing))
             { filterRegions.Add(region); }
             for (var ordinal = 0; ordinal < region.Locals.Length; ordinal++)
             {
                 SpendRegion();
-                if (!region.Locals[ordinal].IsConst)
+                if (!region.Locals[ordinal].IsConst && region.Locals[ordinal].RefKind == RefKind.None)
                 { _regionLocals.Add(region.Locals[ordinal]); }
             }
             if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime or
                     ControlFlowRegionKind.Try or ControlFlowRegionKind.TryAndCatch or ControlFlowRegionKind.Catch or
                     ControlFlowRegionKind.TryAndFinally or ControlFlowRegionKind.Finally or
-                    ControlFlowRegionKind.FilterAndHandler or ControlFlowRegionKind.Filter) ||
-                region.Locals.Any(local => local is null ? throw new System.ArgumentNullException(nameof(local)) : ((local.IsImplicitlyDeclared || string.IsNullOrEmpty(local.Name)) && !IsSynchronizationLocal(graph, local) ||
-                    local.RefKind != RefKind.None || !CSharpOperationSemantics.IsValueDomain(local.Type))))
-            { throw new RegionIncompleteException(); }
+                    ControlFlowRegionKind.FilterAndHandler or ControlFlowRegionKind.Filter))
+            { throw new RegionIncompleteException(detail: "region kind " + region.Kind); }
+            foreach (var local in region.Locals)
+            {
+                if ((local.IsImplicitlyDeclared || string.IsNullOrEmpty(local.Name)) && !IsSynchronizationLocal(graph, local))
+                { throw new RegionIncompleteException(detail: "compiler local"); }
+                if (local.RefKind != RefKind.None && !aliases.Contains(local))
+                { throw new RegionIncompleteException(detail: "ref local"); }
+                if (!CSharpOperationSemantics.IsValueDomain(local.Type) &&
+                    !CSharpOperationSemantics.IsJaggedPatternLocal(local) &&
+                    !CSharpOperationSemantics.IsFreshJaggedResultLocal(local) &&
+                    !(local.Type.TypeKind == TypeKind.Dynamic && _context.UsesAsyncDynamicStorage))
+                { throw new RegionIncompleteException(detail: "local of " + CompilerIdentityBridge.CreateSymbolDisplay(local.Type.OriginalDefinition)); }
+            }
             if (region.Kind == ControlFlowRegionKind.Catch)
             {
                 if (graph.OriginalOperation.SemanticModel?.Compilation is not { } compilation ||
@@ -73,17 +102,21 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             if (region.Kind == ControlFlowRegionKind.Finally)
             {
-                _regionFinallys.Add(region, new(region, _context.Temporary(RegionInteger), RegionBlock("finally:dispatch")));
+                var state = new RegionFinally(region, _context.Temporary(RegionInteger), RegionBlock("finally:dispatch"));
+                _regionFinallys.Add(region, state);
+                _regionFinallyOrder.Add(state);
             }
             if (region.Kind == ControlFlowRegionKind.Filter)
             {
                 var parent = region.EnclosingRegion ?? throw new RegionIncompleteException();
-                var caught = parent.NestedRegions.SingleOrDefault(child => child is null ? throw new System.ArgumentNullException(nameof(child)) : (child.Kind == ControlFlowRegionKind.Catch)) ?? throw new RegionIncompleteException();
-                _regionFilters.Add(region, new(region, caught, _context.Temporary(RegionInteger),
-                    RegionBlock("filter:accepted"), RegionBlock("filter:rejected")));
+                var caught = parent.NestedRegions.SingleOrDefault(child => child.Kind == ControlFlowRegionKind.Catch) ?? throw new RegionIncompleteException();
+                var filter = new RegionFilter(region, caught, _context.Temporary(RegionInteger),
+                    RegionBlock("filter:accepted"), RegionBlock("filter:rejected"));
+                _regionFilters.Add(region, filter);
+                _regionFilterOrder.Add(filter);
             }
             foreach (var child in region.NestedRegions.Reverse())
-            { SpendRegion(); regions.Push(child); }
+            { SpendRegion(); regions = regions.Push(child); }
         }
         foreach (var binding in _context.Inputs)
         {
@@ -92,31 +125,59 @@ internal sealed partial class RoslynTotalProgramLowerer
             _builder.Assign(entry, structural, binding.PreState, _context.Factory.Variable(binding.Entry));
         }
         EmitEntrySpecificationAssumptions(entry);
+        _builder.EnsureBlockCapacity(graph.Blocks.Length + 2);
+        _blocks = new Dictionary<BasicBlock, IrBlockId>(graph.Blocks.Length);
         foreach (var block in graph.Blocks)
         {
-            _blocks.Add(block, RegionBlock("cfg:" + block.Ordinal.ToString(CultureInfo.InvariantCulture)));
+            _blocks.Add(block, RegionBlock(CfgBlockName(block.Ordinal)));
             if (block.IsReachable && !filterRegions.Contains(block.EnclosingRegion))
             { _compilerElision.PlanCompilerElidedTerminator(block); }
         }
-        _compilerElision.RestoreCompilerElidedReachability(filterRegions);
+        _compilerElision.RestoreCompilerElidedReachability(filterRegions.ToImmutable());
         _regionExceptionalExit = RegionBlock("exceptional:exit");
-        _builder.ExceptionalExit(_regionExceptionalExit, structural);
+        EmitRootExceptionalExit(_regionExceptionalExit, structural, graph.OriginalOperation);
         _expressions = new(_context, _builder, _regionExceptionalExit)
         {
+            ElementAliasLocals = aliases,
             Spend = SpendRegion,
+            PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
             SourceCall = InlineSourceCall,
+            AwaitedSourceCall = InlineAwaitedSourceCall,
+            SourceOperator = InlineSourceOperator,
+            TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
+            UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
+            AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
+            RootBody = IsRootBody,
+            InConstructionInitializer = InConstructionInitializer,
             SourceGetter = InlineSourceGetter,
+            InitializedStatic = InitializedStaticValue,
+            ImmutableStatic = HoldsImmutableStatic,
             SourceConstruction = InlineSourceConstruction,
+            SourceCollectionConstruction = AdmitsSourceCollectionConstruction,
             SourceSetter = InlineSourceSetter,
+            FreshReceiver = freshReceiver,
+            AllowObjectWidening = _calls?.MetadataRequiresEnabled == true,
             AllowOpaqueCalls = _preserveSourceCall == null && _calls?.OpaqueCalls == true,
             ShadowCallSkeleton = _preserveSourceCall != null,
             OpaqueEffects = _calls?.OpaqueEffects,
+            MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
+            HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
+            MetadataPreconditions = RecordMetadataCallPreconditions,
+            OutArgumentStorage = ReferenceArguments,
+            ReceiverAfterArguments = ReceiverAfterArguments,
             ApproximateElementReads = _calls?.ApproximateElementReads == true,
             PinElementReads = _calls?.PinElementReads == true,
+            DelegateBinding = _calls == null ? null : _calls.CanBindDelegate,
             ExceptionTarget = (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (EnclosingRegionFilter(_regionSource.EnclosingRegion) is { } filter
                 ? filter.Rejected : RegionExceptionTarget(_regionSource.EnclosingRegion, Token(kind, site)))
         };
-        _builder.Goto(entry, structural, _blocks[graph.Blocks[0]]);
+        _expressions.PlanCapturedHoles(graph);
+        EmitClosureFrame(entry, graph.OriginalOperation);
+        // An initializer is outside the constructor body's try regions.
+        _regionSource = graph.Blocks[0];
+        var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
+        _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
+        EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
         var localInitialization = _regionLocals.Count == 0 ? default : RegionLocalInitialization();
         foreach (var source in graph.Blocks)
         {
@@ -135,21 +196,23 @@ internal sealed partial class RoslynTotalProgramLowerer
                 if (localInitialization == (source, ordinal))
                 { InitializeRegionLocals(block, structural); }
                 block = Statement(source.Operations[ordinal], block);
+                StopIfAbstained();
             }
             if (localInitialization == (source, source.Operations.Length))
             { InitializeRegionLocals(block, structural); }
             RegionTerminator(source, block, structural);
         }
         ResolveRegionRethrows();
-        foreach (var filter in _regionFilters.Values)
+        foreach (var filter in _regionFilterOrder)
         { FinishRegionFilter(filter, structural); }
-        foreach (var state in _regionFinallys.Values)
+        foreach (var state in _regionFinallyOrder)
         { FinishRegionFinally(state, structural); }
     }
 
-    private void ValidateRegionOrder(IrProgram program)
+    // Charges the region budget for one ordering pass over the program. It
+    // does not reject a program: the order itself is not used.
+    private void SpendRegionOrderBudget(IrProgram program)
     {
-        program = RepositoryParameterGuard.NotNull(program, nameof(program));
         _ = IrBlockOrder.TryCreateAcyclicOrder(program, _ =>
         {
             SpendRegion();
@@ -161,13 +224,12 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         // Admit only the compiler's lockTaken flag used by implicit Monitor.Enter.
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        local = RepositoryParameterGuard.NotNull(local, nameof(local));
         return local.IsImplicitlyDeclared && local.Type.SpecialType == SpecialType.System_Boolean &&
-            graph.Blocks.Any(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Operations.Any(operation =>
+            graph.Blocks.Any(block => block.Operations.Any(operation =>
                 operation is null ? throw new System.ArgumentNullException(nameof(operation)) : ((operation is IExpressionStatementOperation statement ? statement.Operation : operation) is IInvocationOperation invocation &&
                 invocation.IsImplicit && CSharpOperationSemantics.IsMonitorAttempt(invocation) && invocation.Arguments.Length == 2 &&
                 invocation.Arguments[1].Value is ILocalReferenceOperation reference &&
-                SymbolEqualityComparer.Default.Equals(reference.Local, local)))));
+                SymbolEqualityComparer.Default.Equals(reference.Local, local))));
     }
 
     private (BasicBlock? Block, int Operation) RegionLocalInitialization()
@@ -175,7 +237,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // Follow the same elided prologue edges as RegionTerminator. Initialize
         // only after all point filters and before the first runtime body action.
         var source = _regionGraph.Blocks[0];
-        var visited = new HashSet<BasicBlock>();
+        var visited = ImmutableHashSet.CreateBuilder<BasicBlock>();
         while (visited.Add(source))
         {
             SpendRegion();
@@ -222,17 +284,19 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private FrontendProgramLoweringResult IncompleteRegion(OperationId structural,
-        FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow)
+        FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow, string? site = null)
     {
         // Partial construction can leave unfinished dispatch blocks.
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
+        if (site != null)
+        { structural = _context.Factory.CreateOperation(IrOperationSites.Incomplete(site)); }
         var closed = new IrProgramBuilder(_context.Factory);
         var start = closed.CreateBlock("incomplete:candidate");
         closed.SetEntry(start);
         closed.Return(start, structural);
-        _abstentions.Add(new(structural, reason));
+        Abstain(new(structural, reason));
         return new(closed.Build(), FrontendSubsetClassification.Abstain(reason),
-            _context.Variables, _context.Captures, [.. _abstentions], _context.Origin)
+            _context.Variables, _context.Captures, _abstentions.ToImmutable(), _context.Origin)
         {
             ConstructionLimitExceeded = _constructionLimitExceeded || _regionWork.ConstructionLimitExceeded || _calls?.ConstructionLimitExceeded == true,
             IsShadowCallSkeleton = _preserveSourceCall != null
@@ -270,14 +334,17 @@ internal sealed partial class RoslynTotalProgramLowerer
             var fall = RegionConditionalTarget(source, branch, site);
             var conditional = RegionConditionalTarget(source, conditionalBranch, site);
             var whenTrue = source.ConditionKind == ControlFlowConditionKind.WhenTrue;
+            site = ResourceLoopSite(condition, site);
             _builder.Branch(value.Continuation, site, value.Value, whenTrue ? conditional : fall, whenTrue ? fall : conditional);
         }
         else if (branch?.Semantics == ControlFlowBranchSemantics.Return)
         {
             if (source.BranchValue is { } expression && _context.Result is { } result)
             {
+                // As on the ordinary path, a generic or widened value bridges
+                // to the result's declared type.
                 var value = Value(expression, block);
-                _builder.Assign(value.Continuation, site, result, value.Value);
+                _builder.Assign(value.Continuation, site, result, Bridge(value.Value, _context.Factory.GetVariableInfo(result).Type));
                 block = value.Continuation;
             }
             if (branch.FinallyRegions.IsEmpty)
@@ -328,10 +395,9 @@ internal sealed partial class RoslynTotalProgramLowerer
     // only closes an infeasible edge that a reachable block still lowers.
     private IrTerm? ImpossibleResult(BasicBlock source)
     {
-        source = RepositoryParameterGuard.NotNull(source, nameof(source));
         return _context.Result is { } result && source.Predecessors.Any(predecessor =>
-                predecessor is null ? throw new System.ArgumentNullException(nameof(predecessor)) : (predecessor.Semantics == ControlFlowBranchSemantics.Regular &&
-                (predecessor.Source.IsReachable || _compilerElision.IsRestored(predecessor.Source))))
+                predecessor.Semantics == ControlFlowBranchSemantics.Regular &&
+                (predecessor.Source.IsReachable || _compilerElision.IsRestored(predecessor.Source)))
             ? CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Factory.GetVariableInfo(result).Type)
             : null;
     }
@@ -339,7 +405,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     private IrBlockId RegionConditionalTarget(BasicBlock source, ControlFlowBranch branch, OperationId site)
     {
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        source = RepositoryParameterGuard.NotNull(source, nameof(source));
         SpendRegion();
         if (branch.Semantics == ControlFlowBranchSemantics.Regular)
         { return RegionNormalTarget(branch, site); }
@@ -375,11 +440,9 @@ internal sealed partial class RoslynTotalProgramLowerer
     private IrBlockId RegionExceptionTarget(ControlFlowRegion source, RegionExceptionToken token)
     {
         RepositoryParameterGuard.RequireInitialized(token.Site.IsDefault, nameof(token), "Value must be initialized.");
-
-        source = RepositoryParameterGuard.NotNull(source, nameof(source));
-        if (_regionFilters.Count != 0 || _frame != null)
+        if (_regionFilters is { Count: > 0 } || _frame != null)
         { return RegionExceptionSearch(source, token); }
-        var throughFinally = new List<ControlFlowRegion>();
+        var throughFinally = ImmutableArray.CreateBuilder<ControlFlowRegion>();
         var target = _regionExceptionalExit;
         // A nested CFG root can link to declaration regions in another graph.
         // Only this graph's handlers and finally regions belong to this search.
@@ -408,10 +471,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                     }
                 }
                 else if (parent.Kind == ControlFlowRegionKind.TryAndFinally)
-                { throughFinally.Add(parent.NestedRegions.SingleOrDefault(child => child is null ? throw new System.ArgumentNullException(nameof(child)) : (child.Kind == ControlFlowRegionKind.Finally)) ?? throw new RegionIncompleteException()); }
+                { throughFinally.Add(parent.NestedRegions.SingleOrDefault(child => child.Kind == ControlFlowRegionKind.Finally) ?? throw new RegionIncompleteException()); }
             }
         }
-        return EnterRegionFinallyChain(throughFinally, target, token.Site, token,
+        return EnterRegionFinallyChain(throughFinally.ToImmutable(), target, token.Site, token,
             preserveResult: HasEnclosingRegionFinally(source));
     }
 
@@ -420,7 +483,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     private void ExplicitThrow(IOperation thrown, IrBlockId block, Func<RegionExceptionToken, IrBlockId> target)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        target = RepositoryParameterGuard.NotNull(target, nameof(target));
         var compilation = _regionGraph.OriginalOperation.SemanticModel!.Compilation;
         thrown = CSharpOperationSemantics.ThrownOperand(thrown);
         if (CSharpOperationSemantics.ThrownType(compilation, thrown) is not { } type)
@@ -430,7 +492,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var value = Value(thrown, block);
         block = value.Continuation;
         var site = _context.ThrowSite(thrown, type, exact);
-        _explicitThrowTypes[site] = (type, exact);
+        (_explicitThrowTypes ??= [])[site] = (type, exact);
         if (!exact)
         {
             var isNull = _context.Factory.Binary(IrBinaryOperator.Equal, value.Value, _context.Factory.Null(value.Value.Type));
@@ -448,17 +510,25 @@ internal sealed partial class RoslynTotalProgramLowerer
     // chooses either way. An explicit exception of static type S is caught by
     // a handler for T when S derives from T. A narrower T may match only
     // when the runtime type is not known exactly (for example, `throw e`).
+    // Declaration symbols compare open types as written: E<U> looks unrelated
+    // to E<int> yet is that type when U is int, so only closed types exclude.
     private bool? Catches(ControlFlowRegion handler, RegionExceptionToken token)
     {
-        handler = RepositoryParameterGuard.NotNull(handler, nameof(handler));
         var kinds = _regionCatchKinds[handler];
-        if (token.Kind == IrExceptionKind.Explicit && _explicitThrowTypes.TryGetValue(token.Site, out var explicitThrow))
+        if (token.Kind == IrExceptionKind.Explicit && _explicitThrowTypes != null && _explicitThrowTypes.TryGetValue(token.Site, out var explicitThrow))
         {
             var thrown = explicitThrow.Type;
             var caught = handler.ExceptionType;
-            if (caught == null || caught.SpecialType == SpecialType.System_Object || CSharpOperationSemantics.DerivesFrom(thrown, caught))
+            if (caught == null || caught.SpecialType == SpecialType.System_Object)
             { return true; }
-            if (!explicitThrow.Exact && CSharpOperationSemantics.DerivesFrom(caught, thrown))
+            // Runtime identity: E<(int a, int b)> is E<(int, int)> on the CLR.
+            var derives = CompilerIdentityBridge.DerivesAtRuntime(thrown, caught);
+            if (derives == true)
+            { return true; }
+            if (derives == null || !CompilerIdentityBridge.IsClosedReferenceType(thrown, _cancellationToken) ||
+                !CompilerIdentityBridge.IsClosedReferenceType(caught, _cancellationToken))
+            { return null; }
+            if (!explicitThrow.Exact && CompilerIdentityBridge.DerivesAtRuntime(caught, thrown) != false)
             { return null; }
             return false;
         }
@@ -470,8 +540,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     private IrBlockId RegionCatchEntry(ControlFlowRegion caught, RegionExceptionToken token)
     {
         RepositoryParameterGuard.RequireInitialized(token.Site.IsDefault, nameof(token), "Value must be initialized.");
-
-        caught = RepositoryParameterGuard.NotNull(caught, nameof(caught));
         SpendRegion();
         var key = (caught, token.Ordinal);
         if (_regionCatchEntries.TryGetValue(key, out var entry))
@@ -510,7 +578,7 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private void ResolveRegionRethrows()
     {
-        var tokens = _regionTokens.Values.OrderBy(token => token.Ordinal).ToArray();
+        var tokens = _regionTokens.Values.OrderBy(token => token.Ordinal).ToImmutableArray();
         foreach (var token in tokens)
         {
             SpendRegion();
@@ -519,7 +587,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             SpendRegion();
             var block = request.Block;
-            var selected = new List<RegionExceptionToken>();
+            var selected = ImmutableArray.CreateBuilder<RegionExceptionToken>();
             foreach (var token in tokens)
             {
                 SpendRegion();
@@ -553,7 +621,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     private void FinishRegionFinally(RegionFinally state, OperationId structural)
     {
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
-        state = RepositoryParameterGuard.NotNull(state, nameof(state));
         var block = state.Dispatch;
         for (var index = 0; index < state.Transfers.Count; index++)
         {
@@ -597,13 +664,13 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
     private IrTypeId RegionInteger => _context.Factory.GetOrCreateIntegerType(32, true);
 
-    private IrBlockId EnterRegionFinallyChain(IReadOnlyList<ControlFlowRegion> regions, IrBlockId target,
+    private IrBlockId EnterRegionFinallyChain(ImmutableArray<ControlFlowRegion> regions, IrBlockId target,
         OperationId site, RegionExceptionToken? exception, bool preserveResult = false)
     {
-        regions = RepositoryParameterGuard.NotNull(regions, nameof(regions));
+        RepositoryParameterGuard.ThrowIfMissing(regions.IsDefault, nameof(regions));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
-        for (var ordinal = regions.Count - 1; ordinal >= 0; ordinal--)
+        for (var ordinal = regions.Length - 1; ordinal >= 0; ordinal--)
         {
             SpendRegion();
             // Every chain uses this graph's finally regions, registered before body lowering.
@@ -614,7 +681,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private RegionFinally EnclosingRegionFinally(ControlFlowRegion source)
     {
-        source = RepositoryParameterGuard.NotNull(source, nameof(source));
         // After filter dispatch, SEH callers are inside a registered finally.
         for (var region = source; ; region = region.EnclosingRegion!)
         {
@@ -640,7 +706,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
     private IrBlockId RegionBlock(string name)
     {
-        name = RepositoryParameterGuard.NotNull(name, nameof(name));
         SpendRegion();
         return _builder.CreateBlock(name);
     }
@@ -650,7 +715,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
     private bool Inside(ControlFlowRegion candidate, ControlFlowRegion expected)
     {
-        candidate = RepositoryParameterGuard.NotNull(candidate, nameof(candidate));
         for (var region = candidate; region != null; region = region.EnclosingRegion)
         {
             SpendRegion();

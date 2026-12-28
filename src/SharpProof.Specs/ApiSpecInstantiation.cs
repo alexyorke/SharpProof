@@ -1,12 +1,12 @@
 namespace SharpProof.Specs;
 
-public enum SpecInstantiationStatus
+internal enum SpecInstantiationStatus
 {
     Succeeded,
     Failed
 }
 
-public enum SpecInstantiationFailureKind
+internal enum SpecInstantiationFailureKind
 {
     MissingSubstitution,
     ForeignVariable,
@@ -16,7 +16,7 @@ public enum SpecInstantiationFailureKind
     InvalidExpression
 }
 
-public sealed partial class SpecInstantiationResult
+internal sealed partial class SpecInstantiationResult
 {
     internal static SpecInstantiationResult Succeeded(
         ImmutableArray<IrTerm> postconditions,
@@ -38,7 +38,7 @@ public sealed partial class SpecInstantiationResult
     }
 }
 
-public static partial class ApiSpecInstantiator
+internal static partial class ApiSpecInstantiator
 {
     public static SpecInstantiationResult InstantiatePostconditions(
         ApiSpecTemplate template, IrFactory factory,
@@ -48,10 +48,10 @@ public static partial class ApiSpecInstantiator
         factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
         substitutions = ArgumentNullGuard.NotNull(
             substitutions, nameof(substitutions));
-        substitutions = substitutions.ToImmutableDictionary();
+        var capturedSubstitutions = substitutions.ToImmutableDictionary();
 
         var variables = template.VariablesById;
-        foreach (var substitution in substitutions)
+        foreach (var substitution in capturedSubstitutions)
         {
             if (!variables.TryGetValue(substitution.Key, out var variable))
             {
@@ -78,7 +78,7 @@ public static partial class ApiSpecInstantiator
                     "The substitution term type does not match the spec variable type.");
             }
         }
-        var instantiation = new Instantiation(factory, substitutions,
+        var instantiation = new Instantiation(factory, capturedSubstitutions,
             template.VariablesBySlot, template.ValidatedTerms);
         IrTerm? normalCompletionCondition = null;
         if (template.Facets.Throws.NormalCompletion is { } declaredCompletion)
@@ -136,41 +136,59 @@ public static partial class ApiSpecInstantiator
         SpecInstantiationFailureKind kind, SpecVarId variable, string detail)
     {
         RepositoryParameterGuard.RequireInitialized(variable.IsDefault, nameof(variable), "Value must be initialized.");
-
-        detail = RepositoryParameterGuard.NotNull(detail, nameof(detail));
         return SpecInstantiationResult.Failed(new SpecInstantiationFailure(kind, variable, detail));
     }
 
     private sealed partial class Instantiation(
         IrFactory factory,
-        IReadOnlyDictionary<SpecVarId, IrTerm> substitutions,
-        IReadOnlyDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> variables,
-        IReadOnlyDictionary<SpecTermDeclaration, ValidatedSpecTerm> validatedTerms)
+        ImmutableDictionary<SpecVarId, IrTerm> substitutions,
+        ImmutableDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> variables,
+        ImmutableDictionary<SpecTermDeclaration, ValidatedSpecTerm> validatedTerms)
     {
-        private IReadOnlyDictionary<SpecTermDeclaration, ValidatedSpecTerm> _guarded_validatedTerms = validatedTerms ?? throw new System.ArgumentNullException(nameof(validatedTerms));
-        private IReadOnlyDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> _guarded_variables = variables ?? throw new System.ArgumentNullException(nameof(variables));
-        private IReadOnlyDictionary<SpecVarId, IrTerm> _guarded_substitutions = substitutions ?? throw new System.ArgumentNullException(nameof(substitutions));
-        private IrFactory _guarded_factory = factory ?? throw new System.ArgumentNullException(nameof(factory));
-        internal TermResult Term(SpecTermDeclaration term)
+        private readonly ImmutableDictionary<SpecTermDeclaration, ValidatedSpecTerm> _guarded_validatedTerms = validatedTerms ?? throw new System.ArgumentNullException(nameof(validatedTerms));
+        private readonly ImmutableDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> _guarded_variables = variables ?? throw new System.ArgumentNullException(nameof(variables));
+        private readonly ImmutableDictionary<SpecVarId, IrTerm> _guarded_substitutions = substitutions ?? throw new System.ArgumentNullException(nameof(substitutions));
+        private readonly IrFactory _guarded_factory = factory ?? throw new System.ArgumentNullException(nameof(factory));
+
+        private IrTypeId SpecIntegerType => _guarded_factory.GetOrCreateIntegerType(64, signed: true);
+
+        internal TermResult Term(SpecTermDeclaration term, IrTypeId? integerType = null)
         {
             term = RepositoryParameterGuard.NotNull(term, nameof(term));
             try
             {
-                var declaration = _guarded_validatedTerms[term].Declaration;
+                var node = _guarded_validatedTerms[term];
+                // Preserve the checked Int64 value established during validation.
+                // Still instantiate the operands to check all substitutions, even
+                // in a statically unselected branch. Only the result must fit its peer.
+                if (node.ArithmeticValue is { } number)
+                {
+                    foreach (var child in node.Children)
+                    {
+                        var operand = Term(child);
+                        if (operand.Failure != null)
+                        {
+                            return operand;
+                        }
+                    }
+                    return new(_guarded_factory.Integer(integerType ?? SpecIntegerType, number), null);
+                }
+
+                var declaration = node.Declaration;
                 // Validation admits exactly these nine kinds. The final
                 // case is Length; unknown public declarations never enter a node.
                 return declaration switch
                 {
                     SpecVariableDeclaration variable => Variable(variable),
                     SpecBooleanDeclaration value => new(_guarded_factory.Boolean(value.Value), null),
-                    SpecIntegerDeclaration value => new(_guarded_factory.Integer(value.Value), null),
+                    SpecIntegerDeclaration value => new(_guarded_factory.Integer(integerType ?? SpecIntegerType, value.Value), null),
                     SpecStringDeclaration value => new(_guarded_factory.String(value.Value), null),
                     SpecNullDeclaration value => Null(value),
                     SpecUnaryDeclaration value => Unary(value),
                     SpecBinaryDeclaration value => Binary(value),
-                    SpecConditionalDeclaration value => Conditional(value),
+                    SpecConditionalDeclaration value => Conditional(value, integerType),
                     _ => Child(((SpecLengthDeclaration)declaration).Value,
-                        child => child is null ? throw new System.ArgumentNullException(nameof(child)) : (_guarded_factory.Length(child)))
+                        child => _guarded_factory.Length(child))
                 };
             }
             catch (ArgumentException exception)
@@ -182,7 +200,6 @@ public static partial class ApiSpecInstantiator
 
         private TermResult Variable(SpecVariableDeclaration variable)
         {
-            variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
             return _guarded_variables.TryGetValue((variable.Role, variable.Ordinal), out var information) &&
             _guarded_substitutions.TryGetValue(information.Id, out var replacement)
                 ? new(replacement, null)
@@ -192,7 +209,6 @@ public static partial class ApiSpecInstantiator
 
         private TermResult Null(SpecNullDeclaration value)
         {
-            value = RepositoryParameterGuard.NotNull(value, nameof(value));
             var type = value.Type switch
             {
                 IrTypeKind.String => _guarded_factory.StringType,
@@ -207,15 +223,13 @@ public static partial class ApiSpecInstantiator
 
         private TermResult Unary(SpecUnaryDeclaration unary)
         {
-            unary = RepositoryParameterGuard.NotNull(unary, nameof(unary));
             return Child(
                 unary.Operand,
-                operand => operand is null ? throw new System.ArgumentNullException(nameof(operand)) : (_guarded_factory.Unary(unary.Operator, operand)));
+                operand => _guarded_factory.Unary(unary.Operator, operand));
         }
 
         private TermResult Binary(SpecBinaryDeclaration binary)
         {
-            binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
             var isEquality = binary.Operator is
                 IrBinaryOperator.Equal or IrBinaryOperator.NotEqual;
             var failure = ResolvePair(
@@ -244,8 +258,6 @@ public static partial class ApiSpecInstantiator
 
         private TermResult Null(SpecNullDeclaration value, IrTerm peer)
         {
-            peer = RepositoryParameterGuard.NotNull(peer, nameof(peer));
-            value = RepositoryParameterGuard.NotNull(value, nameof(value));
             var peerType = _guarded_factory.GetTypeInfo(peer.Type);
             return peerType.Kind == value.Type &&
                    value.Type is
@@ -259,7 +271,6 @@ public static partial class ApiSpecInstantiator
 
         private static bool IsNullOnly(SpecTermDeclaration declaration)
         {
-            declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
             return declaration is SpecNullDeclaration ||
                    declaration is SpecConditionalDeclaration conditional &&
                    IsNullOnly(conditional.WhenTrue) &&
@@ -268,7 +279,6 @@ public static partial class ApiSpecInstantiator
 
         private TermResult NullOnly(SpecTermDeclaration declaration, IrTerm peer)
         {
-            peer = RepositoryParameterGuard.NotNull(peer, nameof(peer));
             if (declaration is SpecNullDeclaration literal)
             {
                 return Null(literal, peer);
@@ -294,9 +304,8 @@ public static partial class ApiSpecInstantiator
                     condition.Term!, whenTrue.Term!, whenFalse.Term!), null);
         }
 
-        private TermResult Conditional(SpecConditionalDeclaration conditional)
+        private TermResult Conditional(SpecConditionalDeclaration conditional, IrTypeId? integerType)
         {
-            conditional = RepositoryParameterGuard.NotNull(conditional, nameof(conditional));
             var condition = Term(conditional.Condition);
             if (condition.Failure != null)
             {
@@ -308,11 +317,24 @@ public static partial class ApiSpecInstantiator
                 conditional.WhenFalse,
                 inferNulls: true,
                 out var whenTrue,
-                out var whenFalse);
+                out var whenFalse,
+                integerType);
             return failure is { } result
                 ? result
                 : new(_guarded_factory.Conditional(
                     condition.Term!, whenTrue.Term!, whenFalse.Term!), null);
+        }
+
+        private IrTypeId? ConcreteIntegerType(SpecTermDeclaration declaration)
+        {
+            return declaration switch
+            {
+                SpecVariableDeclaration variable => Variable(variable).Term?.Type,
+                SpecLengthDeclaration => _guarded_factory.IntegerType,
+                SpecConditionalDeclaration conditional =>
+                    ConcreteIntegerType(conditional.WhenTrue) ?? ConcreteIntegerType(conditional.WhenFalse),
+                _ => null
+            };
         }
 
         private TermResult? ResolvePair(
@@ -320,10 +342,15 @@ public static partial class ApiSpecInstantiator
             SpecTermDeclaration rightDeclaration,
             bool inferNulls,
             out TermResult left,
-            out TermResult right)
+            out TermResult right,
+            IrTypeId? integerType = null)
         {
-            leftDeclaration = RepositoryParameterGuard.NotNull(leftDeclaration, nameof(leftDeclaration));
-            rightDeclaration = RepositoryParameterGuard.NotNull(rightDeclaration, nameof(rightDeclaration));
+            // Integer literals have no width in a spec. Both sides must
+            // agree with any concrete substitution or length in this pair.
+            if (leftDeclaration.Type == IrTypeKind.Integer)
+            {
+                integerType ??= ConcreteIntegerType(leftDeclaration) ?? ConcreteIntegerType(rightDeclaration) ?? SpecIntegerType;
+            }
             if (inferNulls &&
                 IsNullOnly(leftDeclaration) &&
                 !IsNullOnly(rightDeclaration))
@@ -339,7 +366,7 @@ public static partial class ApiSpecInstantiator
             }
             else
             {
-                left = Term(leftDeclaration);
+                left = Term(leftDeclaration, integerType);
                 right = default;
             }
 
@@ -354,7 +381,7 @@ public static partial class ApiSpecInstantiator
                         IsNullOnly(rightDeclaration) &&
                         !IsNullOnly(leftDeclaration)
                     ? NullOnly(rightDeclaration, left.Term!)
-                    : Term(rightDeclaration);
+                    : Term(rightDeclaration, integerType);
             }
 
             return right.Failure != null ? right : null;
@@ -363,8 +390,6 @@ public static partial class ApiSpecInstantiator
         private TermResult Child(
             SpecTermDeclaration source, Func<IrTerm, IrTerm> create)
         {
-            create = RepositoryParameterGuard.NotNull(create, nameof(create));
-            source = RepositoryParameterGuard.NotNull(source, nameof(source));
             var child = Term(source);
             return child.Failure == null
                 ? new(create(child.Term!), null)
@@ -374,7 +399,6 @@ public static partial class ApiSpecInstantiator
         private static TermResult Failure(
             SpecInstantiationFailureKind kind, SpecVarId? variable, string detail)
         {
-            detail = RepositoryParameterGuard.NotNull(detail, nameof(detail));
             return new(null, new SpecInstantiationFailure(kind, variable, detail));
         }
     }

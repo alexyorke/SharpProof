@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
 using System.Reflection;
@@ -69,7 +70,7 @@ public sealed class VisualBasicNarrowCompoundShiftTests
     {
         System.ArgumentNullException.ThrowIfNull(storageType);
         ArgumentNullException.ThrowIfNull(boundary);
-        foreach (var isChecked in new[] { false, true })
+        foreach (var isChecked in ImmutableArray.Create(false, true))
         {
             var source = "public class Subject { public static " + storageType + " Target(" + storageType +
                 " value, int count) { " + (isChecked ? "checked" : "unchecked") + " { value <<= count; return value; } } }";
@@ -93,7 +94,7 @@ public sealed class VisualBasicNarrowCompoundShiftTests
         System.ArgumentNullException.ThrowIfNull(input);
         System.ArgumentNullException.ThrowIfNull(graph);
         System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -120,16 +121,16 @@ public sealed class VisualBasicNarrowCompoundShiftTests
         }
 
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
-        var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
-        var environment = context.Parameters.ToDictionary(binding => binding is null ? throw new System.ArgumentNullException(nameof(binding)) : (binding.Entry),
-            binding => binding is null ? throw new System.ArgumentNullException(nameof(binding)) : (factory.CreateIntegerValue(factory.GetVariableInfo(binding.Entry).Type,
-                binding.Parameter.Ordinal == 0 ? Convert.ToInt64(input, CultureInfo.InvariantCulture) : count)));
+        var environment = ImmutableDictionaryCapture.Create(context.Parameters, binding => binding.Entry,
+            binding => factory.CreateIntegerValue(factory.GetVariableInfo(binding.Entry).Type,
+                binding.Parameter.Ordinal == 0 ? Convert.ToInt64(input, CultureInfo.InvariantCulture) : count));
         var replay = new IrProgramInterpreter(factory).Execute(lowering.Program, environment);
         Assert.That(replay.ConsumedApproximation, Is.False);
         if (overflow)

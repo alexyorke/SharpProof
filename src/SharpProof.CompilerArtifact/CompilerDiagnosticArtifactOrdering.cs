@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 using SharpProof.Ir;
@@ -10,17 +11,17 @@ internal static class CompilerDiagnosticArtifactOrdering
     private static readonly IComparer<CompilerDiagnosticArtifact> Comparer =
         System.Collections.Generic.Comparer<CompilerDiagnosticArtifact>.Create(Compare);
 
-    internal static CompilerDiagnosticArtifact[] Canonicalize(
+    internal static ImmutableArray<CompilerDiagnosticArtifact> Canonicalize(
         IEnumerable<CompilerDiagnosticArtifact> diagnostics)
     {
         diagnostics = RepositoryParameterGuard.NotNull(diagnostics, nameof(diagnostics));
         return [.. diagnostics
-            .OrderBy(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item), Comparer)];
+            .OrderBy(static item => item, Comparer)];
     }
 
-    internal static bool IsCanonical(CompilerDiagnosticArtifact[] diagnostics)
+    internal static bool IsCanonical(ImmutableArray<CompilerDiagnosticArtifact> diagnostics)
     {
-        diagnostics = RepositoryParameterGuard.NotNull(diagnostics, nameof(diagnostics));
+        RepositoryParameterGuard.RequireInitialized(diagnostics.IsDefault, nameof(diagnostics), "Array must be initialized.");
         return diagnostics.Zip(
                 diagnostics.Skip(1),
                 static (left, right) => left is null ? throw new System.ArgumentNullException(nameof(left)) : right is null ? throw new System.ArgumentNullException(nameof(right)) : (Compare(left, right) <= 0))

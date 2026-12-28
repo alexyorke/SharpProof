@@ -1,10 +1,11 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class NativeSpecifiedCallTests
+internal sealed partial class NativeSpecifiedCallTests
 {
     [TestCase("int")]
     [TestCase("long")]
@@ -18,14 +19,7 @@ public sealed partial class NativeSpecifiedCallTests
         var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         var allocations = await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        foreach (var result in new[]
-        {
-            exceptions,
-            allocations,
-            purity
-        }
-
-        )
+        foreach (var result in ImmutableArray.Create(exceptions, allocations, purity))
         {
             Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
         }
@@ -44,7 +38,8 @@ public sealed partial class NativeSpecifiedCallTests
     [Test]
     public async Task IntegerComparisonPreservesReceiverAndArgumentEvaluationOrder()
     {
-        await CheckComparisonContract("int", "var saved = left; return saved.CompareTo(saved = right);", WorkerClaimOutcome.Proven);
+        await CheckComparisonContract("int", "var saved = left; return saved.CompareTo(saved = right);", WorkerClaimOutcome.Proven, "0");
+        await CheckComparisonContract("int", "var saved = left; return saved.CompareTo(saved = right);", WorkerClaimOutcome.Refuted);
         await CheckComparisonContract("int", "var saved = right; return System.Collections.Generic.Comparer<int>.Default.Compare(y: saved, x: saved = left);", WorkerClaimOutcome.Proven);
     }
 
@@ -71,9 +66,10 @@ public sealed partial class NativeSpecifiedCallTests
     }
 
     [TestCase("System.Collections.Generic.List<int>", WorkerClaimOutcome.Refuted)]
-    [TestCase("System.Collections.Generic.Dictionary<int, int>", WorkerClaimOutcome.Unknown)]
-    [TestCase("System.Collections.Generic.Queue<int>", WorkerClaimOutcome.Unknown)]
-    [TestCase("System.Collections.Generic.Stack<int>", WorkerClaimOutcome.Unknown)]
+    [TestCase("System.Collections.Generic.Dictionary<int, int>", WorkerClaimOutcome.Refuted)]
+    [TestCase("System.Collections.Generic.HashSet<int>", WorkerClaimOutcome.Refuted)]
+    [TestCase("System.Collections.Generic.Queue<int>", WorkerClaimOutcome.Refuted)]
+    [TestCase("System.Collections.Generic.Stack<int>", WorkerClaimOutcome.Refuted)]
     [TestCase("System.Collections.Generic.ICollection<int>", WorkerClaimOutcome.Unknown)]
     public async Task CountDoesNotProveStrictPositivityOrAnInterfaceInvariant(string type, WorkerClaimOutcome expected)
     {
@@ -84,7 +80,7 @@ public sealed partial class NativeSpecifiedCallTests
         var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(response.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ": " + error.Message)), Is.Empty);
+        Assert.That(response.Errors.Select(error => error.Code + ": " + error.Message), Is.Empty);
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(expected));
     }
 
@@ -96,16 +92,14 @@ public sealed partial class NativeSpecifiedCallTests
     {
         System.ArgumentNullException.ThrowIfNull(type);
         var declaration = "System.Collections.Generic.Comparer<" + type + ">";
-        foreach (var body in new[]
-        {
+        foreach (var body in ImmutableArray.Create(
             "var comparer = " + declaration + ".Default; return comparer.Compare(left, right);",
             "var comparer = " + declaration + ".Default; var alias = comparer; return alias.Compare(y: right, x: left);",
             declaration + " comparer; if (left == right) comparer = " + declaration + ".Default; else comparer = " + declaration + ".Default; return comparer.Compare(left, right);",
             "var comparer = left == right ? " + declaration + ".Default : " + declaration + ".Default; return comparer.Compare(left, right);",
             "var comparer = " + declaration + ".Default; return comparer.Compare(left, right == left ? left : right);",
             "var comparer = " + declaration + ".Default; comparer = " + declaration + ".Default; return comparer.Compare(left, right);",
-            "var comparer = " + declaration + ".Default; return ((" + declaration + ")comparer).Compare(left, right);"
-        })
+            "var comparer = " + declaration + ".Default; return ((" + declaration + ")comparer).Compare(left, right);"))
         { await CheckComparisonContract(type, body, WorkerClaimOutcome.Proven); }
     }
 
@@ -182,7 +176,7 @@ public sealed partial class NativeSpecifiedCallTests
         var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(response.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ": " + error.Message)), Is.Empty);
+        Assert.That(response.Errors.Select(error => error.Code + ": " + error.Message), Is.Empty);
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(outcome), response.ClaimResults.Single().ToString());
     }
 }

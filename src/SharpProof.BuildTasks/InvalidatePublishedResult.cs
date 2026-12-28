@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Build.Framework;
 using SharpProof.Host;
@@ -45,17 +46,29 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
         Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] CompilerOutputPaths { get; set; } = [];
 
+    [SuppressMessage("Performance", "CA1819:Properties should not return arrays",
+        Justification = "MSBuild task item parameters use ITaskItem arrays.")]
+    public ITaskItem[] CompilerInputPaths { get; set; } = [];
+
     protected override bool ExecuteCore(CancellationToken cancellationToken)
     {
-        ContainerContract.ValidateRequired();
         string ResolvePath(string path)
         {
-            System.ArgumentNullException.ThrowIfNull(path);
             return PublicationLease.CanonicalMember(ResolveProjectRelativePath(ProjectDirectory, path));
         }
 
-        var outputPaths = Present(ResultPath, SarifPath).Select(ResolvePath).ToArray();
-        var inputPaths = Present(
+        ImmutableArray<string> ResolveCompilerInputPaths(string path)
+        {
+            var member = ResolvePath(path);
+            var input = new FileInfo(member);
+            var target = input.LinkTarget == null ? null : input.ResolveLinkTarget(returnFinalTarget: true);
+            // Reads follow the final link, while atomic publication replaces
+            // its directory entry. Protect both names of a compiler input.
+            return target == null ? [member] : [member, PublicationLease.CanonicalMember(target.FullName)];
+        }
+
+        var outputPaths = Present([ResultPath, SarifPath]).Select(ResolvePath).ToImmutableArray();
+        var inputPaths = Present([
                 RequestPath,
                 ManifestPath,
                 InvocationRequestPath,
@@ -63,57 +76,72 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
                 InvocationManifestPath,
                 WorkerPath,
                 LauncherPath,
-                WorkerProtocolPath)
+                WorkerProtocolPath])
             .Select(ResolvePath)
-            .ToArray();
+            .ToImmutableArray();
         var compilerOutputPaths = CompilerOutputPaths
-            .Where(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (!string.IsNullOrWhiteSpace(item.ItemSpec)))
-            .Select(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (ResolvePath(item.ItemSpec)))
-            .ToArray();
+            .Where(static item => !string.IsNullOrWhiteSpace(item.ItemSpec))
+            .Select(item => ResolvePath(item.ItemSpec))
+            .ToImmutableArray();
+        var compilerInputPaths = CompilerInputPaths
+            .Where(static item => !string.IsNullOrWhiteSpace(item.ItemSpec))
+            .SelectMany(item => ResolveCompilerInputPaths(item.ItemSpec))
+            .Distinct(PublicationPaths.Comparer).ToImmutableArray();
         var workerFile = string.IsNullOrWhiteSpace(WorkerPath) ? null : ResolvePath(WorkerPath);
         var workerDirectory = workerFile != null && File.Exists(workerFile)
             ? Path.GetDirectoryName(workerFile)
             : null;
         var cachePath = string.IsNullOrWhiteSpace(CachePath) ? null : ResolvePath(CachePath!);
-        var publicationPaths = Present(RequestPath, ResultPath, ManifestPath, SarifPath)
+        var publicationPaths = Present([RequestPath, ResultPath, ManifestPath, SarifPath])
             .Select(ResolvePath)
-            .ToArray();
-        string[] capturePaths = string.IsNullOrWhiteSpace(CompilerCaptureRequestPath)
+            .ToImmutableArray();
+        ImmutableArray<string> capturePaths = string.IsNullOrWhiteSpace(CompilerCaptureRequestPath)
             ? []
             : [ResolvePath(CompilerCaptureRequestPath), ResolvePath(CompilerCaptureRequestPath + ".completed")];
+        var captureManifestPaths = Present([InvocationManifestPath]).Select(ResolvePath).ToImmutableArray();
+        var writtenPaths = publicationPaths.Concat(capturePaths).Concat(captureManifestPaths).ToImmutableArray();
 
         if (outputPaths.Distinct(PublicationPaths.Comparer).Count() != outputPaths.Length)
         {
-            Log.LogError("SharpProof output paths must be distinct.");
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_DistinctOutputs)));
         }
         if (outputPaths.Intersect(inputPaths, PublicationPaths.Comparer).Any())
         {
-            Log.LogError("SharpProof output paths must not alias input paths.");
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_OutputAliasesInput)));
         }
         try
         {
-            PublicationPaths.ValidateWorkerRuntime(publicationPaths.Concat(capturePaths), workerFile);
+            PublicationPaths.ValidateWorkerRuntime(writtenPaths, workerFile);
         }
         catch (ArgumentException exception)
         {
             Log.LogError("{0}", exception.Message);
         }
         if (cachePath != null &&
-            (publicationPaths.Any(path => path is null ? throw new System.ArgumentNullException(nameof(path)) : (PublicationPaths.IsWithin(path, cachePath) || PublicationPaths.IsWithin(cachePath, path))) ||
-             workerDirectory != null && PublicationPaths.IsWithin(cachePath, workerDirectory)))
+            (writtenPaths.Any(path => PublicationPaths.IsWithin(path, cachePath, PublicationPaths.Comparison) || PublicationPaths.IsWithin(cachePath, path, PublicationPaths.Comparison)) ||
+             workerDirectory != null && PublicationPaths.IsWithin(cachePath, workerDirectory, PublicationPaths.Comparison)))
         {
-            Log.LogError("SharpProof output, input, cache, and worker paths must be distinct.");
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_DistinctCacheAndWorker)));
         }
-        if (publicationPaths.Intersect(compilerOutputPaths, PublicationPaths.Comparer).Any())
+        if (publicationPaths.Concat(captureManifestPaths).Intersect(compilerOutputPaths, PublicationPaths.Comparer).Any())
         {
             Log.LogError(
-                "SharpProof publication paths must not alias compiler-owned outputs.");
+                BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_AliasesCompilerOutputs)));
+        }
+        if (captureManifestPaths.Intersect(publicationPaths.Concat(capturePaths)
+                .Concat(Present([InvocationRequestPath, InvocationResultPath]).Select(ResolvePath)), PublicationPaths.Comparer).Any())
+        {
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_CaptureAliasesPublication)));
+        }
+        if (writtenPaths.Intersect(compilerInputPaths, PublicationPaths.Comparer).Any())
+        {
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_AliasesCompilerInputs)));
         }
         if (!string.IsNullOrWhiteSpace(CompilerCaptureRequestPath) &&
             (!Guid.TryParseExact(CompilerCaptureNonce, "N", out var nonce) ||
              nonce.ToString("N") != CompilerCaptureNonce))
         {
-            Log.LogError("SharpProof compiler capture nonce must be a fresh GUID.");
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_InvalidNonce)));
         }
         if (Log.HasLoggedErrors)
         {
@@ -136,7 +164,7 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
             Directory.CreateDirectory(Path.GetDirectoryName(capturePath)!);
             // Token contents stay outside compiler inputs so skipped compilations
             // can reuse their capture. Write only after ownership checks succeed.
-            File.WriteAllText(capturePath, CompilerCaptureNonce);
+            PublicationFile.WriteUtf8(capturePath, CompilerCaptureNonce!, cancellationToken);
         }
         return true;
     }

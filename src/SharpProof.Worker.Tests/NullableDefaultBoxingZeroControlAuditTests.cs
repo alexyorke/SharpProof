@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.Loader;
@@ -9,6 +10,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
@@ -20,13 +22,13 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
     private const int WarmupIterations = 10000;
     private const int MeasuredIterations = 128;
     private const int MeasurementRounds = 3;
-    private static readonly byte[] IdentityBody = [0x02, 0x2A];
-    private static readonly Dictionary<ushort, OpCode> OpCodesByValue = typeof(OpCodes)
+    private static readonly ImmutableArray<byte> IdentityBody = [0x02, 0x2A];
+    private static readonly ImmutableDictionary<ushort, OpCode> OpCodesByValue = typeof(OpCodes)
         .GetFields(BindingFlags.Public | BindingFlags.Static)
-        .Where(field => field is null ? throw new System.ArgumentNullException(nameof(field)) : (field.FieldType == typeof(OpCode)))
-        .Select(field => field is null ? throw new System.ArgumentNullException(nameof(field)) : ((OpCode)field.GetValue(null)!))
+        .Where(field => field.FieldType == typeof(OpCode))
+        .Select(field => (OpCode)field.GetValue(null)!)
         .GroupBy(code /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => unchecked((ushort)code.Value))
-        .ToDictionary(group => group is null ? throw new System.ArgumentNullException(nameof(group)) : (group.Key), group => group is null ? throw new System.ArgumentNullException(nameof(group)) : (group.First()));
+        .ToImmutableDictionary(group => group.Key, group => group.First());
     private static volatile IComparable? _escaped;
 
     private const string BoundarySource = """
@@ -66,7 +68,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         Directory.CreateDirectory(evidence);
         await File.WriteAllTextAsync(Path.Combine(evidence, "Subject.cs"), SubjectSource);
         await File.WriteAllTextAsync(Path.Combine(evidence, "Boundary.cs"), BoundarySource);
-        var external = TestCompilation.Create("NullableDefaultBoxingBoundary", ("Boundary.cs", BoundarySource));
+        var external = TestCompilation.CreateExact("NullableDefaultBoxingBoundary", [("Boundary.cs", BoundarySource)]);
         external = external.WithOptions(external.Options.WithOptimizationLevel(OptimizationLevel.Release));
         using var directory = new TempDirectory("sharpproof-nullable-default-boxing");
         var boundaryPath = Path.Combine(directory.FullName, "Boundary.dll");
@@ -74,8 +76,8 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidence, "boundary-emit-diagnostics.txt"),
             string.Join("\n", boundaryEmission.Diagnostics) + "\n");
         Assert.That(boundaryEmission.Success, Is.True, string.Join("\n", boundaryEmission.Diagnostics));
-        var boundaryBytes = await File.ReadAllBytesAsync(boundaryPath);
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "boundary.dll"), boundaryBytes);
+        var boundaryBytes = (await File.ReadAllBytesAsync(boundaryPath)).ToImmutableArray();
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "boundary.dll"), boundaryBytes.AsMemory());
         var tree = CSharpSyntaxTree.ParseText(SubjectSource, (CSharpParseOptions)external.SyntaxTrees.Single().Options, "Subject.cs");
         var compilation = CSharpCompilation.Create("NullableDefaultBoxingSubject", [tree],
             external.References.Append(MetadataReference.CreateFromFile(boundaryPath)), external.Options);
@@ -85,7 +87,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         Assert.That(compilation.Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
         var root = await tree.GetRootAsync();
         var syntax = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Target"));
+            .Single(method => method.Identifier.ValueText == "Target");
         var invocation = (IInvocationOperation)compilation.GetSemanticModel(tree)
             .GetOperation(syntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single())!;
         var argument = invocation.Arguments.Single();
@@ -142,10 +144,10 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         Assert.That(nullable.OriginalDefinition.SpecialType, Is.EqualTo(SpecialType.System_Nullable_T));
         Assert.That(nullable.TypeArguments.Single().SpecialType, Is.EqualTo(SpecialType.System_Double));
         var attributes = invocation.TargetMethod.GetAttributes();
-        Assert.That(attributes.Any(attribute => attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass?.ToDisplayString() ==
-            "SharpProof.Attributes.SharpProofTrustedAttribute")), Is.True);
-        var effect = attributes.Single(attribute => attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass?.ToDisplayString() ==
-            "SharpProof.Attributes.EffectContractAttribute"));
+        Assert.That(attributes.Any(attribute => attribute.AttributeClass?.ToDisplayString() ==
+            "SharpProof.Attributes.SharpProofTrustedAttribute"), Is.True);
+        var effect = attributes.Single(attribute => attribute.AttributeClass?.ToDisplayString() ==
+            "SharpProof.Attributes.EffectContractAttribute");
         Assert.That(effect.ConstructorArguments.Single().Value, Is.EqualTo(0L));
         Assert.That(effect.NamedArguments.Single(pair => pair.Key == "Complete").Value.Value, Is.EqualTo(true));
         Assert.That(effect.NamedArguments.Single(pair => pair.Key == "PreconditionFree").Value.Value, Is.EqualTo(true));
@@ -154,24 +156,24 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidence, "caller-emit-diagnostics.txt"),
             string.Join("\n", emission.Diagnostics) + "\n");
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
-        var imageBytes = image.ToArray();
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes);
+        var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes.AsMemory());
         image.Position = 0;
-        var rows = new List<MeasurementObservation>();
+        var rowsBuilder = ImmutableArray.CreateBuilder<MeasurementObservation>();
         var runtime = new AssemblyLoadContext("NullableDefaultBoxingOracle", isCollectible: true);
         bool firstNull;
         bool secondNull;
         bool sameProbeReference;
         try
         {
-            using var boundaryImage = new MemoryStream(boundaryBytes);
+            using var boundaryImage = new MemoryStream(boundaryBytes.ToArray(), writable: false);
             var echoMethod = runtime.LoadFromStream(boundaryImage).GetType("Boundary")!.GetMethod("Echo")!;
             var type = runtime.LoadFromStream(image).GetType("Subject")!;
             var targetMethod = type.GetMethod("Target")!;
             var controlMethod = type.GetMethod("Control")!;
-            var methods = new[] { targetMethod, controlMethod, echoMethod };
+            var methods = ImmutableArray.Create(targetMethod, controlMethod, echoMethod);
             await File.WriteAllTextAsync(Path.Combine(evidence, "decoded-il.json"),
-                JsonSerializer.Serialize(methods.Select(DescribeIl).ToArray(), WorkerProtocolJson.SharedOptions));
+                JsonSerializer.Serialize(methods.Select(DescribeIl).ToImmutableArray(), WorkerProtocolJson.SharedOptions));
             foreach (var method in methods)
             {
                 var flags = method.GetMethodImplementationFlags();
@@ -205,7 +207,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
                 var subject = Measure(target);
                 var after = Measure(control);
                 var identity = MeasureIdentity(echo);
-                rows.Add(new(round, subject.Bytes, subject.Result == null, before.Bytes, before.Result == null,
+                rowsBuilder.Add(new(round, subject.Bytes, subject.Result == null, before.Bytes, before.Result == null,
                     after.Bytes, after.Result == null, identity.Bytes, identity.Result == null));
             }
             GC.KeepAlive(first);
@@ -213,13 +215,14 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
             GC.KeepAlive(_escaped);
         }
         finally { runtime.Unload(); }
+        var rows = rowsBuilder.ToImmutable();
         await File.WriteAllTextAsync(Path.Combine(evidence, "clr-measurements.json"),
             JsonSerializer.Serialize(rows, WorkerProtocolJson.SharedOptions));
         await File.WriteAllTextAsync(Path.Combine(evidence, "compilation-identity.txt"),
-            $"assembly={compilation.Assembly.Identity}; PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}; " +
+            $"assembly={compilation.Assembly.Identity}; PE_SHA256={Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(imageBytes.AsSpan()))}; " +
             $"boundaryAssembly={external.Assembly.Identity}; boundaryPE_SHA256={WorkerProtocolJson.ComputeSha256(boundaryBytes)}; " +
-            $"sourceSHA256={WorkerProtocolJson.ComputeSha256(Encoding.UTF8.GetBytes(SubjectSource))}; " +
-            $"boundarySourceSHA256={WorkerProtocolJson.ComputeSha256(Encoding.UTF8.GetBytes(BoundarySource))}; " +
+            $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(SubjectSource)).ToImmutableArray())}; " +
+            $"boundarySourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(BoundarySource)).ToImmutableArray())}; " +
             $"compiler={typeof(CSharpCompilation).Assembly.GetName().Version}; optimization={compilation.Options.OptimizationLevel}; " +
             $"language={((CSharpParseOptions)tree.Options).LanguageVersion}; warmup={WarmupIterations}; measured={MeasuredIterations}; rounds={MeasurementRounds}; " +
             $"framework={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}; " +
@@ -230,6 +233,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(1));
         using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        artifact = project.Artifact;
         await File.WriteAllTextAsync(Path.Combine(evidence, "compiler-artifact.json"),
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
@@ -238,9 +242,9 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
         var declaration = artifact.Manifest.Claims.Single();
-        var claim = response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.ClaimId == declaration.ClaimId));
-        var captured = artifact.Callables.Single(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId == declaration.CallableId));
-        var preparation = project.Snapshot.Callables.Single(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.Entry.CallableId == declaration.CallableId));
+        var claim = response.ClaimResults.Single(result => result.ClaimId == declaration.ClaimId);
+        var captured = artifact.Callables.Single(callable => callable.CallableId == declaration.CallableId);
+        var preparation = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId == declaration.CallableId);
         await File.WriteAllTextAsync(Path.Combine(evidence, "native-observation.json"),
             JsonSerializer.Serialize(new
             {
@@ -251,19 +255,19 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
                 claim.Vacuity,
                 CapturedTotal = captured.Total != null,
                 BodyAbstraction = captured.Total?.IsBodyAbstraction,
-                CandidateAllocationSites = preparation.Total?.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
+                CandidateAllocationSites = preparation.Total?.Program.Blocks.SelectMany(block => block.Instructions)
                     .OfType<IrAllocationInstruction>().Count()
             }, WorkerProtocolJson.SharedOptions));
         TestContext.WriteLine($"nullable-default-null; native={claim.Outcome}; reason={claim.Reason}; " +
-            $"subjectBytes={string.Join(",", rows.Select(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.SubjectBytes)))}; evidence={evidence}");
+            $"subjectBytes={string.Join(",", rows.Select(row => row.SubjectBytes))}; evidence={evidence}");
         Assert.Multiple((Action)(() =>
         {
             Assert.That(firstNull && secondNull && sameProbeReference, Is.True,
                 "Boxing default(double?) produces the null reference.");
-            Assert.That(rows.All(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.SubjectBytes == 0 && row.SubjectNull)), Is.True,
+            Assert.That(rows.All(row => row.SubjectBytes == 0 && row.SubjectNull), Is.True,
                 "The exact nullable-without-value subject is a zero-only control.");
-            Assert.That(rows.All(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.BeforeBytes == 0 && row.BeforeNull && row.AfterBytes == 0 &&
-                row.AfterNull && row.IdentityBytes == 0 && row.IdentityNull)), Is.True,
+            Assert.That(rows.All(row => row.BeforeBytes == 0 && row.BeforeNull && row.AfterBytes == 0 &&
+                row.AfterNull && row.IdentityBytes == 0 && row.IdentityNull), Is.True,
                 "Matching typed null and exact metadata identity controls must allocate zero bytes.");
             Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven),
                 "Preserve the current allocation-free native expectation for this exact null-only source. " + claim.Reason);
@@ -307,8 +311,8 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
     private static IlObservation DescribeIl(MethodInfo method)
     {
         System.ArgumentNullException.ThrowIfNull(method);
-        var bytes = method.GetMethodBody()!.GetILAsByteArray()!;
-        var rows = new List<IlInstruction>();
+        var bytes = method.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
+        var rows = ImmutableArray.CreateBuilder<IlInstruction>();
         var offset = 0;
         while (offset < bytes.Length)
         {
@@ -324,24 +328,24 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
                 OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
                 OperandType.InlineVar => 2,
                 OperandType.InlineI8 or OperandType.InlineR => 8,
-                OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes, offset),
+                OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes.AsSpan((offset)..)),
                 _ => 4
             };
             if (offset + size > bytes.Length)
             { throw new InvalidOperationException("Truncated emitted IL operand."); }
             var operand = code.OperandType switch
             {
-                OperandType.InlineMethod => method.Module.ResolveMethod(BitConverter.ToInt32(bytes, offset))?.ToString(),
-                OperandType.InlineType => method.Module.ResolveType(BitConverter.ToInt32(bytes, offset)).ToString(),
-                OperandType.InlineField => method.Module.ResolveField(BitConverter.ToInt32(bytes, offset))?.ToString(),
-                OperandType.InlineTok => method.Module.ResolveMember(BitConverter.ToInt32(bytes, offset))?.ToString(),
+                OperandType.InlineMethod => method.Module.ResolveMethod(BitConverter.ToInt32(bytes.AsSpan((offset)..)))?.ToString(),
+                OperandType.InlineType => method.Module.ResolveType(BitConverter.ToInt32(bytes.AsSpan((offset)..))).ToString(),
+                OperandType.InlineField => method.Module.ResolveField(BitConverter.ToInt32(bytes.AsSpan((offset)..)))?.ToString(),
+                OperandType.InlineTok => method.Module.ResolveMember(BitConverter.ToInt32(bytes.AsSpan((offset)..)))?.ToString(),
                 _ => null
             };
             rows.Add(new(start, code.Name ?? "<unnamed>", Convert.ToHexString(bytes.AsSpan(offset, size)), operand));
             offset += size;
         }
         return new(method.DeclaringType!.FullName + "." + method.Name, method.Module.ModuleVersionId,
-            method.MetadataToken, method.GetMethodImplementationFlags().ToString(), Convert.ToHexString(bytes), rows);
+            method.MetadataToken, method.GetMethodImplementationFlags().ToString(), Convert.ToHexString(bytes.AsSpan()), rows.ToImmutable());
     }
     private sealed record MeasurementObservation(int Round, long SubjectBytes, bool SubjectNull,
         long BeforeBytes, bool BeforeNull, long AfterBytes, bool AfterNull, long IdentityBytes, bool IdentityNull);
@@ -351,11 +355,11 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
         public string RawOperand { get; init; } = RawOperand ?? throw new System.ArgumentNullException(nameof(RawOperand));
     }
     private sealed record IlObservation(string Method, Guid ModuleVersionId, int MetadataToken, string ImplementationFlags,
-        string RawIl, List<IlInstruction> Instructions)
+        string RawIl, ImmutableArray<IlInstruction> Instructions)
     {
         public string Method { get; init; } = Method ?? throw new System.ArgumentNullException(nameof(Method));
         public string ImplementationFlags { get; init; } = ImplementationFlags ?? throw new System.ArgumentNullException(nameof(ImplementationFlags));
         public string RawIl { get; init; } = RawIl ?? throw new System.ArgumentNullException(nameof(RawIl));
-        public List<IlInstruction> Instructions { get; init; } = Instructions ?? throw new System.ArgumentNullException(nameof(Instructions));
+        public ImmutableArray<IlInstruction> Instructions { get; init; } = Instructions.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Instructions)) : Instructions;
     }
 }

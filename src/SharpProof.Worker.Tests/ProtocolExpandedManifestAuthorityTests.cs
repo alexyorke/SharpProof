@@ -52,7 +52,7 @@ public sealed class ProtocolExpandedManifestAuthorityTests
         response = WorkerProtocolJson.DeserializeResponse(WorkerProtocolJson.SerializeResponse(response))!;
         if (rejected)
         {
-            response.Manifest.Callables.Single().Location.Path = new string('<', WorkerProtocolJson.MaximumJsonBytes / 6 + 1);
+            { response = response with { Manifest = response.Manifest with { Callables = response.Manifest.Callables.ReplaceReference(response.Manifest.Callables.Single(), response.Manifest.Callables.Single() with { Location = response.Manifest.Callables.Single().Location with { Path = new string('<', WorkerProtocolJson.MaximumJsonBytes / 6 + 1) } }) } }; }
         }
         var options = WorkerProtocolJson.Options;
         options.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
@@ -64,7 +64,7 @@ public sealed class ProtocolExpandedManifestAuthorityTests
         Assert.That(validation.IsValid, Is.EqualTo(!rejected));
         if (rejected)
         {
-            Assert.That(validation.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)), Does.Contain("manifest.hash_payload_size"));
+            Assert.That(validation.Errors.Select(static error => error.Code), Does.Contain("manifest.hash_payload_size"));
             Assert.That((Action)(() => WorkerProtocolJson.ComputeManifestHash(decoded.Manifest)), Throws.TypeOf<InvalidDataException>());
         }
         using var directory = new TempDirectory("bound-expanded-manifest-");

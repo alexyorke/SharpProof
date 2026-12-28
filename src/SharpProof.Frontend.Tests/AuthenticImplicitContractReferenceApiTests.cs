@@ -19,10 +19,9 @@ public sealed class AuthenticImplicitContractReferenceApiTests
         // ResolveMissingAssemblies. Neither consumer is enrolled as proof input.
         var loaded = typeof(SharpProof.Attributes.Contract).Assembly;
         var attributesPath = loaded.Location;
-        var attributesBytes = File.ReadAllBytes(attributesPath);
-        var attributesHash = Convert.ToHexString(SHA256.HashData(attributesBytes));
-        using (var image = new MemoryStream(attributesBytes, writable: false))
-        using (var pe = new PEReader(image))
+        var attributesBytes = File.ReadAllBytes(attributesPath).ToImmutableArray();
+        var attributesHash = Convert.ToHexString(SHA256.HashData(attributesBytes.AsSpan()));
+        using (var pe = new PEReader(attributesBytes))
         {
             var reader = pe.GetMetadataReader();
             Assert.That(reader.GetGuid(reader.GetModuleDefinition().Mvid),
@@ -60,16 +59,16 @@ public sealed class AuthenticImplicitContractReferenceApiTests
         var candidate = implicitConsumer.GetTypeByMetadataName(ContractApiMetadata.Contract);
         Assert.That(candidate, Is.Not.Null, "The actual SDK must expose its implicitly resolved declaration.");
         Assert.That(candidate!.TypeKind, Is.Not.EqualTo(TypeKind.Error));
-        Assert.That(candidate.Locations.Any(static location => location is null ? throw new System.ArgumentNullException(nameof(location)) : (location.IsInSource)), Is.False);
-        Assert.That(candidate.Locations.Any(static location => location is null ? throw new System.ArgumentNullException(nameof(location)) : (location.IsInMetadata)), Is.True);
+        Assert.That(candidate.Locations.Any(static location => location.IsInSource), Is.False);
+        Assert.That(candidate.Locations.Any(static location => location.IsInMetadata), Is.True);
         Assert.That(candidate.ContainingAssembly.Identity, Is.EqualTo(attributesOwner.Identity));
         Assert.That(SymbolEqualityComparer.Default.Equals(candidate.ContainingAssembly,
             implicitConsumer.GetAssemblyOrModuleSymbol(attributesReference)), Is.True);
-        Assert.That(implicitConsumer.References.Any(reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (ReferenceEquals(reference, attributesReference))), Is.False);
+        Assert.That(implicitConsumer.References.Any(reference => ReferenceEquals(reference, attributesReference)), Is.False);
         Assert.That(implicitConsumer.References.Any(reference =>
-            reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (SymbolEqualityComparer.Default.Equals(candidate.ContainingAssembly,
-                implicitConsumer.GetAssemblyOrModuleSymbol(reference)))), Is.False);
-        var requested = missing.Requests.Where(request => request.Identity.Equals(attributesOwner.Identity)).ToArray();
+            SymbolEqualityComparer.Default.Equals(candidate.ContainingAssembly,
+                implicitConsumer.GetAssemblyOrModuleSymbol(reference))), Is.False);
+        var requested = missing.Requests.Where(request => request.Identity.Equals(attributesOwner.Identity)).ToImmutableArray();
         Assert.That(requested, Is.Not.Empty);
         foreach (var request in requested)
         {
@@ -93,7 +92,7 @@ public sealed class AuthenticImplicitContractReferenceApiTests
         Assert.That(explicitCandidate, Is.Not.Null);
         Assert.That(SymbolEqualityComparer.Default.Equals(explicitCandidate!.ContainingAssembly,
             explicitConsumer.GetAssemblyOrModuleSymbol(attributesReference)), Is.True);
-        Assert.That(explicitConsumer.References.Any(reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (ReferenceEquals(reference, attributesReference))), Is.True);
+        Assert.That(explicitConsumer.References.Any(reference => ReferenceEquals(reference, attributesReference)), Is.True);
         var accepted = ContractApiIdentityResolver.ForCompilation(explicitConsumer);
         Assert.That(accepted.Contract, Is.SameAs(explicitCandidate));
         Assert.That(accepted.Result, Is.Not.Null);
@@ -125,8 +124,8 @@ public sealed class AuthenticImplicitContractReferenceApiTests
     private static void RequireNoErrors(CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        var errors = compilation.GetDiagnostics().Where(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)).ToArray();
-        Assert.That(errors, Is.Empty, string.Join(Environment.NewLine, errors.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))));
+        var errors = compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        Assert.That(errors, Is.Empty, string.Join(Environment.NewLine, errors.Select(static diagnostic => diagnostic.ToString())));
     }
 
     private static void RequireEmit(CSharpCompilation compilation)
@@ -140,7 +139,10 @@ public sealed class AuthenticImplicitContractReferenceApiTests
     private sealed class AuthenticMissingReferenceResolver(AssemblyIdentity identity,
         PortableExecutableReference reference) : MetadataReferenceResolver
     {
-        internal List<(MetadataReference Definition, AssemblyIdentity Identity, PortableExecutableReference? Returned)> Requests { get; } = (reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (identity is null ? throw new System.ArgumentNullException(nameof(identity)) : []));
+        private readonly ImmutableArray<(MetadataReference Definition, AssemblyIdentity Identity, PortableExecutableReference? Returned)>.Builder _requests =
+            reference is null ? throw new System.ArgumentNullException(nameof(reference)) : identity is null ? throw new System.ArgumentNullException(nameof(identity)) :
+            ImmutableArray.CreateBuilder<(MetadataReference Definition, AssemblyIdentity Identity, PortableExecutableReference? Returned)>();
+        internal ImmutableArray<(MetadataReference Definition, AssemblyIdentity Identity, PortableExecutableReference? Returned)> Requests => _requests.ToImmutable();
         public override bool ResolveMissingAssemblies => true;
 
         public override PortableExecutableReference? ResolveMissingAssembly(MetadataReference definition,
@@ -149,7 +151,7 @@ public sealed class AuthenticImplicitContractReferenceApiTests
             System.ArgumentNullException.ThrowIfNull(definition);
             System.ArgumentNullException.ThrowIfNull(referenceIdentity);
             var result = referenceIdentity.Equals(identity) ? reference : null;
-            Requests.Add((definition, referenceIdentity, result));
+            _requests.Add((definition, referenceIdentity, result));
             return result;
         }
 

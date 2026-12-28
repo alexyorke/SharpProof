@@ -1,10 +1,11 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using NUnit.Framework;
 using SharpProof.Analyzer;
-using SharpProof.Contracts;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Frontend;
 using SharpProof.Ir;
 
@@ -45,14 +46,14 @@ public sealed class ContractsCoverageBoundaryTests
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
         var invocations = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Select(syntax => syntax is null ? throw new System.ArgumentNullException(nameof(syntax)) : ((Microsoft.CodeAnalysis.Operations.IInvocationOperation)model.GetOperation(syntax)!))
-            .ToArray();
-        var target = invocations.Single(invocation => invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (invocation.TargetMethod.ContainingType.Name == "ITarget"))
+            .Select(syntax => (Microsoft.CodeAnalysis.Operations.IInvocationOperation)model.GetOperation(syntax)!)
+            .ToImmutableArray();
+        var target = invocations.Single(invocation => invocation.TargetMethod.ContainingType.Name == "ITarget")
             .TargetMethod;
         var callerName = distinctCaller ? "CallerRight" : "CallerLeft";
         var companion = invocations.Single(invocation =>
-                invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (invocation.TargetMethod.ContainingType.Name == "TargetContracts" &&
-                invocation.Syntax.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == callerName))
+                invocation.TargetMethod.ContainingType.Name == "TargetContracts" &&
+                invocation.Syntax.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == callerName)
             .TargetMethod;
         var targetArgument = (ITypeParameterSymbol)target.TypeArguments.Single();
         var companionArgument = (ITypeParameterSymbol)companion.TypeArguments.Single();
@@ -98,14 +99,14 @@ public sealed class ContractsCoverageBoundaryTests
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
         var invocations = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Select(syntax => syntax is null ? throw new System.ArgumentNullException(nameof(syntax)) : ((Microsoft.CodeAnalysis.Operations.IInvocationOperation)model.GetOperation(syntax)!))
-            .ToArray();
-        var target = invocations.Single(invocation => invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (invocation.TargetMethod.ContainingType.Name == "ITarget"))
+            .Select(syntax => (Microsoft.CodeAnalysis.Operations.IInvocationOperation)model.GetOperation(syntax)!)
+            .ToImmutableArray();
+        var target = invocations.Single(invocation => invocation.TargetMethod.ContainingType.Name == "ITarget")
             .TargetMethod;
         var callerName = distinctCaller ? "CallerRight" : "CallerLeft";
         var companion = invocations.Single(invocation =>
-                invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (invocation.TargetMethod.ContainingType.Name == "TargetContracts" &&
-                invocation.Syntax.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == callerName))
+                invocation.TargetMethod.ContainingType.Name == "TargetContracts" &&
+                invocation.Syntax.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == callerName)
             .TargetMethod;
         var targetArgument = (ITypeParameterSymbol)target.TypeArguments.Single();
         var companionArgument = (ITypeParameterSymbol)companion.TypeArguments.Single();
@@ -155,7 +156,7 @@ public sealed class ContractsCoverageBoundaryTests
         Assert.That(ordinaryResolution.Method, Is.Not.Null);
         Assert.That(ordinaryResolution.Method!.ContainingType.Name, Is.EqualTo("TargetContracts"));
         Assert.That(ordinaryResolution.Method.Name, Is.EqualTo("Read"));
-        var result = new ContractBinder(compilation, new IrFactory()).Bind(method);
+        var result = new ContractBinder(compilation).Bind(method);
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.UsesCompanion, Is.True);
         Assert.That(result.Contracts.Clauses, Has.Length.EqualTo(1));
@@ -192,7 +193,7 @@ public sealed class ContractsCoverageBoundaryTests
         Assert.That(recognized.IsValid, Is.True);
         Assert.That(recognized.Kind, Is.EqualTo(ClosedContractAttributeKind.Positive));
         Assert.That(recognized.AttributeName, Is.EqualTo("[Positive]"));
-        var result = new ContractBinder(compilation, new IrFactory()).Bind(method);
+        var result = new ContractBinder(compilation).Bind(method);
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.Clauses, Has.Length.EqualTo(1));
         Assert.That(result.Contracts.Clauses[0].Evidence, Is.EqualTo(BoundContractEvidence.ClosedAttribute));
@@ -255,7 +256,7 @@ public sealed class ContractsCoverageBoundaryTests
             ContractForSymbolMatcher.ResolveCompanion(target, null!)));
         Assert.That(exception!.ParamName, Is.EqualTo("targetIndex"));
 
-        var result = new ContractBinder(compilation, new IrFactory()).Bind(target);
+        var result = new ContractBinder(compilation).Bind(target);
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
         Assert.That(result.Contracts!.UsesCompanion, Is.True);
         Assert.That(result.Contracts.Clauses, Has.Length.EqualTo(1));
@@ -277,7 +278,7 @@ public sealed class ContractsCoverageBoundaryTests
             }
             """);
         var tree = compilation.SyntaxTrees.Single();
-        var ordinaryOptions = ((CSharpParseOptions)tree.Options).WithPreprocessorSymbols(Array.Empty<string>());
+        var ordinaryOptions = ((CSharpParseOptions)tree.Options).WithPreprocessorSymbols(ImmutableArray<string>.Empty);
         compilation = compilation.RemoveAllSyntaxTrees()
             .AddSyntaxTrees(tree.WithRootAndOptions(await tree.GetRootAsync(), ordinaryOptions));
         Assert.That(ordinaryOptions.PreprocessorSymbolNames, Is.Empty);
@@ -294,8 +295,8 @@ public sealed class ContractsCoverageBoundaryTests
             .GetAnalyzerDiagnosticsAsync();
 
         Assert.That(diagnostics, Has.Length.EqualTo(resultIntrinsic ? 2 : 0),
-            string.Join("\n", diagnostics.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id + ": " +
-                diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)))));
+            string.Join("\n", diagnostics.Select(diagnostic => diagnostic.Id + ": " +
+                diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))));
         foreach (var diagnostic in diagnostics)
         {
             Assert.That(diagnostic.Id, Is.EqualTo("SP0024"));
@@ -366,8 +367,8 @@ public sealed class ContractsCoverageBoundaryTests
         System.ArgumentNullException.ThrowIfNull(compilation);
         var method = compilation.GetTypeByMetadataName("Library")!
             .GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
-        return new ContractBinder(compilation, factory)
+        var factory = new IrFactory();
+        return new TotalContractBinder(compilation, factory)
             .BindTotalMetadataRequires(new TotalLoweringContext(factory, method), cancellationToken: TestContext.CurrentContext.CancellationToken);
     }
 
@@ -383,7 +384,7 @@ public sealed class ContractsCoverageBoundaryTests
             : TestMetadataReferences.WithoutSharpProof;
         var compilation = CSharpCompilation.Create("ContractsMetadataBoundaryConsumer",
             [CSharpSyntaxTree.ParseText("public static class Consumer { }")],
-            references.Add(MetadataReference.CreateFromImage(image.ToArray())),
+            references.Add(MetadataReference.CreateFromImage(ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length))))),
             TestCompilation.CreateOptions(OutputKind.DynamicallyLinkedLibrary));
         TestCompilation.AssertNoErrors(compilation);
         return compilation;

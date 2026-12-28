@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -11,6 +12,7 @@ public sealed class PackagedProductFeedLifecycle
     [OneTimeTearDown]
     public void RemoveFeed()
     {
+        SharedCompilerServer.ShutdownAll();
         PackagedProductFeed.DisposeShared();
         PackageLayoutSmokeTests.DisposeSharedPackageCache();
         FinalCompilationProbeTests.DisposeSharedPackageCache();
@@ -26,7 +28,7 @@ internal sealed class PackagedProductFeed : IDisposable
     internal const string PackageSourceEnvironmentVariable =
         "SHARPPROOF_PACKAGE_SOURCE";
 
-    private static readonly string[] s_expectedPackageIds = [
+    private static readonly ImmutableArray<string> s_expectedPackageIds = [
         AttributesPackageId,
         MainPackageId,
         VerifierPackageId
@@ -34,21 +36,22 @@ internal sealed class PackagedProductFeed : IDisposable
     private static readonly Lazy<Task<PackagedProductFeed>> s_shared =
         new(CreateAsync, LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly string s_sharedCompilationServerId =
-        "sharpproof-package-feed-" +
-        typeof(PackagedProductFeed).Assembly.ManifestModule.ModuleVersionId
-            .ToString("N");
+        SharedCompilerServer.Register(
+            "sharpproof-package-feed-" +
+            typeof(PackagedProductFeed).Assembly.ManifestModule.ModuleVersionId
+                .ToString("N"));
 
     private readonly TempDirectory? _ownedDirectory;
 
     private PackagedProductFeed(
         string source,
-        IReadOnlyList<PackagedPackage> packages,
-        IReadOnlyList<PackagedPackage> symbolPackages,
+        ImmutableArray<PackagedPackage> packages,
+        ImmutableArray<PackagedPackage> symbolPackages,
         TempDirectory? ownedDirectory)
     {
-        System.ArgumentNullException.ThrowIfNull(packages);
+        ArgumentOutOfRangeException.ThrowIfEqual(packages.IsDefault, true);
         System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(symbolPackages);
+        ArgumentOutOfRangeException.ThrowIfEqual(symbolPackages.IsDefault, true);
         Source = source;
         Packages = packages;
         SymbolPackages = symbolPackages;
@@ -59,11 +62,11 @@ internal sealed class PackagedProductFeed : IDisposable
     {
         get;
     }
-    internal IReadOnlyList<PackagedPackage> Packages
+    internal ImmutableArray<PackagedPackage> Packages
     {
         get;
     }
-    internal IReadOnlyList<PackagedPackage> SymbolPackages
+    internal ImmutableArray<PackagedPackage> SymbolPackages
     {
         get;
     }
@@ -89,7 +92,7 @@ internal sealed class PackagedProductFeed : IDisposable
     {
         System.ArgumentNullException.ThrowIfNull(id);
         return Packages.Single(package =>
-            package is null ? throw new System.ArgumentNullException(nameof(package)) : (string.Equals(package.Id, id, StringComparison.Ordinal)));
+            string.Equals(package.Id, id, StringComparison.Ordinal));
     }
 
     internal string GetPackagePath(string id)
@@ -102,7 +105,7 @@ internal sealed class PackagedProductFeed : IDisposable
     {
         System.ArgumentNullException.ThrowIfNull(id);
         return SymbolPackages.Single(package =>
-            package is null ? throw new System.ArgumentNullException(nameof(package)) : (string.Equals(package.Id, id, StringComparison.Ordinal))).Path;
+            string.Equals(package.Id, id, StringComparison.Ordinal)).Path;
     }
 
     public void Dispose()
@@ -110,6 +113,8 @@ internal sealed class PackagedProductFeed : IDisposable
         _ownedDirectory?.Dispose();
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "CreateValidated takes ownership of the temporary feed directory; the catch block disposes it when packing fails.")]
     private static async Task<PackagedProductFeed> CreateAsync()
     {
         var suppliedSource = Environment.GetEnvironmentVariable(
@@ -142,16 +147,7 @@ internal sealed class PackagedProductFeed : IDisposable
             // before packing those same assemblies without another compilation.
             _ = ReadPackageProjects(repositoryRoot);
             var build = await RunProcessAsync(
-                repositoryRoot,
-                "dotnet",
-                "build",
-                "SharpProof.slnx",
-                "-c",
-                "Release",
-                "--nologo",
-                "/nodeReuse:false",
-                "-p:GeneratePackageOnBuild=false",
-                "-p:RunAnalyzersDuringBuild=false");
+                repositoryRoot, "dotnet", ["build", "SharpProof.slnx", "-c", "Release", "--nologo", "/nodeReuse:false", "-p:GeneratePackageOnBuild=false", "-p:RunAnalyzersDuringBuild=false"]);
             if (build.ExitCode != 0)
             {
                 throw new InvalidOperationException(
@@ -160,16 +156,7 @@ internal sealed class PackagedProductFeed : IDisposable
             }
 
             var symbols = await RunProcessAsync(
-                repositoryRoot,
-                "pwsh",
-                "-NoLogo",
-                "-NoProfile",
-                "-File",
-                Path.Combine(repositoryRoot, "eng", "scripts", "Export-SharpProofEmbeddedSymbols.ps1"),
-                "-RepositoryRoot",
-                repositoryRoot,
-                "-Configuration",
-                "Release");
+                repositoryRoot, "pwsh", ["-NoLogo", "-NoProfile", "-File", Path.Combine(repositoryRoot, "eng", "scripts", "Export-SharpProofEmbeddedSymbols.ps1"), "-RepositoryRoot", repositoryRoot, "-Configuration", "Release"]);
             if (symbols.ExitCode != 0)
             {
                 throw new InvalidOperationException(
@@ -178,20 +165,7 @@ internal sealed class PackagedProductFeed : IDisposable
             }
 
             var result = await RunProcessAsync(
-                repositoryRoot,
-                "dotnet",
-                "pack",
-                "SharpProof.slnx",
-                "-c",
-                "Release",
-                "--nologo",
-                "/nodeReuse:false",
-                "-p:GeneratePackageOnBuild=false",
-                "-p:RunAnalyzersDuringBuild=false",
-                "--no-build",
-                "--no-restore",
-                "--output",
-                sourceDirectory);
+                repositoryRoot, "dotnet", ["pack", "SharpProof.slnx", "-c", "Release", "--nologo", "/nodeReuse:false", "-p:GeneratePackageOnBuild=false", "-p:RunAnalyzersDuringBuild=false", "--no-build", "--no-restore", "--output", sourceDirectory]);
             if (result.ExitCode != 0)
             {
                 throw new InvalidOperationException(
@@ -236,7 +210,7 @@ internal sealed class PackagedProductFeed : IDisposable
             ownedDirectory);
     }
 
-    private static PackagedPackage[] ReadPackages(
+    private static ImmutableArray<PackagedPackage> ReadPackages(
         string source,
         string extension)
     {
@@ -247,25 +221,23 @@ internal sealed class PackagedProductFeed : IDisposable
                 source,
                 "*",
                 SearchOption.TopDirectoryOnly)
-            .Where(path => path is null ? throw new System.ArgumentNullException(nameof(path)) : (string.Equals(
+            .Where(path => string.Equals(
                 Path.GetExtension(path),
                 extension,
-                StringComparison.OrdinalIgnoreCase)))
+                StringComparison.OrdinalIgnoreCase))
             .Select(ReadPackage)
-            .OrderBy(package => package is null ? throw new System.ArgumentNullException(nameof(package)) : (Array.IndexOf(
-                s_expectedPackageIds,
-                package.Id)))
+            .OrderBy(package => s_expectedPackageIds.IndexOf(package.Id))
         ];
     }
 
     private static void ValidatePackages(
-        PackagedPackage[] packages,
+        ImmutableArray<PackagedPackage> packages,
         string kind,
-        string[] expectedIds)
+        ImmutableArray<string> expectedIds)
     {
-        System.ArgumentNullException.ThrowIfNull(expectedIds);
+        ArgumentOutOfRangeException.ThrowIfEqual(expectedIds.IsDefault, true);
         System.ArgumentNullException.ThrowIfNull(kind);
-        if (!packages.Select(static package => package is null ? throw new System.ArgumentNullException(nameof(package)) : (package.Id))
+        if (!packages.Select(static package => package.Id)
                 .SequenceEqual(expectedIds, StringComparer.Ordinal))
         {
             throw new InvalidOperationException(
@@ -275,10 +247,10 @@ internal sealed class PackagedProductFeed : IDisposable
                 string.Join(
                     ", ",
                     packages.Select(static package =>
-                        package is null ? throw new System.ArgumentNullException(nameof(package)) : (package.Id + " " + package.Version))));
+                        package.Id + " " + package.Version)));
         }
 
-        if (packages.Select(static package => package is null ? throw new System.ArgumentNullException(nameof(package)) : (package.Version))
+        if (packages.Select(static package => package.Version)
                 .Distinct(StringComparer.Ordinal).Count() != 1)
         {
             throw new InvalidOperationException(
@@ -292,17 +264,17 @@ internal sealed class PackagedProductFeed : IDisposable
         var document = PackageNuspecReader.Read(path);
         var metadata = document.Root?.Elements()
             .Single(element =>
-                element is null ? throw new System.ArgumentNullException(nameof(element)) : (element.Name.LocalName == "metadata")) ??
+                element.Name.LocalName == "metadata") ??
             throw new InvalidDataException(
                 "Package nuspec metadata was not found: " + path);
         var id = metadata.Elements()
-            .Single(element => element is null ? throw new System.ArgumentNullException(nameof(element)) : (element.Name.LocalName == "id")).Value;
+            .Single(element => element.Name.LocalName == "id").Value;
         var version = metadata.Elements()
-            .Single(element => element is null ? throw new System.ArgumentNullException(nameof(element)) : (element.Name.LocalName == "version")).Value;
+            .Single(element => element.Name.LocalName == "version").Value;
         return new PackagedPackage(id, version, path);
     }
 
-    private static string[] ReadPackageProjects(string repositoryRoot)
+    private static ImmutableArray<string> ReadPackageProjects(string repositoryRoot)
     {
         System.ArgumentNullException.ThrowIfNull(repositoryRoot);
         var path = Path.Combine(
@@ -322,12 +294,11 @@ internal sealed class PackagedProductFeed : IDisposable
             .Select(static value => value.GetString() ??
                 throw new InvalidDataException(
                     "A package project path is null."))
-            .ToArray();
-        var expectedProjects = new[] {
+            .ToImmutableArray();
+        var expectedProjects = ImmutableArray.Create(
             "src/SharpProof.Attributes/SharpProof.Attributes.csproj",
             "src/SharpProof.Verifier/SharpProof.Verifier.csproj",
-            "src/SharpProof.Package/SharpProof.Package.csproj"
-        };
+            "src/SharpProof.Package/SharpProof.Package.csproj");
         if (!projects.SequenceEqual(
                 expectedProjects,
                 StringComparer.Ordinal))
@@ -343,9 +314,10 @@ internal sealed class PackagedProductFeed : IDisposable
     private static async Task<PackageProcessResult> RunProcessAsync(
         string workingDirectory,
         string executable,
-        params string[] arguments)
+        ImmutableArray<string> arguments)
     {
-        System.ArgumentNullException.ThrowIfNull(arguments, nameof(arguments));
+        if (arguments.IsDefault)
+        { throw new ArgumentNullException(nameof(arguments)); }
         System.ArgumentNullException.ThrowIfNull(executable);
         System.ArgumentNullException.ThrowIfNull(workingDirectory);
         var startInfo = ProcessRunner.CreateStartInfo(
@@ -389,9 +361,9 @@ internal static class PackageNuspecReader
         System.ArgumentNullException.ThrowIfNull(packagePath);
         using var archive = ZipFile.OpenRead(packagePath);
         var nuspec = archive.Entries.Single(entry =>
-            entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry.FullName.EndsWith(
+            entry.FullName.EndsWith(
                 ".nuspec",
-                StringComparison.OrdinalIgnoreCase)));
+                StringComparison.OrdinalIgnoreCase));
         using var stream = nuspec.Open();
         return XDocument.Load(stream);
     }

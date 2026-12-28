@@ -1,6 +1,6 @@
 using NUnit.Framework;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -30,7 +30,7 @@ public sealed class NativeCanonicalStorageAdmissionTests
     {
         System.ArgumentNullException.ThrowIfNull(operation);
         System.ArgumentNullException.ThrowIfNull(storage);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = operation switch
         {
             "allocate" => factory.ObjectType,

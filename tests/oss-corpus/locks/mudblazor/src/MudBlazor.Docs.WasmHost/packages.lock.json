@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net11.0": {
+      "Microsoft.AspNetCore.Components.WebAssembly.Server": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "I5CdPhgM4Vywbfa9wxnbnVxWwomxiOx4ZO16qoCOfLCr4cfK7vhl6h9w510tnz7tXsXYewgFoRsV6lz89lTNsQ==",
+        "dependencies": {
+          "Microsoft.AspNetCore.Components.WebAssembly": "11.0.0"
+        }
+      },
+      "Blazor-Analytics": {
+        "type": "Transitive",
+        "resolved": "4.0.0",
+        "contentHash": "118lqRYqjxAc/lPldPdZGTo17cEQ8rYdgGupB1auci3+UeV1EZ5B43XBaajgU8cLYLbgCwyJl0+Vme7IJTAz5A=="
+      },
+      "BytexDigital.Blazor.Components.CookieConsent": {
+        "type": "Transitive",
+        "resolved": "1.2.1",
+        "contentHash": "4lfGRpHQISxraHQicJW3/EjVSBwJFPEBv45eP8FAy0esjk/Zx/t9EXzTz2OyorEVfKXI4I2Ah7S2D6JSAqFO9w=="
+      },
+      "FluentValidation": {
+        "type": "Transitive",
+        "resolved": "12.2.0",
+        "contentHash": "DR3lFbdnKucaaj1/8zMNOACMz/64igzox1yVZSFVsLxYB5mxAB+wFP1WZ8fjwrZnbU1KA1DoMzHKYKxUfuZ4wQ=="
+      },
+      "Markdig": {
+        "type": "Transitive",
+        "resolved": "1.6.0",
+        "contentHash": "rJEpDfPM8wrfXUgkNejjg2bJN9bciy44uVyRwKUI+92CnSmbaLeJTLPYcCdvgM4RFsKrhs8d2H2hO78yZpMl3g=="
+      },
+      "Microsoft.AspNetCore.Components.WebAssembly": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "ALx0RdIo5DXIFN/HxSCrcrpSrptaYhBelAMWeh8JJidux3Qjx0Zu+D0bB7XcGgwWk0/UAs7zgzEERNg4WgcgQQ==",
+        "dependencies": {
+          "Microsoft.JSInterop.WebAssembly": "11.0.0"
+        }
+      },
+      "Microsoft.JSInterop.WebAssembly": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "bleuot+tja5TWg/MyxxBGZRnM9uaovoYDZpGSpsyZ3COlk4Ltc5NZUcGAYuk09C1YU+Qp/F9Hbdn+cOJg/10tQ=="
+      },
+      "mudblazor": {
+        "type": "Project"
+      },
+      "mudblazor.docs": {
+        "type": "Project",
+        "dependencies": {
+          "Blazor-Analytics": "[4.0.0, )",
+          "BytexDigital.Blazor.Components.CookieConsent": "[1.2.1, )",
+          "FluentValidation": "[12.2.0, )",
+          "Markdig": "[1.6.0, )",
+          "MudBlazor": "[1.0.0, )",
+          "MudBlazor.Examples.Data": "[1.0.0, )"
+        }
+      },
+      "mudblazor.docs.wasm": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.AspNetCore.Components.WebAssembly": "[11.0.0, )",
+          "MudBlazor.Docs": "[1.0.0, )"
+        }
+      },
+      "mudblazor.examples.data": {
+        "type": "Project"
+      }
+    }
+  }
+}

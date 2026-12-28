@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -10,7 +11,7 @@ public sealed class IrTraversalTests
     public void ChildrenCoverEveryTermKindInSemanticOrder()
     {
         var factory = new IrFactory();
-        var totalFactory = new IrFactory(IrExecutionSemantics.Total);
+        var totalFactory = new IrFactory();
         var boolean = factory.CreateVariable("boolean", factory.BooleanType);
         var integer = factory.CreateVariable("integer", factory.IntegerType);
         var receiverType = factory.GetOrCreateReferenceType(
@@ -35,7 +36,7 @@ public sealed class IrTraversalTests
             receiverTerm,
             integerTerm);
         var shapes =
-            new (IrTermKind Kind, IrTerm Term, IrTerm[] Children)[] {
+            ImmutableArray.Create<(IrTermKind Kind, IrTerm Term, ImmutableArray<IrTerm> Children)>(
                 (IrTermKind.Boolean, factory.Boolean(true), []),
                 (IrTermKind.Integer, factory.Integer(1), []),
                 (IrTermKind.String, factory.String("text"), []),
@@ -66,8 +67,11 @@ public sealed class IrTraversalTests
                     [sequenceTerm]),
                 (IrTermKind.SequenceAccess,
                     factory.SequenceAccess(sequenceTerm, integerTerm),
-                    [sequenceTerm, integerTerm])
-            };
+                    [sequenceTerm, integerTerm]),
+                (IrTermKind.TypeTest,
+                    factory.TypeTest(receiverTerm, receiverType, exact: true),
+                    [receiverTerm])
+            );
 
         Assert.That(
             shapes.Select(static shape => shape.Kind),
@@ -80,17 +84,29 @@ public sealed class IrTraversalTests
                 Is.EqualTo(shape.Children),
                 shape.Kind.ToString());
 
-            var pending = new Stack<IrTerm>();
-            IrTraversal.PushChildren(shape.Term, pending);
-            var pushed = new List<IrTerm>();
-            while (pending.Count != 0)
+            var pending = IrTraversal.PushChildren(shape.Term, ImmutableStack<IrTerm>.Empty);
+            var pushed = ImmutableArray.CreateBuilder<IrTerm>();
+            while (!pending.IsEmpty)
             {
-                pushed.Add(pending.Pop());
+                pushed.Add(pending.Peek());
+                pending = pending.Pop();
             }
             Assert.That(
-                pushed,
+                pushed.ToImmutable(),
                 Is.EqualTo(shape.Children.Reverse()),
                 shape.Kind + " push order");
+
+            var mutablePending = new Stack<IrTerm>();
+            IrTraversal.PushChildren(shape.Term, mutablePending);
+            var mutablePushed = ImmutableArray.CreateBuilder<IrTerm>();
+            while (mutablePending.Count != 0)
+            {
+                mutablePushed.Add(mutablePending.Pop());
+            }
+            Assert.That(
+                mutablePushed.ToImmutable(),
+                Is.EqualTo(shape.Children.Reverse()),
+                shape.Kind + " mutable push order");
         }
     }
 
@@ -115,10 +131,18 @@ public sealed class IrTraversalTests
 
         Assert.That(
             variables,
-            Is.EquivalentTo(new[] { condition, first, second }));
+            Is.EquivalentTo(ImmutableArray.Create(condition, first, second)));
 
         Assert.That(
             IrTraversal.CollectVariables(root),
-            Is.EquivalentTo(new[] { condition, first, second }));
+            Is.EquivalentTo(ImmutableArray.Create(condition, first, second)));
+
+        Assert.That(
+            IrTraversal.CollectVariables(factory.Variable(first)),
+            Is.EquivalentTo(ImmutableArray.Create(first)));
+
+        Assert.That(
+            IrTraversal.CollectVariables(factory.Integer(1)),
+            Is.Empty);
     }
 }

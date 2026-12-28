@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -9,7 +10,7 @@ public static class StartupHook
     public static void Initialize()
     {
         var temporaryDirectory = Environment.GetEnvironmentVariable("TMPDIR");
-        var arguments = Environment.GetCommandLineArgs();
+        var arguments = Environment.GetCommandLineArgs().ToImmutableArray();
         if (string.IsNullOrWhiteSpace(temporaryDirectory) ||
             arguments.Length == 0 ||
             !string.Equals(
@@ -36,6 +37,8 @@ namespace SharpProof.Package.Test
         [TestCase("dotnet", false, true)]
         [TestCase("dotnet.exe", false, false)]
         [TestCase("dotnet.exe", true, true)]
+        [TestCase("DOTNET.EXE", true, true)]
+        [TestCase("DOTNET", false, false)]
         [TestCase("dotnet", true, false)]
         [TestCase("other.exe", true, false)]
         public void DirectMuxerNameMatchesTheHostPlatform(
@@ -43,6 +46,16 @@ namespace SharpProof.Package.Test
         {
             System.ArgumentNullException.ThrowIfNull(fileName);
             Assert.That(DotNetMuxer.IsFileName(fileName, isWindows), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void DotNetRootAcceptsItsTrailingSeparatorAndRejectsOtherDirectories()
+        {
+            var root = Path.GetDirectoryName(Environment.ProcessPath)!;
+            Assert.That(TrustedChildEnvironment.FindUnsafeRuntimeVariable(name =>
+                name == "DOTNET_ROOT" ? Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar : null), Is.Null);
+            Assert.That(TrustedChildEnvironment.FindUnsafeRuntimeVariable(name =>
+                name == "DOTNET_ROOT" ? Path.Combine(root, "different") : null), Is.EqualTo("DOTNET_ROOT"));
         }
 
         [Test]
@@ -98,25 +111,25 @@ namespace SharpProof.Package.Test
         public void WorkerProcessReceivesOnlyTheRuntimeAllowlist()
         {
             using var temporary = new TempDirectory("sharp-env-");
-            var inheritedEnvironment = new Dictionary<string, string?>
-            {
-                ["PATH"] = "/usr/bin:/bin",
-                ["HOME"] = temporary.FullName,
-                ["TMPDIR"] = temporary.FullName,
-                ["SHARPPROOF_CONTAINER"] = "1",
-                ["SHARPPROOF_CONTAINER_CONTRACT"] = "/etc/sharpproof/container-contract.json",
-                ["SHARPPROOF_NATIVE_ROOT"] = "/opt/sharpproof/native",
-                ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
-                ["DOTNET_STARTUP_HOOKS"] = "/tmp/injected-hook.dll",
-                ["DOTNET_ADDITIONAL_DEPS"] = "/tmp/injected.deps.json",
-                ["DOTNET_SHARED_STORE"] = "/tmp/injected-store",
-                ["DOTNET_ROLL_FORWARD"] = "Major",
-                ["DOTNET_HOST_PATH"] = "/tmp/untrusted/dotnet",
-                ["LD_PRELOAD"] = "/tmp/injected.so",
-                ["LD_LIBRARY_PATH"] = "/tmp/injected-libraries",
-                ["LD_AUDIT"] = "/tmp/injected-audit.so",
-                ["SHARPPROOF_UNTRUSTED"] = "must-not-pass"
-            };
+            var inheritedEnvironmentBuilder = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+            inheritedEnvironmentBuilder["PATH"] = "/usr/bin:/bin";
+            inheritedEnvironmentBuilder["HOME"] = temporary.FullName;
+            inheritedEnvironmentBuilder["TMPDIR"] = temporary.FullName;
+            inheritedEnvironmentBuilder["SHARPPROOF_CONTAINER"] = "1";
+            inheritedEnvironmentBuilder["SHARPPROOF_CONTAINER_CONTRACT"] = "/etc/sharpproof/container-contract.json";
+            inheritedEnvironmentBuilder["SHARPPROOF_NATIVE_ROOT"] = "/opt/sharpproof/native";
+            inheritedEnvironmentBuilder["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+            inheritedEnvironmentBuilder["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1";
+            inheritedEnvironmentBuilder["DOTNET_STARTUP_HOOKS"] = "/tmp/injected-hook.dll";
+            inheritedEnvironmentBuilder["DOTNET_ADDITIONAL_DEPS"] = "/tmp/injected.deps.json";
+            inheritedEnvironmentBuilder["DOTNET_SHARED_STORE"] = "/tmp/injected-store";
+            inheritedEnvironmentBuilder["DOTNET_ROLL_FORWARD"] = "Major";
+            inheritedEnvironmentBuilder["DOTNET_HOST_PATH"] = "/tmp/untrusted/dotnet";
+            inheritedEnvironmentBuilder["LD_PRELOAD"] = "/tmp/injected.so";
+            inheritedEnvironmentBuilder["LD_LIBRARY_PATH"] = "/tmp/injected-libraries";
+            inheritedEnvironmentBuilder["LD_AUDIT"] = "/tmp/injected-audit.so";
+            inheritedEnvironmentBuilder["SHARPPROOF_UNTRUSTED"] = "must-not-pass";
+            var inheritedEnvironment = inheritedEnvironmentBuilder.ToImmutable();
             const string script =
                 "test \"$PATH\" = /usr/bin:/bin && " +
                 "test \"$HOME\" = \"$TMPDIR\" && " +
@@ -124,6 +137,7 @@ namespace SharpProof.Package.Test
                 "test \"$SHARPPROOF_CONTAINER_CONTRACT\" = /etc/sharpproof/container-contract.json && " +
                 "test \"$SHARPPROOF_NATIVE_ROOT\" = /opt/sharpproof/native && " +
                 "test \"$DOTNET_CLI_TELEMETRY_OPTOUT\" = 1 && " +
+                "test \"$DOTNET_SYSTEM_GLOBALIZATION_INVARIANT\" = 1 && " +
                 "test -z \"${DOTNET_STARTUP_HOOKS+x}\" && " +
                 "test -z \"${DOTNET_ADDITIONAL_DEPS+x}\" && " +
                 "test -z \"${DOTNET_SHARED_STORE+x}\" && " +
@@ -144,7 +158,7 @@ namespace SharpProof.Package.Test
             TrustedChildEnvironment.Apply(
                 startInfo,
                 validatedDotNetHostPath: null,
-                name => name is null ? throw new System.ArgumentNullException(nameof(name)) : (inheritedEnvironment.GetValueOrDefault(name)));
+                name => inheritedEnvironment.GetValueOrDefault(name));
             using var process = System.Diagnostics.Process.Start(startInfo)!;
             Assert.That(process.WaitForExit(TimeSpan.FromSeconds(5)), Is.True);
             Assert.That(process.ExitCode, Is.Zero);
@@ -153,19 +167,18 @@ namespace SharpProof.Package.Test
         [Test]
         public void DotNetChildRootComesFromTheValidatedMuxer()
         {
-            var inheritedEnvironment = new Dictionary<string, string?>
-            {
-                ["PATH"] = "/safe/bin",
-                ["DOTNET_ROOT"] = "/untrusted/dotnet",
-                ["DOTNET_STARTUP_HOOKS"] = "/tmp/injected-hook.dll"
-            };
+            var inheritedEnvironmentBuilder = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+            inheritedEnvironmentBuilder["PATH"] = "/safe/bin";
+            inheritedEnvironmentBuilder["DOTNET_ROOT"] = "/untrusted/dotnet";
+            inheritedEnvironmentBuilder["DOTNET_STARTUP_HOOKS"] = "/tmp/injected-hook.dll";
+            var inheritedEnvironment = inheritedEnvironmentBuilder.ToImmutable();
             var startInfo = new System.Diagnostics.ProcessStartInfo();
             TrustedChildEnvironment.Apply(
                 startInfo,
                 "/trusted/dotnet/dotnet",
-                name => name is null ? throw new System.ArgumentNullException(nameof(name)) : (inheritedEnvironment.TryGetValue(name, out var value)
+                name => inheritedEnvironment.TryGetValue(name, out var value)
                     ? value
-                    : null));
+                    : null);
 
             using (Assert.EnterMultipleScope())
             {
@@ -179,14 +192,16 @@ namespace SharpProof.Package.Test
         [Test]
         public void ChildRuntimePreservesWindowsSystemAndTemporaryDirectories()
         {
-            var inherited = new Dictionary<string, string?>
-            {
-                ["SystemRoot"] = "C:\\Windows",
-                ["TEMP"] = "C:\\Temp",
-                ["TMP"] = "C:\\Temp",
-                ["USERPROFILE"] = "C:\\Users\\Proof",
-                ["DOTNET_STARTUP_HOOKS"] = "C:\\untrusted.dll"
-            };
+            var inheritedBuilder = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+            inheritedBuilder["SystemRoot"] = "C:\\Windows";
+            inheritedBuilder["TEMP"] = "C:\\Temp";
+            inheritedBuilder["TMP"] = "C:\\Temp";
+            inheritedBuilder["USERPROFILE"] = "C:\\Users\\Proof";
+            inheritedBuilder["LOCALAPPDATA"] = "C:\\Users\\Proof\\AppData\\Local";
+            inheritedBuilder["XDG_CACHE_HOME"] = "/var/cache/proof";
+            inheritedBuilder["SHARPPROOF_NATIVE_CACHE_DIR"] = "/var/cache/sharpproof-native";
+            inheritedBuilder["DOTNET_STARTUP_HOOKS"] = "C:\\untrusted.dll";
+            var inherited = inheritedBuilder.ToImmutable();
             var startInfo = new System.Diagnostics.ProcessStartInfo();
             TrustedChildEnvironment.Apply(startInfo, null, inherited.GetValueOrDefault);
             using (Assert.EnterMultipleScope())
@@ -195,6 +210,9 @@ namespace SharpProof.Package.Test
                 Assert.That(startInfo.Environment["TEMP"], Is.EqualTo("C:\\Temp"));
                 Assert.That(startInfo.Environment["TMP"], Is.EqualTo("C:\\Temp"));
                 Assert.That(startInfo.Environment["USERPROFILE"], Is.EqualTo("C:\\Users\\Proof"));
+                Assert.That(startInfo.Environment["LOCALAPPDATA"], Is.EqualTo("C:\\Users\\Proof\\AppData\\Local"));
+                Assert.That(startInfo.Environment["XDG_CACHE_HOME"], Is.EqualTo("/var/cache/proof"));
+                Assert.That(startInfo.Environment["SHARPPROOF_NATIVE_CACHE_DIR"], Is.EqualTo("/var/cache/sharpproof-native"));
                 Assert.That(startInfo.Environment.ContainsKey("DOTNET_STARTUP_HOOKS"), Is.False);
             }
         }
@@ -217,16 +235,15 @@ namespace SharpProof.Package.Test
         public void UnsafeRuntimeOverridesAreIdentifiedBeforeLaunch(string variable)
         {
             System.ArgumentNullException.ThrowIfNull(variable);
-            var inheritedEnvironment = new Dictionary<string, string?>
-            {
-                [variable] = "/untrusted/dotnet"
-            };
+            var inheritedEnvironmentBuilder = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+            inheritedEnvironmentBuilder[variable] = "/untrusted/dotnet";
+            var inheritedEnvironment = inheritedEnvironmentBuilder.ToImmutable();
 
             Assert.That(
                 TrustedChildEnvironment.FindUnsafeRuntimeVariable(
-                    name => name is null ? throw new System.ArgumentNullException(nameof(name)) : (inheritedEnvironment.TryGetValue(name, out var value)
+                    name => inheritedEnvironment.TryGetValue(name, out var value)
                         ? value
-                        : null)),
+                        : null),
                 Is.EqualTo(variable));
         }
     }

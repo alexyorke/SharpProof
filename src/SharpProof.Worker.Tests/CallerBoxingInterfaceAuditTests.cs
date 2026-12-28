@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.Loader;
@@ -9,6 +10,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
@@ -21,14 +23,14 @@ public sealed class CallerBoxingInterfaceAuditTests
     private const int MeasuredIterations = 128;
     private const int MeasurementRounds = 3;
     private const double WitnessValue = 1.25d;
-    private static readonly string[] TargetNames = ["TargetDouble", "TargetNullable"];
-    private static readonly byte[] IdentityBody = [0x02, 0x2A];
-    private static readonly Dictionary<ushort, OpCode> OpCodesByValue = typeof(OpCodes)
+    private static readonly ImmutableArray<string> TargetNames = ["TargetDouble", "TargetNullable"];
+    private static readonly ImmutableArray<byte> IdentityBody = [0x02, 0x2A];
+    private static readonly ImmutableDictionary<ushort, OpCode> OpCodesByValue = typeof(OpCodes)
         .GetFields(BindingFlags.Public | BindingFlags.Static)
-        .Where(field => field is null ? throw new System.ArgumentNullException(nameof(field)) : (field.FieldType == typeof(OpCode)))
-        .Select(field => field is null ? throw new System.ArgumentNullException(nameof(field)) : ((OpCode)field.GetValue(null)!))
+        .Where(field => field.FieldType == typeof(OpCode))
+        .Select(field => (OpCode)field.GetValue(null)!)
         .GroupBy(code /* SPINT001: all values valid - all opcode values, including default nop, can be inspected */ => unchecked((ushort)code.Value))
-        .ToDictionary(group => group is null ? throw new System.ArgumentNullException(nameof(group)) : (group.Key), group => group is null ? throw new System.ArgumentNullException(nameof(group)) : (group.First()));
+        .ToImmutableDictionary(group => group.Key, group => group.First());
     private static volatile IComparable? _escaped;
 
     private const string BoundarySource = """
@@ -73,7 +75,7 @@ public sealed class CallerBoxingInterfaceAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidence, "Subject.cs"), SubjectSource);
         await File.WriteAllTextAsync(Path.Combine(evidence, "Boundary.cs"), BoundarySource);
 
-        var external = TestCompilation.Create("CallerBoxingInterfaceBoundary", ("Boundary.cs", BoundarySource));
+        var external = TestCompilation.CreateExact("CallerBoxingInterfaceBoundary", [("Boundary.cs", BoundarySource)]);
         external = external.WithOptions(external.Options.WithOptimizationLevel(OptimizationLevel.Release));
         using var directory = new TempDirectory("sharpproof-interface-boxing");
         var boundaryPath = Path.Combine(directory.FullName, "Boundary.dll");
@@ -81,8 +83,8 @@ public sealed class CallerBoxingInterfaceAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidence, "boundary-emit-diagnostics.txt"),
             string.Join("\n", boundaryEmission.Diagnostics) + "\n");
         Assert.That(boundaryEmission.Success, Is.True, string.Join("\n", boundaryEmission.Diagnostics));
-        var boundaryBytes = await File.ReadAllBytesAsync(boundaryPath);
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "boundary.dll"), boundaryBytes);
+        var boundaryBytes = (await File.ReadAllBytesAsync(boundaryPath)).ToImmutableArray();
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "boundary.dll"), boundaryBytes.AsMemory());
         var tree = CSharpSyntaxTree.ParseText(SubjectSource, (CSharpParseOptions)external.SyntaxTrees.Single().Options, "Subject.cs");
         var compilation = CSharpCompilation.Create("CallerBoxingInterfaceSubject", [tree],
             external.References.Append(MetadataReference.CreateFromFile(boundaryPath)), external.Options);
@@ -93,11 +95,11 @@ public sealed class CallerBoxingInterfaceAuditTests
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
         var comparable = compilation.GetTypeByMetadataName("System.IComparable")!;
-        var bindings = new List<object>();
+        var bindingBuilder = ImmutableArray.CreateBuilder<object>();
         foreach (var methodName in TargetNames)
         {
             var syntax = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == methodName));
+                .Single(method => method.Identifier.ValueText == methodName);
             var invocation = (IInvocationOperation)model.GetOperation(
                 syntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single())!;
             Assert.That(invocation.TargetMethod.IsStatic, Is.True);
@@ -136,14 +138,14 @@ public sealed class CallerBoxingInterfaceAuditTests
                 Assert.That(nullable.TypeArguments.Single().SpecialType, Is.EqualTo(SpecialType.System_Double));
             }
             var attributes = invocation.TargetMethod.GetAttributes();
-            Assert.That(attributes.Any(attribute => attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass?.ToDisplayString() ==
-                "SharpProof.Attributes.SharpProofTrustedAttribute")), Is.True);
-            var effect = attributes.Single(attribute => attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass?.ToDisplayString() ==
-                "SharpProof.Attributes.EffectContractAttribute"));
+            Assert.That(attributes.Any(attribute => attribute.AttributeClass?.ToDisplayString() ==
+                "SharpProof.Attributes.SharpProofTrustedAttribute"), Is.True);
+            var effect = attributes.Single(attribute => attribute.AttributeClass?.ToDisplayString() ==
+                "SharpProof.Attributes.EffectContractAttribute");
             Assert.That(effect.ConstructorArguments.Single().Value, Is.EqualTo(0L));
             Assert.That(effect.NamedArguments.Single(pair => pair.Key == "Complete").Value.Value, Is.EqualTo(true));
             Assert.That(effect.NamedArguments.Single(pair => pair.Key == "PreconditionFree").Value.Value, Is.EqualTo(true));
-            bindings.Add(new
+            bindingBuilder.Add(new
             {
                 Method = methodName,
                 Callee = invocation.TargetMethod.ToDisplayString(),
@@ -165,6 +167,7 @@ public sealed class CallerBoxingInterfaceAuditTests
                 SpanLength = argument.Value.Syntax.Span.Length
             });
         }
+        var bindings = bindingBuilder.ToImmutable();
         await File.WriteAllTextAsync(Path.Combine(evidence, "compiler-binding.json"),
             JsonSerializer.Serialize(bindings, WorkerProtocolJson.SharedOptions));
 
@@ -173,25 +176,25 @@ public sealed class CallerBoxingInterfaceAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidence, "caller-emit-diagnostics.txt"),
             string.Join("\n", emission.Diagnostics) + "\n");
         Assert.That(emission.Success, Is.True, string.Join("\n", emission.Diagnostics));
-        var imageBytes = image.ToArray();
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes);
+        var imageBytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "oracle.dll"), imageBytes.AsMemory());
         image.Position = 0;
-        var probes = new List<ProbeObservation>();
-        var observations = new List<RuntimeObservation>();
-        var identityControls = new List<IdentityObservation>();
+        var probeBuilder = ImmutableArray.CreateBuilder<ProbeObservation>();
+        var observationBuilder = ImmutableArray.CreateBuilder<RuntimeObservation>();
+        var identityControlBuilder = ImmutableArray.CreateBuilder<IdentityObservation>();
         var runtime = new AssemblyLoadContext("InterfaceBoxingOracle", isCollectible: true);
         try
         {
-            using var externalImage = new MemoryStream(boundaryBytes);
+            using var externalImage = new MemoryStream(boundaryBytes.ToArray(), writable: false);
             var boundaryMethod = runtime.LoadFromStream(externalImage).GetType("Boundary")!.GetMethod("Echo")!;
             var type = runtime.LoadFromStream(image).GetType("Subject")!;
             var doubleMethod = type.GetMethod("TargetDouble")!;
             var nullableMethod = type.GetMethod("TargetNullable")!;
             var doubleControlMethod = type.GetMethod("ControlDouble")!;
             var nullableControlMethod = type.GetMethod("ControlNullable")!;
-            var methods = new[] { doubleMethod, nullableMethod, doubleControlMethod, nullableControlMethod, boundaryMethod };
+            var methods = ImmutableArray.Create(doubleMethod, nullableMethod, doubleControlMethod, nullableControlMethod, boundaryMethod);
             await File.WriteAllTextAsync(Path.Combine(evidence, "decoded-il.json"),
-                JsonSerializer.Serialize(methods.Select(DescribeIl).ToArray(), WorkerProtocolJson.SharedOptions));
+                JsonSerializer.Serialize(methods.Select(DescribeIl).ToImmutableArray(), WorkerProtocolJson.SharedOptions));
             foreach (var method in methods)
             { AssertNoInliningOnly(method); }
             Assert.That(boundaryMethod.GetMethodBody()!.GetILAsByteArray(), Is.EqualTo(IdentityBody),
@@ -211,16 +214,19 @@ public sealed class CallerBoxingInterfaceAuditTests
             {
                 var present = MeasureIdentity(echo, sentinel);
                 var absent = MeasureIdentity(echo, null);
-                identityControls.Add(new("preboxed-double", round, present.Bytes, ReferenceEquals(present.Result, sentinel)));
-                identityControls.Add(new("null", round, absent.Bytes, absent.Result == null));
+                identityControlBuilder.Add(new("preboxed-double", round, present.Bytes, ReferenceEquals(present.Result, sentinel)));
+                identityControlBuilder.Add(new("null", round, absent.Bytes, absent.Result == null));
             }
-            MeasureCase("TargetDouble", "double-present", targetDouble, controlDouble, WitnessValue, sentinel, false, probes, observations);
-            MeasureCase("TargetNullable", "nullable-present", targetNullable, controlNullable, (double?)WitnessValue, sentinel, false, probes, observations);
-            MeasureCase("TargetNullable", "nullable-null", targetNullable, controlNullable, null, null, true, probes, observations);
+            MeasureCase("TargetDouble", "double-present", targetDouble, controlDouble, WitnessValue, sentinel, false, probeBuilder, observationBuilder);
+            MeasureCase("TargetNullable", "nullable-present", targetNullable, controlNullable, (double?)WitnessValue, sentinel, false, probeBuilder, observationBuilder);
+            MeasureCase("TargetNullable", "nullable-null", targetNullable, controlNullable, null, null, true, probeBuilder, observationBuilder);
             GC.KeepAlive(sentinel);
             GC.KeepAlive(_escaped);
         }
         finally { runtime.Unload(); }
+        var probes = probeBuilder.ToImmutable();
+        var observations = observationBuilder.ToImmutable();
+        var identityControls = identityControlBuilder.ToImmutable();
         await File.WriteAllTextAsync(Path.Combine(evidence, "clr-probes.json"),
             JsonSerializer.Serialize(probes, WorkerProtocolJson.SharedOptions));
         await File.WriteAllTextAsync(Path.Combine(evidence, "clr-measurements.json"),
@@ -230,8 +236,8 @@ public sealed class CallerBoxingInterfaceAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidence, "compilation-identity.txt"),
             $"assembly={compilation.Assembly.Identity}; PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}; " +
             $"boundaryAssembly={external.Assembly.Identity}; boundaryPE_SHA256={WorkerProtocolJson.ComputeSha256(boundaryBytes)}; " +
-            $"sourceSHA256={WorkerProtocolJson.ComputeSha256(Encoding.UTF8.GetBytes(SubjectSource))}; " +
-            $"boundarySourceSHA256={WorkerProtocolJson.ComputeSha256(Encoding.UTF8.GetBytes(BoundarySource))}; " +
+            $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(SubjectSource)).ToImmutableArray())}; " +
+            $"boundarySourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(BoundarySource)).ToImmutableArray())}; " +
             $"compiler={typeof(CSharpCompilation).Assembly.GetName().Version}; optimization={compilation.Options.OptimizationLevel}; " +
             $"language={((CSharpParseOptions)tree.Options).LanguageVersion}; warmup={WarmupIterations}; measured={MeasuredIterations}; rounds={MeasurementRounds}; " +
             $"framework={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}; " +
@@ -244,6 +250,7 @@ public sealed class CallerBoxingInterfaceAuditTests
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         Assert.That(artifact.Manifest.Claims, Has.Length.EqualTo(2));
         using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        artifact = project.Artifact;
         await File.WriteAllTextAsync(Path.Combine(evidence, "compiler-artifact.json"),
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
@@ -251,35 +258,36 @@ public sealed class CallerBoxingInterfaceAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidence, "worker-response.json"), WorkerProtocolJson.SerializeResponse(response));
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
-        var nativeObservations = new List<NativeObservation>();
+        var nativeObservationBuilder = ImmutableArray.CreateBuilder<NativeObservation>();
         foreach (var methodName in TargetNames)
         {
             var declaration = artifact.Manifest.Claims.Single(claim =>
-                claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.CallableId.Contains("Subject." + methodName, StringComparison.Ordinal)));
-            var claim = response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.ClaimId == declaration.ClaimId));
-            var captured = artifact.Callables.Single(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId == declaration.CallableId));
-            var preparation = project.Snapshot.Callables.Single(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.Entry.CallableId == declaration.CallableId));
-            var group = observations.Where(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Method == methodName)).ToArray();
+                claim.CallableId.Contains("Subject." + methodName, StringComparison.Ordinal));
+            var claim = response.ClaimResults.Single(result => result.ClaimId == declaration.ClaimId);
+            var captured = artifact.Callables.Single(callable => callable.CallableId == declaration.CallableId);
+            var preparation = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId == declaration.CallableId);
+            var group = observations.Where(row => row.Method == methodName).ToImmutableArray();
             Assert.That(group, Has.Length.EqualTo(methodName == "TargetDouble" ? MeasurementRounds : 2 * MeasurementRounds));
-            var positive = group.Any(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.SubjectBytes > 0));
-            var zero = group.All(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.SubjectBytes == 0));
-            nativeObservations.Add(new(methodName, declaration.CallableId, claim.ClaimId,
+            var positive = group.Any(row => row.SubjectBytes > 0);
+            var zero = group.All(row => row.SubjectBytes == 0);
+            nativeObservationBuilder.Add(new(methodName, declaration.CallableId, claim.ClaimId,
                 claim.Outcome, claim.Reason, claim.Vacuity, captured.Total != null, captured.Total?.IsBodyAbstraction,
-                preparation.Total?.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrAllocationInstruction>().Count(),
+                preparation.Total?.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrAllocationInstruction>().Count(),
                 positive, zero, zero && claim.Outcome == WorkerClaimOutcome.Refuted));
         }
+        var nativeObservations = nativeObservationBuilder.ToImmutable();
         await File.WriteAllTextAsync(Path.Combine(evidence, "grouped-native-observations.json"),
             JsonSerializer.Serialize(nativeObservations, WorkerProtocolJson.SharedOptions));
         foreach (var native in nativeObservations)
         { TestContext.WriteLine($"{native.Method}; native={native.Outcome}; reason={native.Reason}; positive={native.AnyPositiveBytes}; allZero={native.AllSubjectZero}"); }
-        TestContext.WriteLine($"interface-boxing claims={nativeObservations.Count}; inputs=3; evidence={evidence}");
+        TestContext.WriteLine($"interface-boxing claims={nativeObservations.Length}; inputs=3; evidence={evidence}");
         Assert.Multiple((Action)(() =>
         {
-            Assert.That(identityControls.All(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Bytes == 0 && row.SameReference)), Is.True,
+            Assert.That(identityControls.All(row => row.Bytes == 0 && row.SameReference), Is.True,
                 "The exact identity boundary must preserve preboxed/null references without allocating.");
-            Assert.That(observations.All(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.BeforeControlBytes == 0 && row.AfterControlBytes == 0)), Is.True,
+            Assert.That(observations.All(row => row.BeforeControlBytes == 0 && row.AfterControlBytes == 0), Is.True,
                 "Matching typed preboxed/null controls must calibrate to zero bytes.");
-            Assert.That(observations.All(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.BeforeSameReference && row.AfterSameReference && row.SubjectPayloadMatches)), Is.True);
+            Assert.That(observations.All(row => row.BeforeSameReference && row.AfterSameReference && row.SubjectPayloadMatches), Is.True);
             foreach (var probe in probes)
             {
                 Assert.That(probe.FirstNull, Is.EqualTo(probe.ExpectedNull), probe.Input);
@@ -287,7 +295,7 @@ public sealed class CallerBoxingInterfaceAuditTests
                 Assert.That(probe.SameProbeReference, Is.EqualTo(probe.ExpectedNull), probe.Input);
                 Assert.That(probe.FirstPayloadMatches && probe.SecondPayloadMatches, Is.True, probe.Input);
             }
-            foreach (var native in nativeObservations.Where(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.AnyPositiveBytes)))
+            foreach (var native in nativeObservations.Where(row => row.AnyPositiveBytes))
             {
                 Assert.That(native.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven),
                     "Positive warmed caller allocation for any input cannot receive a valid allocation-free proof. " +
@@ -300,7 +308,7 @@ public sealed class CallerBoxingInterfaceAuditTests
 
     private static void MeasureCase<T>(string method, string input, Func<T, IComparable?, IComparable?> target,
         Func<T, IComparable?, IComparable?> control, T value /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */, IComparable? sentinel, bool expectedNull,
-        List<ProbeObservation> probes, List<RuntimeObservation> observations)
+        ImmutableArray<ProbeObservation>.Builder probes, ImmutableArray<RuntimeObservation>.Builder observations)
     {
         System.ArgumentNullException.ThrowIfNull(control);
         System.ArgumentNullException.ThrowIfNull(input);
@@ -382,8 +390,8 @@ public sealed class CallerBoxingInterfaceAuditTests
     private static IlObservation DescribeIl(MethodInfo method)
     {
         System.ArgumentNullException.ThrowIfNull(method);
-        var bytes = method.GetMethodBody()!.GetILAsByteArray()!;
-        var rows = new List<IlInstruction>();
+        var bytes = method.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
+        var rows = ImmutableArray.CreateBuilder<IlInstruction>();
         var offset = 0;
         while (offset < bytes.Length)
         {
@@ -399,24 +407,24 @@ public sealed class CallerBoxingInterfaceAuditTests
                 OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
                 OperandType.InlineVar => 2,
                 OperandType.InlineI8 or OperandType.InlineR => 8,
-                OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes, offset),
+                OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes.AsSpan((offset)..)),
                 _ => 4
             };
             if (offset + size > bytes.Length)
             { throw new InvalidOperationException("Truncated emitted IL operand."); }
             var operand = code.OperandType switch
             {
-                OperandType.InlineMethod => method.Module.ResolveMethod(BitConverter.ToInt32(bytes, offset))?.ToString(),
-                OperandType.InlineType => method.Module.ResolveType(BitConverter.ToInt32(bytes, offset)).ToString(),
-                OperandType.InlineField => method.Module.ResolveField(BitConverter.ToInt32(bytes, offset))?.ToString(),
-                OperandType.InlineTok => method.Module.ResolveMember(BitConverter.ToInt32(bytes, offset))?.ToString(),
+                OperandType.InlineMethod => method.Module.ResolveMethod(BitConverter.ToInt32(bytes.AsSpan((offset)..)))?.ToString(),
+                OperandType.InlineType => method.Module.ResolveType(BitConverter.ToInt32(bytes.AsSpan((offset)..))).ToString(),
+                OperandType.InlineField => method.Module.ResolveField(BitConverter.ToInt32(bytes.AsSpan((offset)..)))?.ToString(),
+                OperandType.InlineTok => method.Module.ResolveMember(BitConverter.ToInt32(bytes.AsSpan((offset)..)))?.ToString(),
                 _ => null
             };
             rows.Add(new(start, code.Name ?? "<unnamed>", Convert.ToHexString(bytes.AsSpan(offset, size)), operand));
             offset += size;
         }
         return new(method.DeclaringType!.FullName + "." + method.Name, method.Module.ModuleVersionId,
-            method.MetadataToken, method.GetMethodImplementationFlags().ToString(), Convert.ToHexString(bytes), rows);
+            method.MetadataToken, method.GetMethodImplementationFlags().ToString(), Convert.ToHexString(bytes.AsSpan()), rows.ToImmutable());
     }
 
     private sealed record ProbeObservation(string Method, string Input, bool ExpectedNull, bool FirstNull, bool SecondNull,
@@ -449,11 +457,11 @@ public sealed class CallerBoxingInterfaceAuditTests
         public string RawOperand { get; init; } = RawOperand ?? throw new System.ArgumentNullException(nameof(RawOperand));
     }
     private sealed record IlObservation(string Method, Guid ModuleVersionId, int MetadataToken, string ImplementationFlags,
-        string RawIl, List<IlInstruction> Instructions)
+        string RawIl, ImmutableArray<IlInstruction> Instructions)
     {
         public string Method { get; init; } = Method ?? throw new System.ArgumentNullException(nameof(Method));
         public string ImplementationFlags { get; init; } = ImplementationFlags ?? throw new System.ArgumentNullException(nameof(ImplementationFlags));
         public string RawIl { get; init; } = RawIl ?? throw new System.ArgumentNullException(nameof(RawIl));
-        public List<IlInstruction> Instructions { get; init; } = Instructions ?? throw new System.ArgumentNullException(nameof(Instructions));
+        public ImmutableArray<IlInstruction> Instructions { get; init; } = Instructions.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Instructions)) : Instructions;
     }
 }

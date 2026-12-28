@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Z3Context = Microsoft.Z3.Context;
 using Z3Expr = Microsoft.Z3.Expr;
 using Z3Object = Microsoft.Z3.Z3Object;
@@ -12,7 +13,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task UnsatProofReturnsAHygienicCore()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("source name is irrelevant", factory.IntegerType);
         var operation = factory.CreateOperation("lowered");
         var lowerBound = factory.Binary(
@@ -45,7 +46,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task SatModelMustReplayBeforeRefutation()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("value", factory.IntegerType);
         var goal = factory.Binary(
             IrBinaryOperator.GreaterThan,
@@ -71,7 +72,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task StrictComparisonDoesNotAcceptEqualityBoundary()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("value", factory.IntegerType);
         var operation = factory.CreateOperation("equal to zero");
         var equalToZero = factory.Binary(
@@ -106,7 +107,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task FormulaAndExplicitVariablesProduceOneExactModelSet()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var integer = factory.CreateVariable("integer", factory.IntegerType);
         var boolean = factory.CreateVariable("boolean", factory.BooleanType);
         var formula = factory.CreateVariable("formula", factory.BooleanType);
@@ -138,7 +139,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task NormalCompletionGuardsCheckedDivision()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("value", factory.IntegerType);
         var operation = factory.CreateOperation("nonzero");
         var nonzero = factory.Binary(
@@ -171,7 +172,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task SignedRemainderOverflowFailsItsExplicitCompletionGoal()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var dividend = factory.CreateVariable("dividend", factory.IntegerType);
         var divisor = factory.CreateVariable("divisor", factory.IntegerType);
         var dividendIsMinimum = factory.Binary(
@@ -223,7 +224,7 @@ public sealed class NativeSmtRegressionTests
         long expectedQuotient,
         long expectedRemainder)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var dividend = factory.CreateVariable("dividend", factory.IntegerType);
         var divisor = factory.CreateVariable("divisor", factory.IntegerType);
         var quotient = factory.Binary(
@@ -277,7 +278,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task DivisionByZeroFailsItsExplicitCompletionGoal()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("value", factory.IntegerType);
         var quotient = factory.Binary(
             IrBinaryOperator.Divide,
@@ -305,7 +306,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task StringLengthCannotProveAnUnconstrainedStringIsNonempty()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("text", factory.StringType);
         var goal = factory.Binary(
             IrBinaryOperator.GreaterThan,
@@ -320,7 +321,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task EmbeddedNullStringRemainsDistinctFromItsTruncatedContent()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("text", factory.StringType);
         var goal = factory.Binary(
             IrBinaryOperator.Equal,
@@ -349,7 +350,7 @@ public sealed class NativeSmtRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(first);
         System.ArgumentNullException.ThrowIfNull(second);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var flag = factory.CreateVariable("flag", factory.BooleanType);
         var selected = factory.Conditional(
             factory.Variable(flag),
@@ -380,7 +381,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task NullableStringConcatCannotProduceAFalseProof()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("text", factory.StringType);
         var concatenated = factory.Binary(
             IrBinaryOperator.StringConcat,
@@ -408,7 +409,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task UnsignedMaximumCannotHaveAStrictlyGreaterValue()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(64, false);
         var variable = factory.CreateVariable("value", type);
         await AssertRefuted(factory,
@@ -419,7 +420,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task TypedArithmeticCannotProvePositivityAcrossSignedWrapping()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(32, true);
         var choice = factory.CreateVariable("choice", factory.BooleanType);
         var value = factory.Conditional(factory.Variable(choice),
@@ -434,7 +435,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task OpaqueTermsFailClosed()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var member = factory.GetOrCreateMember(
             factory.CreateIdentity(),
             factory.ObjectType,
@@ -461,7 +462,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public void PreCancelledChecksDoNotBecomeUnknown()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var query = new VerificationQuery(
             factory,
             [],
@@ -510,7 +511,7 @@ public sealed class NativeSmtRegressionTests
         using var context = new Z3Context();
         var contextFactoryCalls = 0;
         Action action = () => _ = new CallableSolverSession(
-            new IrFactory(IrExecutionSemantics.Total), null!,
+            new IrFactory(), null!,
             () =>
             {
                 contextFactoryCalls++;
@@ -543,7 +544,7 @@ public sealed class NativeSmtRegressionTests
     public async Task ResourceAccountingTreatsEachSolverSnapshotAsFresh()
     {
         const uint queryLimit = 1_000_000;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var operation = factory.CreateOperation("tracked");
         var assumptions = Enumerable.Range(0, 256)
             .Select(index => new Assumption(
@@ -552,7 +553,7 @@ public sealed class NativeSmtRegressionTests
                     "tracked-" + index,
                     factory.BooleanType)),
                 new LoweredJustification(operation)))
-            .ToArray();
+            .ToImmutableArray();
         var expensive = new VerificationQuery(
             factory,
             assumptions,
@@ -590,28 +591,24 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public void UnsatCoreWrappersAreDisposedOnSuccessAndMalformedResult()
     {
-        var successful = new[]
-        {
-            new DisposableLabel("first"),
-            new DisposableLabel("second")
-        };
+        using var firstLabel = new DisposableLabel("first");
+        using var secondLabel = new DisposableLabel("second");
+        var successful = ImmutableArray.Create(firstLabel, secondLabel);
+        var activeBuilder = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
+        activeBuilder["first"] = 2;
+        activeBuilder["second"] = 1;
+        var active = activeBuilder.ToImmutable();
         var success = CallableSolverSession.DecodeCore(
             successful,
-            new Dictionary<string, int>(StringComparer.Ordinal)
-            {
-                ["first"] = 2,
-                ["second"] = 1
-            },
+            active,
             "goal", new SmtQueryResourceMeter(1_000_000, TestContext.CurrentContext.CancellationToken));
 
-        var malformed = new[]
-        {
-            new DisposableLabel("missing"),
-            new DisposableLabel("unvisited")
-        };
+        using var missingLabel = new DisposableLabel("missing");
+        using var unvisitedLabel = new DisposableLabel("unvisited");
+        var malformed = ImmutableArray.Create(missingLabel, unvisitedLabel);
         var failure = CallableSolverSession.DecodeCore(
             malformed,
-            new Dictionary<string, int>(StringComparer.Ordinal),
+            ImmutableDictionary.Create<string, int>(StringComparer.Ordinal),
             "goal", new SmtQueryResourceMeter(1_000_000, TestContext.CurrentContext.CancellationToken));
 
         using (Assert.EnterMultipleScope())
@@ -619,13 +616,13 @@ public sealed class NativeSmtRegressionTests
             Assert.That(
                 success.Status,
                 Is.EqualTo(BackendCheckStatus.Unsatisfiable));
-            Assert.That(success.UnsatCore, Is.EqualTo((int[])[1, 2]));
-            Assert.That(successful.All(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.IsDisposed)), Is.True);
+            Assert.That(success.UnsatCore, Is.EqualTo(ImmutableArray.Create(1, 2)));
+            Assert.That(successful.All(static item => item.IsDisposed), Is.True);
             Assert.That(failure.Status, Is.EqualTo(BackendCheckStatus.Unknown));
             Assert.That(
                 failure.FailureReason,
                 Is.EqualTo(BackendFailureReason.MalformedResult));
-            Assert.That(malformed.All(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.IsDisposed)), Is.True);
+            Assert.That(malformed.All(static item => item.IsDisposed), Is.True);
         }
     }
 
@@ -639,7 +636,7 @@ public sealed class NativeSmtRegressionTests
         using var context = new Z3Context();
         using var solver = context.MkSolver();
         using var owner = new Z3ExpressionOwner();
-        var expressions = new List<Z3Expr>();
+        var expressionsBuilder = ImmutableArray.CreateBuilder<Z3Expr>();
         for (var index = 0; index < 64; index++)
         {
             var left = owner.Own(context.MkIntConst("owner-left-" + index));
@@ -649,15 +646,16 @@ public sealed class NativeSmtRegressionTests
                 (Microsoft.Z3.ArithExpr)right));
             var constraint = owner.Own(
                 context.MkEq(sum, right));
-            expressions.Add(left);
-            expressions.Add(right);
-            expressions.Add(sum);
-            expressions.Add(constraint);
+            expressionsBuilder.Add(left);
+            expressionsBuilder.Add(right);
+            expressionsBuilder.Add(sum);
+            expressionsBuilder.Add(constraint);
             solver.Assert((Microsoft.Z3.BoolExpr)constraint);
         }
 
         Assert.That(solver.Check(), Is.EqualTo(Z3Status.SATISFIABLE));
-        Assert.That(owner.OwnedCount, Is.EqualTo(expressions.Count));
+        var expressions = expressionsBuilder.ToImmutable();
+        Assert.That(owner.OwnedCount, Is.EqualTo(expressions.Length));
         Assert.That(expressions.All(IsLiveNativeObject), Is.True);
 
         owner.Dispose();
@@ -666,7 +664,7 @@ public sealed class NativeSmtRegressionTests
         {
             Assert.That(owner.OwnedCount, Is.Zero);
             Assert.That(expressions.All(static expression =>
-                expression is null ? throw new System.ArgumentNullException(nameof(expression)) : (NativeObject(expression) == IntPtr.Zero)), Is.True);
+                NativeObject(expression) == IntPtr.Zero), Is.True);
             Assert.That(solver.Check(), Is.EqualTo(Z3Status.SATISFIABLE));
         }
     }
@@ -693,7 +691,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task DisposeWhileQueryIsQueuedReturnsUnavailable()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var query = new VerificationQuery(
             factory,
             [],
@@ -742,7 +740,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task ExplicitReferenceModelVariablesAreDecodedWithTheBooleanInput()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var boolean = factory.CreateVariable("boolean", factory.BooleanType);
         var text = factory.CreateVariable("text", factory.StringType);
         var query = new VerificationQuery(
@@ -808,7 +806,7 @@ public sealed class NativeSmtRegressionTests
     public async Task SharedAssumptionDagIsDepthValidatedOnce()
     {
         const uint queryLimit = 10_000;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("shared-depth", factory.BooleanType);
         IrTerm sharedPredicate = factory.Variable(variable);
         for (var index = 0; index < 127; index++)
@@ -844,7 +842,7 @@ public sealed class NativeSmtRegressionTests
     [Test]
     public async Task PublicBackendBoundsRecursiveEncodingDepth()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("deep", factory.BooleanType);
         var atBoundary = NestNot(factory, factory.Variable(variable), 255);
         var beyondBoundary = NestNot(factory, factory.Variable(variable), 256);
@@ -897,7 +895,7 @@ public sealed class NativeSmtRegressionTests
 
     private static VerificationQuery CreateUnusedBooleanModelQuery(int variableCount)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variables = System.Collections.Immutable.ImmutableArray.CreateRange(
             Enumerable.Range(0, variableCount)
                 .Select(index => factory.CreateVariable(
@@ -966,7 +964,7 @@ public sealed class NativeSmtRegressionTests
 
     private sealed class DisposableLabel(string label) : IDisposable
     {
-        private string _guarded_label = label ?? throw new System.ArgumentNullException(nameof(label));
+        private readonly string _guarded_label = label ?? throw new System.ArgumentNullException(nameof(label));
         public override string ToString()
         {
             return _guarded_label;

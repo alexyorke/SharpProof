@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -11,6 +12,73 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ArrayReceiverModelOwnershipTests
 {
+    [TestCase("int Target(int[][] rows) => rows.Length;", true)]
+    [TestCase("int Target(object[][] rows) => rows.Length;", true)]
+    [TestCase("int Target(ref int[][] rows) => rows.Length;", false)]
+    [TestCase("int Target(int[][][] rows) => rows.Length;", false)]
+    [TestCase("int Target(int[,][] rows) => rows.Length;", false)]
+    [TestCase("int[][] Target(int[][] rows) => rows;", false)]
+    public void JaggedArrayAdmissionIsLimitedToByValueVectorInputs(string members, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.Context.HasScalarSignature, Is.EqualTo(expected));
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(expected));
+    }
+
+    [TestCase("int Target(int n) { var matrix = new int[n, 2]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new string[2, n]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new int[n, 2, 3]; return n; }", true)]
+    [TestCase("string[,,,] Target(int n) => new string[n, 1, 2, 3];", true)]
+    [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2, 3]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new decimal[n, 2]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new float[n, 2]; return n; }", true)]
+    [TestCase("double[,] Target(int rows, int columns) => new double[rows, columns];", true)]
+    [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2]; return n; }", false)]
+    [TestCase("double?[,] Target(int rows, int columns) => new double?[rows, columns];", true)]
+    [TestCase("int?[,] Target(int n) => new int?[n, 2];", true)]
+    [TestCase("System.Guid?[,] Target(int n) => new System.Guid?[n, 2];", false)]
+    [TestCase("int Target(int n) { var matrix = new int[,] { { n } }; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new int[,] { { n, System.Math.Abs(n) } }; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new string[,] { { n.ToString() } }; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[System.Math.Abs(n), 2]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[2, System.Math.Abs(n)]; return n; }", false)]
+    public void RectangularArrayAdmissionRequiresSupportedDimensionsAndElements(string member, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: false).IsExact, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void MatrixInitializersEvaluateExpressionsInRowOrder()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { int n = 0; var m = new[,] { { n = 1, n += 2 }, { n *= 4, n += 5 } }; return n; }");
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var result = subject.Execute(lowered, []);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(result.ReturnValue!.Integer, Is.EqualTo(17));
+    }
+
+    [TestCase("int[][] Target(int n) => new int[n][];", true)]
+    [TestCase("object[][] Target(int n) { return new object[n][]; }", true)]
+    [TestCase("byte[][] Target(ushort[] input) { var rows = new byte[input.Length][]; return rows; }", true)]
+    [TestCase("byte[][] Target(int n, byte[] row) { byte[][] rows = new byte[n][]; if (n > 0) rows[0] = row; return rows; }", true)]
+    [TestCase("int[][] Target(int[][] rows) { var local = rows; return local; }", false)]
+    [TestCase("int[][] Target(int[][] rows) => rows;", false)]
+    [TestCase("int[][] Target(int[] row) => new int[][] { row };", false)]
+    [TestCase("int[][][] Target() => new int[1][][];", false)]
+    [TestCase("int[][] Target(bool use, int[][] rows) { if (use) return rows; return new int[1][]; }", false)]
+    public void JaggedArrayResultsRequireDirectFreshAllocation(string members, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.Context.HasScalarSignature, Is.EqualTo(expected));
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(expected));
+    }
+
     [TestCase("++((System.Collections.Generic.IList<int>)values)[0]", 6)]
     [TestCase("((System.Collections.Generic.IList<int>)values)[0] += 3", 8)]
     public void ApproximateArrayInterfaceUpdatesRetainTheirMutation(string expression, int expected)
@@ -18,25 +86,26 @@ public sealed class ArrayReceiverModelOwnershipTests
         ArgumentNullException.ThrowIfNull(expression);
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target(int[] values) { return " + expression + "; } }");
         var compilation = CSharpCompilation.Create("ApproximateInterfaceUpdate", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new ArgumentNullException(nameof(diagnostic)) : diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(
+        var lowered = RoslynProgramLowering.LowerCandidate(
             Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true, approximateElementReads: true);
         Assert.That(lowered.IsExact, Is.True);
         var parameter = context.Parameters[0].Entry;
         var array = factory.CreateSequenceValue(factory.GetVariableInfo(parameter).Type, [factory.CreateIntegerValue(17)]);
-        var writes = new List<IrWriteInstruction>();
+        var writeBuilder = ImmutableArray.CreateBuilder<IrWriteInstruction>();
         var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-            new Dictionary<ScopedIrId<IrVariableTag>, IrValue> { [parameter] = array }, 1000,
-            new IrProgramReplayOptions(_ => factory.CreateIntegerValue(5)) { WriteObserver = writes.Add });
+            ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty.Add(parameter, array), 1000,
+            new IrProgramReplayOptions(_ => factory.CreateIntegerValue(5)) { WriteObserver = writeBuilder.Add });
+        var writes = writeBuilder.ToImmutable();
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
         Assert.That(replay.ConsumedApproximation, Is.True);
-        Assert.That(writes.Count(write => write is null ? throw new ArgumentNullException(nameof(write)) : write.Region == IrWriteRegion.Element && write.IsStore), Is.EqualTo(1));
+        Assert.That(writes.Count(write => write.Region == IrWriteRegion.Element && write.IsStore), Is.EqualTo(1));
     }
     [TestCase(false)]
     [TestCase(true)]
@@ -49,12 +118,12 @@ public sealed class ArrayReceiverModelOwnershipTests
             compilation = compilation.AddReferences(compilation.WithAssemblyName("ArrayReceiverDependency").ToMetadataReference());
         }
 
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new global::System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = CompilationModelProvider.GetRootSemanticModel(compilation, tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method is null ? throw new global::System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Target"));
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var target = model.GetDeclaredSymbol(syntax)!;
         var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         var session = new TotalSourceCallSession(compilation, static _ => true, null, default);
         var admitted = session.TryPrepare(context, invocation.TargetMethod, null, invocation.Arguments, out var frame, out var graph);
@@ -68,22 +137,23 @@ public sealed class ArrayReceiverModelOwnershipTests
         {
             Assert.That(frame, Is.Not.Null);
             Assert.That(graph, Is.Not.Null);
-            Assert.That(new RoslynProgramLowerer(factory).LowerCandidate(graph!, frame!).IsExact, Is.True);
+            Assert.That(RoslynProgramLowering.LowerCandidate(graph!, frame!).IsExact, Is.True);
         }
     }
 
     [TestCase("System.Func<int> read = () => values.Count; return read();")]
     [TestCase("int Read() => values.Count; return Read();")]
+    [TestCase("(values == null ? ref values : ref values) = new System.Collections.Generic.List<int>(); return values.Count;")]
     public void CapturedParameterReadersKeepOpaqueInterfaceBindings(string body)
     {
         global::System.ArgumentNullException.ThrowIfNull(body);
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target(int[] values) => Helper(values); " + "public static int Helper(System.Collections.Generic.IList<int> values) { " + body + " } }");
         var compilation = CSharpCompilation.Create("CapturedReceiver", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new global::System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method is null ? throw new global::System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Target"));
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var session = new TotalSourceCallSession(compilation, static _ => true, null, default);
         Assert.That(session.TryPrepare(context, invocation.TargetMethod, null, invocation.Arguments, out var frame, out _), Is.True);
@@ -91,16 +161,17 @@ public sealed class ArrayReceiverModelOwnershipTests
     }
     [TestCase("return comparer.Compare(1, 2);", true)]
     [TestCase("ref var alias = ref comparer; return comparer.Compare(1, 2);", false)]
+    [TestCase("(comparer == null ? ref comparer : ref comparer) = null; return comparer.Compare(1, 2);", false)]
     public void DefaultComparerSpecializationRejectsRefAliasedParameterStorage(string body, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static int Target() => Helper(System.Collections.Generic.Comparer<int>.Default); public static int Helper(System.Collections.Generic.Comparer<int> comparer) { " + body + " } }");
         var compilation = CSharpCompilation.Create("ComparerReceiverOwner", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
+        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
         var invocation = (IInvocationOperation)model.GetOperation(methods[0].ExpressionBody!.Expression)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(methods[0])!);
         var session = new TotalSourceCallSession(compilation, static _ => true, null, default);
         Assert.That(session.TryPrepare(context, invocation.TargetMethod, null, invocation.Arguments, out var frame, out _), Is.True);
@@ -118,27 +189,24 @@ public sealed class ArrayReceiverModelOwnershipTests
             (local ? helper + " }" : " } " + helper) + " }");
         var compilation = CSharpCompilation.Create("GenericCollectionOwner", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new ArgumentNullException(nameof(diagnostic)) :
-            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
-            method is null ? throw new ArgumentNullException(nameof(method)) : method.Identifier.ValueText == "Target");
+            method.Identifier.ValueText == "Target");
         var rootGraph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model)!;
-        var invocation = cfg ? rootGraph.Blocks.SelectMany(block => block is null ? throw new ArgumentNullException(nameof(block)) :
-            block.Operations.Concat(block.BranchValue == null ? [] : new[] { block.BranchValue }))
-            .SelectMany(operation => operation is null ? throw new ArgumentNullException(nameof(operation)) : operation.DescendantsAndSelf())
+        var invocation = cfg ? rootGraph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? [] : ImmutableArray.Create(block.BranchValue)))
+            .SelectMany(operation => operation.DescendantsAndSelf())
             .OfType<IInvocationOperation>().Single() :
             (IInvocationOperation)model.GetOperation(syntax.Body!.Statements.OfType<ReturnStatementSyntax>().Single().Expression!)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var session = new TotalSourceCallSession(compilation, static _ => true, null, default);
         Assert.That(session.TryPrepare(context, invocation.TargetMethod, null, invocation.Arguments, out var frame, out var graph), Is.True);
         Assert.That(factory.GetTypeInfo(factory.GetVariableInfo(frame!.Parameters[0].Entry).Type).Kind, Is.EqualTo(IrTypeKind.Sequence),
             "The helper's immutable array-backed parameter must be specialized before lowering its body.");
         frame.TrackArrayReceivers(graph!);
-        var property = graph!.Blocks.SelectMany(block => block is null ? throw new ArgumentNullException(nameof(block)) :
-            block.Operations.Concat(block.BranchValue == null ? [] : new[] { block.BranchValue }))
-            .SelectMany(operation => operation is null ? throw new ArgumentNullException(nameof(operation)) : operation.DescendantsAndSelf())
+        var property = graph!.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? [] : ImmutableArray.Create(block.BranchValue)))
+            .SelectMany(operation => operation.DescendantsAndSelf())
             .OfType<IPropertyReferenceOperation>().Single();
         Assert.That(frame.ConcreteArray(property.Instance!), Is.Not.Null,
             "A prepared helper's body must retain its specialized receiver binding.");
@@ -151,10 +219,10 @@ public sealed class ArrayReceiverModelOwnershipTests
                 ((INamedTypeSymbol)frame.Parameters[0].Parameter.Type).TypeArguments[0]));
         Assert.That(frame.HasScalarSignature, Is.True);
         Assert.That(frame.OwnsBody(graph.OriginalOperation), Is.True);
-        var isolated = new RoslynProgramLowerer(factory).LowerCandidate(graph, frame);
+        var isolated = RoslynProgramLowering.LowerCandidate(graph, frame);
         Assert.That(isolated.IsExact, Is.True, isolated.Classification.Abstention + "; " +
             "The prepared helper must lower exactly in isolation.");
-        Assert.That(new RoslynProgramLowerer(factory).LowerCandidate(rootGraph, context,
+        Assert.That(RoslynProgramLowering.LowerCandidate(rootGraph, context,
             static prepared => { ArgumentNullException.ThrowIfNull(prepared); return true; }, TestContext.CurrentContext.CancellationToken).IsExact,
             Is.True, "Inlining the prepared helper must preserve its exact array receiver model.");
     }
@@ -168,10 +236,10 @@ public sealed class ArrayReceiverModelOwnershipTests
         var compilation = CSharpCompilation.Create("LocalElementOwner", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
-        var locals = tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>().ToArray();
+        var locals = tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>().ToImmutableArray();
         var read = (IMethodSymbol)model.GetDeclaredSymbol(locals[0])!;
         var other = (IMethodSymbol)model.GetDeclaredSymbol(locals[1])!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var frame = new TotalLoweringContext(factory, read);
         frame.SpecializeArrayParameter(read.Parameters[0], compilation.CreateArrayTypeSymbol(compilation.GetSpecialType(SpecialType.System_Int32)));
         Assert.That(frame.Type(read.TypeParameters[0]), Is.EqualTo(factory.IntegerType));
@@ -200,14 +268,14 @@ public sealed class ArrayReceiverModelOwnershipTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
-            method is null ? throw new ArgumentNullException(nameof(method)) : method.Identifier.ValueText == "Target");
+            method.Identifier.ValueText == "Target");
         var invocation = (IInvocationOperation)model.GetOperation(syntax.Body!.Statements.OfType<ReturnStatementSyntax>().Single().Expression!)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var session = new TotalSourceCallSession(compilation, static _ => true, null, default);
         Assert.That(session.TryPrepare(context, invocation.TargetMethod, null, invocation.Arguments, out var frame, out var graph), Is.True);
         Assert.That(factory.GetVariableInfo(frame!.Result!.Value).Type, Is.EqualTo(factory.IntegerType));
-        Assert.That(new RoslynProgramLowerer(factory).LowerCandidate(graph!, frame).IsExact, Is.True);
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph!, frame).IsExact, Is.True);
     }
     [Test]
     public void UnboundGenericArrayParametersDoNotAcquireScalarEvidence()
@@ -218,9 +286,9 @@ public sealed class ArrayReceiverModelOwnershipTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
-            method is null ? throw new ArgumentNullException(nameof(method)) : method.Identifier.ValueText == "Target");
+            method.Identifier.ValueText == "Target");
         var invocation = (IInvocationOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
         var session = new TotalSourceCallSession(compilation, static _ => true, null, default);
         Assert.That(session.TryPrepare(context, invocation.TargetMethod, null, invocation.Arguments, out var frame, out var graph), Is.False);
@@ -235,9 +303,9 @@ public sealed class ArrayReceiverModelOwnershipTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method =>
-            method is null ? throw new ArgumentNullException(nameof(method)) : method.Identifier.ValueText == "Target");
+            method.Identifier.ValueText == "Target");
         var target = model.GetDeclaredSymbol(syntax)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.KnownScalarType(target.TypeParameters[0]), Is.Null);
         Assert.That(context.KnownScalarType(null), Is.Null);

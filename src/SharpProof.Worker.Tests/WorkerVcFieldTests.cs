@@ -7,7 +7,7 @@ namespace SharpProof.Worker.Test;
 // their values, objects are compared by identity, and Contract.Old reads the
 // fields as the callable entered.
 [TestFixture]
-public sealed class WorkerVcFieldTests
+internal sealed class WorkerVcFieldTests
 {
     private const string Source =
         """
@@ -17,49 +17,49 @@ public sealed class WorkerVcFieldTests
             public bool Flag;
         }
         public static class Subject {
-            public static int StoreThenRead([NotNull] Box box) {
+            public static int StoreThenRead([NonNull] Box box) {
                 Contract.Ensures(Contract.Result<int>() == 7);
                 box.Value = 7;
                 return box.Value;
             }
-            public static void SetValue([NotNull] Box box) {
+            public static void SetValue([NonNull] Box box) {
                 Contract.Ensures(box.Value == 7);
                 box.Value = 7;
             }
-            public static void Increment([NotNull] Box box) {
+            public static void Increment([NonNull] Box box) {
                 Contract.Ensures(box.Value == Contract.Old(box.Value) + 1);
                 box.Value++;
             }
-            public static int MayAlias([NotNull] Box left, [NotNull] Box right) {
+            public static int MayAlias([NonNull] Box left, [NonNull] Box right) {
                 Contract.Ensures(Contract.Result<int>() == 1);
                 left.Value = 1;
                 right.Value = 2;
                 return left.Value;
             }
-            public static int Distinct([NotNull] Box left, [NotNull] Box right) {
+            public static int Distinct([NonNull] Box left, [NonNull] Box right) {
                 Contract.Requires(left != right);
                 Contract.Ensures(Contract.Result<int>() == 1);
                 left.Value = 1;
                 right.Value = 2;
                 return left.Value;
             }
-            public static int ReadsEntry([NotNull] Box box) {
+            public static int ReadsEntry([NonNull] Box box) {
                 Contract.Requires(box.Value > 0);
                 Contract.Ensures(Contract.Result<int>() > 0);
                 return box.Value;
             }
-            public static int EntryValueIsUnknown([NotNull] Box box) {
+            public static int EntryValueIsUnknown([NonNull] Box box) {
                 Contract.Ensures(Contract.Result<int>() == 0);
                 return box.Value;
             }
-            public static int OtherField([NotNull] Box box) {
+            public static int OtherField([NonNull] Box box) {
                 Contract.Requires(box.Value == 3);
                 Contract.Ensures(Contract.Result<int>() == 3);
                 box.Flag = true;
                 return box.Value;
             }
             private static int First(int first, int second) => first;
-            public static int EvaluationOrder([NotNull] Box box) {
+            public static int EvaluationOrder([NonNull] Box box) {
                 Contract.Ensures(Contract.Result<int>() == 0);
                 box.Value = 0;
                 return First(box.Value, box.Value = 5);
@@ -76,7 +76,7 @@ public sealed class WorkerVcFieldTests
         var request = project.CreateRequest(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(s_response.Errors, Is.Empty, string.Join("; ", s_response.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ": " + error.Message))));
+        Assert.That(s_response.Errors, Is.Empty, string.Join("; ", s_response.Errors.Select(error => error.Code + ": " + error.Message)));
     }
 
     [TestCase("StoreThenRead", WorkerClaimOutcome.Proven)]
@@ -100,7 +100,7 @@ public sealed class WorkerVcFieldTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
-            callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)));
-        return response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (callable.ClaimIds.Contains(result.ClaimId)));
+            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal));
+        return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

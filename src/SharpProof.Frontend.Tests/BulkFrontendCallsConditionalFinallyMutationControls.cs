@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -30,16 +31,16 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
         var compilation = CSharpCompilation.Create("ConditionalFinallyMutation_" + partial + "_" + enabled,
             [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Target"));
+            .Single(method => method.Identifier.ValueText == "Target");
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var graph = ControlFlowGraph.Create(syntax, model)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         var runtime = new AssemblyLoadContext("ConditionalFinallyMutation_" + partial + "_" + enabled, isCollectible: true);
         try
@@ -47,26 +48,27 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
             image.Position = 0;
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             // Establish both compiled outcomes before asserting CFG geometry.
-            foreach (var flag in new[] { false, true })
+            foreach (var flag in ImmutableArray.Create(false, true))
             { Assert.That(method.Invoke(null, [flag]), Is.EqualTo(enabled ? flag ? 60 : 54 : 57)); }
 
             Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
             Assert.That(context.HasScalarSignature, Is.True);
             Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
-            var regions = new List<ControlFlowRegion>();
-            var pending = new Stack<ControlFlowRegion>();
-            pending.Push(graph.Root);
-            while (pending.Count != 0)
+            var regionsBuilder = ImmutableArray.CreateBuilder<ControlFlowRegion>();
+            var pending = ImmutableStack<ControlFlowRegion>.Empty;
+            pending = pending.Push(graph.Root);
+            while (!pending.IsEmpty)
             {
-                var region = pending.Pop();
-                regions.Add(region);
+                pending = pending.Pop(out var region);
+                regionsBuilder.Add(region);
                 foreach (var child in region.NestedRegions)
-                { pending.Push(child); }
+                { pending = pending.Push(child); }
             }
-            Assert.That(regions.Any(region => region is null ? throw new System.ArgumentNullException(nameof(region)) : (region.Kind == ControlFlowRegionKind.TryAndFinally)), Is.True);
-            Assert.That(graph.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (new[] { block.FallThroughSuccessor, block.ConditionalSuccessor }))
+            var regions = regionsBuilder.ToImmutable();
+            Assert.That(regions.Any(region => region.Kind == ControlFlowRegionKind.TryAndFinally), Is.True);
+            Assert.That(graph.Blocks.SelectMany(block => ImmutableArray.Create(block.FallThroughSuccessor, block.ConditionalSuccessor))
                 .Any(edge => edge != null && !edge.FinallyRegions.IsEmpty), Is.True);
-            Assert.That(graph.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (new[] { block.FallThroughSuccessor, block.ConditionalSuccessor }))
+            Assert.That(graph.Blocks.SelectMany(block => ImmutableArray.Create(block.FallThroughSuccessor, block.ConditionalSuccessor))
                 .Any(edge => edge?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow), Is.False);
             var ownerSyntax = syntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
             var owner = (IInvocationOperation)model.GetOperation(ownerSyntax)!;
@@ -78,8 +80,8 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
             Assert.That(owner.Syntax.SyntaxTree, Is.SameAs(tree));
             Assert.That(owner.Syntax.Span, Is.EqualTo(ownerSyntax.Span));
             var outer = (ConditionalExpressionSyntax)ownerSyntax.ArgumentList.Arguments.Single().Expression;
-            var conditionalBlock = graph.Blocks.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.ConditionKind != ControlFlowConditionKind.None &&
-                block.BranchValue is { } branch && ReferenceEquals(branch.Syntax.SyntaxTree, tree) && branch.Syntax.Span == outer.Condition.Span));
+            var conditionalBlock = graph.Blocks.Single(block => block.ConditionKind != ControlFlowConditionKind.None &&
+                block.BranchValue is { } branch && ReferenceEquals(branch.Syntax.SyntaxTree, tree) && branch.Syntax.Span == outer.Condition.Span);
             Assert.That(conditionalBlock.BranchValue, Is.Not.Null);
             var conditionalValue = conditionalBlock.BranchValue!;
             Assert.That(emission.IsElided(conditionalValue), Is.EqualTo(!enabled));
@@ -87,7 +89,7 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
             Assert.That(conditionalOwner, Is.Not.Null);
             Assert.That(conditionalOwner!.Syntax.SyntaxTree, Is.SameAs(tree));
             Assert.That(conditionalOwner.Syntax.Span, Is.EqualTo(ownerSyntax.Span));
-            var mutations = syntax.DescendantNodes().OfType<PrefixUnaryExpressionSyntax>().ToArray();
+            var mutations = syntax.DescendantNodes().OfType<PrefixUnaryExpressionSyntax>().ToImmutableArray();
             Assert.That(mutations, Has.Length.EqualTo(2));
             foreach (var mutation in mutations)
             {
@@ -99,7 +101,7 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
                 Assert.That(actual.Syntax.Span, Is.EqualTo(ownerSyntax.Span));
                 Assert.That(emission.IsElided(operation!), Is.EqualTo(!enabled));
             }
-            var assignments = syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>().ToArray();
+            var assignments = syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>().ToImmutableArray();
             Assert.That(assignments, Has.Length.EqualTo(2));
             foreach (var assignment in assignments)
             {
@@ -108,7 +110,7 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
                 Assert.That(emission.IsElided(operation!), Is.False);
             }
 
-            var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context,
+            var lowering = RoslynProgramLowering.LowerCandidate(graph, context,
                 static _ => true, null, TestContext.CurrentContext.CancellationToken);
             if (partial && enabled)
             {
@@ -119,10 +121,10 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
             }
             Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
             Assert.That(lowering.ConstructionLimitExceeded, Is.False);
-            foreach (var flag in new[] { false, true })
+            foreach (var flag in ImmutableArray.Create(false, true))
             {
                 var replay = new IrProgramInterpreter(factory).Execute(lowering.Program,
-                    new Dictionary<IrVarId, IrValue> { [context.Parameters.Single().Entry] = factory.CreateBooleanValue(flag) });
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(context.Parameters.Single().Entry, factory.CreateBooleanValue(flag)));
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(enabled ? flag ? 60 : 54 : 57)));
                 Assert.That(replay.ConsumedApproximation, Is.False);

@@ -1,9 +1,12 @@
+using SharpProof.Ir;
+using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
@@ -11,13 +14,31 @@ namespace SharpProof.Analyzer.Test;
 public sealed class CompilerMetadataResolutionTests
 {
     [Test]
+    public void NamespaceVectorsRejectDefaultAndRetainGlobalAndOrdinalMatching()
+    {
+        var compilation = AnalyzerTestHost.CreateCompilation(
+            "namespace System.Runtime.CompilerServices { internal class Subject { } }", []);
+        var nameSpace = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.Subject")!.ContainingNamespace;
+        var failure = Assert.Throws<ArgumentNullException>((Action)(() =>
+            CompilerMetadataResolution.HasNamespace(nameSpace, default)));
+        Assert.That(failure!.ParamName, Is.EqualTo("segments"));
+        Assert.That(CompilerMetadataResolution.HasNamespace(compilation.Assembly.GlobalNamespace,
+            ImmutableArray<string>.Empty), Is.True);
+        Assert.That(CompilerMetadataResolution.HasNamespace(nameSpace, []), Is.False);
+        Assert.That(CompilerMetadataResolution.HasNamespace(nameSpace,
+            ["System", "Runtime", "CompilerServices"]), Is.True);
+        Assert.That(CompilerMetadataResolution.HasNamespace(nameSpace,
+            ["system", "Runtime", "CompilerServices"]), Is.False);
+    }
+
+    [Test]
     public void ReferenceResolutionCachesTheMatchedModuleAndRejectsMissingIdentities()
     {
         var compilation = AnalyzerTestHost.CreateCompilation("internal class Subject { }", []);
         var reference = compilation.References
             .OfType<PortableExecutableReference>()
-            .First(candidate => candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.FilePath != null &&
-                compilation.GetAssemblyOrModuleSymbol(candidate) is IAssemblySymbol));
+            .First(candidate => candidate.FilePath != null &&
+                compilation.GetAssemblyOrModuleSymbol(candidate) is IAssemblySymbol);
         var assembly = (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(reference)!;
         var module = ((AssemblyMetadata)reference.GetMetadata()).GetModules()[0];
         var moduleName = CompilerCompilationCapture.ReadModuleName(
@@ -71,14 +92,9 @@ public sealed class CompilerMetadataResolutionTests
         image.Position = 0;
         using var pe = new PEReader(image);
         var reader = pe.GetMetadataReader();
-        var definitions = reader.MethodDefinitions.ToDictionary(
-            handle => ((handle.IsNil) ? throw new System.ArgumentException("Value must be initialized.", nameof(handle)) : (reader.GetString(reader.GetMethodDefinition(handle).Name))),
-            handle => handle);
+        var definitions = ImmutableDictionaryCapture.Create(reader.MethodDefinitions, handle => ((handle.IsNil) ? throw new System.ArgumentException("Value must be initialized.", nameof(handle)) : (reader.GetString(reader.GetMethodDefinition(handle).Name))), handle => handle);
 
-        foreach (var (name, hasManagedBody) in new[]
-                 {
-                     ("Managed", true), ("Abstract", false), ("Native", false)
-                 })
+        foreach (var (name, hasManagedBody) in ImmutableArray.Create(("Managed", true), ("Abstract", false), ("Native", false)))
         {
             var token = MetadataTokens.GetToken(definitions[name]);
             Assert.That(CompilerMetadataResolution.TryGetMethodDefinition(
@@ -127,11 +143,11 @@ public sealed class CompilerMetadataResolutionTests
             Assert.That(CompilerMetadataResolution.IsReferenceAssembly(ordinary.Assembly),
                 Is.False);
             Assert.That(CompilerMetadataResolution.HasNamespace(nameSpace,
-                "System", "Runtime", "CompilerServices"), Is.True);
+                ["System", "Runtime", "CompilerServices"]), Is.True);
             Assert.That(CompilerMetadataResolution.HasNamespace(nameSpace,
-                "System", "Runtime"), Is.False);
+                ["System", "Runtime"]), Is.False);
             Assert.That(CompilerMetadataResolution.HasNamespace(nameSpace,
-                "System", "Other", "CompilerServices"), Is.False);
+                ["System", "Other", "CompilerServices"]), Is.False);
         }
     }
 }

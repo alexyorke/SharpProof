@@ -4,11 +4,12 @@ internal sealed partial class RoslynTotalProgramLowerer
 {
     private TotalBodyValue? InlineMetadataCall(IInvocationOperation invocation, TotalIlBody body, IrBlockId block, int depth)
     {
-        body = RepositoryParameterGuard.NotNull(body, nameof(body));
-        invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         // The matched provider admits static methods; Roslyn binds one argument per parameter.
-        var arguments = new IrTerm[body.Method.Parameters.Length];
+        var arguments = ImmutableArray.CreateBuilder<IrTerm>(body.Method.Parameters.Length);
+        arguments.Count = body.Method.Parameters.Length;
+        var preconditions = _calls?.MetadataRequiresEnabled == true ? null : PrepareMetadataCallee(body.Method);
+        var entry = block;
         foreach (var argument in invocation.Arguments)
         {
             SpendRegion();
@@ -16,8 +17,16 @@ internal sealed partial class RoslynTotalProgramLowerer
             var value = _expressions.LowerBodyValue(argument.Value, block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)
-            { return null; }
-            if (_calls?.MetadataRequiresEnabled == true)
+            {
+                // Returning null leaves the call to be lowered as an unknown
+                // call, which lowers every argument again from the caller's
+                // block. That needs the block still open, and arguments that
+                // store nothing: otherwise an effect would run twice.
+                return block == entry && invocation.Arguments.All(written => CannotStore(written.Value)) ? null
+                    : new(body.Method.ReturnsVoid ? _context.Factory.Boolean(false)
+                        : CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Type(body.Method.ReturnType)), block, value.Classification);
+            }
+            if (_calls?.MetadataRequiresEnabled == true || preconditions != null)
             {
                 var captured = _context.Temporary(value.Value.Type);
                 _builder.Assign(block, _context.Site(argument), captured, value.Value);
@@ -26,20 +35,21 @@ internal sealed partial class RoslynTotalProgramLowerer
             else
             { arguments[parameter.Ordinal] = value.Value; }
         }
+        if (preconditions != null)
+        { RecordMetadataCallPreconditions(invocation, preconditions, arguments.ToImmutable(), block); }
         var region = _regionGraph == null ? null : _regionSource.EnclosingRegion;
         var filter = region == null ? null : EnclosingRegionFilter(region);
         var anchor = _context.Site(invocation);
-        return ExpandIl(body, arguments, block, anchor,
+        return ExpandIl(body, arguments.ToImmutable(), block, anchor,
             (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (ContinueSourceException(region, filter, kind, site, static target => target.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(target)) : (target))), sourceBoundary: true);
     }
 
-    private TotalBodyValue ExpandIl(TotalIlBody body, IrTerm[] arguments, IrBlockId caller, OperationId anchor,
+    private TotalBodyValue ExpandIl(TotalIlBody body, ImmutableArray<IrTerm> arguments, IrBlockId caller, OperationId anchor,
         Func<IrExceptionKind, OperationId, IrBlockId> exceptionTarget, bool sourceBoundary = false)
     {
-        arguments = RepositoryParameterGuard.NotNull(arguments, nameof(arguments));
+        RepositoryParameterGuard.ThrowIfInvalid(arguments.IsDefault, nameof(arguments));
         RepositoryParameterGuard.ThrowIfInvalid(anchor.IsDefault, nameof(anchor));
         RepositoryParameterGuard.ThrowIfInvalid(caller.IsDefault, nameof(caller));
-        exceptionTarget = RepositoryParameterGuard.NotNull(exceptionTarget, nameof(exceptionTarget));
         if (_calls == null || !_calls.EnterIl(body.Method))
         { throw new RegionIncompleteException(); }
         try
@@ -72,23 +82,27 @@ internal sealed partial class RoslynTotalProgramLowerer
                 _builder.Assign(entry, anchor, parameter.PreState, factory.Variable(parameter.Entry));
             }
             var locals = body.Locals.Select(type => _context.Temporary(type == SpecialType.System_Object ? factory.ObjectType :
-                type == SpecialType.System_String ? factory.StringType : (CSharpOperationSemantics.MapType(factory, type) ?? throw new RegionIncompleteException()))).ToArray();
+                type == SpecialType.System_String ? factory.StringType : (CSharpOperationSemantics.MapType(factory, type) ?? throw new RegionIncompleteException()))).ToImmutableArray();
             foreach (var local in locals)
             {
                 var type = factory.GetVariableInfo(local).Type;
                 _builder.Assign(entry, anchor, local, CSharpOperationSemantics.DefaultValue(factory, type));
             }
-            var blocks = new IrBlockId[shapes.Length];
-            var storage = new IrVarId[shapes.Length][];
+            var blockBuffer = ImmutableArray.CreateBuilder<IrBlockId>(shapes.Length);
+            blockBuffer.Count = shapes.Length;
+            var storageBuffer = ImmutableArray.CreateBuilder<ImmutableArray<IrVarId>>(shapes.Length);
+            storageBuffer.Count = shapes.Length;
             for (var index = 0; index < shapes.Length; index++)
             {
                 if (shapes[index] is not { } shape)
                 { continue; }
                 if (!_calls.Spend(shape.Length + 1))
                 { throw new RegionIncompleteException(); }
-                blocks[index] = _builder.CreateBlock("il:" + body.Instructions[index].Offset.ToString(CultureInfo.InvariantCulture));
-                storage[index] = [.. shape.Select(value => ((!value.IsValid) ? throw new System.ArgumentException("Value must be initialized.", nameof(value)) : (_context.Temporary(value.StorageType(factory)))))];
+                blockBuffer[index] = _builder.CreateBlock("il:" + body.Instructions[index].Offset.ToString(CultureInfo.InvariantCulture));
+                storageBuffer[index] = [.. shape.Select(value => ((!value.IsValid) ? throw new System.ArgumentException("Value must be initialized.", nameof(value)) : (_context.Temporary(value.StorageType(factory)))))];
             }
+            var blocks = blockBuffer.ToImmutable();
+            var storage = storageBuffer.ToImmutable();
             _builder.Goto(caller, anchor, entry);
             _builder.Goto(entry, anchor, blocks[0]);
             for (var index = 0; index < shapes.Length; index++)
@@ -101,8 +115,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                     ":" + instruction.Offset.ToString("X4", CultureInfo.InvariantCulture) + ":" + body.ImageSha256,
                     factory.GetOperationInfo(anchor).SourceSpan);
                 var block = blocks[index];
-                var stack = storage[index].Select((variable, slot) => ((slot < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(slot)) : (variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (shapes[index]!.Value[slot].IsNullReference
-                    ? (IrTerm)factory.Null(factory.ObjectType) : factory.Variable(variable))))).ToList();
+                var stack = ImmutableArray.CreateBuilder<IrTerm>();
+                stack.AddRange(storage[index].Select((variable, slot) => ((slot < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(slot)) : (variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (shapes[index]!.Value[slot].IsNullReference
+                    ? (IrTerm)factory.Null(factory.ObjectType) : factory.Variable(variable))))));
                 IrTerm Pop()
                 { var value = stack[stack.Count - 1]; stack.RemoveAt(stack.Count - 1); return value; }
                 IrBlockId Edge(int target)
@@ -188,10 +203,11 @@ internal sealed partial class RoslynTotalProgramLowerer
                         break;
                     case "Call":
                         var dependency = _calls.PrepareIl(instruction.Method ?? throw new System.IO.InvalidDataException("IL call without a method.")) ?? throw new RegionIncompleteException();
-                        var values = new IrTerm[dependency.Method.Parameters.Length];
-                        for (var parameter = values.Length - 1; parameter >= 0; parameter--)
+                        var values = ImmutableArray.CreateBuilder<IrTerm>(dependency.Method.Parameters.Length);
+                        values.Count = dependency.Method.Parameters.Length;
+                        for (var parameter = values.Count - 1; parameter >= 0; parameter--)
                         { values[parameter] = IlStore(factory, Pop(), frame.Type(dependency.Method.Parameters[parameter].Type)); }
-                        var called = ExpandIl(dependency, values, block, site, exceptionTarget);
+                        var called = ExpandIl(dependency, values.ToImmutable(), block, site, exceptionTarget);
                         block = called.Continuation;
                         if (!dependency.Method.ReturnsVoid)
                         { stack.Add(IlLoad(factory, called.Value)); }
@@ -216,9 +232,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                         {
                             var right = Pop();
                             var left = Pop();
-                            if (code.StartsWith("B", StringComparison.Ordinal))
+                            if (code is "Beq" or "Bne_un" or "Bge" or "Bge_un" or "Bgt" or "Bgt_un" or "Ble" or "Ble_un" or "Blt" or "Blt_un")
                             { _builder.Branch(block, site, IlComparison(factory, code, left, right), Edge(instruction.Target), Edge(index + 1)); terminal = true; }
-                            else if (code.StartsWith("C", StringComparison.Ordinal))
+                            else if (code is "Ceq" or "Cgt" or "Cgt_un" or "Clt" or "Clt_un")
                             { stack.Add(IlLoad(factory, IlComparison(factory, code, left, right))); }
                             else
                             { stack.Add(IlLoad(factory, Rule(IlArithmetic(factory, code, left, right)))); }
@@ -235,8 +251,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private static IrTerm IlLoad(IrFactory factory, IrTerm value)
     {
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         var info = factory.GetTypeInfo(value.Type);
         if (info.Kind is IrTypeKind.Reference or IrTypeKind.String)
         { return value; }
@@ -256,9 +270,6 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private static TotalScalarRule IlConversion(IrFactory factory, string code, IrTerm value)
     {
-        code = RepositoryParameterGuard.NotNull(code, nameof(code));
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         var checkedConversion = code.StartsWith("Conv_ovf_", StringComparison.Ordinal);
         var suffix = code.Substring(checkedConversion ? 9 : 5);
         var unsignedSource = suffix.EndsWith("_un", StringComparison.Ordinal);
@@ -271,7 +282,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         return CSharpOperationSemantics.ConvertInteger(factory, value, target, checkedConversion);
     }
 
-    private static IrTerm IlComparison(IrFactory factory, string code, IrTerm left, IrTerm right)
+    internal static IrTerm IlComparison(IrFactory factory, string code, IrTerm left, IrTerm right)
     {
         code = RepositoryParameterGuard.NotNull(code, nameof(code));
         right = RepositoryParameterGuard.NotNull(right, nameof(right));
@@ -292,12 +303,14 @@ internal sealed partial class RoslynTotalProgramLowerer
             "Bge" or "Bge_un" => IrBinaryOperator.GreaterThanOrEqual,
             "Ble" or "Ble_un" => IrBinaryOperator.LessThanOrEqual,
             "Bgt" or "Bgt_un" or "Cgt" or "Cgt_un" => IrBinaryOperator.GreaterThan,
-            _ => IrBinaryOperator.LessThan
+            "Blt" or "Blt_un" or "Clt" or "Clt_un" => IrBinaryOperator.LessThan,
+            // An opcode this table does not name has no assumed meaning.
+            _ => throw new RegionIncompleteException()
         };
         return factory.Binary(operation, left, right);
     }
 
-    private static TotalScalarRule IlArithmetic(IrFactory factory, string code, IrTerm left, IrTerm right)
+    internal static TotalScalarRule IlArithmetic(IrFactory factory, string code, IrTerm left, IrTerm right)
     {
         // Normalized Bool values are 0 or 1, so the integer operators also cover bool &, | and ^.
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -316,22 +329,119 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (code.EndsWith("_un", StringComparison.Ordinal))
         { var type = factory.GetOrCreateIntegerType(factory.GetTypeInfo(left.Type).Width, false); left = factory.Cast(type, left); right = factory.Cast(type, right); }
-        var operation = code.StartsWith("Add", StringComparison.Ordinal) ? IrBinaryOperator.Add :
-            code.StartsWith("Sub", StringComparison.Ordinal) ? IrBinaryOperator.Subtract :
-            code.StartsWith("Mul", StringComparison.Ordinal) ? IrBinaryOperator.Multiply :
-            code.StartsWith("Div", StringComparison.Ordinal) ? IrBinaryOperator.Divide : IrBinaryOperator.Remainder;
+        var operation = code switch
+        {
+            "Add" or "Add_ovf" or "Add_ovf_un" => IrBinaryOperator.Add,
+            "Sub" or "Sub_ovf" or "Sub_ovf_un" => IrBinaryOperator.Subtract,
+            "Mul" or "Mul_ovf" or "Mul_ovf_un" => IrBinaryOperator.Multiply,
+            "Div" or "Div_un" => IrBinaryOperator.Divide,
+            "Rem" or "Rem_un" => IrBinaryOperator.Remainder,
+            // An opcode this table does not name has no assumed meaning.
+            _ => throw new RegionIncompleteException()
+        };
         if (operation is IrBinaryOperator.Add or IrBinaryOperator.Subtract or IrBinaryOperator.Multiply)
         { return CSharpOperationSemantics.IntegerArithmetic(factory, operation, left, right, code.Contains("_ovf")); }
         return CSharpOperationSemantics.DivideOrRemainder(factory, operation, left, right);
     }
 
-    private void RecordMetadataPreconditions(TotalLoweringContext frame, IrTerm[] arguments, IrBlockId block, OperationId site)
+    private TotalLoweringContext? PrepareMetadataCallee(IMethodSymbol method)
     {
-        arguments = RepositoryParameterGuard.NotNull(arguments, nameof(arguments));
+        return _calls?.PrepareMetadataCallee(_context, method);
+    }
+
+    // The clauses of a call into another assembly, checked before the callee
+    // runs: first those of a companion the calling project declares, then the
+    // callee's closed parameter attributes, then the Requires its own project
+    // exported. Each is an obligation of this caller, never an assumption
+    // after the call. `arguments` is indexed by
+    // parameter ordinal and holds values pinned where they were evaluated.
+    private void RecordMetadataCallPreconditions(IOperation call, TotalLoweringContext frame, ImmutableArray<IrTerm> arguments,
+        IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(arguments.IsDefault || arguments.Length != frame.Parameters.Length, nameof(arguments));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        frame = RepositoryParameterGuard.NotNull(frame, nameof(frame));
-        var replacements = frame.Parameters.ToDictionary(parameter => parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (parameter.Entry),
-            parameter => parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (arguments[parameter.Parameter.Ordinal]));
+        var factory = _context.Factory;
+        var site = _context.Site(call);
+        var callSpan = factory.GetOperationInfo(site).SourceSpan;
+        var values = ImmutableArray.CreateBuilder<IrTerm>(frame.Parameters.Length);
+        foreach (var parameter in frame.Parameters)
+        {
+            // A value whose type does not reconcile with the parameter's leaves
+            // the whole call unchecked, and counted, rather than half checked.
+            if (ParameterValue(arguments[parameter.Parameter.Ordinal], factory.GetVariableInfo(parameter.Entry).Type) is not { } value)
+            { return; }
+            values.Add(value);
+        }
+        var bound = values.MoveToImmutable();
+        var replacements = ImmutableDictionaryCapture.Create(frame.Parameters.Select((parameter, index) => (parameter, index)),
+            pair => pair.parameter.Entry, pair => bound[pair.index]);
+        var identity = CompilerIdentityBridge.CreateSymbolDisplay(frame.Target);
+        ImmutableArray<TotalShadowCallHop> ancestry = [];
+        if ((_captureShadowCallAncestry || _context.CaptureCallFrames) && callSpan != null)
+        {
+            ancestry = _shadowAncestry.Add(new(CompilerIdentityBridge.CreateSymbolDisplay(_context.Target), identity, callSpan));
+        }
+        var ordinal = 0;
+        foreach (var clause in frame.SourceCallPreconditions)
+        {
+            SpendRegion();
+            var name = _calls!.Spend() &&
+                IrCallPreconditionMarker.TryCreateName(identity, ordinal, callSpan, factory.GetOperationInfo(clause.ClauseSite).SourceSpan, out var created)
+                ? created : throw new RegionIncompleteException();
+            Record(name, new(identity, ordinal, clause.ClauseSite, IrSubstitution.Substitute(factory, clause.Value, replacements),
+                IrSubstitution.Substitute(factory, clause.Safe, replacements), ancestry: ancestry, callerDeclared: true));
+            ordinal++;
+        }
+        foreach (var clause in frame.MetadataCallPreconditions)
+        {
+            SpendRegion();
+            var name = _calls!.Spend() && IrCallPreconditionMarker.TryCreateMetadataName(identity, ordinal, callSpan, clause.EvidenceDigest, out var created)
+                ? created : throw new RegionIncompleteException();
+            Record(name, new(identity, ordinal, clause.ClauseSite, IrSubstitution.Substitute(factory, clause.Value, replacements),
+                IrSubstitution.Substitute(factory, clause.Safe, replacements), clause, ancestry));
+            ordinal++;
+        }
+        foreach (var clause in frame.ExportedCallPreconditions)
+        {
+            SpendRegion();
+            var name = _calls!.Spend() && IrCallPreconditionMarker.TryCreateMetadataName(identity, ordinal, callSpan, clause.EvidenceDigest, out var created)
+                ? created : throw new RegionIncompleteException();
+            Record(name, new(identity, ordinal, clause.ClauseSite, IrSubstitution.Substitute(factory, clause.Value, replacements),
+                IrSubstitution.Substitute(factory, clause.Safe, replacements), ancestry: ancestry, exportedClause: clause));
+            ordinal++;
+        }
+
+        void Record(string name, TotalCallPrecondition obligation)
+        {
+            obligation = RepositoryParameterGuard.ValidateInitialized(obligation, obligation.Value is null, nameof(obligation), "Value must be initialized.");
+            var marker = _builder.Assign(block, site, _context.Temporary(factory.BooleanType, name),
+                factory.Binary(IrBinaryOperator.AndAlso, obligation.Safe, obligation.Value));
+            AddCallPrecondition(marker, obligation);
+        }
+    }
+
+    private IrTerm? ParameterValue(IrTerm value, IrTypeId type)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        var factory = _context.Factory;
+        if (value.Type == type)
+        { return value; }
+        var target = factory.GetTypeInfo(type).Kind;
+        if (value is IrNullTerm)
+        { return target is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ? factory.Null(type) : null; }
+        // The casts the artifact admits: reference to reference, and any
+        // reference, string or array value to object.
+        var source = factory.GetTypeInfo(value.Type).Kind;
+        return target == IrTypeKind.Reference && (source == IrTypeKind.Reference ||
+            type == factory.ObjectType && source is IrTypeKind.String or IrTypeKind.Sequence) ? Bridge(value, type) : null;
+    }
+
+    private void RecordMetadataPreconditions(TotalLoweringContext frame, ImmutableArray<IrTerm> arguments, IrBlockId block, OperationId site)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(arguments.IsDefault, nameof(arguments));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var replacements = ImmutableDictionaryCapture.Create(frame.Parameters, parameter => parameter.Entry,
+            parameter => arguments[parameter.Parameter.Ordinal]);
         for (var ordinal = 0; ordinal < frame.MetadataCallPreconditions.Length; ordinal++)
         {
             SpendRegion();
@@ -346,7 +456,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             { throw new RegionIncompleteException(); }
             var marker = _builder.Assign(block, site, _context.Temporary(_context.Factory.BooleanType, name),
                 _context.Factory.Binary(IrBinaryOperator.AndAlso, safe, value));
-            _callPreconditions.Add(marker, new(identity, ordinal, clause.ClauseSite, value, safe, clause));
+            AddCallPrecondition(marker, new(identity, ordinal, clause.ClauseSite, value, safe, clause));
         }
     }
 }

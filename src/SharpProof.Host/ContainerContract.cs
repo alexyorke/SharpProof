@@ -1,11 +1,11 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace SharpProof.Host;
 
-public sealed record ContainerContractInfo(
+internal sealed record ContainerContractInfo(
     int ContractVersion,
     string Platform,
     string DotNetSdkVersion,
@@ -21,7 +21,7 @@ public sealed record ContainerContractInfo(
     public string VerifierPackageId { get; init; } = VerifierPackageId ?? throw new ArgumentNullException(nameof(VerifierPackageId));
 }
 
-public static class ContainerContract
+internal static class ContainerContract
 {
     private const int MaximumContractBytes = 16 * 1024;
     private const string DefaultContractPath =
@@ -32,7 +32,7 @@ public static class ContainerContract
     public static ContainerContractInfo ValidateRequired()
     {
         return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.ValidateRequired,
-            () => ValidateHostRequired(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(),
+            () => ValidateHostRequired(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), OperatingSystem.IsFreeBSD(),
                 RuntimeInformation.OSArchitecture, RuntimeInformation.ProcessArchitecture))();
     }
 
@@ -46,14 +46,27 @@ public static class ContainerContract
     internal static ContainerContractInfo ValidateHostRequired(
         bool isWindows, bool isLinux, Architecture osArchitecture, Architecture processArchitecture)
     {
+        return ValidateHostRequired(isWindows, isLinux, isFreeBsd: false, osArchitecture, processArchitecture);
+    }
+
+    internal static ContainerContractInfo ValidateHostRequired(
+        bool isWindows, bool isLinux, bool isFreeBsd, Architecture osArchitecture, Architecture processArchitecture)
+    {
         if (isWindows)
         {
-            if (osArchitecture != processArchitecture || osArchitecture is not (Architecture.X64 or Architecture.Arm64))
+            var matchingArch = osArchitecture == processArchitecture &&
+                osArchitecture is Architecture.X64 or Architecture.Arm64 or Architecture.X86;
+            var wow64X86 = osArchitecture == Architecture.X64 && processArchitecture == Architecture.X86;
+            if (!matchingArch && !wow64X86)
             {
                 throw new PlatformNotSupportedException(
-                    "SharpProof native Windows verification requires matching x64 or ARM64 host and process architecture.");
+                    "SharpProof native Windows verification requires matching x64, ARM64, or x86 host and process architecture (or x86 on x64).");
             }
             return ValidateWindowsRequired(processArchitecture);
+        }
+        if (isFreeBsd)
+        {
+            return new FreeBsdHostContract(isFreeBsd, osArchitecture, processArchitecture).ValidateRequired();
         }
         if (isLinux && IsNativeLinuxHost())
         {
@@ -99,14 +112,14 @@ public static class ContainerContract
             throw new InvalidDataException(
                 "The SharpProof container contract root is not a JSON object.");
         }
-        var required = new HashSet<string>(StringComparer.Ordinal)
-        {
+        var requiredNames = ImmutableHashSet.Create(StringComparer.Ordinal,
             "schemaVersion", "contractVersion", "platform", "dotnetSdkVersion",
             "dotnetMinimumSdkVersion", "dotnetMinimumSdkFrameworkVersion",
             "dotnetTestRuntimeVersion", "dotnetBaseImage", "dotnetBaseImageDigest",
-            "powershellVersionLine", "powershellImageDigest", "z3Version",
-            "z3LibraryBytes", "z3LibrarySha256", "verifierPackageId"
-        };
+            "powershellVersionLine", "powershellArchiveSha256", "z3Version",
+            "z3LibraryBytes", "z3LibrarySha256", "verifierPackageId");
+        var requiredOrder = requiredNames.ToImmutableArray();
+        var required = requiredNames.ToBuilder();
         foreach (var property in actual.EnumerateObject())
         {
             if (!required.Remove(property.Name))
@@ -118,9 +131,9 @@ public static class ContainerContract
         if (required.Count != 0)
         {
             throw new InvalidDataException(
-                $"The SharpProof container contract property '{required.First()}' is missing.");
+                $"The SharpProof container contract property '{requiredOrder.First(required.Contains)}' is missing.");
         }
-        RequireInteger(actual, "schemaVersion", 2);
+        RequireInteger(actual, "schemaVersion", 3);
         var contractVersion = RequireInteger(
             actual,
             "contractVersion",
@@ -139,7 +152,7 @@ public static class ContainerContract
         RequireString(actual, "dotnetBaseImage", RequireString(expected.GetProperty("dotnet"), "baseImage"));
         RequireString(actual, "dotnetBaseImageDigest", RequireString(expected.GetProperty("dotnet"), "baseImageDigest"));
         RequireString(actual, "powershellVersionLine", RequireString(expected.GetProperty("powershell"), "versionLine"));
-        RequireString(actual, "powershellImageDigest", RequireString(expected.GetProperty("powershell"), "imageDigest"));
+        RequireString(actual, "powershellArchiveSha256", RequireSha256(expected.GetProperty("powershell"), "archiveSha256"));
         var z3Version = RequireString(
             actual,
             "z3Version",
@@ -171,16 +184,17 @@ public static class ContainerContract
 
     internal static ContainerContractInfo ValidateWindowsRequired(Architecture architecture)
     {
-        var rid = architecture switch
+        var (rid, propertyName) = architecture switch
         {
-            Architecture.X64 => "win-x64",
-            Architecture.Arm64 => "win-arm64",
-            _ => throw new PlatformNotSupportedException("SharpProof native Windows verification requires an x64 or ARM64 process.")
+            Architecture.X64 => ("win-x64", "windows"),
+            Architecture.Arm64 => ("win-arm64", "windowsArm64"),
+            Architecture.X86 => ("win-x86", "windowsX86"),
+            _ => throw new PlatformNotSupportedException("SharpProof native Windows verification requires an x64, ARM64, or x86 process.")
         };
         using var document = ReadEmbeddedToolchain();
         var toolchain = document.RootElement;
         var z3 = toolchain.GetProperty("z3");
-        var windows = z3.GetProperty(architecture == Architecture.Arm64 ? "windowsArm64" : "windows");
+        var windows = z3.GetProperty(propertyName);
         return new ContainerContractInfo(
             RequireInteger(toolchain, "containerContractVersion"),
             rid,
@@ -211,8 +225,9 @@ public static class ContainerContract
         {
             return LinuxHostContract.Current.ResolveZ3LibraryRequired();
         }
-        return SelectHost(OperatingSystem.IsMacOS(),
-            MacOsHostContract.Current.ResolveZ3LibraryRequired, ResolveContainerZ3LibraryRequired)();
+        return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.ResolveZ3LibraryRequired,
+            SelectHost(OperatingSystem.IsFreeBSD(), FreeBsdHostContract.Current.ResolveZ3LibraryRequired,
+                ResolveContainerZ3LibraryRequired))();
     }
 
     private static string ResolveContainerZ3LibraryRequired()
@@ -228,8 +243,9 @@ public static class ContainerContract
         {
             return LinuxHostContract.Current.GetZ3LibrarySha256Required();
         }
-        return SelectHost(OperatingSystem.IsMacOS(),
-            MacOsHostContract.Current.GetZ3LibrarySha256Required, GetContainerZ3LibrarySha256Required)();
+        return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.GetZ3LibrarySha256Required,
+            SelectHost(OperatingSystem.IsFreeBSD(), FreeBsdHostContract.Current.GetZ3LibrarySha256Required,
+                GetContainerZ3LibrarySha256Required))();
     }
 
     private static string GetContainerZ3LibrarySha256Required()
@@ -245,8 +261,9 @@ public static class ContainerContract
         {
             return LinuxHostContract.Current.LoadZ3LibraryRequired();
         }
-        return SelectHost(OperatingSystem.IsMacOS(),
-            MacOsHostContract.Current.LoadZ3LibraryRequired, LoadContainerZ3LibraryRequired)();
+        return SelectHost(OperatingSystem.IsMacOS(), MacOsHostContract.Current.LoadZ3LibraryRequired,
+            SelectHost(OperatingSystem.IsFreeBSD(), FreeBsdHostContract.Current.LoadZ3LibraryRequired,
+                LoadContainerZ3LibraryRequired))();
     }
 
     private static IntPtr LoadContainerZ3LibraryRequired()
@@ -304,51 +321,12 @@ public static class ContainerContract
         }
         var library = ResolveZ3LibraryPath(contract, OperatingSystem.IsWindows(),
             typeof(ContainerContract).Assembly.Location, nativeRoot);
-        FileStream? stream = null;
-        try
-        {
-            stream = new FileStream(
-                library,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 4096,
-                options: FileOptions.SequentialScan);
-            if (stream.Length != contract.Z3LibraryBytes)
-            {
-                throw new InvalidDataException(
-                    "The SharpProof Z3 native payload is missing or has the wrong size.");
-            }
-            var digest = Convert.ToHexString(SHA256.HashData(stream));
-            if (!string.Equals(
-                    digest,
-                    contract.Z3LibrarySha256.ToUpperInvariant(),
-                    StringComparison.Ordinal))
-            {
-                throw new InvalidDataException(
-                    "The SharpProof Z3 native payload has the wrong SHA-256 digest.");
-            }
-            stream.Position = 0;
-            var verifiedStream = stream;
-            stream = null;
-            return verifiedStream;
-        }
-        catch (FileNotFoundException exception)
-        {
-            throw new InvalidDataException(
-                "The SharpProof Z3 native payload is missing or has the wrong size.",
-                exception);
-        }
-        catch (DirectoryNotFoundException exception)
-        {
-            throw new InvalidDataException(
-                "The SharpProof Z3 native payload is missing or has the wrong size.",
-                exception);
-        }
-        finally
-        {
-            stream?.Dispose();
-        }
+        return NativePayloadCache.OpenVerifiedNativeLibrary(
+            library,
+            contract.Z3LibraryBytes,
+            contract.Z3LibrarySha256,
+            missingMessage: "The SharpProof Z3 native payload is missing or has the wrong size.",
+            digestMismatchMessage: "The SharpProof Z3 native payload has the wrong SHA-256 digest.");
     }
 
     internal static string ResolveZ3LibraryPath(
@@ -359,9 +337,9 @@ public static class ContainerContract
         System.ArgumentNullException.ThrowIfNull(contract);
         if (isWindows)
         {
-            if (contract.Platform is not ("win-x64" or "win-arm64"))
+            if (contract.Platform is not ("win-x64" or "win-arm64" or "win-x86"))
             {
-                throw new InvalidDataException("The Windows native payload requires a validated Windows x64 or ARM64 runtime identifier.");
+                throw new InvalidDataException("The Windows native payload requires a validated Windows x64, ARM64, or x86 runtime identifier.");
             }
             return PublicationLease.CanonicalMember(Path.Combine(Path.GetDirectoryName(assemblyLocation)!,
                 "..", "native", contract.Platform, "libz3.dll"));
@@ -426,7 +404,6 @@ public static class ContainerContract
 
     private static JsonDocument ReadBoundedJson(Stream stream)
     {
-        System.ArgumentNullException.ThrowIfNull(stream);
         var bytes = new byte[MaximumContractBytes + 1];
         var length = 0;
         while (length < bytes.Length)
@@ -549,9 +526,6 @@ public static class ContainerContract
         IEqualityComparer<T>? comparer = null)
     {
         RepositoryParameterGuard.RequireInitialized(element.ValueKind == System.Text.Json.JsonValueKind.Undefined, nameof(element), "Value must be initialized.");
-
-        System.ArgumentNullException.ThrowIfNull(accessor);
-        System.ArgumentNullException.ThrowIfNull(name);
         var actual = accessor(element, name);
         if (!(comparer ?? EqualityComparer<T>.Default).Equals(actual, expected))
         {

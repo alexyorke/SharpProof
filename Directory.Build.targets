@@ -1,11 +1,11 @@
 <Project>
-  <ItemGroup Condition="'$(SharpProofProjectName)' != 'ConsoleLoggingAnalyzer' AND '$(SharpProofProjectName)' != 'DefensiveCodingAnalyzer'">
+  <ItemGroup Condition="'$(SharpProofProjectName)' != 'ConsoleLoggingAnalyzer' AND '$(SharpProofProjectName)' != 'DefensiveCodingAnalyzer' AND '$(TargetFramework)' != 'net35' AND '$(TargetFramework)' != 'net40' AND '$(TargetFramework)' != 'net45'">
     <ProjectReference Include="$(MSBuildThisFileDirectory)src/ConsoleLoggingAnalyzer/ConsoleLoggingAnalyzer.csproj"
                       GlobalPropertiesToRemove="BaseIntermediateOutputPath;MSBuildProjectExtensionsPath;IntermediateOutputPath;BaseOutputPath;OutputPath;OutDir"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
   </ItemGroup>
-  <ItemGroup Condition="'$(SharpProofProjectName)' != 'DefensiveCodingAnalyzer' AND '$(SharpProofProjectName)' != 'SharpProof.Analyzer.Test' AND '$(RunAnalyzersDuringBuild)' != 'false'">
+  <ItemGroup Condition="'$(SharpProofProjectName)' != 'DefensiveCodingAnalyzer' AND '$(SharpProofProjectName)' != 'SharpProof.Analyzer.Tests' AND '$(RunAnalyzersDuringBuild)' != 'false' AND '$(TargetFramework)' != 'net35' AND '$(TargetFramework)' != 'net40' AND '$(TargetFramework)' != 'net45'">
     <ProjectReference Include="$(MSBuildThisFileDirectory)src/DefensiveCodingAnalyzer/DefensiveCodingAnalyzer.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"
@@ -21,18 +21,10 @@
     <Error Text="SharpProof repository restore, build, test, pack, and release commands must run through the canonical Docker Compose tooling container. See docs/container-development.md." />
   </Target>
 
-  <Target Name="_CopySharpProofCompilerRuntime"
-          AfterTargets="Build"
-          Condition="'$(SharpProofProjectName)' == 'SharpProof.Gates' Or
-                    '$(SharpProofProjectName)' == 'SharpProof.Gates.Test'">
-    <Copy SourceFiles="$(RoslynTargetsPath)\bincore\Microsoft.CodeAnalysis.dll;$(RoslynTargetsPath)\bincore\Microsoft.CodeAnalysis.CSharp.dll"
-          DestinationFolder="$(TargetDir)" />
-  </Target>
-
   <PropertyGroup Condition="'$(IsTestProject)' == 'true'">
     <!-- Test frameworks discover fixtures through reflection; test awaits do not
          expose a reusable library synchronization-context contract. -->
-    <NoWarn>$(NoWarn);CA1515;CA2007;CA5394</NoWarn>
+    <NoWarn>$(NoWarn);CA1515;CA1812;CA2007;CA5394</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(IsRoslynAnalyzer)' == 'true'">

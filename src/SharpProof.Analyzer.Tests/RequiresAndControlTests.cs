@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -79,7 +80,7 @@ public sealed class RequiresAndControlTests
             }
             """, "SP0027", 2),
         RequiresCase(
-            "StaticAccessorsCheckRequiresAndConditionalAccessFailsClosed",
+            "StaticAccessorsAndConditionalAccessCheckRequires",
             """
             using SharpProof.Attributes;
             public sealed class Subject {
@@ -92,7 +93,7 @@ public sealed class RequiresAndControlTests
                 public static void StaticCalls() { _ = StaticValue; StaticValue = -1; }
                 public static void ConditionalCall(Subject? subject) { _ = subject?.InstanceValue; }
             }
-            """, "SP0027", 2),
+            """, "SP0027", 3),
         RequiresCase(
             "AllNormallyEvaluatedArgumentsCanProduceARefutation",
             """
@@ -240,6 +241,15 @@ public sealed class RequiresAndControlTests
             }
             """, "effects", ["SP0024"], false, "SP0024", 4),
         DiagnosticCase(
+            "VoidMethodCannotPromiseANonNullResult",
+            """
+            using SharpProof.Attributes;
+            public static class Fixture {
+                [return: NonNull] public static void Read() { }
+                [return: NonNull] public static string ReadText() => "ok";
+            }
+            """, "contracts", ["SP0024"], false, "SP0024", 1),
+        DiagnosticCase(
             "UnsupportedCallableReportsEveryMalformedClosedContract",
             """
             using System.Threading.Tasks;
@@ -249,14 +259,14 @@ public sealed class RequiresAndControlTests
                 [return: Positive]
                 public static async Task Unsupported(
                     [Positive] string text,
-                    [NotNull] int count,
+                    [NonNull] int count,
                     [InRange(5, 1)] int range) {
                     await Task.Yield();
                 }
 
-                [return: NotNull]
+                [return: NonNull]
                 public static async Task<string> Valid(
-                    [NotNull] string text,
+                    [NonNull] string text,
                     [Positive] int count,
                     [InRange(1, 5)] int range) {
                     await Task.Yield();
@@ -274,7 +284,7 @@ public sealed class RequiresAndControlTests
                 [AllowedExceptions(typeof(string))]
                 [return: Positive]
                 string InterfaceMethod(
-                    [NotNull] int count,
+                    [NonNull] int count,
                     [InRange(5, 1)] int range);
             }
 
@@ -376,12 +386,13 @@ public sealed class RequiresAndControlTests
         string name,
         string source,
         string? mode,
-        string[] enabledIds,
+        ImmutableArray<string> enabledIds,
         bool allowCompilationErrors,
         string? expectedId,
         int expectedCount = 1)
     {
-        System.ArgumentNullException.ThrowIfNull(enabledIds, nameof(enabledIds));
+        if (enabledIds.IsDefault)
+        { throw new ArgumentNullException(nameof(enabledIds)); }
         System.ArgumentNullException.ThrowIfNull(name);
         System.ArgumentNullException.ThrowIfNull(source);
         return new TestCaseData(
@@ -398,12 +409,13 @@ public sealed class RequiresAndControlTests
     public async Task ReportsExpectedDiagnostics(
         string source,
         string? mode,
-        string[] enabledIds,
+        ImmutableArray<string> enabledIds,
         bool allowCompilationErrors,
         string? expectedId,
         int expectedCount)
     {
-        System.ArgumentNullException.ThrowIfNull(enabledIds, nameof(enabledIds));
+        if (enabledIds.IsDefault)
+        { throw new ArgumentNullException(nameof(enabledIds)); }
         System.ArgumentNullException.ThrowIfNull(source);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             source,
@@ -490,8 +502,8 @@ public sealed class RequiresAndControlTests
 
         AnalyzerTestHost.AssertIds(diagnostics, "SP0027", 2);
         Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(
-                CultureInfo.InvariantCulture))),
+            diagnostics.Select(static diagnostic => diagnostic.GetMessage(
+                CultureInfo.InvariantCulture)),
             Has.All.Contains("get_Reachable"));
     }
 
@@ -923,7 +935,7 @@ public sealed class RequiresAndControlTests
             "contracts",
             []);
 
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0027");
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0027"]);
         Assert.That(
             diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
             Does.StartWith(
@@ -1044,10 +1056,10 @@ public sealed class RequiresAndControlTests
             "contracts",
             []);
 
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0027", "SP0027");
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0027", "SP0027"]);
         Assert.That(
             diagnostics.Select(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))),
+                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
             Has.All.Contain("Positive"));
     }
 
@@ -1108,12 +1120,12 @@ public sealed class RequiresAndControlTests
             using SharpProof.Attributes;
 
             public static class Fixture {
-                public static void NullableValue([NotNull] int? value) { }
-                public static void Unconstrained<T>([NotNull] T value) { }
-                public static void ReferenceConstrained<T>([NotNull] T value)
+                public static void NullableValue([NonNull] int? value) { }
+                public static void Unconstrained<T>([NonNull] T value) { }
+                public static void ReferenceConstrained<T>([NonNull] T value)
                     where T : class { }
-                public static void NonNullableValue([NotNull] int value) { }
-                public static void ValueConstrained<T>([NotNull] T value)
+                public static void NonNullableValue([NonNull] int value) { }
+                public static void ValueConstrained<T>([NonNull] T value)
                     where T : struct { }
             }
             """,
@@ -1123,13 +1135,13 @@ public sealed class RequiresAndControlTests
         Assert.That(diagnostics, Has.Length.EqualTo(2));
         var messages = diagnostics
             .Select(static diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture)))
-            .ToArray();
+                diagnostic.GetMessage(CultureInfo.InvariantCulture))
+            .ToImmutableArray();
         Assert.That(
             messages.All(static message =>
-                message is null ? throw new System.ArgumentNullException(nameof(message)) : (message.Contains(
+                message.Contains(
                     "nullable or reference-capable",
-                    StringComparison.Ordinal))),
+                    StringComparison.Ordinal)),
             Is.True);
     }
 
@@ -1170,7 +1182,7 @@ public sealed class RequiresAndControlTests
 
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 4);
         var messages = diagnostics.Select(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))).ToArray();
+            diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
         Assert.That(messages[0], Does.Contain("Contract.Result").And.Contain("<placement>"));
         Assert.That(messages[1], Does.Contain("Contract.Old").And.Contain("<placement>"));
         Assert.That(messages[2], Does.Contain("Contract.Old").And.Contain("<nesting>"));
@@ -1228,7 +1240,7 @@ public sealed class RequiresAndControlTests
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 4);
         Assert.That(
             diagnostics.Select(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))),
+                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
             Has.All.Contain("<placement>"));
     }
 
@@ -1267,7 +1279,7 @@ public sealed class RequiresAndControlTests
             profile: "strict",
             features: "contracts");
 
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0024");
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
         Assert.That(
             diagnostics.Single().Severity,
             Is.EqualTo(DiagnosticSeverity.Error));
@@ -1303,14 +1315,14 @@ public sealed class RequiresAndControlTests
             "contracts",
             []);
 
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", "SP0024");
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0024", "SP0024"]);
         Assert.That(
             diagnostics.Select(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))),
+                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
             Has.Some.Contain("Contract.Ensures"));
         Assert.That(
             diagnostics.Select(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))),
+                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
             Has.Some.Contain("Contract.Assume"));
     }
 
@@ -1337,7 +1349,7 @@ public sealed class RequiresAndControlTests
 
         Assert.That(
             diagnostics.Select(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))),
+                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
             Has.None.Contain("'Outer'"));
     }
 
@@ -1351,8 +1363,9 @@ public sealed class RequiresAndControlTests
 
             public sealed class ValidSubject {
                 public int SelectedByCompanion() {
-                    Func<int> value = () => 1;
-                    return value();
+                    int one = 1;
+                    ref int value = ref one;
+                    return value;
                 }
             }
 
@@ -1367,8 +1380,9 @@ public sealed class RequiresAndControlTests
 
             public sealed class MalformedSubject {
                 public int SelectedByMalformedCompanion() {
-                    Func<int> value = () => 1;
-                    return value();
+                    int one = 1;
+                    ref int value = ref one;
+                    return value;
                 }
             }
 
@@ -1386,7 +1400,7 @@ public sealed class RequiresAndControlTests
             ["SP0047"]);
 
         var messages = diagnostics.Select(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))).ToArray();
+            diagnostic.GetMessage(CultureInfo.InvariantCulture)).ToImmutableArray();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(messages, Has.Length.EqualTo(2));
@@ -1450,15 +1464,15 @@ public sealed class RequiresAndControlTests
             ["SP0024", "SP0047"]);
 
         var invalid = diagnostics
-            .Where(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id == "SP0024"))
-            .ToArray();
+            .Where(static diagnostic => diagnostic.Id == "SP0024")
+            .ToImmutableArray();
         Assert.That(invalid, Has.Length.EqualTo(3));
         Assert.That(
             invalid.Select(static diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))),
+                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
             Has.All.Contain("override or interface implementation"));
         Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)),
+            diagnostics.Select(static diagnostic => diagnostic.Id),
             Does.Not.Contain("SP0047"));
     }
 
@@ -1488,7 +1502,7 @@ public sealed class RequiresAndControlTests
             "effects",
             ["SP0002", "SP0024"]);
 
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0002");
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0002"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "TrustedWithoutSummary");
     }
 
@@ -1508,7 +1522,7 @@ public sealed class RequiresAndControlTests
             ["SP0024"]);
 
         Assert.That(
-            diagnostics.Count(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id == "SP0024")),
+            diagnostics.Count(static diagnostic => diagnostic.Id == "SP0024"),
             Is.EqualTo(1));
     }
 
@@ -1534,7 +1548,7 @@ public sealed class RequiresAndControlTests
             ["SP0002", "SP0024"]);
 
         Assert.That(
-            diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)),
+            diagnostics.Select(static diagnostic => diagnostic.Id),
             Is.EquivalentTo(["SP0002", "SP0024", "SP0024"]));
     }
 }

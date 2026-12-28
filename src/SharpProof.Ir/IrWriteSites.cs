@@ -5,17 +5,26 @@ namespace SharpProof.Ir;
 // by a caller. It keeps its region, so reads after it remain approximations.
 internal static class IrWriteSites
 {
-    internal const string FreshPrefix = "FreshWrite@";
+    private const string FreshPrefix = "FreshWrite@";
     // A loop cut's store of an unknown value into a location the loop stores
     // to: it forgets that location only and is no write of the program.
-    internal const string LoopCellPrefix = "LoopCell@";
+    private const string LoopCellPrefix = "LoopCell@";
+
+    internal static IrOperationLabel Fresh(int position)
+    {
+        return new(FreshPrefix, position);
+    }
+
+    internal static IrOperationLabel LoopCell(int block)
+    {
+        return new(LoopCellPrefix, block);
+    }
 
     internal static bool IsLoopCell(IrFactory factory, IrWriteInstruction write)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         write = RepositoryParameterGuard.NotNull(write, nameof(write));
-        return factory.GetOperationInfo(write.Operation).Description is { } id &&
-            factory.GetString(id).StartsWith(LoopCellPrefix, StringComparison.Ordinal);
+        return IrOperationSites.Label(factory, write.Operation).StartsWith(LoopCellPrefix);
     }
 
     internal static bool IsObservable(IrFactory factory, IrWriteInstruction write)
@@ -23,7 +32,6 @@ internal static class IrWriteSites
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         write = RepositoryParameterGuard.NotNull(write, nameof(write));
         return write.Region != IrWriteRegion.Local &&
-            !(factory.GetOperationInfo(write.Operation).Description is { } id &&
-                factory.GetString(id).StartsWith(FreshPrefix, StringComparison.Ordinal));
+            !IrOperationSites.Label(factory, write.Operation).StartsWith(FreshPrefix);
     }
 }

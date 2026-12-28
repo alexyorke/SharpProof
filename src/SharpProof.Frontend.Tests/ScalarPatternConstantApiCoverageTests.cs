@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -11,7 +12,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ScalarPatternConstantApiCoverageTests
 {
-    private static readonly string[] ExpectedDiagnosticIds = ["CS0031"];
+    private static readonly ImmutableArray<string> ExpectedDiagnosticIds = ["CS0031"];
 
     [TestCase(false)]
     [TestCase(true)]
@@ -23,8 +24,8 @@ public sealed class ScalarPatternConstantApiCoverageTests
             new CSharpParseOptions(LanguageVersion.CSharp12));
         var compilation = CSharpCompilation.Create("ScalarPatternConstantApi", [tree],
             TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var errors = compilation.GetDiagnostics().Where(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error));
-        Assert.That(errors.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)), Is.EqualTo(ExpectedDiagnosticIds));
+        var errors = compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        Assert.That(errors.Select(static diagnostic => diagnostic.Id), Is.EqualTo(ExpectedDiagnosticIds));
         using var output = new MemoryStream();
         Assert.That(compilation.Emit(output).Success, Is.False);
         var syntax = tree.GetRoot().DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();
@@ -36,7 +37,7 @@ public sealed class ScalarPatternConstantApiCoverageTests
         Assert.That(SymbolEqualityComparer.Default.Equals(pattern.Pattern.InputType, pattern.Value.Type), Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(pattern.Pattern.NarrowedType, pattern.Value.Type), Is.True);
         var operand = PatternOperand(pattern.Pattern, relational);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var expectedType = new RoslynTypeMapper(factory).GetTypeId(pattern.Value.Type);
         TestContext.WriteLine($"recovery operand: kind={operand.Kind}, type={operand.Type?.TypeKind}/{operand.Type?.SpecialType}, " +
             $"constant={operand.ConstantValue.HasValue}/{(operand.ConstantValue.HasValue ? operand.ConstantValue.Value : null)}");
@@ -46,7 +47,7 @@ public sealed class ScalarPatternConstantApiCoverageTests
 
         using var control = TypedProgramSubject.Create("bool Target(byte value) => value is " +
             (relational ? "> 0" : "0") + ";");
-        object[] inputs = [relational ? (byte)1 : (byte)0];
+        ImmutableArray<object> inputs = [relational ? (byte)1 : (byte)0];
         Assert.That(control.Invoke(inputs), Is.EqualTo(true));
         var controlTree = control.Compilation.SyntaxTrees.Single();
         var controlSyntax = controlTree.GetRoot().DescendantNodes().OfType<IsPatternExpressionSyntax>().Single();

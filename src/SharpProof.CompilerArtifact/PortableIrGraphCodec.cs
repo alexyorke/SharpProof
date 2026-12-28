@@ -16,68 +16,52 @@ internal static partial class PortableIrGraphCodec
     private static readonly ImmutableArray<IrHavocKind> HavocKinds =
         PortableIrWireCatalog.HavocKinds;
     internal static bool HasCompleteWireEnumCatalogs =>
-        new[] {
+        ImmutableArray.Create(
             IsComplete(OpaquePurities),
             IsComplete(UnaryOperators),
             IsComplete(BinaryOperators),
             IsComplete(HavocKinds),
             IsComplete(PortableIrWireCatalog.HavocOrigins),
-            IsComplete(PortableIrWireCatalog.ExecutionSemantics),
             IsComplete(PortableIrWireCatalog.ExceptionKinds)
-        }.All(static complete => complete);
-
-    internal static bool HasCompleteSlotCatalogs =>
-        IsCompleteSlots(PortableIrSlotCatalog.Terms, typeof(IrTermKind)) &&
-        IsCompleteSlots(PortableIrSlotCatalog.Locations, typeof(IrLocationKind)) &&
-        IsCompleteSlots(
-            PortableIrSlotCatalog.Instructions,
-            typeof(IrInstructionKind));
+        ).All(static complete => complete);
 
     private static bool IsComplete<T>(ImmutableArray<T> values) where T : struct, Enum
     {
         return values.SequenceEqual(Enum.GetValues(typeof(T)).Cast<T>());
     }
 
-    private static bool IsCompleteSlots(
-        IReadOnlyList<PortableIrSlotMapping> mappings,
-        Type enumType)
-    {
-        enumType = RepositoryParameterGuard.NotNull(enumType, nameof(enumType));
-        mappings = RepositoryParameterGuard.NotNull(mappings, nameof(mappings));
-        return mappings.Select(static mapping => mapping.Kind)
-            .SequenceEqual(Enum.GetNames(enumType), StringComparer.Ordinal);
-    }
-
     internal static EncodedPortableIrGraph Encode(
         IrProgram program,
-        IReadOnlyList<IrTerm> roots,
+        ImmutableArray<IrTerm> roots,
         CancellationToken cancellationToken)
     {
-        roots = RepositoryParameterGuard.NotNull(roots, nameof(roots));
+        RepositoryParameterGuard.RequireInitialized(roots.IsDefault, nameof(roots), "Array must be initialized.");
         program = ArgumentNullGuard.NotNull(program, nameof(program));
 
         return Encode(program.Factory, program, roots, variables: null, cancellationToken: cancellationToken);
     }
 
     internal static EncodedPortableIrGraph Encode(
-        IrFactory factory, IrProgram? program, IReadOnlyList<IrTerm> roots,
-        IReadOnlyList<IrVarId>? variables,
+        IrFactory factory, IrProgram? program, ImmutableArray<IrTerm> roots,
+        ImmutableArray<IrVarId>? variables,
         CancellationToken cancellationToken)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-        roots = RepositoryParameterGuard.NotNull(roots, nameof(roots));
+        RepositoryParameterGuard.RequireInitialized(roots.IsDefault, nameof(roots), "Array must be initialized.");
         return Encode(factory, program, roots, variables, [], cancellationToken);
     }
 
     internal static EncodedPortableIrGraph Encode(
-        IrFactory factory, IrProgram? program, IReadOnlyList<IrTerm> roots,
-        IReadOnlyList<IrVarId>? variables, IReadOnlyList<OperationId> operations,
+        IrFactory factory, IrProgram? program, ImmutableArray<IrTerm> roots,
+        ImmutableArray<IrVarId>? variables, ImmutableArray<OperationId> operations,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
-        roots = ArgumentNullGuard.NotNull(roots, nameof(roots));
-        operations = ArgumentNullGuard.NotNull(operations, nameof(operations));
+        RepositoryParameterGuard.RequireInitialized(roots.IsDefault, nameof(roots), "Array must be initialized.");
+        RepositoryParameterGuard.RequireInitialized(operations.IsDefault, nameof(operations), "Array must be initialized.");
+
+        RepositoryParameterGuard.RequireInitialized(variables is { IsDefault: true }, nameof(variables), "Array must be initialized.");
 
         if (program != null && !ReferenceEquals(factory, program.Factory))
         {
@@ -96,15 +80,14 @@ internal static partial class PortableIrGraphCodec
     private static EncodedPortableIrGraph EncodeGraph(
         IrFactory factory,
         IrProgram? program,
-        IReadOnlyList<IrTerm> roots,
-        IReadOnlyList<IrVarId> variables,
-        IReadOnlyList<OperationId> operations,
+        ImmutableArray<IrTerm> roots,
+        ImmutableArray<IrVarId> variables,
+        ImmutableArray<OperationId> operations,
         CancellationToken cancellationToken)
     {
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-        operations = RepositoryParameterGuard.NotNull(operations, nameof(operations));
-        roots = RepositoryParameterGuard.NotNull(roots, nameof(roots));
-        variables = RepositoryParameterGuard.NotNull(variables, nameof(variables));
+        RepositoryParameterGuard.RequireInitialized(operations.IsDefault, nameof(operations), "Array must be initialized.");
+        RepositoryParameterGuard.RequireInitialized(roots.IsDefault, nameof(roots), "Array must be initialized.");
+        RepositoryParameterGuard.RequireInitialized(variables.IsDefault, nameof(variables), "Array must be initialized.");
         return new Encoder(
             factory,
             program,
@@ -116,7 +99,7 @@ internal static partial class PortableIrGraphCodec
 
     internal static DecodedPortableIrGraph Decode(
         PortableIrGraph graph,
-        IReadOnlyList<int>? externalVariableIndices,
+        ImmutableArray<int>? externalVariableIndices,
         CancellationToken cancellationToken)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
@@ -124,13 +107,10 @@ internal static partial class PortableIrGraphCodec
     }
 
     internal static DecodedPortableIrGraph Decode(
-        PortableIrGraph graph, IReadOnlyList<int>? externalVariableIndices,
-        IReadOnlyList<int> externalOperationIndices, CancellationToken cancellationToken)
+        PortableIrGraph graph, ImmutableArray<int>? externalVariableIndices,
+        ImmutableArray<int> externalOperationIndices, CancellationToken cancellationToken)
     {
         graph = ArgumentNullGuard.NotNull(graph, nameof(graph));
-        externalOperationIndices = ArgumentNullGuard.NotNull(
-            externalOperationIndices,
-            nameof(externalOperationIndices));
         cancellationToken.ThrowIfCancellationRequested();
 
         try
@@ -159,31 +139,30 @@ internal static partial class PortableIrGraphCodec
     private static void RequireCanonicalEncoderImage(
         PortableIrGraph graph,
         DecodedPortableIrGraph decoded,
-        IReadOnlyList<int> externalVariableIndices,
-        IReadOnlyList<int> externalOperationIndices,
+        ImmutableArray<int> externalVariableIndices,
+        ImmutableArray<int> externalOperationIndices,
         CancellationToken cancellationToken)
     {
-        externalOperationIndices = RepositoryParameterGuard.NotNull(externalOperationIndices, nameof(externalOperationIndices));
-        externalVariableIndices = RepositoryParameterGuard.NotNull(externalVariableIndices, nameof(externalVariableIndices));
-        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        RepositoryParameterGuard.RequireInitialized(externalOperationIndices.IsDefault, nameof(externalOperationIndices), "Array must be initialized.");
+        RepositoryParameterGuard.RequireInitialized(externalVariableIndices.IsDefault, nameof(externalVariableIndices), "Array must be initialized.");
         var previous = -1;
-        var externalVariables = new List<IrVarId>(externalVariableIndices.Count);
+        var externalVariables = ImmutableArray.CreateBuilder<IrVarId>();
         foreach (var index in externalVariableIndices)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Require(
-                index >= 0 && index < decoded.Variables.Count && index > previous,
+                index >= 0 && index < decoded.Variables.Length && index > previous,
                 "Portable IR external variable metadata is not canonical.");
             previous = index;
             externalVariables.Add(decoded.Variables[index]);
         }
 
         previous = -1;
-        var externalOperations = new List<OperationId>(externalOperationIndices.Count);
+        var externalOperations = ImmutableArray.CreateBuilder<OperationId>();
         foreach (var index in externalOperationIndices)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Require(index >= 0 && index < decoded.Operations.Count && index > previous,
+            Require(index >= 0 && index < decoded.Operations.Length && index > previous,
                 "Portable IR external operation metadata is not canonical.");
             previous = index;
             externalOperations.Add(decoded.Operations[index]);
@@ -192,26 +171,131 @@ internal static partial class PortableIrGraphCodec
             decoded.Factory,
             decoded.Program,
             decoded.Roots,
-            externalVariables,
-            externalOperations,
+            externalVariables.ToImmutable(),
+            externalOperations.ToImmutable(),
             cancellationToken).Graph;
-        foreach (var member in canonical.Members)
+        canonical = canonical with
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            member.DocumentationCommentId =
-                CallDocumentationCommentId(member.Name);
-        }
-        var actual = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
-            graph,
-            WorkerProtocolJson.SharedOptions);
-        cancellationToken.ThrowIfCancellationRequested();
-        var expected = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
-            canonical,
-            WorkerProtocolJson.SharedOptions);
+            Members = canonical.Members.Select(member =>
+            {
+                member = RepositoryParameterGuard.NotNull(member, nameof(member));
+                cancellationToken.ThrowIfCancellationRequested();
+                return member with { DocumentationCommentId = CallDocumentationCommentId(member.Name) };
+            }).ToImmutableArray()
+        };
         cancellationToken.ThrowIfCancellationRequested();
         Require(
-            actual.SequenceEqual(expected),
+            GraphsEqual(graph, canonical),
             "Portable IR metadata is not the canonical encoder image.");
+    }
+
+    private static bool GraphsEqual(PortableIrGraph left, PortableIrGraph right)
+    {
+        return left.HasProgram == right.HasProgram &&
+            left.Entry == right.Entry &&
+            ArraysEqual(left.Types, right.Types, TypesEqual) &&
+            ArraysEqual(left.Identities, right.Identities) &&
+            ArraysEqual(left.Variables, right.Variables) &&
+            ArraysEqual(left.Members, right.Members, MembersEqual) &&
+            ArraysEqual(left.Operations, right.Operations) &&
+            ArraysEqual(left.Terms, right.Terms, TermsEqual) &&
+            ArraysEqual(left.Blocks, right.Blocks, BlocksEqual) &&
+            ArraysEqual(left.Roots, right.Roots) &&
+            NullableArraysEqual(left.RuntimeTypes, right.RuntimeTypes) &&
+            NullableArraysEqual(left.RuntimeConversions, right.RuntimeConversions);
+    }
+
+    private static bool TypesEqual(PortableIrType left, PortableIrType right)
+    {
+        return left.Kind == right.Kind &&
+            string.Equals(left.Name, right.Name, StringComparison.Ordinal) &&
+            left.Element == right.Element &&
+            left.Width == right.Width &&
+            left.Signed == right.Signed &&
+            left.ClosedSealedReference == right.ClosedSealedReference &&
+            left.ClosedClassBase == right.ClosedClassBase &&
+            left.InterfaceReference == right.InterfaceReference &&
+            NullableArraysEqual(left.ImplementedInterfaces, right.ImplementedInterfaces) &&
+            left.DelegateReference == right.DelegateReference &&
+            NullableArraysEqual(left.ClosureFrameFields, right.ClosureFrameFields) &&
+            NullableArraysEqual(left.ObjectStorageFields, right.ObjectStorageFields);
+    }
+
+    private static bool MembersEqual(PortableIrMember left, PortableIrMember right)
+    {
+        return left.Identity == right.Identity &&
+            left.DeclaringType == right.DeclaringType &&
+            string.Equals(left.Name, right.Name, StringComparison.Ordinal) &&
+            left.ReturnType == right.ReturnType &&
+            left.IsStatic == right.IsStatic &&
+            ArraysEqual(left.ParameterTypes, right.ParameterTypes) &&
+            string.Equals(left.DocumentationCommentId, right.DocumentationCommentId, StringComparison.Ordinal);
+    }
+
+    private static bool TermsEqual(PortableIrTerm left, PortableIrTerm right)
+    {
+        return left.Kind == right.Kind &&
+            left.Type == right.Type &&
+            left.A == right.A &&
+            left.B == right.B &&
+            left.C == right.C &&
+            left.D == right.D &&
+            left.Number == right.Number &&
+            left.Bits == right.Bits &&
+            string.Equals(left.Text, right.Text, StringComparison.Ordinal) &&
+            ArraysEqual(left.Items, right.Items);
+    }
+
+    private static bool LocationsEqual(PortableIrLocation? left, PortableIrLocation? right)
+    {
+        return ReferenceEquals(left, right) ||
+            left is not null && right is not null &&
+            left.Kind == right.Kind &&
+            left.Type == right.Type &&
+            left.A == right.A &&
+            left.B == right.B &&
+            ArraysEqual(left.Items, right.Items);
+    }
+
+    private static bool InstructionsEqual(PortableIrInstruction left, PortableIrInstruction right)
+    {
+        return left.Kind == right.Kind &&
+            left.Operation == right.Operation &&
+            left.A == right.A &&
+            left.B == right.B &&
+            left.C == right.C &&
+            left.Origin == right.Origin &&
+            ArraysEqual(left.Items, right.Items) &&
+            LocationsEqual(left.Location, right.Location);
+    }
+
+    private static bool BlocksEqual(PortableIrBlock left, PortableIrBlock right)
+    {
+        return string.Equals(left.Name, right.Name, StringComparison.Ordinal) &&
+            ArraysEqual(left.Instructions, right.Instructions, InstructionsEqual);
+    }
+
+    private static bool ArraysEqual<T>(ImmutableArray<T> left, ImmutableArray<T> right)
+    {
+        var equal = left.Length == right.Length;
+        var comparer = EqualityComparer<T>.Default;
+        for (var index = 0; equal && index < left.Length; index++)
+        { equal = comparer.Equals(left[index], right[index]); }
+        return equal;
+    }
+
+    private static bool ArraysEqual<T>(ImmutableArray<T> left, ImmutableArray<T> right, Func<T, T, bool> equals)
+    {
+        var equal = left.Length == right.Length;
+        for (var index = 0; equal && index < left.Length; index++)
+        { equal = equals(left[index], right[index]); }
+        return equal;
+    }
+
+    private static bool NullableArraysEqual<T>(ImmutableArray<T>? left, ImmutableArray<T>? right)
+    {
+        return left.HasValue == right.HasValue &&
+            (!left.HasValue || ArraysEqual(left.Value, right!.Value));
     }
 
     private static string? CallDocumentationCommentId(string name)
@@ -247,136 +331,18 @@ internal static partial class PortableIrGraphCodec
 
     private static InvalidDataException Bad(string message, Exception? inner = null)
     {
-        message = RepositoryParameterGuard.NotNull(message, nameof(message));
         return new(message, inner);
     }
 
     private static void Require(bool condition, string message)
     {
-        message = RepositoryParameterGuard.NotNull(message, nameof(message));
         if (!condition)
         {
             throw Bad(message);
         }
     }
 
-    private static PortableIrSlotMapping RequireCanonicalSlotMapping<TEnum>(
-        PortableIrSlotMapping mapping,
-        TEnum kind,
-        int slotCount)
-        where TEnum : struct, Enum
-    {
-        Require(mapping.Kind != null, $"Portable IR {kind} slots are not declared.");
-        Require(!mapping.Slots.IsDefault, $"Portable IR {kind} slots are not declared.");
-        Require(
-            mapping.Slots!.Length == slotCount,
-            $"Portable IR {kind} slots have an invalid shape.");
-        return mapping;
-    }
-
-    private static void RequireCanonicalSlot(
-        string kind,
-        string role,
-        int value)
-    {
-        Require(
-            role != "unused" || value == -1,
-            $"Portable IR {kind} slots are not canonical.");
-    }
-
-    private static void RequireCanonicalSlot(
-        string kind,
-        string role,
-        long value)
-    {
-        Require(
-            role != "unused" || value == 0L,
-            $"Portable IR {kind} slots are not canonical.");
-    }
-
-    private static void RequireCanonicalSlot(
-        string kind,
-        string role,
-        string? value)
-    {
-        Require(
-            role != "unused" || value == null,
-            $"Portable IR {kind} slots are not canonical.");
-    }
-
-    private static void RequireCanonicalSlot(
-        string kind,
-        string role,
-        int[] value)
-    {
-        Require(
-            role != "unused" &&
-            (role != "empty" || value.Length == 0),
-            $"Portable IR {kind} slots are not canonical.");
-    }
-
-    private static void RequireCanonicalSlot(
-        string kind,
-        string role,
-        PortableIrLocation? value)
-    {
-        Require(
-            role != "unused" || value == null,
-            $"Portable IR {kind} slots are not canonical.");
-    }
-
-    private static void RequireCanonicalTermSlots(PortableIrTerm row)
-    {
-        var mapping = RequireCanonicalSlotMapping(
-            PortableIrGraphCodecProjections.TermSlotMapping(row.Kind),
-            row.Kind,
-            7);
-        var kind = row.Kind.ToString();
-        RequireCanonicalSlot(kind, mapping.Slots![0], row.A);
-        RequireCanonicalSlot(kind, mapping.Slots[1], row.B);
-        RequireCanonicalSlot(kind, mapping.Slots[2], row.C);
-        RequireCanonicalSlot(kind, mapping.Slots[3], row.D);
-        RequireCanonicalSlot(kind, mapping.Slots[4], row.Number);
-        RequireCanonicalSlot(kind, mapping.Slots[5], row.Text);
-        RequireCanonicalSlot(kind, mapping.Slots[6], row.Items);
-        Require(row.Kind == IrTermKind.Integer || row.Bits == 0,
-            "Only integer terms may carry raw integer bits.");
-    }
-
-    private static void RequireCanonicalInstructionSlots(
-        PortableIrInstruction row)
-    {
-        var mapping = RequireCanonicalSlotMapping(
-            PortableIrGraphCodecProjections.InstructionSlotMapping(row.Kind),
-            row.Kind,
-            6);
-        var kind = row.Kind.ToString();
-        RequireCanonicalSlot(kind, mapping.Slots![0], row.A);
-        RequireCanonicalSlot(kind, mapping.Slots[1], row.B);
-        RequireCanonicalSlot(kind, mapping.Slots[2], row.C);
-        RequireCanonicalSlot(kind, mapping.Slots[3], -1);
-        RequireCanonicalSlot(kind, mapping.Slots[4], row.Items);
-        RequireCanonicalSlot(kind, mapping.Slots[5], row.Location);
-        Require(row.Kind == IrInstructionKind.Havoc || row.Origin == IrHavocOrigin.Approximation,
-            "Only havoc instructions may carry an origin.");
-    }
-
-    private static void RequireCanonicalLocationSlots(
-        PortableIrLocation row)
-    {
-        var mapping = RequireCanonicalSlotMapping(
-            PortableIrGraphCodecProjections.LocationSlotMapping(row.Kind),
-            row.Kind,
-            5);
-        var kind = row.Kind.ToString();
-        RequireCanonicalSlot(kind, mapping.Slots![0], row.A);
-        RequireCanonicalSlot(kind, mapping.Slots[1], row.B);
-        RequireCanonicalSlot(kind, mapping.Slots[2], -1);
-        RequireCanonicalSlot(kind, mapping.Slots[3], -1);
-        RequireCanonicalSlot(kind, mapping.Slots[4], row.Items);
-    }
-
-    private static int Wire<T>(T value /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */, ImmutableArray<T> values) where T : struct, Enum
+    private static int Wire<T>(T value, ImmutableArray<T> values) where T : struct, Enum
     {
 
         RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");
@@ -391,26 +357,31 @@ internal static partial class PortableIrGraphCodec
             : throw Bad("Portable IR contains an unknown enum value.");
     }
 
-    private static Dictionary<T, int> Dense<T>(IEnumerable<T> values) where T : notnull
+    private static ImmutableDictionary<T, int> Dense<T>(IEnumerable<T> values) where T : notnull
     {
-        values = RepositoryParameterGuard.NotNull(values, nameof(values));
-        var result = new Dictionary<T, int>();
+        var result = ImmutableDictionary.CreateBuilder<T, int>();
         foreach (var value in values)
         {
-            result.Add(value, result.Count);
+            result.AddUnique(value, result.Count);
         }
 
-        return result;
+        return result.ToImmutable();
     }
 
     private sealed class EncodingTable<TSource, TRow>(
         Func<TSource, int, TRow> encode) where TSource : notnull
     {
-        private readonly Dictionary<TSource, int> _indices = (encode is null ? throw new System.ArgumentNullException(nameof(encode)) : []);
-        private readonly List<TRow> _rows = [];
+        private readonly Dictionary<TSource, int> _indices = encode is null ? throw new System.ArgumentNullException(nameof(encode)) : [];
+        private readonly ImmutableArray<TRow>.Builder _rows = ImmutableArray.CreateBuilder<TRow>();
 
-        internal IReadOnlyDictionary<TSource, int> Indices => _indices;
-        internal TRow[] Rows => [.. _rows];
+        internal ImmutableDictionary<TSource, int> Indices => _indices.ToImmutableDictionary();
+        internal ImmutableArray<TRow> Rows => _rows.ToImmutable();
+
+        internal bool TryGetValue(TSource source, out int index)
+        {
+            source = RepositoryParameterGuard.NotNull(source, nameof(source));
+            return _indices.TryGetValue(source, out index);
+        }
 
         internal int Add(TSource source)
         {
@@ -422,7 +393,8 @@ internal static partial class PortableIrGraphCodec
             var index = _rows.Count;
             _indices.Add(source, index);
             _rows.Add(default!);
-            _rows[index] = encode(source, index);
+            var row = encode(source, index);
+            _rows[index] = row;
             return index;
         }
     }
@@ -431,9 +403,9 @@ internal static partial class PortableIrGraphCodec
     {
         private readonly IrFactory _factory;
         private readonly IrProgram? _program;
-        private readonly IReadOnlyList<IrTerm> _roots;
-        private readonly IReadOnlyList<IrVarId> _extraVariables;
-        private readonly IReadOnlyList<OperationId> _extraOperations;
+        private readonly ImmutableArray<IrTerm> _roots;
+        private readonly ImmutableArray<IrVarId> _extraVariables;
+        private readonly ImmutableArray<OperationId> _extraOperations;
         private readonly CancellationToken _cancellationToken;
         private readonly EncodingTable<IrTypeId, PortableIrType> _types;
         private readonly EncodingTable<IrIdentityId, int> _identities;
@@ -442,22 +414,22 @@ internal static partial class PortableIrGraphCodec
         private readonly EncodingTable<OperationId, PortableIrOperation> _operations;
         private readonly EncodingTable<IrId, PortableIrTerm> _terms;
         private readonly Dictionary<IrId, int> _termDepths = [];
-        private IrBasicBlock[] _blocks = [];
-        private Dictionary<IrBlockId, int> _blockIndices = [];
-        private Dictionary<IrInstructionId, int> _instructionIndices = [];
+        private ImmutableArray<IrBasicBlock> _blocks = [];
+        private readonly Dictionary<IrBlockId, int> _blockIndices = [];
+        private ImmutableDictionary<IrInstructionId, int> _instructionIndices = ImmutableDictionary<IrInstructionId, int>.Empty;
 
         internal Encoder(
             IrFactory factory,
             IrProgram? program,
-            IReadOnlyList<IrTerm> roots,
-            IReadOnlyList<IrVarId> extraVariables,
-            IReadOnlyList<OperationId> extraOperations,
+            ImmutableArray<IrTerm> roots,
+            ImmutableArray<IrVarId> extraVariables,
+            ImmutableArray<OperationId> extraOperations,
             CancellationToken cancellationToken)
         {
-            extraOperations = RepositoryParameterGuard.NotNull(extraOperations, nameof(extraOperations));
-            extraVariables = RepositoryParameterGuard.NotNull(extraVariables, nameof(extraVariables));
+            RepositoryParameterGuard.RequireInitialized(extraOperations.IsDefault, nameof(extraOperations), "Array must be initialized.");
+            RepositoryParameterGuard.RequireInitialized(extraVariables.IsDefault, nameof(extraVariables), "Array must be initialized.");
             factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-            roots = RepositoryParameterGuard.NotNull(roots, nameof(roots));
+            RepositoryParameterGuard.RequireInitialized(roots.IsDefault, nameof(roots), "Array must be initialized.");
             (_factory, _program, _roots, _extraVariables, _cancellationToken) =
                 (factory, program, roots, extraVariables, cancellationToken);
             _extraOperations = extraOperations;
@@ -476,7 +448,7 @@ internal static partial class PortableIrGraphCodec
             TypeIndex(_factory.IntegerType);
             TypeIndex(_factory.StringType);
             TypeIndex(_factory.ObjectType);
-            var roots = _roots.Select(TermIndex).ToArray();
+            var roots = _roots.Select(TermIndex).ToImmutableArray();
             foreach (var variable in _extraVariables)
             {
                 _cancellationToken.ThrowIfCancellationRequested();
@@ -494,20 +466,36 @@ internal static partial class PortableIrGraphCodec
             }
             else
             {
-                _blocks = [.. _program.Blocks.OrderBy(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Id.Value))];
+                _blocks = [.. _program.Blocks.OrderBy(static block => block.Id.Value)];
             }
-            _blockIndices = Dense(_blocks.Select(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Id)));
+            for (var index = 0; index < _blocks.Length; index++)
+            {
+                _blockIndices.Add(_blocks[index].Id, index);
+            }
             if (includeInstructionIndices)
             {
                 _instructionIndices = Dense(_blocks
-                    .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                    .Select(static instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Id)));
+                    .SelectMany(static block => block.Instructions)
+                    .Select(static instruction => instruction.Id));
             }
-            var blocks = _blocks.Select(BlockRow).ToArray();
+            var blocks = _blocks.Select(BlockRow).ToImmutableArray();
             _cancellationToken.ThrowIfCancellationRequested();
+            // Every row exists now; runtime facts only name present rows.
+            var runtimeTypes = ImmutableArray.CreateBuilder<int>();
+            var conversions = ImmutableArray.CreateBuilder<PortableIrRuntimeConversion>();
+            foreach (var runtime in _factory.RuntimeTypes)
+            {
+                if (!_types.TryGetValue(runtime, out var runtimeIndex))
+                { continue; }
+                runtimeTypes.Add(runtimeIndex);
+                foreach (var (target, converts) in _factory.GetRuntimeConversions(runtime))
+                {
+                    if (_types.TryGetValue(target, out var targetIndex))
+                    { conversions.Add(new() { Runtime = runtimeIndex, Target = targetIndex, Converts = converts }); }
+                }
+            }
             var graph = new PortableIrGraph
             {
-                Semantics = _factory.Semantics,
                 HasProgram = _program != null,
                 Types = _types.Rows,
                 Identities = _identities.Rows,
@@ -517,92 +505,41 @@ internal static partial class PortableIrGraphCodec
                 Terms = _terms.Rows,
                 Blocks = blocks,
                 Entry = _program == null ? -1 : BlockIndex(_program.Entry),
-                Roots = roots
+                Roots = roots,
+                RuntimeTypes = runtimeTypes.Count == 0 ? null : runtimeTypes.ToImmutable(),
+                RuntimeConversions = conversions.Count == 0 ? null
+                    : [.. conversions.OrderBy(static row => row.Runtime).ThenBy(static row => row.Target)]
             };
             return new EncodedPortableIrGraph(
                 graph, _variables.Indices, _instructionIndices, _operations.Indices);
         }
 
-        private PortableIrTerm TermRow(IrId id)
-        {
-            RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
-            _cancellationToken.ThrowIfCancellationRequested();
-            var term = _factory.GetTerm(id);
-            return PortableIrGraphCodecProjections.EncodeTerm(
-                term,
-                _factory.GetString,
-                VariableIndex,
-                TermIndex,
-                MemberIndex,
-                OperationIndex,
-                OptionalTermIndex,
-                TermIndices,
-                value => Wire(value, OpaquePurities),
-                value => Wire(value, UnaryOperators),
-                value => Wire(value, BinaryOperators),
-                TermRow);
-        }
-
         private PortableIrTerm TermRow(
             IrTerm term, int a = -1, int b = -1, int c = -1, int d = -1,
-            long number = 0, string? text = null, int[]? items = null)
+            long number = 0, string? text = null, ImmutableArray<int>? items = null)
         {
-            term = RepositoryParameterGuard.NotNull(term, nameof(term));
-            return new(term.Kind, TypeIndex(term.Type), a, b, c, d, number, text, items);
-        }
-
-        private PortableIrLocation LocationRow(IrLocation location)
-        {
-            location = RepositoryParameterGuard.NotNull(location, nameof(location));
-            return PortableIrGraphCodecProjections.EncodeLocation(
-                location,
-                MemberIndex,
-                OptionalTermIndex,
-                TermIndex,
-                TermIndices,
-                (value, a, b, items) => value is null ? throw new System.ArgumentNullException(nameof(value)) : (new(
-                    value.Kind, TypeIndex(value.Type), a, b, items)));
+            return new(term.Kind, TypeIndex(term.Type), a, b, c, d, number, text) { Items = items ?? [] };
         }
 
         private PortableIrBlock BlockRow(IrBasicBlock block)
         {
-            block = RepositoryParameterGuard.NotNull(block, nameof(block));
             _cancellationToken.ThrowIfCancellationRequested();
             return new(
-                block.Name.HasValue ? _factory.GetString(block.Name.Value) : null,
-                [.. block.Instructions.Select(InstructionRow)]);
+                block.Name.HasValue ? _factory.GetString(block.Name.Value) : null)
+            {
+                Instructions = block.Instructions.Select(InstructionRow).ToImmutableArray()
+            };
         }
 
-        private PortableIrInstruction InstructionRow(IrInstruction instruction)
-        {
-            instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
-            _cancellationToken.ThrowIfCancellationRequested();
-            return PortableIrGraphCodecProjections.EncodeInstruction(
-                instruction,
-                TypeIndex,
-                OperationIndex,
-                VariableIndex,
-                TermIndex,
-                value => value.HasValue ? VariableIndex(value.Value) : -1,
-                MemberIndex,
-                OptionalTermIndex,
-                value => Wire(value, HavocKinds),
-                BlockIndex,
-                TermIndices,
-                values => values is null ? throw new System.ArgumentNullException(nameof(values)) : ([.. values.Select(VariableIndex).OrderBy(static index => index)]),
-                LocationRow,
-                InstructionRow);
-        }
-
-        private PortableIrInstruction InstructionRow(
+        private static PortableIrInstruction InstructionRow(
             IrInstruction instruction, int operation, int a = -1, int b = -1, int c = -1,
-            int[]? items = null, PortableIrLocation? location = null)
+            ImmutableArray<int>? items = null, PortableIrLocation? location = null)
         {
-            instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
             return new(
                 instruction.Kind, operation,
-                a, b, c, items, location)
+                a, b, c, location: location)
             {
+                Items = items ?? [],
                 Origin = instruction is IrHavocInstruction havoc ? havoc.Origin : IrHavocOrigin.Approximation
             };
         }
@@ -610,7 +547,7 @@ internal static partial class PortableIrGraphCodec
         private int TypeIndex(IrTypeId id)
         {
             _cancellationToken.ThrowIfCancellationRequested();
-            if (_types.Indices.TryGetValue(id, out var existing))
+            if (_types.TryGetValue(id, out var existing))
             {
                 return existing;
             }
@@ -656,7 +593,7 @@ internal static partial class PortableIrGraphCodec
         {
             _cancellationToken.ThrowIfCancellationRequested();
             _factory.EnsureTerm(term, nameof(term));
-            if (_terms.Indices.TryGetValue(term.Id, out var existing))
+            if (_terms.TryGetValue(term.Id, out var existing))
             {
                 return existing;
             }
@@ -672,9 +609,8 @@ internal static partial class PortableIrGraphCodec
             return term == null ? -1 : TermIndex(term);
         }
 
-        private int[] TermIndices(IEnumerable<IrTerm> terms)
+        private ImmutableArray<int> TermIndices(IEnumerable<IrTerm> terms)
         {
-            terms = RepositoryParameterGuard.NotNull(terms, nameof(terms));
             return [.. terms.Select(TermIndex)];
         }
 
@@ -685,18 +621,18 @@ internal static partial class PortableIrGraphCodec
         }
     }
 
-    private sealed class Decoder(
+    private sealed partial class Decoder(
         PortableIrGraph _graph,
         CancellationToken _cancellationToken)
     {
-        private readonly IrFactory _factory = new((_graph ?? throw new System.ArgumentNullException(nameof(_graph))).Semantics);
+        private readonly IrFactory _factory = _graph is null ? throw new System.ArgumentNullException(nameof(_graph)) : new(singleThreaded: true);
         private readonly HashSet<IrMemberId> _distinctMembers = [];
         private readonly HashSet<IrId> _distinctTerms = [];
         private IrTypeId[] _types = [];
-        private IrIdentityId[] _identities = [];
-        private IrVarId[] _variables = [];
-        private IrMemberId[] _members = [];
-        private OperationId[] _operations = [];
+        private ImmutableArray<IrIdentityId> _identities = [];
+        private ImmutableArray<IrVarId> _variables = [];
+        private ImmutableArray<IrMemberId> _members = [];
+        private ImmutableArray<OperationId> _operations = [];
         private IrTerm?[] _terms = [];
         private byte[] _typeState = [];
         private byte[] _termState = [];
@@ -706,9 +642,10 @@ internal static partial class PortableIrGraphCodec
             _cancellationToken.ThrowIfCancellationRequested();
             RequireGraphShape();
             DecodeTypes();
+            DecodeRuntimeTypes();
             DecodeIdentities();
             _variables = DecodeRows(_graph.Variables, "variable",
-                row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (_factory.CreateVariable(row.Name, Type(row.Type))));
+                row => _factory.CreateVariable(row.Name, Type(row.Type)));
             _members = DecodeRows(_graph.Members, "member", DecodeMember);
             _operations = DecodeRows(_graph.Operations, "operation",
                 DecodeOperation);
@@ -720,20 +657,44 @@ internal static partial class PortableIrGraphCodec
                 DecodeTerm(index);
             }
 
-            IrTerm[] roots = [.. _graph.Roots.Select(Term)];
+            ImmutableArray<IrTerm> roots = [.. _graph.Roots.Select(Term)];
             var (program, instructions) = DecodeProgram();
             _cancellationToken.ThrowIfCancellationRequested();
+            _factory.EnableThreadSafety();
             return new DecodedPortableIrGraph(
                 _factory, program, roots, _variables, instructions, _operations);
         }
 
+        // Runtime types register in tag order before any operation names one.
+        private void DecodeRuntimeTypes()
+        {
+            var runtimeTypes = _graph.RuntimeTypes ?? [];
+            Require(!runtimeTypes.IsDefault && runtimeTypes.Distinct().Count() == runtimeTypes.Length,
+                "Portable IR runtime types must be distinct.");
+            foreach (var index in runtimeTypes)
+            {
+                var type = Type(index);
+                Require(_factory.GetTypeInfo(type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence,
+                    "A runtime type is a reference or sequence type.");
+                _factory.RegisterRuntimeType(type);
+            }
+            var conversions = _graph.RuntimeConversions ?? [];
+            Require(!conversions.IsDefault, "Portable IR runtime conversions cannot be null.");
+            foreach (var conversion in conversions)
+            {
+                Required(conversion, "runtime conversion");
+                Require(runtimeTypes.Contains(conversion.Runtime), "A runtime conversion starts at a runtime type.");
+                _factory.RegisterRuntimeConversion(Type(conversion.Runtime), Type(conversion.Target), conversion.Converts);
+            }
+        }
+
         private void RequireGraphShape()
         {
-            object?[] arrays = [
-                _graph.Types, _graph.Identities, _graph.Variables, _graph.Members,
-                _graph.Operations, _graph.Terms, _graph.Blocks, _graph.Roots
-            ];
-            Require(arrays.All(static value => value != null), "Portable IR arrays cannot be null.");
+            Require(!_graph.Types.IsDefault && !_graph.Identities.IsDefault &&
+                !_graph.Variables.IsDefault && !_graph.Members.IsDefault &&
+                !_graph.Operations.IsDefault && !_graph.Terms.IsDefault &&
+                !_graph.Blocks.IsDefault && !_graph.Roots.IsDefault,
+                "Portable IR arrays cannot be null.");
             Require(
                 _graph.HasProgram == (_graph.Blocks.Length != 0) &&
                 (_graph.HasProgram || _graph.Entry == -1),
@@ -745,19 +706,18 @@ internal static partial class PortableIrGraphCodec
             Require(_graph.Types.Length >= 4, "Portable IR is missing built-in types.");
             _types = new IrTypeId[_graph.Types.Length];
             _typeState = new byte[_types.Length];
-            var builtIns = new[] {
+            var builtIns = ImmutableArray.Create(
                 (_factory.BooleanType, IrTypeKind.Boolean, "bool"),
                 (_factory.IntegerType, IrTypeKind.Integer, "int"),
                 (_factory.StringType, IrTypeKind.String, "string"),
-                (_factory.ObjectType, IrTypeKind.Reference, "object")
-            };
+                (_factory.ObjectType, IrTypeKind.Reference, "object"));
             for (var index = 0; index < builtIns.Length; index++)
             {
                 _cancellationToken.ThrowIfCancellationRequested();
                 var (id, kind, name) = builtIns[index];
                 var row = Required(_graph.Types[index], "type row");
                 Require(
-                    row.Kind == kind && row.Name == name && row.Element == -1 && !row.ClosedSealedReference &&
+                    row.Kind == kind && row.Name == name && row.Element == -1 && !row.ClosedSealedReference && row.ClosedClassBase == null && !row.InterfaceReference && !row.DelegateReference && row.ClosureFrameFields is null && row.ObjectStorageFields is null && row.ImplementedInterfaces is null &&
                     row.Width == _factory.GetTypeInfo(id).Width && row.Signed == _factory.GetTypeInfo(id).Signed,
                     "Portable IR built-in type metadata is invalid.");
                 _types[index] = id;
@@ -784,10 +744,23 @@ internal static partial class PortableIrGraphCodec
             _typeState[index] = 1;
             var row = Required(_graph.Types[index], "type row");
             Require(!string.IsNullOrWhiteSpace(row.Name), "Portable IR type metadata is invalid.");
-            Require(!row.ClosedSealedReference || _graph.Semantics == IrExecutionSemantics.Total && row.Kind == IrTypeKind.Reference,
+            Require(!row.ClosedSealedReference || row.Kind == IrTypeKind.Reference,
                 "Only Total nominal reference types may carry closed sealed certificates.");
+            Require(!row.DelegateReference || row.Kind == IrTypeKind.Reference &&
+                !row.InterfaceReference && row.ClosedClassBase == null,
+                "Only Total nominal delegates may carry delegate certificates.");
+            Require(row.ClosureFrameFields is null || !row.ClosureFrameFields.Value.IsDefault && row.Kind == IrTypeKind.Reference &&
+                !row.InterfaceReference && !row.DelegateReference && !row.ClosedSealedReference && row.ClosedClassBase == null &&
+                row.ImplementedInterfaces is null && row.ClosureFrameFields.Value.Length is > 0 and <= ResourceAllocationShape.MaximumFields &&
+                row.ClosureFrameFields.Value.All(static storage => storage != ResourceStorageKind.Unspecified && Enum.IsDefined(typeof(ResourceStorageKind), storage)),
+                "Only Total nominal closure frames may carry valid storage fields.");
+            Require(row.ObjectStorageFields is null || !row.ObjectStorageFields.Value.IsDefault && row.Kind == IrTypeKind.Reference &&
+                !row.InterfaceReference && !row.DelegateReference && row.ClosureFrameFields is null &&
+                row.ClosedClassBase == -1 && row.ObjectStorageFields.Value.Length <= ResourceAllocationShape.MaximumFields &&
+                row.ObjectStorageFields.Value.All(static storage => storage != ResourceStorageKind.Unspecified && Enum.IsDefined(typeof(ResourceStorageKind), storage)),
+                "Only Total direct nominal classes may carry complete object storage.");
             Require(row.Element >= -1, "Portable IR type metadata is invalid.");
-            _types[index] = row.Kind switch
+            var decodedType = row.Kind switch
             {
                 IrTypeKind.Integer when row.Element == -1 && row.Width is 8 or 16 or 32 or 64 =>
                     _factory.GetOrCreateIntegerType(row.Width, row.Signed),
@@ -797,9 +770,45 @@ internal static partial class PortableIrGraphCodec
                     _factory.CreateIdentity(), DecodeType(row.Element, depth + 1), row.Name),
                 _ => throw Bad("Portable IR contains a non-canonical scalar type.")
             };
+            _types[index] = decodedType;
             var info = _factory.GetTypeInfo(_types[index]);
             if (row.ClosedSealedReference)
             { _factory.RegisterClosedSealedReferenceType(_types[index]); }
+            if (row.ClosureFrameFields is not null)
+            { _factory.RegisterClosureFrameType(_types[index], row.ClosureFrameFields.Value); }
+            if (row.DelegateReference)
+            { _factory.RegisterDelegateReferenceType(_types[index]); }
+            if (row.InterfaceReference)
+            {
+                Require(row.Kind == IrTypeKind.Reference && !row.ClosedSealedReference && row.ClosedClassBase == null,
+                    "Only Total nominal interfaces may carry interface certificates.");
+                _factory.RegisterInterfaceReferenceType(_types[index]);
+            }
+            if (row.ClosedClassBase.HasValue)
+            {
+                Require(row.Kind == IrTypeKind.Reference && row.ClosedClassBase >= -1,
+                    "Only Total nominal reference types may carry class certificates.");
+                var parent = row.ClosedClassBase == -1 ? (IrTypeId?)null : DecodeType(row.ClosedClassBase.Value, depth + 1);
+                Require(!parent.HasValue || _factory.TryGetClosedClassReferenceBase(parent.Value, out _),
+                    "A class certificate requires a certified base.");
+                _factory.RegisterClosedClassReferenceType(_types[index], parent);
+            }
+            if (row.ObjectStorageFields is { } storage)
+            { _factory.RegisterObjectStorageType(_types[index], storage); }
+            if (row.ImplementedInterfaces is { } implementedInterfaces)
+            {
+                Require(row.Kind == IrTypeKind.Reference && !implementedInterfaces.IsDefault && implementedInterfaces.Length is > 0 and <= 128,
+                    "Implemented interface metadata requires a bounded nominal reference type.");
+                var previous = -1;
+                foreach (var implemented in implementedInterfaces)
+                {
+                    Require(implemented > previous, "Implemented interfaces must be ordered distinct type indices.");
+                    var interfaceType = DecodeType(implemented, depth + 1);
+                    Require(_factory.IsInterfaceReferenceType(interfaceType), "Implemented interfaces require certified interface types.");
+                    _factory.RegisterImplementedReferenceInterface(_types[index], interfaceType);
+                    previous = implemented;
+                }
+            }
             Require(
                 info.Kind == row.Kind &&
                 info.Width == row.Width && info.Signed == row.Signed &&
@@ -812,27 +821,29 @@ internal static partial class PortableIrGraphCodec
 
         private void DecodeIdentities()
         {
-            _identities = new IrIdentityId[_graph.Identities.Length];
-            for (var index = 0; index < _identities.Length; index++)
+            var identities = ImmutableArray.CreateBuilder<IrIdentityId>(_graph.Identities.Length);
+            for (var index = 0; index < _graph.Identities.Length; index++)
             {
                 _cancellationToken.ThrowIfCancellationRequested();
                 Require(
                     _graph.Identities[index] == index,
                     "Portable IR identities are not canonical.");
-                _identities[index] = _factory.CreateIdentity();
+                identities.Add(_factory.CreateIdentity());
             }
+            _identities = identities.MoveToImmutable();
         }
 
         private IrMemberId DecodeMember(PortableIrMember row)
         {
             _cancellationToken.ThrowIfCancellationRequested();
             var name = row.Name ?? throw Bad("Portable IR member metadata is invalid.");
-            Require(row.ParameterTypes != null, "Portable IR member parameters cannot be null.");
-            var member = _factory.GetOrCreateMember(
+            Require(!row.ParameterTypes.IsDefault, "Portable IR member parameters cannot be null.");
+            var member = _factory.GetOrCreateMemberSnapshot(
                 Item(row.Identity, _identities, "identity"),
                 Type(row.DeclaringType), name,
-                Type(row.ReturnType), row.IsStatic, [.. row.ParameterTypes.Select(Type)]);
-            Require(_distinctMembers.Add(member), "Portable IR member equality partitions collapse.");
+                Type(row.ReturnType), row.IsStatic, row.ParameterTypes.Select(Type).ToImmutableArray());
+            Require(!_distinctMembers.Contains(member), "Portable IR member equality partitions collapse.");
+            _distinctMembers.Add(member);
             return member;
         }
 
@@ -849,35 +860,21 @@ internal static partial class PortableIrGraphCodec
             Require(depth < MaximumGraphDepth, "Portable IR term depth exceeds the supported limit.");
             _termState[index] = 1;
             var row = Required(_graph.Terms[index], "term row");
-            Require(row.Items != null, "Portable IR term metadata is invalid.");
+            Require(!row.Items.IsDefault, "Portable IR term metadata is invalid.");
             RequireCanonicalTermSlots(row);
-            var term = PortableIrGraphCodecProjections.DecodeTerm(
-                row,
-                _factory,
-                depth,
-                Type,
-                DecodeTerm,
-                OptionalTerm,
-                Variable,
-                Member,
-                Operation,
-                (indices, currentDepth) =>
-                    indices is null ? throw new System.ArgumentNullException(nameof(indices)) : ([.. indices.Select(selectedIndex => DecodeTerm(selectedIndex, currentDepth + 1))]),
-                value => Wire(value, OpaquePurities),
-                value => Wire(value, UnaryOperators),
-                value => Wire(value, BinaryOperators),
-                static () => Bad("Portable IR term metadata is invalid."));
+            var term = DecodeTermRow(row, depth);
             Require(
                 term.Kind == row.Kind &&
                 term.Type == Type(row.Type) &&
-                _distinctTerms.Add(term.Id),
+                !_distinctTerms.Contains(term.Id),
                 "Portable IR term equality or type metadata is inconsistent.");
+            _distinctTerms.Add(term.Id);
             _terms[index] = term;
             _termState[index] = 2;
             return term;
         }
 
-        private (IrProgram? Program, IrInstruction[] Instructions) DecodeProgram()
+        private (IrProgram? Program, ImmutableArray<IrInstruction> Instructions) DecodeProgram()
         {
             if (!_graph.HasProgram)
             {
@@ -885,18 +882,19 @@ internal static partial class PortableIrGraphCodec
             }
 
             var builder = new IrProgramBuilder(_factory);
-            var blocks = new IrBlockId[_graph.Blocks.Length];
-            for (var index = 0; index < blocks.Length; index++)
+            var blockBuilder = ImmutableArray.CreateBuilder<IrBlockId>();
+            for (var index = 0; index < _graph.Blocks.Length; index++)
             {
                 _cancellationToken.ThrowIfCancellationRequested();
                 var row = Required(_graph.Blocks[index], "block row");
-                Require(row.Instructions != null, "Portable IR instruction arrays cannot be null.");
+                Require(!row.Instructions.IsDefault, "Portable IR instruction arrays cannot be null.");
                 RequireCanonicalOptionalText(row.Name, "block name");
-                blocks[index] = builder.CreateBlock(row.Name);
+                blockBuilder.Add(builder.CreateBlock(row.Name));
             }
+            var blocks = blockBuilder.ToImmutable();
             builder.SetEntry(Block(_graph.Entry, blocks));
-            var instructions = new List<IrInstruction>();
-            for (var index = 0; index < blocks.Length; index++)
+            var instructions = ImmutableArray.CreateBuilder<IrInstruction>();
+            for (var index = 0; index < _graph.Blocks.Length; index++)
             {
                 _cancellationToken.ThrowIfCancellationRequested();
                 foreach (var row in _graph.Blocks[index].Instructions)
@@ -906,85 +904,67 @@ internal static partial class PortableIrGraphCodec
                 }
             }
 
-            return (builder.Build(), [.. instructions]);
+            return (builder.Build(), instructions.ToImmutable());
         }
 
         private IrInstruction Instruction(
-            IrProgramBuilder builder, IrBlockId block, IrBlockId[] blocks,
+            IrProgramBuilder builder, IrBlockId block, ImmutableArray<IrBlockId> blocks,
             PortableIrInstruction? row)
         {
-            blocks = RepositoryParameterGuard.NotNull(blocks, nameof(blocks));
+            RepositoryParameterGuard.RequireInitialized(blocks.IsDefault, nameof(blocks), "Array must be initialized.");
             RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-            builder = RepositoryParameterGuard.NotNull(builder, nameof(builder));
             _cancellationToken.ThrowIfCancellationRequested();
             row = Required(row, "instruction row");
-            Require(row.Items != null, "Portable IR instruction metadata is invalid.");
+            Require(!row.Items.IsDefault, "Portable IR instruction metadata is invalid.");
             RequireCanonicalInstructionSlots(row);
             if (row.Kind == IrInstructionKind.Havoc)
             {
                 RequireCanonicalVariableIndices(row.Items!);
             }
-            return PortableIrGraphCodecProjections.DecodeInstruction(
-                builder,
-                block,
-                row,
-                Type,
-                Operation,
-                Variable,
-                Member,
-                index => OptionalTerm(index),
-                Term,
-                OptionalVariable,
-                value => Wire(value, HavocKinds),
-                index => Block(index, blocks),
-                value => Location(builder, value),
-                indices => indices is null ? throw new System.ArgumentNullException(nameof(indices)) : ([.. indices.Select(Term)]),
-                indices => indices is null ? throw new System.ArgumentNullException(nameof(indices)) : ([.. indices.Select(Variable)]),
-                static () => Bad("Portable IR instruction metadata is invalid."));
+            return DecodeInstructionRow(builder, block, blocks, row);
         }
 
         private IrLocation Location(IrProgramBuilder builder, PortableIrLocation? row)
         {
-            builder = RepositoryParameterGuard.NotNull(builder, nameof(builder));
             _cancellationToken.ThrowIfCancellationRequested();
             row = Required(row, "location row");
-            Require(row.Items != null, "Portable IR location metadata is invalid.");
+            Require(!row.Items.IsDefault, "Portable IR location metadata is invalid.");
             RequireCanonicalLocationSlots(row);
-            var location = PortableIrGraphCodecProjections.DecodeLocation(
-                builder,
-                row,
-                Member,
-                index => OptionalTerm(index),
-                Term,
-                indices => indices is null ? throw new System.ArgumentNullException(nameof(indices)) : ([.. indices.Select(Term)]));
+            var location = DecodeLocationRow(builder, row);
             Require(
                 location.Type == Type(row.Type),
                 "Portable IR location type metadata is inconsistent.");
             return location;
         }
 
-        private TResult[] DecodeRows<TRow, TResult>(
-            TRow?[] rows,
+        private ImmutableArray<TResult> DecodeRows<TRow, TResult>(
+            ImmutableArray<TRow> rows,
             string kind,
             Func<TRow, TResult> decode) where TRow : class
         {
-            decode = RepositoryParameterGuard.NotNull(decode, nameof(decode));
-            var result = new TResult[rows.Length];
-            for (var index = 0; index < result.Length; index++)
+            var result = ImmutableArray.CreateBuilder<TResult>();
+            for (var index = 0; index < rows.Length; index++)
             {
                 _cancellationToken.ThrowIfCancellationRequested();
-                result[index] = decode(Required(rows[index], $"{kind} row"));
+                result.Add(decode(Required(rows[index], $"{kind} row")));
             }
 
-            return result;
+            return result.ToImmutable();
         }
 
         private OperationId DecodeOperation(PortableIrOperation row)
         {
             _cancellationToken.ThrowIfCancellationRequested();
             RequireCanonicalOptionalText(row.Description, "operation description");
-            return _factory.CreateOperation(row.Description, row.SourceSpan is { } span
+            var operation = _factory.CreateOperation(row.Description, row.SourceSpan is { } span
                 ? new IrSourceSpan(span.Document, span.Start, span.Length, span.Line, span.Column) : null);
+            if (row.RuntimeType is { } runtime)
+            {
+                var type = Type(runtime);
+                Require(_factory.RuntimeTypeTag(type) != 0, "An allocation's runtime type must be a runtime type.");
+                _factory.RegisterAllocationRuntimeType(operation, type);
+            }
+            return operation;
         }
 
         private static void RequireCanonicalOptionalText(string? value, string kind)
@@ -994,9 +974,9 @@ internal static partial class PortableIrGraphCodec
                 $"Portable IR {kind} cannot be whitespace.");
         }
 
-        private void RequireCanonicalVariableIndices(int[] indices)
+        private void RequireCanonicalVariableIndices(ImmutableArray<int> indices)
         {
-            indices = RepositoryParameterGuard.NotNull(indices, nameof(indices));
+            RepositoryParameterGuard.RequireInitialized(indices.IsDefault, nameof(indices), "Array must be initialized.");
             var previous = -1;
             foreach (var index in indices)
             {
@@ -1011,7 +991,6 @@ internal static partial class PortableIrGraphCodec
 
         private static T Required<T>(T? value, string kind) where T : class
         {
-            kind = RepositoryParameterGuard.NotNull(kind, nameof(kind));
             return value ?? throw Bad($"Portable IR {kind}s cannot be null.");
         }
 
@@ -1053,14 +1032,15 @@ internal static partial class PortableIrGraphCodec
             return index == -1 ? null : Variable(index);
         }
 
-        private static IrBlockId Block(int index, IrBlockId[] blocks)
+        private static IrBlockId Block(int index, ImmutableArray<IrBlockId> blocks)
         {
-            blocks = RepositoryParameterGuard.NotNull(blocks, nameof(blocks));
+            RepositoryParameterGuard.RequireInitialized(blocks.IsDefault, nameof(blocks), "Array must be initialized.");
             return Item(index, blocks, "block");
         }
 
-        private static T Item<T>(int index, T[] values, string kind)
+        private static T Item<T>(int index, ImmutableArray<T> values, string kind)
         {
+            RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");
             Check(index, values.Length, kind);
             return values[index];
         }

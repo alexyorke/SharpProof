@@ -14,7 +14,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ConditionalMethodIdentityPolicyTests
 {
-    private static readonly string[] DuplicateErrors = ["CS0111"];
+    private static readonly ImmutableArray<string> DuplicateErrors = ["CS0111"];
 
     private const string CoreSource = """
         namespace System
@@ -47,7 +47,7 @@ public sealed class ConditionalMethodIdentityPolicyTests
     {
         var (compilation, declaration, candidates) = CreateNative(metadata, duplicate: false);
         Assert.That(candidates, Has.Length.EqualTo(2));
-        var expected = candidates.Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Parameters.IsEmpty));
+        var expected = candidates.Single(method => method.Parameters.IsEmpty);
         Assert.That(ConditionalMethodIdentityPolicy.ResolveNativeDeclaration(
             compilation, declaration, candidates), Is.SameAs(expected.OriginalDefinition));
         Assert.That(ConditionalMethodIdentityPolicy.ResolveNativeDeclaration(
@@ -73,7 +73,7 @@ public sealed class ConditionalMethodIdentityPolicyTests
     public void IncompatibleRealOverloadCannotResolveNativeDeclaration()
     {
         var (compilation, declaration, candidates) = CreateNative(metadata: false, duplicate: false);
-        var incompatible = candidates.Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (!method.Parameters.IsEmpty));
+        var incompatible = candidates.Single(method => !method.Parameters.IsEmpty);
         Assert.That((Action)(() =>
         {
             _ = ConditionalMethodIdentityPolicy.ResolveNativeDeclaration(
@@ -89,7 +89,7 @@ public sealed class ConditionalMethodIdentityPolicyTests
         var (compilation, declaration, candidates) = CreateNative(metadata: false, duplicate: true);
         Assert.That(candidates, Has.Length.EqualTo(2));
         Assert.That(candidates[0], Is.Not.SameAs(candidates[1]));
-        Assert.That(candidates.All(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Parameters.IsEmpty)), Is.True);
+        Assert.That(candidates.All(method => method.Parameters.IsEmpty), Is.True);
         Assert.That((Action)(() =>
         {
             _ = ConditionalMethodIdentityPolicy.ResolveNativeDeclaration(
@@ -102,7 +102,7 @@ public sealed class ConditionalMethodIdentityPolicyTests
     [Test]
     public void RealEmittedMethodDefinitionTokenResolvesItsHandle()
     {
-        using var pe = new PEReader(new MemoryStream(EmitPlatform("Small", 1)));
+        using var pe = new PEReader(EmitPlatform("Small", 1));
         var reader = pe.GetMetadataReader();
         var actual = reader.MethodDefinitions.Single();
         Assert.That(ConditionalMethodIdentityPolicy.GetMethodDefinitionHandle(
@@ -112,7 +112,7 @@ public sealed class ConditionalMethodIdentityPolicyTests
     [Test]
     public void RealEmittedTypeDefinitionTokenIsNotAMethod()
     {
-        using var pe = new PEReader(new MemoryStream(EmitPlatform("Small", 1)));
+        using var pe = new PEReader(EmitPlatform("Small", 1));
         var reader = pe.GetMetadataReader();
         var actualType = reader.TypeDefinitions.Single(handle =>
             reader.GetString(reader.GetTypeDefinition(handle).Name) == "Subject");
@@ -128,8 +128,8 @@ public sealed class ConditionalMethodIdentityPolicyTests
     [Test]
     public void RealForeignMethodDefinitionTokenOutsideModuleIsRejected()
     {
-        using var bigPe = new PEReader(new MemoryStream(EmitPlatform("Big", 24)));
-        using var smallPe = new PEReader(new MemoryStream(EmitPlatform("Small", 1)));
+        using var bigPe = new PEReader(EmitPlatform("Big", 24));
+        using var smallPe = new PEReader(EmitPlatform("Small", 1));
         var big = bigPe.GetMetadataReader();
         var small = smallPe.GetMetadataReader();
         var actualForeignMethod = big.MethodDefinitions.Last();
@@ -144,7 +144,7 @@ public sealed class ConditionalMethodIdentityPolicyTests
                 "Conditional method token is outside its module."));
     }
 
-    private static byte[] EmitPlatform(string name, int count)
+    private static ImmutableArray<byte> EmitPlatform(string name, int count)
     {
         System.ArgumentNullException.ThrowIfNull(name);
         var methods = string.Join(" ", Enumerable.Range(0, count)
@@ -153,7 +153,7 @@ public sealed class ConditionalMethodIdentityPolicyTests
         var compilation = CSharpCompilation.Create(name, [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         return Emit(compilation);
     }
 
@@ -182,8 +182,8 @@ public sealed class ConditionalMethodIdentityPolicyTests
         {
             compilation = CSharpCompilation.Create("IdentitySource", [coreTree, callerTree], [], compilationOptions);
         }
-        var errors = compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error))
-            .Select(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Id)).ToArray();
+        var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.Id).ToImmutableArray();
         if (duplicate)
         {
             Assert.That(errors, Is.EqualTo(DuplicateErrors));
@@ -200,19 +200,19 @@ public sealed class ConditionalMethodIdentityPolicyTests
         var native = (INamedTypeSymbol)model.GetTypeInfo(cast).Type!;
         Assert.That(native.IsNativeIntegerType, Is.True);
         var declaration = native.GetMembers("Trace").OfType<IMethodSymbol>()
-            .First(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Parameters.IsEmpty)).OriginalDefinition;
+            .First(method => method.Parameters.IsEmpty).OriginalDefinition;
         var underlying = native.NativeIntegerUnderlyingType!;
         Assert.That(underlying, Is.Not.Null);
         var candidates = underlying.GetMembers("Trace").OfType<IMethodSymbol>().ToImmutableArray();
         return (compilation, declaration, candidates);
     }
 
-    private static byte[] Emit(CSharpCompilation compilation)
+    private static ImmutableArray<byte> Emit(CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image, options: new EmitOptions(runtimeMetadataVersion: "v4.0.30319"));
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
-        return image.ToArray();
+        return ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
     }
 }

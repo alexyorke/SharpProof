@@ -1,7 +1,3 @@
-# To get started with Dependabot version updates, you'll need to specify which
-# package ecosystems to update and where the package manifests are located.
-# Please see the documentation for all configuration options:
-# https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -13,8 +9,8 @@ updates:
     groups:
       repository-lint:
         patterns: ["*"]
-  - package-ecosystem: "nuget" # See documentation for possible values
-    directory: "/" # Location of package manifests
+  - package-ecosystem: "nuget"
+    directory: "/"
     cooldown:
       default-days: 7
     schedule:
@@ -54,8 +50,13 @@ updates:
       default-days: 7
     schedule:
       interval: "weekly"
+  # Tool stages in eng/container/Dockerfile (node, actionlint, zizmor, lychee) use
+  # literal digest-pinned images that Dependabot updates automatically.
+  # SDK images use ARG defaults and are bumped together with toolchain.json.
   - package-ecosystem: "docker"
     directory: "/eng/container"
+    cooldown:
+      default-days: 7
     schedule:
       interval: "weekly"
     groups:
@@ -68,4 +69,8 @@ updates:
       - dependency-name: "mcr.microsoft.com/dotnet/runtime"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "mcr.microsoft.com/powershell"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # ConsumerBaseline.Dockerfile asserts the exact Python version, so a
+      # new minor line is a deliberate change made together with that check.
+      - dependency-name: "python"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]

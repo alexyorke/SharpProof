@@ -1,13 +1,13 @@
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class NativeEffectContractModuleTests
+internal sealed class NativeEffectContractModuleTests
 {
     private const WorkerEffectSet Reads = WorkerEffectSet.ReadsReceiverState | WorkerEffectSet.ReadsArgumentState |
         WorkerEffectSet.ReadsCapturedState | WorkerEffectSet.ReadsStaticState | WorkerEffectSet.ReadsAmbientState;
@@ -22,7 +22,7 @@ public sealed class NativeEffectContractModuleTests
     {
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(facet);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock();
         var lockSite = factory.CreateOperation("module-lock");
@@ -51,7 +51,7 @@ public sealed class NativeEffectContractModuleTests
         };
         if (!allowed)
         {
-            constraint.AllowedCapabilities &= ~(facet == "all" ? WorkerEffectCapabilitySet.Synchronization : WorkerEffectCapabilitySet.IO);
+            { constraint = constraint with { AllowedCapabilities = constraint.AllowedCapabilities & ~(facet == "all" ? WorkerEffectCapabilitySet.Synchronization : WorkerEffectCapabilitySet.IO) }; }
         }
         Assert.That(WorkerProtocolJson.HasKnownEffects(constraint.AllowedEffects, constraint.AllowedCapabilities), Is.True);
         Assert.That(constraint.AllowedExceptionTypes, Is.Empty);
@@ -100,7 +100,7 @@ public sealed class NativeEffectContractModuleTests
         int facetValue, WorkerEffectSet bound, WorkerEffectCapabilitySet capabilities, bool allowed)
     {
         var facet = (IrOpaqueCallEffects)facetValue;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock();
         var site = factory.CreateOperation(IrOpaqueCallSite.Describe(facet, "EffectModuleBoundary"));

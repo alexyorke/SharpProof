@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -10,7 +11,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class CompilerErrorEmptyConcatenationApiTests
 {
-    private static readonly string[] ExpectedDiagnosticIds = ["CS1010"];
+    private static readonly ImmutableArray<string> ExpectedDiagnosticIds = ["CS1010"];
 
     [Test]
     public void ActualNewlineRecoveryKeepsEmptyLeavesWithoutFoldingTheirBinary()
@@ -23,13 +24,13 @@ public sealed class CompilerErrorEmptyConcatenationApiTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release));
         var errors = compilation.GetDiagnostics().Where(static diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)).ToArray();
-        Assert.That(errors.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)), Is.EqualTo(ExpectedDiagnosticIds));
+            diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        Assert.That(errors.Select(static diagnostic => diagnostic.Id), Is.EqualTo(ExpectedDiagnosticIds));
         using var output = new MemoryStream();
         var emitted = compilation.Emit(output);
         Assert.That(emitted.Success, Is.False);
-        Assert.That(emitted.Diagnostics.Where(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error))
-            .Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)), Is.EqualTo(ExpectedDiagnosticIds));
+        Assert.That(emitted.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(static diagnostic => diagnostic.Id), Is.EqualTo(ExpectedDiagnosticIds));
         var model = compilation.GetSemanticModel(tree);
         var methodSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var method = (IMethodSymbol)model.GetDeclaredSymbol(methodSyntax)!;
@@ -52,21 +53,21 @@ public sealed class CompilerErrorEmptyConcatenationApiTests
         Assert.That(binary.OperatorMethod, Is.Null);
         Assert.That(binary.IsLifted, Is.False);
         TestContext.WriteLine($"Recovery binary type: kind={binary.Type?.TypeKind}, errorSymbol={binary.Type is IErrorTypeSymbol}, special={binary.Type?.SpecialType}, display={binary.Type?.ToDisplayString()}");
-        var observationFactory = new IrFactory(IrExecutionSemantics.Total);
+        var observationFactory = new IrFactory();
         var observationContext = new TotalLoweringContext(observationFactory, method);
         var observationBuilder = new IrProgramBuilder(observationFactory);
         var observationEntry = observationBuilder.CreateBlock("recovery-classification-observation-only");
         var observation = new RoslynTotalExpressionLowerer(observationContext, observationBuilder)
             .LowerBodyValue(binary, observationEntry);
         observationBuilder.Return(observation.Continuation, observationContext.Site(binary), observation.Value);
-        var observationInstructions = observationBuilder.Build().Blocks.SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).ToArray();
+        var observationInstructions = observationBuilder.Build().Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
         TestContext.WriteLine($"Recovery expression API: exact={observation.Classification.IsExact}, reason={observation.Classification.Abstention}, sameEntry={observation.Continuation.Equals(observationEntry)}, value={observation.Value.GetType().Name}, type={observationFactory.GetTypeInfo(observation.Value.Type).Kind}, havocs={observationInstructions.OfType<IrHavocInstruction>().Count()}, assigns={observationInstructions.OfType<IrAssignInstruction>().Count()}");
         Assert.That(binary.Type, Is.InstanceOf<IErrorTypeSymbol>());
         Assert.That(binary.Type!.TypeKind, Is.EqualTo(TypeKind.Error));
         Assert.That(binary.Type.SpecialType, Is.EqualTo(SpecialType.None));
         Assert.That(binary.ConstantValue.HasValue, Is.False);
         Assert.That(CSharpOperationSemantics.IsStringConcatenation(binary), Is.False);
-        foreach (var operand in new[] { binary.LeftOperand, binary.RightOperand })
+        foreach (var operand in ImmutableArray.Create(binary.LeftOperand, binary.RightOperand))
         {
             Assert.That(operand, Is.InstanceOf<ILiteralOperation>());
             Assert.That(operand.Parent, Is.SameAs(binary));
@@ -77,7 +78,7 @@ public sealed class CompilerErrorEmptyConcatenationApiTests
 
         // This failed compilation supplies only a real expression API input.
         // Inspect its owned builder output, without CFG preparation or replay.
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
         Assert.That(context.Target, Is.SameAs(method));
         Assert.That(context.Factory, Is.SameAs(factory));
@@ -96,7 +97,7 @@ public sealed class CompilerErrorEmptyConcatenationApiTests
         var expressionOutput = builder.Build();
         Assert.That(expressionOutput.Blocks, Has.Length.EqualTo(1));
         var instructions = expressionOutput.Blocks.Single().Instructions;
-        var havocs = instructions.OfType<IrHavocInstruction>().ToArray();
+        var havocs = instructions.OfType<IrHavocInstruction>().ToImmutableArray();
         Assert.That(havocs, Has.Length.EqualTo(1));
         Assert.That(havocs[0].HavocKind, Is.EqualTo(IrHavocKind.Variables));
         Assert.That(havocs[0].Origin, Is.EqualTo(IrHavocOrigin.Approximation));

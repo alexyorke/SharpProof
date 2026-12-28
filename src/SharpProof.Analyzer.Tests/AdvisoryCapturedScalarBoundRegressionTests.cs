@@ -10,6 +10,15 @@ public sealed class AdvisoryCapturedScalarBoundRegressionTests
     private const string Violation = "Call to 'Need' violates precondition 'value > 0'";
 
     [TestCase("if (input < 1) return Need(input); return 0;", Violation)]
+    [TestCase("if (1 > input) return Need(input); return 0;", Violation)]
+    [TestCase("if (0 >= input) return Need(input); return 0;", Violation)]
+    [TestCase("if (0 == input) return Need(input); return 0;", Violation)]
+    [TestCase("if (0 < input) return 0; return Need(input);", Violation)]
+    [TestCase("if (1 <= input) return 0; return Need(input);", Violation)]
+    [TestCase("if (0 < input) return Need(input); return 0;", null)]
+    [TestCase("if (1 >= input) return Need(input); return 0;", null)]
+    [TestCase("int saved = input; if (1 > saved) return Need(input); return 0;", Violation)]
+    [TestCase("int saved = input; input = 1; if (1 > saved) return Need(input); return 0;", null)]
     [TestCase("if (input <= 0) return Need(input); return 0;", Violation)]
     [TestCase("if (input == 0) return Need(input); return 0;", Violation)]
     [TestCase("if (input > 0) return Need(input); return 0;", null)]
@@ -28,7 +37,7 @@ public sealed class AdvisoryCapturedScalarBoundRegressionTests
             "private static int Need(int value) { Contract.Requires(value > 0); return value; } " +
             "public static int Caller(int input) { " + body + " } }",
             "contracts", ["SP0027"]);
-        Assert.That(diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))),
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
             message == null ? Is.Empty : Is.EqualTo([message]));
     }
 }

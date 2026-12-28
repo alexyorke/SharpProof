@@ -7,7 +7,7 @@ namespace SharpProof.Worker.Test;
 // of any other object: `this` is a never-null trailing input, a value, and
 // the receiver of inlined instance callees.
 [TestFixture]
-public sealed class WorkerVcThisFieldTests
+internal sealed class WorkerVcThisFieldTests
 {
     private const string Source =
         """
@@ -29,7 +29,7 @@ public sealed class WorkerVcThisFieldTests
                 Contract.Ensures(count == Contract.Old(count) + amount);
                 count += amount;
             }
-            public static void CompoundOther([NotNull] Counter other, int amount) {
+            public static void CompoundOther([NonNull] Counter other, int amount) {
                 Contract.Ensures(other.count == Contract.Old(other.count) + amount);
                 other.count += amount;
             }
@@ -57,7 +57,7 @@ public sealed class WorkerVcThisFieldTests
                 flag = true;
                 return count;
             }
-            public int MayAlias([NotNull] Counter other) {
+            public int MayAlias([NonNull] Counter other) {
                 Contract.Ensures(Contract.Result<int>() == 1);
                 count = 1;
                 other.count = 2;
@@ -72,11 +72,11 @@ public sealed class WorkerVcThisFieldTests
                 Contract.Ensures(count == Contract.Old(count) + 1);
                 Bump();
             }
-            public static void IncrementOther([NotNull] Counter other) {
+            public static void IncrementOther([NonNull] Counter other) {
                 Contract.Ensures(other.count == Contract.Old(other.count) + 1);
                 other.Bump();
             }
-            public int Distinct([NotNull] Counter other) {
+            public int Distinct([NonNull] Counter other) {
                 Contract.Requires(other != this);
                 Contract.Ensures(Contract.Result<int>() == 1);
                 count = 1;
@@ -103,7 +103,7 @@ public sealed class WorkerVcThisFieldTests
         var request = project.CreateRequest(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(s_response.Errors, Is.Empty, string.Join("; ", s_response.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ": " + error.Message))));
+        Assert.That(s_response.Errors, Is.Empty, string.Join("; ", s_response.Errors.Select(error => error.Code + ": " + error.Message)));
     }
 
     [TestCase("Increment", WorkerClaimOutcome.Proven)]
@@ -133,7 +133,7 @@ public sealed class WorkerVcThisFieldTests
     public void CounterexampleNamesTheReceiver()
     {
         var claim = Claim("EntryValueIsUnknown");
-        Assert.That(claim.Model.Select(value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Variable)), Does.Contain("this"));
+        Assert.That(claim.Model.Select(value => value.Variable), Does.Contain("this"));
     }
 
     private static WorkerClaimResult Claim(string method)
@@ -141,9 +141,9 @@ public sealed class WorkerVcThisFieldTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var name = "M:Counter." + method;
-        var callable = response.Manifest.Callables.Single(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId == name ||
+        var callable = response.Manifest.Callables.Single(callable => callable.CallableId == name ||
             callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal) ||
-            callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal)));
-        return response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (callable.ClaimIds.Contains(result.ClaimId)));
+            callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal));
+        return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

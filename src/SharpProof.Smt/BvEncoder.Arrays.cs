@@ -3,12 +3,12 @@ namespace SharpProof.Smt;
 internal sealed partial class BvEncoder
 {
     private readonly Dictionary<IrTypeId, FuncDecl> _elements = [];
+    private readonly List<FuncDecl> _elementOrder = [];
     private readonly HashSet<IrSequenceAccessTerm> _arrayAccesses = [];
+    private readonly List<IrSequenceAccessTerm> _arrayAccessOrder = [];
 
     private Expr EncodeArrayAccess(IrSequenceAccessTerm access, SmtQueryResourceMeter meter)
     {
-        access = RepositoryParameterGuard.NotNull(access, nameof(access));
-        meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
         var info = factory.GetTypeInfo(access.Type);
         if (info.Kind != IrTypeKind.Boolean && !IsInteger(info))
         { throw new UnsupportedIrEncodingException(); }
@@ -21,21 +21,23 @@ internal sealed partial class BvEncoder
             using Sort valueSort = info.Kind == IrTypeKind.Boolean ? context.MkBoolSort() : context.MkBitVecSort((uint)info.Width);
             element = context.MkFuncDecl("element" + _elements.Count.ToString(CultureInfo.InvariantCulture), [ReferenceSort, indexSort], valueSort);
             _elements.Add(storageType, element);
+            _elementOrder.Add(element);
         }
         var length = (BitVecExpr)EncodeLength(array, meter);
         var valid = owner.Own(context.MkAnd(owner.Own(context.MkNot(owner.Own(context.MkEq(array, NullReference)))),
             owner.Own(context.MkBVSGE(index, owner.Own(context.MkBV(0, 32)))), owner.Own(context.MkBVSLT(index, length))));
         Expr empty = info.Kind == IrTypeKind.Boolean ? owner.Own(context.MkFalse()) : owner.Own(context.MkBV(0, (uint)info.Width));
-        _arrayAccesses.Add(access);
+        if (_arrayAccesses.Add(access))
+        {
+            _arrayAccessOrder.Add(access);
+        }
         return owner.Own(context.MkITE(valid, owner.Own(context.MkApp(element, array, index)), empty));
     }
 
-    private Dictionary<(IrTypeId Type, string Token), Dictionary<int, IrValue>> DecodeArrayObservations(Model model, SmtQueryResourceMeter meter)
+    private Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>> DecodeArrayObservations(Model model, SmtQueryResourceMeter meter)
     {
-        meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
-        model = RepositoryParameterGuard.NotNull(model, nameof(model));
-        var observations = new Dictionary<(IrTypeId Type, string Token), Dictionary<int, IrValue>>();
-        foreach (var access in _arrayAccesses)
+        var observations = new Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>.Builder>();
+        foreach (var access in _arrayAccessOrder)
         {
             meter.Consume();
             using var array = model.Evaluate(Encode(access.Sequence, meter), true);
@@ -48,10 +50,16 @@ internal sealed partial class BvEncoder
             var decoded = CreateValue(factory, access.Type, value) ?? throw new UnsupportedIrEncodingException();
             var key = (ArrayStorageType(access.Type), array.ToString());
             if (!observations.TryGetValue(key, out var elements))
-            { observations.Add(key, elements = []); }
+            {
+                elements = ImmutableDictionary.CreateBuilder<int, IrValue>();
+                observations[key] = elements;
+            }
             elements[(int)number.UInt64] = decoded;
         }
-        return observations;
+        var result = new Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>>(observations.Count);
+        foreach (var entry in observations)
+        { result.Add(entry.Key, entry.Value.ToImmutable()); }
+        return result;
     }
 
     // Signedness changes the numeric interpretation, not the array's bits.
@@ -63,16 +71,14 @@ internal sealed partial class BvEncoder
     }
 
     private IrValue DecodeArrayWitness(IrTypeId type, int count, string token,
-        Dictionary<(IrTypeId Type, string Token), Dictionary<int, IrValue>> observations)
+        Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>> observations)
     {
-        observations = RepositoryParameterGuard.NotNull(observations, nameof(observations));
-        token = RepositoryParameterGuard.NotNull(token, nameof(token));
         var elementType = factory.GetTypeInfo(type).ElementType
             ?? throw new UnsupportedIrEncodingException();
-        var elements = Enumerable.Repeat(DefaultValue(elementType), count).ToArray();
+        var elements = Enumerable.Repeat(DefaultValue(elementType), count).ToImmutableArray();
         if (observations.TryGetValue((ArrayStorageType(elementType), token), out var observed))
         {
-            SmtNativeUtilities.ApplyArrayObservations(factory, elementType, elements, observed);
+            elements = SmtNativeUtilities.WithArrayObservations(factory, elementType, elements, observed);
         }
         return factory.CreateSequenceValue(type, elements);
     }

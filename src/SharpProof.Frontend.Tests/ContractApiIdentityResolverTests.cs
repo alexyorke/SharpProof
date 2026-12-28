@@ -11,6 +11,25 @@ namespace SharpProof.Frontend.Test;
 public sealed class ContractApiIdentityResolverTests
 {
     [Test]
+    public async Task ConcurrentResolutionRetainsOneCompilationOwnerAndAllAttributeResults()
+    {
+        var compilation = CreateConsumer(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location));
+        var names = ContractApiMetadata.AttributeMetadataNames;
+        var results = (await Task.WhenAll(Enumerable.Range(0, 64).Select(_ => Task.Run(() =>
+        {
+            var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
+            return (Resolver: resolver, Symbols: names.Select(name =>
+                resolver.ResolveAttribute(name)).ToImmutableArray());
+        }, TestContext.CurrentContext.CancellationToken)))).ToImmutableArray();
+        var owner = ContractApiIdentityResolver.ForCompilation(compilation);
+        var expected = names.Select(name => owner.ResolveAttribute(name)).ToImmutableArray();
+        foreach (var result in results)
+        {
+            Assert.That(result.Resolver, Is.SameAs(owner));
+            Assert.That(result.Symbols, Is.EqualTo(expected));
+        }
+    }
+    [Test]
     public void ExactStrongNamedPackagePayloadIsAccepted()
     {
         var assembly = typeof(SharpProof.Attributes.Contract).Assembly;
@@ -23,7 +42,7 @@ public sealed class ContractApiIdentityResolverTests
             Assert.That(Convert.ToHexString(assembly.GetName().GetPublicKeyToken()!), Is.EqualTo("75825C3E099F5FAC"));
             Assert.That(resolver.Contract, Is.Not.Null);
             Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.NotNull),
+                resolver.ResolveAttribute(ContractApiMetadata.NonNull),
                 Is.Not.Null);
         }
     }
@@ -45,7 +64,7 @@ public sealed class ContractApiIdentityResolverTests
         Assert.That(AssemblyName.GetAssemblyName(path).FullName, Is.EqualTo(authentic.GetName().FullName));
         var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(MetadataReference.CreateFromFile(path)));
         Assert.That(resolver.Contract, Is.Null);
-        Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NotNull), Is.Null);
+        Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Null);
         Assert.That(resolver.UnreadableContractApiReason, Is.Null,
             "A changed payload is an identity rejection, not an unreadable-file diagnostic.");
     }
@@ -64,7 +83,7 @@ public sealed class ContractApiIdentityResolverTests
             Assert.That(reference.FilePath, Is.Null);
             Assert.That(resolver.Contract, Is.Not.Null);
             Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.NotNull),
+                resolver.ResolveAttribute(ContractApiMetadata.NonNull),
                 Is.Not.Null);
         }
     }
@@ -93,7 +112,7 @@ public sealed class ContractApiIdentityResolverTests
             Assert.That(reference.FilePath, Is.Null);
             Assert.That(resolver.Contract, Is.Null);
             Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.NotNull),
+                resolver.ResolveAttribute(ContractApiMetadata.NonNull),
                 Is.Null);
         }
     }
@@ -109,7 +128,7 @@ public sealed class ContractApiIdentityResolverTests
             "SharpProof.Attributes.dll");
         File.WriteAllBytes(
             path,
-            EmitContractImage(validContractShape));
+            EmitContractImage(validContractShape).ToArray());
         var reference = MetadataReference.CreateFromFile(path);
         var compilation = CreateConsumer(reference);
         var resolver =
@@ -120,7 +139,7 @@ public sealed class ContractApiIdentityResolverTests
             .Single();
         var attributes = method.GetAttributes()
             .Concat(method.Parameters.SelectMany(static parameter =>
-                parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (parameter.GetAttributes())))
+                parameter.GetAttributes()))
             .Concat(method.GetReturnTypeAttributes())
             .ToImmutableArray();
 
@@ -128,7 +147,7 @@ public sealed class ContractApiIdentityResolverTests
         {
             Assert.That(resolver.Contract, Is.Null);
             Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.NotNull),
+                resolver.ResolveAttribute(ContractApiMetadata.NonNull),
                 Is.Null);
             Assert.That(
                 resolver.ResolveAttribute(ContractApiMetadata.Positive),
@@ -156,15 +175,14 @@ public sealed class ContractApiIdentityResolverTests
         });
         Assert.That(
             rejected,
-            Is.EquivalentTo(new[]
-            {
+            Is.EquivalentTo(ImmutableArray.Create(
                 ContractApiMetadata.Trusted,
                 ContractApiMetadata.EffectContract,
-                ContractApiMetadata.NotNull,
+                ContractApiMetadata.NonNull,
                 ContractApiMetadata.Positive,
                 ContractApiMetadata.InRange,
-                ContractApiMetadata.NotNull
-            }));
+                ContractApiMetadata.NonNull
+            )));
     }
 
     private static CSharpCompilation CreateConsumer(
@@ -179,9 +197,9 @@ public sealed class ContractApiIdentityResolverTests
                 [SharpProof.Attributes.EffectContract(
                     SharpProof.Attributes.SharpProofEffect.None,
                     Complete = true)]
-                [return: SharpProof.Attributes.NotNull]
+                [return: SharpProof.Attributes.NonNull]
                 public static string Read(
-                    [SharpProof.Attributes.NotNull] string text,
+                    [SharpProof.Attributes.NonNull] string text,
                     [SharpProof.Attributes.Positive] int positive,
                     [SharpProof.Attributes.InRange(1, 5)] int range) =>
                     text;
@@ -203,7 +221,7 @@ public sealed class ContractApiIdentityResolverTests
         return compilation;
     }
 
-    private static byte[] EmitContractImage(bool validContractShape)
+    private static ImmutableArray<byte> EmitContractImage(bool validContractShape)
     {
         var version =
             typeof(ContractApiIdentityResolver).Assembly
@@ -250,7 +268,7 @@ public sealed class ContractApiIdentityResolverTests
                 [System.AttributeUsage(
                     System.AttributeTargets.Parameter |
                     System.AttributeTargets.ReturnValue)]
-                public sealed class NotNullAttribute : System.Attribute {
+                public sealed class NonNullAttribute : System.Attribute {
                 }
 
                 [System.AttributeUsage(
@@ -309,8 +327,8 @@ public sealed class ContractApiIdentityResolverTests
             string.Join(
                 Environment.NewLine,
                 result.Diagnostics.Select(static diagnostic =>
-                    diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))));
-        return stream.ToArray();
+                    diagnostic.ToString())));
+        return ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length)));
     }
 
     private static void AssertNoErrors(Compilation compilation)
@@ -318,7 +336,7 @@ public sealed class ContractApiIdentityResolverTests
         System.ArgumentNullException.ThrowIfNull(compilation);
         var errors = compilation.GetDiagnostics()
             .Where(static diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error))
+                diagnostic.Severity == DiagnosticSeverity.Error)
             .ToImmutableArray();
         Assert.That(
             errors,
@@ -326,6 +344,6 @@ public sealed class ContractApiIdentityResolverTests
             string.Join(
                 Environment.NewLine,
                 errors.Select(static diagnostic =>
-                    diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))));
+                    diagnostic.ToString())));
     }
 }

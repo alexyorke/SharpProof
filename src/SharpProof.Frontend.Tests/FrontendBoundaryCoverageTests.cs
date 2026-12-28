@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -9,7 +10,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class FrontendBoundaryCoverageTests
 {
-    private static readonly string[] ExpectedDefinedSymbols = ["LOCAL", "RETAINED"];
+    private static readonly ImmutableArray<string> ExpectedDefinedSymbols = ["LOCAL", "RETAINED"];
     [Test]
     public void ProgramAbstentionRequiresIdentityAndReason()
     {
@@ -29,7 +30,7 @@ public sealed class FrontendBoundaryCoverageTests
         Assert.That(ContractApiMetadata.TryGetAttribute(null!, out var descriptor), Is.False);
         Assert.That(descriptor, Is.EqualTo(default(ContractApiAttributeDescriptor)));
         Assert.That(ContractApiMetadata.TryGetAttribute(
-            "SharpProof.Attributes.NotNullAttribute", out _), Is.True);
+            "SharpProof.Attributes.NonNullAttribute", out _), Is.True);
     }
 
     [Test]
@@ -39,14 +40,14 @@ public sealed class FrontendBoundaryCoverageTests
             [CSharpSyntaxTree.ParseText("namespace N { public class Outer { public class Inner {} } }")],
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var first = ReferencedTypeSymbols.GetAllCached(compilation, TestContext.CurrentContext.CancellationToken).ToArray();
-        var second = ReferencedTypeSymbols.GetAllCached(compilation, TestContext.CurrentContext.CancellationToken).ToArray();
+        var first = ReferencedTypeSymbols.GetAllCached(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray();
+        var second = ReferencedTypeSymbols.GetAllCached(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray();
         Assert.That(first, Is.EqualTo(second));
-        Assert.That(first.Select(type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.ToDisplayString())), Does.Contain("N.Outer.Inner"));
+        Assert.That(first.Select(type => type.ToDisplayString()), Does.Contain("N.Outer.Inner"));
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         Assert.Throws<OperationCanceledException>((Action)(() =>
-            _ = ReferencedTypeSymbols.GetAllCached(compilation, cancellation.Token).ToArray()));
+            _ = ReferencedTypeSymbols.GetAllCached(compilation, cancellation.Token).ToImmutableArray()));
     }
 
     [Test]
@@ -72,7 +73,7 @@ public sealed class FrontendBoundaryCoverageTests
         var compilation = CSharpCompilation.Create("GenericDepthBoundary", [tree],
             TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var field = tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>().Single();
         var type = compilation.GetSemanticModel(tree).GetTypeInfo(field.Declaration.Type).Type!;
         Assert.That(CompilerIdentityBridge.IsClosedReferenceType(type, TestContext.CurrentContext.CancellationToken), Is.EqualTo(expected));

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
@@ -5,7 +6,7 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class WorkerTests
+internal sealed partial class WorkerTests
 {
     [Test]
     public async Task ActualCovariantArrayStoreUnknownKindHasItsFrameworkExceptionLabel()
@@ -24,18 +25,20 @@ public sealed partial class WorkerTests
         Assert.That(preparation.IsSuccess, Is.True, preparation.FailureReason.ToString());
         Assert.That(preparation.Total, Is.Not.Null);
         var total = preparation.Total!;
-        var instructions = total.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).ToArray();
+        var instructions = total.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
         var faults = instructions.OfType<IrThrowInstruction>()
-            .Where(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.ExceptionKind == IrExceptionKind.Unknown)).ToArray();
-        Assert.That(faults, Has.Length.EqualTo(1));
+            .Where(instruction => instruction.ExceptionKind == IrExceptionKind.Unknown).ToImmutableArray();
+        // The store's own type check, and the unknown call an array of an
+        // interface may make to ask the value for that interface.
+        Assert.That(faults, Has.Length.EqualTo(2));
         var kind = faults[0].ExceptionKind;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(total.IsBodyAbstraction, Is.False);
             Assert.That(instructions.OfType<IrHavocInstruction>().Any(instruction =>
-                instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Origin == IrHavocOrigin.Approximation)), Is.True);
+                instruction.Origin == IrHavocOrigin.Approximation), Is.True);
             Assert.That(total.ExceptionConstraints.Single().AllowedKinds, Does.Contain(kind));
-            Assert.That(ExplicitThrowSites.TypeName(kind), Is.EqualTo("System.Exception"));
+            Assert.That(IrExceptionKindFacts.MetadataName(kind), Is.EqualTo("System.Exception"));
         }
 
         using var project = TestProject.Create(source);

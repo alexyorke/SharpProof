@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
@@ -43,7 +44,7 @@ public sealed class BulkCollectorCallableInitializationTests
             Assert.That(field.Type.SpecialType, Is.EqualTo(SpecialType.System_Int32));
             Assert.That(fieldDeclaration, Is.TypeOf<SingleVariableDesignationSyntax>());
             Assert.That(owner.GetMembers().OfType<IFieldSymbol>(), Does.Contain(field));
-            Assert.That(owner.StaticConstructors.All(constructor => constructor is null ? throw new System.ArgumentNullException(nameof(constructor)) : (constructor.IsImplicitlyDeclared)), Is.True);
+            Assert.That(owner.StaticConstructors.All(constructor => constructor.IsImplicitlyDeclared), Is.True);
         }
 
         using var image = new MemoryStream();
@@ -62,8 +63,11 @@ public sealed class BulkCollectorCallableInitializationTests
         }
         finally { runtime.Unload(); }
 
+        // The event's initializer calls int.TryParse and stores into the
+        // event's mutable backing field, so entry effects are incomplete.
         var body = Prepare(compilation);
-        Assert.That(body.EffectsCompleteAtEntry, Is.True);
+        Assert.That(body.EffectsCompleteAtEntry, Is.False);
+        Assert.That(body.EntryConstructsFreshValues, Is.False);
         var replay = new IrProgramInterpreter(body.Program.Factory).Execute(body.Program);
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(1));
@@ -102,7 +106,7 @@ public sealed class BulkCollectorCallableInitializationTests
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single();
-        var preparation = new CompilerCallableLowerer(compilation, new IrFactory()).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(preparation.Total, Is.Not.Null);
         return preparation.Total!;
     }

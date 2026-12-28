@@ -6,7 +6,7 @@ using SharpProof.Specs;
 namespace SharpProof.Specs.Test;
 
 [TestFixture]
-public sealed class ApiSpecValidationTests
+internal sealed class ApiSpecValidationTests
 {
     private static readonly SpecEvidence Evidence = new(
         SpecEvidenceKind.Documented,
@@ -346,8 +346,7 @@ public sealed class ApiSpecValidationTests
     public void StaticallyReachablePartialBranchesRemainNonTotal()
     {
         var partial = PartialDivision();
-        var reached = new SpecTermDeclaration[]
-        {
+        var reached = ImmutableArray.Create<SpecTermDeclaration>(
             new SpecBinaryDeclaration(
                 IrBinaryOperator.AndAlso,
                 new SpecBooleanDeclaration(true),
@@ -363,7 +362,7 @@ public sealed class ApiSpecValidationTests
                 partial,
                 new SpecBooleanDeclaration(true),
                 IrTypeKind.Boolean)
-        };
+        );
 
         using (Assert.EnterMultipleScope())
         {
@@ -371,7 +370,7 @@ public sealed class ApiSpecValidationTests
             {
                 var declaration = Declaration(
                     "reachable-partial-" + condition.GetType().Name +
-                    Array.IndexOf(reached, condition),
+                    reached.IndexOf(condition),
                     resultType: null,
                     SpecNullness.NotApplicable,
                     SpecCardinality.NotApplicable,
@@ -434,8 +433,8 @@ public sealed class ApiSpecValidationTests
 
         using (Assert.EnterMultipleScope())
         {
-            Reject(Equal(null!, new SpecIntegerDeclaration(1)),
-                "null-child", "cannot contain null");
+            Assert.That(() => Equal(null!, new SpecIntegerDeclaration(1)),
+                Throws.ArgumentNullException);
             Reject(Equal(
                     new SpecVariableDeclaration(
                         SpecVariableRole.Parameter, 0, IrTypeKind.Integer),
@@ -452,9 +451,8 @@ public sealed class ApiSpecValidationTests
             Assert.That(() => ApiSpecTable.Create([wrongType]),
                 Throws.ArgumentException.With.Message.Contains(
                     "spec variable declaration has the wrong type"));
-            Reject(Equal(new SpecStringDeclaration(null!),
-                    new SpecStringDeclaration("valid")),
-                "null-string", "String constants cannot be null");
+            Assert.That(() => new SpecStringDeclaration(null!),
+                Throws.ArgumentNullException);
             Reject(Equal(new SpecNullDeclaration(IrTypeKind.Integer),
                     new SpecIntegerDeclaration(1)),
                 "nonnullable-null", "Null requires a nullable spec type");
@@ -478,6 +476,22 @@ public sealed class ApiSpecValidationTests
                 SpecNullness.NotApplicable, SpecCardinality.NotApplicable,
                 [Equal(new SpecIntegerDeclaration(1), new SpecIntegerDeclaration(1))]);
             Assert.That(ApiSpecTable.Create([valid]).Templates, Has.Length.EqualTo(1));
+        }
+    }
+
+    // A record's init accessor accepts what its constructor refuses, so a null operand or constant can
+    // be forged with a `with` expression; the table validates it where it would have been read.
+    [Test]
+    public void NullsForgedPastTheConstructorsCannotEnterTrustedSpecTables()
+    {
+        var operand = new SpecUnaryDeclaration(IrUnaryOperator.Not, new SpecBooleanDeclaration(true), IrTypeKind.Boolean) with { Operand = null! };
+        var text = new SpecStringDeclaration("forged") with { Value = null! };
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(() => ApiSpecTable.Create([Declaration("forged-operand", null, SpecNullness.NotApplicable, SpecCardinality.NotApplicable, [operand])]),
+                Throws.ArgumentException.With.Message.Contains("cannot contain null"));
+            Assert.That(() => ApiSpecTable.Create([Declaration("forged-string", null, SpecNullness.NotApplicable, SpecCardinality.NotApplicable, [Equal(text, text)])]),
+                Throws.ArgumentException.With.Message.Contains("String constants cannot be null"));
         }
     }
 
@@ -572,6 +586,6 @@ public sealed class ApiSpecValidationTests
                     null,
                     Evidence)),
             [.. postconditions.Select(condition =>
-                condition is null ? throw new System.ArgumentNullException(nameof(condition)) : (new SpecPostconditionDeclaration(condition, Evidence)))]);
+                new SpecPostconditionDeclaration(condition, Evidence))]);
     }
 }

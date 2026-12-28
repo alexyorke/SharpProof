@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using SharpProof.Host;
 
 namespace SharpProof.Worker;
@@ -13,7 +14,7 @@ internal sealed partial record WorkerInputSnapshot
         ArgumentNullException.ThrowIfNull(cacheIdentity);
         cancellationToken.ThrowIfCancellationRequested();
         var manifestPath = Path.GetFullPath(request.CompilerManifest.Path);
-        byte[] manifestBytes;
+        ImmutableArray<byte> manifestBytes;
         try
         {
             manifestBytes = CompilerManifestArtifactFile.ReadAllBytes(
@@ -75,14 +76,12 @@ internal sealed class WorkerCacheIdentity(
 
     private static string Required(string value, string parameterName)
     {
-        System.ArgumentNullException.ThrowIfNull(parameterName);
         return !string.IsNullOrWhiteSpace(value) ? value :
             throw new ArgumentException("Cache identity values cannot be blank.", parameterName);
     }
 
     private static string RequiredSha256(string value, string parameterName)
     {
-        System.ArgumentNullException.ThrowIfNull(parameterName);
         return WorkerProtocolJson.IsSha256(value) ? value :
             throw new ArgumentException("Cache identity digests must be SHA-256 values.", parameterName);
     }

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 namespace SharpProof.Ir;
 
 // A field is a member whose name has this prefix. Its pure opaque
@@ -6,8 +7,25 @@ internal static class IrFieldSites
 {
     internal const string Prefix = "field:";
 
+    private static readonly ImmutableArray<string> CollectionPrefixes =
+        [Prefix + "list:", Prefix + "stack:", Prefix + "queue:", Prefix + "dictionary:", Prefix + "hash-set:"];
+
     internal static bool IsField(IrFactory factory, IrMemberId member)
     { factory = RepositoryParameterGuard.NotNull(factory, nameof(factory)); RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member)); return factory.GetString(factory.GetMemberInfo(member).Name).StartsWith(Prefix, StringComparison.Ordinal); }
+
+    // Framework collection state, which has one member per element type.
+    internal static bool IsCollectionStorage(IrFactory factory, IrMemberId member)
+    {
+        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
+        RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
+        var name = factory.GetString(factory.GetMemberInfo(member).Name);
+        foreach (var prefix in CollectionPrefixes)
+        {
+            if (name.StartsWith(prefix, StringComparison.Ordinal))
+            { return true; }
+        }
+        return false;
+    }
 
     internal static bool IsFieldRead(IrFactory factory, IrTerm term)
     {
@@ -21,11 +39,15 @@ internal static class IrFieldSites
 
 // The identity of an object in a counterexample, with its fields' values as
 // the callable entered.
-public sealed class IrObjectState
+internal sealed class IrObjectState
 {
-    internal Dictionary<IrMemberId, IrValue> Fields { get; } = [];
+    internal ImmutableDictionary<IrMemberId, IrValue>.Builder Fields { get; } = ImmutableDictionary.CreateBuilder<IrMemberId, IrValue>();
 
-    internal Dictionary<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue> KeyedFields { get; } = [];
+    // The object's runtime type, when the counterexample names a registered
+    // runtime type that every view of the object admits.
+    internal IrTypeId? RuntimeType { get; set; }
+
+    internal ImmutableDictionary<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue>.Builder KeyedFields { get; } = ImmutableDictionary.CreateBuilder<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue>();
 
     internal IrObjectState WithKeyedField(IrMemberId field, IrValue key, IrValue value)
     {
@@ -81,15 +103,72 @@ internal static class IrArrayStorage
 // identity.
 internal sealed class IrHeap
 {
-    private readonly Dictionary<IrValue, Dictionary<int, IrValue>> _elements = new(IrValueIdentity.Instance);
-    private readonly Dictionary<object, Dictionary<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue>> _keyedFields = new(ObjectKey.Instance);
-    private readonly HashSet<IrValue> _freshArrays = new(IrValueIdentity.Instance);
-    private readonly HashSet<object> _freshObjects = new(ObjectKey.Instance);
-    internal Dictionary<(object Identity, IrMemberId Field), IrValue> Fields { get; } = new(FieldKey.Instance);
+    private readonly ImmutableDictionary<IrValue, ImmutableDictionary<int, IrValue>.Builder>.Builder _elements = ImmutableDictionary.CreateBuilder<IrValue, ImmutableDictionary<int, IrValue>.Builder>(IrValueIdentity.Instance);
+    private readonly ImmutableDictionary<object, ImmutableDictionary<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue>.Builder>.Builder _keyedFields = ImmutableDictionary.CreateBuilder<object, ImmutableDictionary<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue>.Builder>(ObjectKey.Instance);
+    private readonly ImmutableHashSet<IrValue>.Builder _freshArrays = ImmutableHashSet.CreateBuilder<IrValue>(IrValueIdentity.Instance);
+    private readonly ImmutableHashSet<object>.Builder _freshObjects = ImmutableHashSet.CreateBuilder<object>(ObjectKey.Instance);
+    // Arrays and objects this run allocated whose contents an unknown store
+    // replaced: no caller can see them, but their cells are not known.
+    private readonly HashSet<object> _unpublished = new(ObjectKey.Instance);
+    internal ImmutableDictionary<(object Identity, IrMemberId Field), IrValue>.Builder Fields { get; } = ImmutableDictionary.CreateBuilder<(object Identity, IrMemberId Field), IrValue>(FieldKey.Instance);
     internal bool ConsumedApproximation { get; private set; }
     private bool UnknownContents { get; set; }
+    // Runtime types of allocated objects and arrays. They never change, so
+    // invalidating the contents keeps them.
+    private readonly Dictionary<object, IrTypeId> _objectRuntimeTypes = new(ObjectKey.Instance);
+    private readonly ImmutableDictionary<IrValue, IrTypeId>.Builder _sequenceRuntimeTypes = ImmutableDictionary.CreateBuilder<IrValue, IrTypeId>(IrValueIdentity.Instance);
+
+    // A read the execution cannot answer exactly, such as a type test on an
+    // object of unknown runtime type: the run is then not a replayable witness.
+    internal void ConsumeApproximation()
+    { ConsumedApproximation = true; }
+
+    internal void RecordRuntimeType(IrValue value, IrTypeId type)
+    {
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        if (value.Kind == IrValueKind.Sequence)
+        { _sequenceRuntimeTypes[value.SequenceIdentity] = type; }
+        else if (value.Kind == IrValueKind.Reference)
+        { _objectRuntimeTypes[value.Reference] = type; }
+    }
+
+    internal bool TryGetRuntimeType(IrValue value, out IrTypeId type)
+    {
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        type = default;
+        if (value.Kind == IrValueKind.Sequence)
+        { return _sequenceRuntimeTypes.TryGetValue(value.SequenceIdentity, out type); }
+        if (value.Kind != IrValueKind.Reference)
+        { return false; }
+        if (_objectRuntimeTypes.TryGetValue(value.Reference, out type))
+        { return true; }
+        // An array widened to object keeps the array as its identity.
+        if (value.Reference is IrValue array && _sequenceRuntimeTypes.TryGetValue(array, out type))
+        { return true; }
+        if (value.Reference is IrObjectState { RuntimeType: { } entry })
+        { type = entry; return true; }
+        return false;
+    }
 
     internal void Invalidate()
+    {
+        ForgetContents();
+        _unpublished.Clear();
+    }
+
+    // A write of an unknown value into an array this body allocated forgets
+    // every cell, since arrays of other element types may be that array, but
+    // it publishes nothing: what no caller could see stays unseen, though its
+    // contents are no longer known.
+    internal void InvalidateUnpublished()
+    {
+        _unpublished.UnionWith(_freshArrays);
+        _unpublished.UnionWith(_freshObjects);
+        ForgetContents();
+    }
+
+    private void ForgetContents()
     {
         UnknownContents = true;
         _elements.Clear();
@@ -112,8 +191,8 @@ internal sealed class IrHeap
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return value.Kind switch
         {
-            IrValueKind.Sequence => _freshArrays.Contains(value.SequenceIdentity),
-            IrValueKind.Reference => _freshObjects.Contains(value.Reference),
+            IrValueKind.Sequence => _freshArrays.Contains(value.SequenceIdentity) || _unpublished.Contains(value.SequenceIdentity),
+            IrValueKind.Reference => _freshObjects.Contains(value.Reference) || _unpublished.Contains(value.Reference),
             _ => false
         };
     }
@@ -126,7 +205,7 @@ internal sealed class IrHeap
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         var identity = sequence.SequenceIdentity;
         if (!_elements.TryGetValue(identity, out var elements))
-        { _elements.Add(identity, elements = []); }
+        { _elements.AddUnique(identity, elements = ImmutableDictionary.CreateBuilder<int, IrValue>()); }
         elements[index] = value;
     }
 
@@ -148,7 +227,7 @@ internal sealed class IrHeap
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(field.IsDefault, nameof(field));
         if (!_keyedFields.TryGetValue(owner.Reference, out var cells))
-        { _keyedFields.Add(owner.Reference, cells = []); }
+        { _keyedFields.AddUnique(owner.Reference, cells = ImmutableDictionary.CreateBuilder<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue>()); }
         cells[(field, key.Type, key.IntegerBits)] = value;
     }
 

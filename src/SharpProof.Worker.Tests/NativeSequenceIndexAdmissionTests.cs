@@ -1,6 +1,7 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -36,7 +37,7 @@ public sealed class NativeSequenceIndexAdmissionTests
 
     private static async Task CheckGuardedStore(int width, bool hasSign, bool falsePostcondition)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var sequenceType = factory.GetOrCreateSequenceType(factory.IntegerType);
         var indexType = factory.GetOrCreateIntegerType(width, hasSign);
         var admitted = width < 32 || width == 32 && hasSign;
@@ -57,11 +58,10 @@ public sealed class NativeSequenceIndexAdmissionTests
         var ensures = factory.Binary(IrBinaryOperator.Equal, factory.Variable(resultVariable), factory.Integer(falsePostcondition ? 2 : 1));
         var candidate = new PassiveCallableCandidate("sequence-index-admission", builder.Build(), [parameter], resultVariable,
             [new(requires, factory.Boolean(true), site)], [new(ensures, factory.Boolean(true), site)]);
-        foreach (var original in new[] { 0, 7 })
+        foreach (var original in ImmutableArray.Create(0, 7))
         {
             var replay = new IrProgramInterpreter(factory).Execute(candidate.Program,
-                new Dictionary<IrVarId, IrValue>
-                { [parameter.Entry] = factory.CreateSequenceValue(sequenceType, [factory.CreateIntegerValue(original)]) });
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter.Entry, factory.CreateSequenceValue(sequenceType, [factory.CreateIntegerValue(original)])));
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));

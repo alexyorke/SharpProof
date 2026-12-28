@@ -2,7 +2,7 @@ using System.Runtime.Loader;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -48,7 +48,7 @@ public sealed class NativeEffectContractTests
     public async Task InlinedCalleeReceiverIsNotCallerReceiver()
     {
         const string method = "[EffectContract(SharpProofEffect.WritesReceiverState)] " +
-            "public int Target([NotNull] C other, int value) { other.Set(value); return value; }";
+            "public int Target([NonNull] C other, int value) { other.Set(value); return value; }";
         const string source = "using SharpProof.Attributes; public sealed class C { " +
             "public int Stored; private void Set(int value) { Stored = value; } " + method + " }";
         using var image = new MemoryStream();
@@ -70,9 +70,9 @@ public sealed class NativeEffectContractTests
         finally { context.Unload(); }
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var preparation = preparations.Single(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.EffectClaims.Length != 0));
-        Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-            .OfType<IrWriteInstruction>().Any(write => write is null ? throw new System.ArgumentNullException(nameof(write)) : (write.Region == IrWriteRegion.Field && write.Field != null)), Is.True,
+        var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
+        Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block.Instructions)
+            .OfType<IrWriteInstruction>().Any(write => write.Region == IrWriteRegion.Field && write.Field != null), Is.True,
             "The source callee must be inlined as a modeled field store.");
         var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(verified.Outcome, Is.TypeOf<RefutedOutcome>(), verified.Reason.ToString());
@@ -120,18 +120,22 @@ public sealed class NativeEffectContractTests
     }
 
     // A thrown exception needs Throws and a listed type; creating it allocates.
+    // Default resource-message construction additionally synchronizes.
     [TestCase("SharpProofEffect.Throws | SharpProofEffect.Allocates, ThrownExceptions = new[] { typeof(System.InvalidOperationException) }",
-        typeof(ProvenOutcome))]
+        typeof(RefutedOutcome), false, true)]
+    [TestCase("SharpProofEffect.Throws | SharpProofEffect.Allocates, ThrownExceptions = new[] { typeof(System.InvalidOperationException) }",
+        typeof(ProvenOutcome), true)]
     [TestCase("SharpProofEffect.Allocates", typeof(RefutedOutcome))]
     [TestCase("SharpProofEffect.Throws | SharpProofEffect.Allocates, ThrownExceptions = new[] { typeof(System.ArgumentException) }",
         typeof(RefutedOutcome))]
-    public async Task ThrowsNeedDeclaredTypes(string effects, Type outcome)
+    public async Task ThrowsNeedDeclaredTypes(string effects, Type? outcome, bool explicitMessage = false, bool resourceSynchronization = false)
     {
         System.ArgumentNullException.ThrowIfNull(effects);
-        System.ArgumentNullException.ThrowIfNull(outcome);
         var result = await VerifyAsync("[EffectContract(" + effects + ")] public void Target(bool flag) { " +
-            "if (flag) throw new System.InvalidOperationException(); }");
-        Assert.That(result.Outcome, Is.TypeOf(outcome), result.Reason.ToString());
+            "if (flag) throw " + (explicitMessage ? "new System.InvalidOperationException(\"failure\")" : "new System.InvalidOperationException()") + "; }");
+        Assert.That(result.Outcome, outcome == null ? Is.Null : Is.TypeOf(outcome), result.Reason.ToString());
+        if (resourceSynchronization)
+        { Assert.That(result.LockWitness, Is.Not.Null); }
     }
 
     // Reading the length or an element of an argument's sequence reads
@@ -146,7 +150,7 @@ public sealed class NativeEffectContractTests
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(effects);
         var result = await VerifyAsync("[EffectContract(" + effects + ", Complete = true)] public int Target(" +
-            "[NotNull] int[] values, [NotNull] string text) { " + body + " }");
+            "[NonNull] int[] values, [NonNull] string text) { " + body + " }");
         if (proven)
         { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
         else
@@ -160,6 +164,6 @@ public sealed class NativeEffectContractTests
             "using SharpProof.Attributes; " + Cell + "public sealed class C { " + method + " }");
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
         return await NativeEffectSiteVerifier.VerifyEffectContractAsync(
-            preparations.Single(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.EffectClaims.Length != 0)), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            preparations.Single(preparation => preparation.EffectClaims.Length != 0), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
     }
 }

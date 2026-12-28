@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -10,7 +10,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
 {
-    private static readonly string[] RefusalDiagnosticIds = ["SP0047", "SP0047", "SPCF0007"];
+    private static readonly ImmutableArray<string> RefusalDiagnosticIds = ["SP0047", "SP0047", "SPCF0007"];
 
     [TestCase(false)]
     [TestCase(true)]
@@ -39,7 +39,7 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
             [referencedTargetTree, referencedCompanionTree], TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(dependency.GetDiagnostics().Where(static diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var dependencyImage = new MemoryStream();
         var dependencyEmit = dependency.Emit(dependencyImage);
         Assert.That(dependencyEmit.Success, Is.True, string.Join(Environment.NewLine, dependencyEmit.Diagnostics));
@@ -52,7 +52,7 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
         var compilerDiagnostics = compilation.GetDiagnostics();
         TestContext.WriteLine(string.Join(Environment.NewLine, compilerDiagnostics));
         Assert.That(compilerDiagnostics.Where(static diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -79,22 +79,22 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
         Assert.That(referencedAssembly.Name, Is.EqualTo("PublicDriverTreeDependency"));
 
         var analyzer = new SharpProofAnalyzer();
-        var exceptions = new ConcurrentQueue<string>();
+        var exceptions = ImmutableArray.CreateBuilder<string>();
         var driver = compilation.WithAnalyzers([analyzer], new CompilationWithAnalyzersOptions(
             new AnalyzerOptions([], new OptionsProvider()),
-            (exception, _, _) => { System.ArgumentNullException.ThrowIfNull(exception); exceptions.Enqueue(exception.ToString()); },
+            (exception, _, _) => { System.ArgumentNullException.ThrowIfNull(exception); lock (exceptions) { exceptions.Add(exception.ToString()); } },
             concurrentAnalysis: true, logAnalyzerExecutionTime: true,
             reportSuppressedDiagnostics: true));
         Assert.That(driver.Analyzers.Single(), Is.SameAs(analyzer));
         var diagnostics = await driver.GetAnalyzerDiagnosticsAsync();
         TestContext.WriteLine(string.Join(Environment.NewLine, diagnostics));
-        Assert.That(exceptions, Is.Empty);
+        Assert.That(exceptions.ToImmutable(), Is.Empty);
         if (sharedTree)
         {
-            Assert.That(diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)),
+            Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id),
                 Is.EquivalentTo(RefusalDiagnosticIds));
             var companionDiagnostics = diagnostics.Where(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (ReferenceEquals(diagnostic.Location.SourceTree, rootCompanionTree))).ToArray();
+                ReferenceEquals(diagnostic.Location.SourceTree, rootCompanionTree)).ToImmutableArray();
             Assert.That(companionDiagnostics, Has.Length.EqualTo(2));
             foreach (var diagnostic in companionDiagnostics)
             {
@@ -103,10 +103,10 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
                 Assert.That(diagnostic.Location.SourceSpan, Is.EqualTo(method.Locations.Single().SourceSpan));
                 Assert.That(diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), Does.Contain("Target"));
             }
-            Assert.That(companionDiagnostics.Single(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id == "SP0047"))
+            Assert.That(companionDiagnostics.Single(static diagnostic => diagnostic.Id == "SP0047")
                 .GetMessage(System.Globalization.CultureInfo.InvariantCulture), Does.Contain("ContractApiIdentityRejected"));
             var targetDiagnostic = diagnostics.Single(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (ReferenceEquals(diagnostic.Location.SourceTree, rootTargetTree)));
+                ReferenceEquals(diagnostic.Location.SourceTree, rootTargetTree));
             Assert.That(targetDiagnostic.Id, Is.EqualTo("SP0047"));
             Assert.That(targetDiagnostic.IsSuppressed, Is.False);
             Assert.That(targetDiagnostic.Location.SourceSpan, Is.EqualTo(targetMethod.Locations.Single().SourceSpan));

@@ -1,7 +1,8 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -18,7 +19,7 @@ public sealed class NativeEffectModuleAdmissionTests
         var budgets = new WorkerBudgets();
         Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(WorkerBudgets.DefaultMaximumExpressionDepth));
         var expectedDepth = budgets.MaximumExpressionDepth + (beyond ? 1 : 0);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var parameter = new PassiveParameterBinding(factory.CreateVariable("entry", factory.IntegerType),
             factory.CreateVariable("current", factory.IntegerType), factory.CreateVariable("old", factory.IntegerType));
         var builder = new IrProgramBuilder(factory);
@@ -49,7 +50,7 @@ public sealed class NativeEffectModuleAdmissionTests
         Assert.That(result.ExceptionWitness, Is.Null);
         if (!beyond)
         {
-            Assert.That(result.EntryModel.Keys, Is.EqualTo(new[] { parameter.Entry }));
+            Assert.That(result.EntryModel.Keys, Is.EqualTo(ImmutableArray.Create(parameter.Entry)));
             var execution = new IrProgramInterpreter(factory).Execute(candidate.Program, result.EntryModel);
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(execution.ConsumedApproximation, Is.False);
@@ -64,7 +65,7 @@ public sealed class NativeEffectModuleAdmissionTests
     [TestCase(true)]
     public async Task EffectModuleAdmissionRetainsActualReturnCoupling(bool matched)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock();
         var site = factory.CreateOperation("effect-module-return-coupling");

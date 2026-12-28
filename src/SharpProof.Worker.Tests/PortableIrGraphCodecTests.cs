@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -12,11 +13,216 @@ namespace SharpProof.Worker.Test;
 public sealed class PortableIrGraphCodecTests
 {
     [Test]
+    public void CompleteObjectStorageSurvivesPortableRoundTrip()
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "StoredObject");
+        factory.RegisterClosedClassReferenceType(type, null);
+        factory.RegisterObjectStorageType(type, [ResourceStorageKind.Word32, ResourceStorageKind.Reference]);
+        var target = factory.CreateVariable("object", type);
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        builder.Allocate(entry, factory.CreateOperation(), type, target);
+        builder.Return(entry, factory.CreateOperation(), factory.Variable(target));
+        var graph = PortableIrGraphCodec.Encode(factory, builder.Build(), [], variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken).Graph;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(graph, WorkerProtocolJson.Options);
+        var decoded = PortableIrGraphCodec.Decode(JsonSerializer.Deserialize<PortableIrGraph>(bytes, WorkerProtocolJson.Options)!, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = new IrProgramInterpreter(decoded.Factory).Execute(decoded.Program!);
+        Assert.That(decoded.Factory.TryGetObjectStorageType(result.ReturnValue!.Type, out var fields), Is.True);
+        Assert.That(fields, Has.Length.EqualTo(2));
+        var second = PortableIrGraphCodec.Encode(decoded.Factory, decoded.Program, [], variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken).Graph;
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(second, WorkerProtocolJson.Options), Is.EqualTo(bytes));
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    [TestCase(5)]
+    [TestCase(6)]
+    public void CompleteObjectStorageRejectsMalformedRows(int kind)
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "StoredObject");
+        factory.RegisterClosedClassReferenceType(type, null);
+        var graph = PortableIrGraphCodec.Encode(factory, null, [factory.Variable(factory.CreateVariable("object", type))], variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken).Graph;
+        var row = kind == 6 ? graph.Types[0] : graph.Types.Single(static item => item.Name == "StoredObject");
+        var rowIndex = graph.Types.IndexOf(row);
+        row = row with { ObjectStorageFields = kind == 1 ? [ResourceStorageKind.Unspecified] : [] };
+        if (kind == 2)
+        { row = row with { ClosedClassBase = null }; }
+        if (kind == 3)
+        { row = row with { InterfaceReference = true }; }
+        if (kind == 4)
+        { row = row with { DelegateReference = true }; }
+        if (kind == 5)
+        { row = row with { ClosureFrameFields = [ResourceStorageKind.Word32] }; }
+        graph = graph with { Types = graph.Types.SetItem(rowIndex, row) };
+        Assert.Throws<InvalidDataException>((Action)(() => PortableIrGraphCodec.Decode(graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+    }
+
+    [Test]
+    public void ClosureFrameStorageSurvivesPortableRoundTrip()
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Frame");
+        factory.RegisterClosureFrameType(type, [ResourceStorageKind.Word32, ResourceStorageKind.Reference]);
+        var target = factory.CreateVariable("frame", type);
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        builder.Allocate(entry, factory.CreateOperation(), type, target);
+        builder.Return(entry, factory.CreateOperation(), factory.Variable(target));
+        var encoded = PortableIrGraphCodec.Encode(factory, builder.Build(), [], variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(encoded.Graph, WorkerProtocolJson.Options);
+        var graph = JsonSerializer.Deserialize<PortableIrGraph>(bytes, WorkerProtocolJson.Options)!;
+        var decoded = PortableIrGraphCodec.Decode(graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = new IrProgramInterpreter(decoded.Factory).Execute(decoded.Program!);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(decoded.Factory.TryGetClosureFrameType(result.ReturnValue!.Type, out var fields), Is.True);
+        Assert.That(fields, Is.EqualTo(new[] { ResourceStorageKind.Word32, ResourceStorageKind.Reference }));
+        var second = PortableIrGraphCodec.Encode(decoded.Factory, decoded.Program, [], variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(second.Graph, WorkerProtocolJson.Options), Is.EqualTo(bytes));
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    [TestCase(5)]
+    [TestCase(6)]
+    public void ClosureFrameStorageRejectsNonCanonicalRows(int kind)
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Frame");
+        var target = factory.CreateVariable("frame", type);
+        var graph = PortableIrGraphCodec.Encode(factory, null, [factory.Variable(target)], variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken).Graph;
+        var row = kind == 6 ? graph.Types[0] : graph.Types.Single(static row => row.Name == "Frame");
+        var rowIndex = graph.Types.IndexOf(row);
+        row = row with { ClosureFrameFields = kind == 1 ? [] : kind == 2 ? [ResourceStorageKind.Unspecified] : [ResourceStorageKind.Word32] };
+        if (kind == 3)
+        { row = row with { DelegateReference = true }; }
+        if (kind == 4)
+        { row = row with { ClosedSealedReference = true }; }
+        if (kind == 5)
+        { row = row with { ClosedClassBase = -1 }; }
+        graph = graph with { Types = graph.Types.SetItem(rowIndex, row) };
+        Assert.Throws<InvalidDataException>((Action)(() =>
+        {
+            PortableIrGraphCodec.Decode(graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        }));
+    }
+    [Test]
+    public void DelegateCertificatesRoundTripWithFreshAllocationTypes()
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Delegate");
+        factory.RegisterDelegateReferenceType(type);
+        var target = factory.CreateVariable("target", type);
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        builder.Allocate(entry, factory.CreateOperation(), type, target);
+        builder.Return(entry, factory.CreateOperation(), factory.Variable(target));
+        var encoded = PortableIrGraphCodec.Encode(factory, builder.Build(), [], variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(encoded.Graph, WorkerProtocolJson.Options);
+        var graph = JsonSerializer.Deserialize<PortableIrGraph>(bytes, WorkerProtocolJson.Options)!;
+        var decoded = PortableIrGraphCodec.Decode(graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var allocation = decoded.Program!.Blocks.SelectMany(static block => block.Instructions).OfType<IrAllocationInstruction>().Single();
+        Assert.That(decoded.Factory.IsDelegateReferenceType(allocation.AllocatedType), Is.True);
+        Assert.That(new IrProgramInterpreter(decoded.Factory).Execute(decoded.Program).Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        var second = PortableIrGraphCodec.Encode(decoded.Factory, decoded.Program, [], variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(second.Graph, WorkerProtocolJson.Options), Is.EqualTo(bytes));
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    public void DelegateCertificatesRejectNonCanonicalTypeRows(int kind)
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Delegate");
+        var target = factory.CreateVariable("target", type);
+        var graph = PortableIrGraphCodec.Encode(factory, null, [factory.Variable(target)], variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken).Graph;
+        var row = kind == 4 ? graph.Types[0] : graph.Types.Single(static row => row.Name == "Delegate");
+        var rowIndex = graph.Types.IndexOf(row);
+        row = row with { DelegateReference = true };
+        if (kind == 1)
+        { row = row with { InterfaceReference = true }; }
+        if (kind == 2)
+        { row = row with { ClosedClassBase = -1 }; }
+        if (kind == 3)
+        { row = row with { Kind = IrTypeKind.Integer }; row = row with { Width = 32 }; row = row with { Signed = true }; }
+        graph = graph with { Types = graph.Types.SetItem(rowIndex, row) };
+        Assert.Throws<InvalidDataException>((Action)(() =>
+        {
+            PortableIrGraphCodec.Decode(graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        }));
+    }
+    [Test]
+    public void BuiltInTypeRejectsPresentDefaultInterfaceMetadata()
+    {
+        var error = AssertDecoderRejects(graph =>
+        {
+            System.ArgumentNullException.ThrowIfNull(graph);
+            var malformedType = graph.Types[0] with
+            {
+                ImplementedInterfaces = default(ImmutableArray<int>)
+            };
+            Assert.That(malformedType.ImplementedInterfaces.HasValue, Is.True);
+            return graph with { Types = graph.Types.SetItem(0, malformedType) };
+        });
+        Assert.That(error.Message, Is.EqualTo("Portable IR built-in type metadata is invalid."));
+    }
+
+    [Test]
+    public void PortableArrayConverterRejectsNonArrayTokens()
+    {
+        Assert.Throws<JsonException>((Action)(() =>
+            JsonSerializer.Deserialize<PortableIrMember>(
+                "{\"parameterTypes\":1}", WorkerProtocolJson.Options)));
+    }
+
+    [Test]
+    public void PortableArrayConverterRejectsIncompleteReader()
+    {
+        var options = WorkerProtocolJson.Options;
+        var converter =
+            (System.Text.Json.Serialization.JsonConverter<ImmutableArray<int>>)
+            new SharpProof.Worker.Protocol.ProtocolArrayJsonConverter().CreateConverter(
+                typeof(ImmutableArray<int>), options);
+        Assert.Throws<JsonException>((Action)(() =>
+        {
+            var reader = new Utf8JsonReader("[1"u8, isFinalBlock: false, state: default);
+            Assert.That(reader.Read(), Is.True);
+            _ = converter.Read(ref reader, typeof(ImmutableArray<int>), options);
+        }));
+    }
+
+    [Test]
+    public void WireArraysPreserveOmittedEmptyAndExplicitNull()
+    {
+        var omitted = JsonSerializer.Deserialize<PortableIrMember>("{}", WorkerProtocolJson.Options)!;
+        var empty = JsonSerializer.Deserialize<PortableIrMember>(
+            "{\"parameterTypes\":[]}", WorkerProtocolJson.Options)!;
+        var explicitNull = JsonSerializer.Deserialize<PortableIrMember>(
+            "{\"parameterTypes\":null}", WorkerProtocolJson.Options)!;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(omitted.ParameterTypes.IsDefault, Is.False);
+            Assert.That(omitted.ParameterTypes, Is.Empty);
+            Assert.That(empty.ParameterTypes.IsDefault, Is.False);
+            Assert.That(empty.ParameterTypes, Is.Empty);
+            Assert.That(explicitNull.ParameterTypes.IsDefault, Is.True);
+            Assert.That(JsonSerializer.SerializeToNode(explicitNull, WorkerProtocolJson.Options)!["parameterTypes"], Is.Null);
+        }
+    }
+
+    [Test]
     public void ArgumentOutOfRangeFaultSurvivesPortableRoundTripWithStableOlderCodes()
     {
         Assert.That((int)IrExceptionKind.Unknown, Is.EqualTo(6));
         Assert.That((int)IrExceptionKind.Explicit, Is.EqualTo(7));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         var exceptional = builder.CreateBlock();
@@ -39,6 +245,45 @@ public sealed class PortableIrGraphCodecTests
         Assert.DoesNotThrow((Action)(() =>
             PortableIrGraphCodec.Encode(
                 fixture.Factory, fixture.Program, fixture.Roots, variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+    }
+
+    [Test]
+    public void ParallelManifestDecodeRoundTripsAndPropagatesCallableErrors()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Subject {
+                [ZeroAllocations] public static int M0(int x) => x + 0;
+                [ZeroAllocations] public static int M1(int x) => x + 1;
+                [ZeroAllocations] public static int M2(int x) => x + 2;
+                [ZeroAllocations] public static int M3(int x) => x + 3;
+                [ZeroAllocations] public static int M4(int x) => x + 4;
+                [ZeroAllocations] public static int M5(int x) => x + 5;
+                [ZeroAllocations] public static int M6(int x) => x + 6;
+                [ZeroAllocations] public static int M7(int x) => x + 7;
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        Assert.That(artifact.Callables, Has.Length.EqualTo(8));
+        var payload = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: token);
+        _ = CompilerManifestArtifactJson.DeserializePrepared(payload, out var callables, cancellationToken: token);
+        Assert.That(callables, Has.Length.EqualTo(8));
+
+        var corrupted = artifact with
+        {
+            Callables = artifact.Callables.SetItem(0, artifact.Callables[0] with
+            {
+                Total = artifact.Callables[0].Total! with
+                {
+                    Graph = artifact.Callables[0].Total!.Graph with { Types = default }
+                }
+            })
+        };
+        var corruptedJson = JsonSerializer.Serialize(corrupted, WorkerProtocolJson.SharedOptions);
+        var error = Assert.Throws<JsonException>((Action)(() =>
+            CompilerManifestArtifactJson.DeserializePrepared(corruptedJson, out _, cancellationToken: token)));
+        Assert.That(error!.InnerException, Is.TypeOf<InvalidDataException>());
     }
 
     [Test]
@@ -70,7 +315,7 @@ public sealed class PortableIrGraphCodecTests
             decoded.Factory,
             decoded.Program,
             decoded.Roots, variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var totalFactory = new IrFactory(IrExecutionSemantics.Total);
+        var totalFactory = new IrFactory();
         var empty = totalFactory.EmptyArray(totalFactory.GetOrCreateSequenceType(totalFactory.IntegerType));
         var encodedEmpty = PortableIrGraphCodec.Encode(totalFactory, null, [empty], variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var decodedEmpty = PortableIrGraphCodec.Decode(encodedEmpty.Graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -80,29 +325,29 @@ public sealed class PortableIrGraphCodecTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
-                encoded.Graph.Terms.Concat(encodedEmpty.Graph.Terms).Select(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind)).Distinct(),
+                encoded.Graph.Terms.Concat(encodedEmpty.Graph.Terms).Select(static row => row.Kind).Distinct(),
                 Is.EquivalentTo(Enum.GetValues<IrTermKind>()));
             Assert.That(
                 encoded.Graph.Blocks
-                    .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                    .Select(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind))
+                    .SelectMany(static block => block.Instructions)
+                    .Select(static row => row.Kind)
                     .Distinct(),
                 Is.EquivalentTo(Enum.GetValues<IrInstructionKind>()));
             Assert.That(
                 encoded.Graph.Blocks
-                    .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                    .Where(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Location != null))
-                    .Select(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Location!.Kind))
+                    .SelectMany(static block => block.Instructions)
+                    .Where(static row => row.Location != null)
+                    .Select(static row => row.Location!.Kind)
                     .Distinct(),
                 Is.EquivalentTo(Enum.GetValues<IrLocationKind>()));
             Assert.That(decoded.Program, Is.Not.Null);
-            Assert.That(decoded.Roots, Has.Count.EqualTo(fixture.Roots.Length));
-            Assert.That(decoded.Variables, Has.Count.EqualTo(encoded.Graph.Variables.Length));
+            Assert.That(decoded.Roots, Has.Length.EqualTo(fixture.Roots.Length));
+            Assert.That(decoded.Variables, Has.Length.EqualTo(encoded.Graph.Variables.Length));
             Assert.That(decoded.Program!.Blocks, Has.Length.EqualTo(encoded.Graph.Blocks.Length));
             Assert.That(
                 decoded.Instructions,
-                Has.Count.EqualTo(
-                    encoded.Graph.Blocks.Sum(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions.Length))));
+                Has.Length.EqualTo(
+                    encoded.Graph.Blocks.Sum(static block => block.Instructions.Length)));
             AssertGraphJsonEqual(encoded.Graph, encodedAgain.Graph);
         }
 
@@ -111,13 +356,13 @@ public sealed class PortableIrGraphCodecTests
         Assert.That(decodedConditional.Condition, Is.SameAs(decodedFlag));
 
         var call = decoded.Program!.Blocks
-            .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
+            .SelectMany(static block => block.Instructions)
             .OfType<IrCallInstruction>()
             .Single();
         var memberLoad = decoded.Program.Blocks
-            .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
+            .SelectMany(static block => block.Instructions)
             .OfType<IrLoadInstruction>()
-            .Select(static load => load is null ? throw new System.ArgumentNullException(nameof(load)) : (load.Location))
+            .Select(static load => load.Location)
             .OfType<IrMemberLocation>()
             .Single();
         Assert.That(
@@ -125,10 +370,62 @@ public sealed class PortableIrGraphCodecTests
             Is.EqualTo(decoded.Factory.GetMemberInfo(memberLoad.Member).Identity));
         Assert.That(
             decoded.Instructions
-                .Select(static instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Operation))
+                .Select(static instruction => instruction.Operation)
                 .Distinct()
                 .Count(),
-            Is.EqualTo(decoded.Instructions.Count));
+            Is.EqualTo(decoded.Instructions.Length));
+    }
+
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    public void ImmutableInputsRejectDefaultWhileRetainingDecodeFailureClassification(int shape)
+    {
+        var fixture = CreateFixture();
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        var encoded = PortableIrGraphCodec.Encode(
+            fixture.Factory, fixture.Program, fixture.Roots,
+            variables: null, cancellationToken: cancellationToken);
+        ImmutableArray<IrVarId>? invalidVariables = default(ImmutableArray<IrVarId>);
+        ImmutableArray<int>? invalidIndices = default(ImmutableArray<int>);
+        Assert.That(invalidVariables.HasValue, Is.True);
+        Assert.That(invalidIndices.HasValue, Is.True);
+        Action operation = shape switch
+        {
+            0 => () => PortableIrGraphCodec.Encode(
+                fixture.Factory, fixture.Program, default,
+                variables: null, cancellationToken: cancellationToken),
+            1 => () => PortableIrGraphCodec.Encode(
+                fixture.Factory, fixture.Program, fixture.Roots,
+                invalidVariables, cancellationToken: cancellationToken),
+            2 => () => PortableIrGraphCodec.Encode(
+                fixture.Factory, fixture.Program, fixture.Roots,
+                variables: null, operations: default, cancellationToken: cancellationToken),
+            3 => () => PortableIrGraphCodec.Decode(
+                encoded.Graph, invalidIndices, cancellationToken),
+            4 => () => PortableIrGraphCodec.Decode(
+                encoded.Graph, externalVariableIndices: null,
+                externalOperationIndices: default, cancellationToken: cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape))
+        };
+        if (shape is 3 or 4)
+        {
+            Assert.That(Assert.Throws<InvalidDataException>(operation)!.Message,
+                Is.EqualTo("The portable IR graph is malformed."));
+        }
+        else
+        {
+            var expectedParameter = shape switch
+            {
+                0 => "roots",
+                1 => "variables",
+                _ => "operations"
+            };
+            Assert.That(Assert.Throws<ArgumentException>(operation)!.ParamName,
+                Is.EqualTo(expectedParameter));
+        }
     }
 
     [Test]
@@ -142,10 +439,10 @@ public sealed class PortableIrGraphCodecTests
             fixture.Factory,
             fixture.Program,
             fixture.Roots,
-            [unused], cancellationToken: TestContext.CurrentContext.CancellationToken);
+            ImmutableArray.Create(unused), cancellationToken: TestContext.CurrentContext.CancellationToken);
         var decoded = PortableIrGraphCodec.Decode(
             encoded.Graph,
-            [encoded.VariableIndices[unused]], cancellationToken: TestContext.CurrentContext.CancellationToken);
+            ImmutableArray.Create(encoded.VariableIndices[unused]), cancellationToken: TestContext.CurrentContext.CancellationToken);
         var reencoded = PortableIrGraphCodec.Encode(
             decoded.Factory,
             decoded.Program,
@@ -156,7 +453,7 @@ public sealed class PortableIrGraphCodecTests
         {
             Assert.That(
                 decoded.Variables,
-                Has.Count.EqualTo(encoded.Graph.Variables.Length));
+                Has.Length.EqualTo(encoded.Graph.Variables.Length));
             AssertGraphJsonEqual(encoded.Graph, reencoded.Graph);
         }
     }
@@ -177,7 +474,7 @@ public sealed class PortableIrGraphCodecTests
             factory.IntegerType,
             isStatic: true,
             sequenceType);
-        IrTerm[] roots = [
+        ImmutableArray<IrTerm> roots = [
             factory.ImpureOpaque(
                 factory.CreateOperation(),
                 member,
@@ -194,14 +491,14 @@ public sealed class PortableIrGraphCodecTests
             factory,
             program: null,
             roots,
-            [items], cancellationToken: TestContext.CurrentContext.CancellationToken).Graph;
-        var sequenceIndex = Array.FindIndex(
+            ImmutableArray.Create(items), cancellationToken: TestContext.CurrentContext.CancellationToken).Graph;
+        var sequenceIndex = PortableGraphChanges.FindIndex(
             graph.Types,
-            static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Name == "Numbers"));
-        var integerIndex = Array.FindIndex(
+            static row => row.Name == "Numbers");
+        var integerIndex = PortableGraphChanges.FindIndex(
             graph.Types,
-            static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTypeKind.Integer));
-        var variable = graph.Variables.Single(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Name == "items"));
+            static row => row.Kind == IrTypeKind.Integer);
+        var variable = graph.Variables.Single(static row => row.Name == "items");
         var memberRow = graph.Members.Single();
 
         using (Assert.EnterMultipleScope())
@@ -217,8 +514,8 @@ public sealed class PortableIrGraphCodecTests
             Assert.That(memberRow.IsStatic, Is.True);
             Assert.That(memberRow.ParameterTypes, Is.EqualTo([sequenceIndex]));
             Assert.That(
-                graph.Operations.Select(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Description)),
-                Is.EqualTo(new string?[] { null, "described" }));
+                graph.Operations.Select(static row => row.Description),
+                Is.EqualTo(ImmutableArray.Create<string?>(null, "described")));
         }
     }
 
@@ -236,7 +533,7 @@ public sealed class PortableIrGraphCodecTests
             .Select(@operator => factory.Unary(
                 @operator,
                 @operator == IrUnaryOperator.Not ? boolTerm : integerTerm))
-            .ToArray();
+            .ToImmutableArray();
         var binaryTerms = Enum.GetValues<IrBinaryOperator>()
             .Select(@operator =>
             {
@@ -248,7 +545,7 @@ public sealed class PortableIrGraphCodecTests
                         : (integerTerm, integerTerm);
                 return factory.Binary(@operator, operands.Item1, operands.Item2);
             })
-            .ToArray();
+            .ToImmutableArray();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
         foreach (var havocKind in Enum.GetValues<IrHavocKind>())
@@ -263,7 +560,7 @@ public sealed class PortableIrGraphCodecTests
         }
 
         builder.Return(entry, factory.CreateOperation("return"), integerTerm);
-        var roots = unaryTerms.Concat(binaryTerms).ToArray();
+        var roots = unaryTerms.Concat(binaryTerms).ToImmutableArray();
         var encoded = PortableIrGraphCodec.Encode(
             factory,
             builder.Build(),
@@ -273,19 +570,19 @@ public sealed class PortableIrGraphCodecTests
         {
             Assert.That(
                 encoded.Graph.Terms
-                    .Where(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Unary))
-                    .Select(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.A)),
+                    .Where(static row => row.Kind == IrTermKind.Unary)
+                    .Select(static row => row.A),
                 Is.EqualTo(Enumerable.Range(0, Enum.GetValues<IrUnaryOperator>().Length)));
             Assert.That(
                 encoded.Graph.Terms
-                    .Where(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Binary))
-                    .Select(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.A)),
+                    .Where(static row => row.Kind == IrTermKind.Binary)
+                    .Select(static row => row.A),
                 Is.EqualTo(Enumerable.Range(0, Enum.GetValues<IrBinaryOperator>().Length)));
             Assert.That(
                 encoded.Graph.Blocks
-                    .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                    .Where(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrInstructionKind.Havoc))
-                    .Select(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.A)),
+                    .SelectMany(static block => block.Instructions)
+                    .Where(static row => row.Kind == IrInstructionKind.Havoc)
+                    .Select(static row => row.A),
                 Is.EqualTo(Enumerable.Range(0, Enum.GetValues<IrHavocKind>().Length)));
         }
 
@@ -307,9 +604,9 @@ public sealed class PortableIrGraphCodecTests
             fixture.Program,
             fixture.Roots, variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var instructions = fixture.Program.Blocks
-            .OrderBy(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Id.Value))
-            .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-            .ToArray();
+            .OrderBy(static block => block.Id.Value)
+            .SelectMany(static block => block.Instructions)
+            .ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
@@ -318,7 +615,7 @@ public sealed class PortableIrGraphCodecTests
                 Is.EquivalentTo(Enumerable.Range(0, encoded.Graph.Variables.Length)));
             Assert.That(
                 instructions.Select(
-                    instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (encoded.InstructionIndices[instruction.Id])),
+                    instruction => encoded.InstructionIndices[instruction.Id]),
                 Is.EqualTo(Enumerable.Range(0, instructions.Length)));
         }
     }
@@ -327,44 +624,6 @@ public sealed class PortableIrGraphCodecTests
     public void WireEnumCatalogsAreExhaustive()
     {
         Assert.That(PortableIrGraphCodec.HasCompleteWireEnumCatalogs, Is.True);
-    }
-
-    [Test]
-    public void SlotCatalogsAreExhaustiveAndDeclarative()
-    {
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(PortableIrGraphCodec.HasCompleteSlotCatalogs, Is.True);
-            Assert.That(
-                PortableIrSlotCatalog.Terms.Select(static mapping => mapping.Kind),
-                Is.EqualTo(Enum.GetNames<IrTermKind>()));
-            Assert.That(
-                PortableIrSlotCatalog.Locations.Select(static mapping => mapping.Kind),
-                Is.EqualTo(Enum.GetNames<IrLocationKind>()));
-            Assert.That(
-                PortableIrSlotCatalog.Instructions.Select(
-                    static mapping => mapping.Kind),
-                Is.EqualTo(Enum.GetNames<IrInstructionKind>()));
-            Assert.That(
-                PortableIrSlotCatalog.Terms[(int)IrTermKind.Opaque].Slots,
-                Is.EqualTo([
-                    "memberIndex",
-                    "optionalTermIndex",
-                    "wire:OpaquePurities",
-                    "operationWhenImpure",
-                    "unused",
-                    "unused",
-                    "termIndices"]));
-            Assert.That(
-                PortableIrSlotCatalog.Instructions[(int)IrInstructionKind.Call].Slots,
-                Is.EqualTo([
-                    "optionalVariableIndex",
-                    "memberIndex",
-                    "optionalTermIndex",
-                    "unused",
-                    "termIndices",
-                    "unused"]));
-        }
     }
 
     [Test]
@@ -377,21 +636,19 @@ public sealed class PortableIrGraphCodecTests
             fixture.Roots, variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(
             encoded.Graph,
-            WorkerProtocolJson.Options);
-        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            WorkerProtocolJson.Options).ToImmutableArray();
+        var hash = Convert.ToHexString(SHA256.HashData(bytes.AsSpan()));
 
-        Assert.That(encoded.Graph.Semantics, Is.EqualTo(IrExecutionSemantics.Legacy));
-        Assert.That(encoded.Graph.Operations.Select(operation => operation is null ? throw new System.ArgumentNullException(nameof(operation)) : (operation.SourceSpan)), Has.All.Null);
-        Assert.That(encoded.Graph.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).Select(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Origin)),
+        Assert.That(encoded.Graph.Operations.Select(operation => operation.SourceSpan), Has.All.Null);
+        Assert.That(encoded.Graph.Blocks.SelectMany(block => block.Instructions).Select(instruction => instruction.Origin),
             Has.All.EqualTo(IrHavocOrigin.Approximation));
 
         Assert.That(
             hash,
             Is.EqualTo(
-                "3DAAF8FCCFCD144CF735A4ECEEA0B078B414CC404E203A04BB8D24A6FE49AE29"));
+                "72F8429926969F9FB2C389E7ED5AF80F96B02BA647D941488A68BC2C0B5C3F03"));
 
-        var previous = JsonNode.Parse(bytes)!;
-        previous.AsObject().Remove("semantics");
+        var previous = JsonNode.Parse(bytes.AsSpan())!;
         foreach (var operation in previous["operations"]!.AsArray())
         {
             operation!.AsObject().Remove("sourceSpan");
@@ -403,14 +660,14 @@ public sealed class PortableIrGraphCodecTests
                 instruction!.AsObject().Remove("origin");
             }
         }
-        var previousBytes = JsonSerializer.SerializeToUtf8Bytes(previous, WorkerProtocolJson.Options);
-        Assert.That(Convert.ToHexString(SHA256.HashData(previousBytes)),
-            Is.EqualTo("369E597B3404366C0029C4B06E0C21DFC18C951557107EC703AE574AC483F51F"));
+        var previousBytes = JsonSerializer.SerializeToUtf8Bytes(previous, WorkerProtocolJson.Options).ToImmutableArray();
+        Assert.That(Convert.ToHexString(SHA256.HashData(previousBytes.AsSpan())),
+            Is.EqualTo("EFC4043E5A43CBE7CBA351B9D49FB9859ED215964463F768BFF56AA5F7073431"));
         TestContext.Progress.WriteLine($"Canonical wire: {bytes.Length} bytes; previous {previousBytes.Length}; " +
             $"{encoded.Graph.Types.Length} types; {encoded.Graph.Terms.Length} terms.");
 
         var decodedGraph = JsonSerializer.Deserialize<PortableIrGraph>(
-            bytes,
+            bytes.AsSpan(),
             WorkerProtocolJson.Options)!;
         var decoded = PortableIrGraphCodec.Decode(decodedGraph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var reencoded = PortableIrGraphCodec.Encode(
@@ -419,7 +676,7 @@ public sealed class PortableIrGraphCodecTests
             decoded.Roots, variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var roundTripBytes = JsonSerializer.SerializeToUtf8Bytes(
             reencoded.Graph,
-            WorkerProtocolJson.Options);
+            WorkerProtocolJson.Options).ToImmutableArray();
         Assert.That(roundTripBytes, Is.EqualTo(bytes));
     }
 
@@ -428,8 +685,7 @@ public sealed class PortableIrGraphCodecTests
     {
         var graph = CreateCallIdentityGraph();
         var callMember = graph.Members.Single();
-        callMember.DocumentationCommentId =
-            "M:System.Linq.Enumerable.Empty``1";
+        graph = graph.ReplaceRow(callMember, callMember with { DocumentationCommentId = "M:System.Linq.Enumerable.Empty``1" });
 
         Assert.Throws<InvalidDataException>(
             (Action)(() => PortableIrGraphCodec.Decode(graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken)));
@@ -439,14 +695,13 @@ public sealed class PortableIrGraphCodecTests
     public void DecoderPreservesSuffixBoundCallIdentityRoundTrip()
     {
         var graph = CreateCallIdentityGraph();
-        graph.Members.Single().DocumentationCommentId =
-            "M:Subject.Transform(System.Int32)";
+        graph = graph.ReplaceRow(graph.Members.Single(), graph.Members.Single() with { DocumentationCommentId = "M:Subject.Transform(System.Int32)" });
 
         var bytes = JsonSerializer.SerializeToUtf8Bytes(
             graph,
-            WorkerProtocolJson.Options);
+            WorkerProtocolJson.Options).ToImmutableArray();
         var serialized = JsonSerializer.Deserialize<PortableIrGraph>(
-            bytes,
+            bytes.AsSpan(),
             WorkerProtocolJson.Options)!;
 
         var decoded = PortableIrGraphCodec.Decode(serialized, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -461,8 +716,7 @@ public sealed class PortableIrGraphCodecTests
     {
         var graph = CreateCallIdentityGraph(
             "call:SubjectAssembly::M:Subject.Transform(System.Int32)~display");
-        graph.Members.Single().DocumentationCommentId =
-            "M:Subject.Transform(System.Int32)";
+        graph = graph.ReplaceRow(graph.Members.Single(), graph.Members.Single() with { DocumentationCommentId = "M:Subject.Transform(System.Int32)" });
 
         Assert.DoesNotThrow((Action)(() => PortableIrGraphCodec.Decode(graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken)));
     }
@@ -528,9 +782,10 @@ public sealed class PortableIrGraphCodecTests
         {
             System.ArgumentNullException.ThrowIfNull(graph);
             var call = graph.Blocks
-                .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                .First(static instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Kind == IrInstructionKind.Call));
-            call.A = -2;
+                .SelectMany(static block => block.Instructions)
+                .First(static instruction => instruction.Kind == IrInstructionKind.Call);
+            graph = graph.ReplaceRow(call, call with { A = -2 });
+            return graph;
         });
     }
 
@@ -550,64 +805,85 @@ public sealed class PortableIrGraphCodecTests
             switch (mutation)
             {
                 case UnreachableMetadataMutation.Type:
-                    graph.Types = [.. graph.Types, new PortableIrType(
-                        IrTypeKind.Reference, "Unused", -1)];
+                    graph = graph with
+                    {
+                        Types = [.. graph.Types, new PortableIrType(
+                        IrTypeKind.Reference, "Unused", -1)]
+                    };
                     break;
                 case UnreachableMetadataMutation.Identity:
-                    graph.Identities = [.. graph.Identities, graph.Identities.Length];
+                    graph = graph with { Identities = [.. graph.Identities, graph.Identities.Length] };
                     break;
                 case UnreachableMetadataMutation.Variable:
-                    graph.Variables = [.. graph.Variables,
-                        new PortableIrVariable("unused", 1)];
+                    graph = graph with
+                    {
+                        Variables = [.. graph.Variables,
+                        new PortableIrVariable("unused", 1)]
+                    };
                     break;
                 case UnreachableMetadataMutation.Member:
-                    graph.Identities = [.. graph.Identities, graph.Identities.Length];
-                    graph.Members = [.. graph.Members, new PortableIrMember(
+                    graph = graph with { Identities = [.. graph.Identities, graph.Identities.Length] };
+                    graph = graph with
+                    {
+                        Members = [.. graph.Members, new PortableIrMember(
                         graph.Identities.Length - 1,
                         3,
                         "Unused",
                         1,
                         true,
-                        [])];
+                        [])]
+                    };
                     break;
                 case UnreachableMetadataMutation.Operation:
-                    graph.Operations = [.. graph.Operations,
-                        new PortableIrOperation("unused")];
+                    graph = graph with
+                    {
+                        Operations = [.. graph.Operations,
+                        new PortableIrOperation("unused")]
+                    };
                     break;
                 case UnreachableMetadataMutation.Term:
-                    graph.Terms = [.. graph.Terms, new PortableIrTerm(
+                    graph = graph with
+                    {
+                        Terms = [.. graph.Terms, new PortableIrTerm(
                         IrTermKind.Integer,
                         1,
                         number: 42,
-                        items: [])];
+                        items: [])]
+                    };
                     break;
                 case UnreachableMetadataMutation.ReorderedOperations:
-                    (graph.Operations[0], graph.Operations[1]) =
-                        (graph.Operations[1], graph.Operations[0]);
+                    graph = graph with { Operations = graph.Operations.SetItem(0, graph.Operations[1]).SetItem(1, graph.Operations[0]) };
                     foreach (var instruction in graph.Blocks.SelectMany(
-                                 static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)))
+                                 static block => block.Instructions))
                     {
-                        instruction.Operation = instruction.Operation switch
+                        graph = graph.ReplaceRow(instruction, instruction with
                         {
-                            0 => 1,
-                            1 => 0,
-                            _ => instruction.Operation
-                        };
+                            Operation = instruction.Operation switch
+                            {
+                                0 => 1,
+                                1 => 0,
+                                _ => instruction.Operation
+                            }
+                        });
                     }
                     foreach (var term in graph.Terms.Where(static term =>
-                                 term is null ? throw new System.ArgumentNullException(nameof(term)) : (term.Kind == IrTermKind.Opaque && term.C != 0)))
+                                 term.Kind == IrTermKind.Opaque && term.C != 0))
                     {
-                        term.D = term.D switch
+                        graph = graph.ReplaceRow(term, term with
                         {
-                            0 => 1,
-                            1 => 0,
-                            _ => term.D
-                        };
+                            D = term.D switch
+                            {
+                                0 => 1,
+                                1 => 0,
+                                _ => term.D
+                            }
+                        });
                     }
                     break;
                 default:
                     throw new AssertionException("Unknown metadata mutation.");
             }
+            return graph;
         });
     }
 
@@ -628,39 +904,45 @@ public sealed class PortableIrGraphCodecTests
                 switch (mutation)
                 {
                     case CanonicalSlotMutation.TermUnusedIndex:
-                        graph.Terms.First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Boolean)).B = 0;
+                        graph = graph.ReplaceRow(graph.Terms.First(static row => row.Kind == IrTermKind.Boolean), graph.Terms.First(static row => row.Kind == IrTermKind.Boolean) with { B = 0 });
                         break;
                     case CanonicalSlotMutation.TermUnusedNumber:
-                        graph.Terms.First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Boolean)).Number = 1;
+                        graph = graph.ReplaceRow(graph.Terms.First(static row => row.Kind == IrTermKind.Boolean), graph.Terms.First(static row => row.Kind == IrTermKind.Boolean) with { Number = 1 });
                         break;
                     case CanonicalSlotMutation.TermUnusedText:
-                        graph.Terms.First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Boolean)).Text =
-                            "tampered";
+                        graph = graph.ReplaceRow(graph.Terms.First(static row => row.Kind == IrTermKind.Boolean), graph.Terms.First(static row => row.Kind == IrTermKind.Boolean) with { Text = "tampered" });
                         break;
                     case CanonicalSlotMutation.TermEmptyItems:
-                        graph.Terms.First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Null)).Items = [0];
+                        graph = graph.ReplaceRow(graph.Terms.First(static row => row.Kind == IrTermKind.Null), graph.Terms.First(static row => row.Kind == IrTermKind.Null) with { Items = [0] });
                         break;
                     case CanonicalSlotMutation.InstructionUnusedIndex:
-                        graph.Blocks
-                            .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                            .First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrInstructionKind.Assign))
-                            .C = 0;
+                        graph = graph.ReplaceRow(graph.Blocks
+                            .SelectMany(static block => block.Instructions)
+                            .First(static row => row.Kind == IrInstructionKind.Assign), graph.Blocks
+                            .SelectMany(static block => block.Instructions)
+                            .First(static row => row.Kind == IrInstructionKind.Assign) with
+                            { C = 0 });
                         break;
                     case CanonicalSlotMutation.InstructionEmptyItems:
-                        graph.Blocks
-                            .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                            .First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrInstructionKind.Assign))
-                            .Items = [0];
+                        graph = graph.ReplaceRow(graph.Blocks
+                            .SelectMany(static block => block.Instructions)
+                            .First(static row => row.Kind == IrInstructionKind.Assign), graph.Blocks
+                            .SelectMany(static block => block.Instructions)
+                            .First(static row => row.Kind == IrInstructionKind.Assign) with
+                            { Items = [0] });
                         break;
                     case CanonicalSlotMutation.InstructionUnusedLocation:
-                        graph.Blocks
-                            .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                            .First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrInstructionKind.Call))
-                            .Location = new();
+                        graph = graph.ReplaceRow(graph.Blocks
+                            .SelectMany(static block => block.Instructions)
+                            .First(static row => row.Kind == IrInstructionKind.Call), graph.Blocks
+                            .SelectMany(static block => block.Instructions)
+                            .First(static row => row.Kind == IrInstructionKind.Call) with
+                            { Location = new() });
                         break;
                     default:
                         throw new AssertionException("Unknown mutation.");
                 }
+                return graph;
             },
             serialize: true);
         if (mutation == CanonicalSlotMutation.TermUnusedIndex)
@@ -682,21 +964,24 @@ public sealed class PortableIrGraphCodecTests
             switch (mutation)
             {
                 case WireEnumMutation.OpaquePurity:
-                    graph.Terms.First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Opaque)).C = 999;
+                    graph = graph.ReplaceRow(graph.Terms.First(static row => row.Kind == IrTermKind.Opaque), graph.Terms.First(static row => row.Kind == IrTermKind.Opaque) with { C = 999 });
                     break;
                 case WireEnumMutation.UnaryOperator:
-                    graph.Terms.First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Unary)).A = 999;
+                    graph = graph.ReplaceRow(graph.Terms.First(static row => row.Kind == IrTermKind.Unary), graph.Terms.First(static row => row.Kind == IrTermKind.Unary) with { A = 999 });
                     break;
                 case WireEnumMutation.BinaryOperator:
-                    graph.Terms.First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Binary)).A = 999;
+                    graph = graph.ReplaceRow(graph.Terms.First(static row => row.Kind == IrTermKind.Binary), graph.Terms.First(static row => row.Kind == IrTermKind.Binary) with { A = 999 });
                     break;
                 case WireEnumMutation.HavocKind:
-                    graph.Blocks.SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                        .First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrInstructionKind.Havoc)).A = 999;
+                    graph = graph.ReplaceRow(graph.Blocks.SelectMany(static block => block.Instructions)
+                        .First(static row => row.Kind == IrInstructionKind.Havoc), graph.Blocks.SelectMany(static block => block.Instructions)
+                        .First(static row => row.Kind == IrInstructionKind.Havoc) with
+                        { A = 999 });
                     break;
                 default:
                     throw new AssertionException("Unknown mutation.");
             }
+            return graph;
         });
         Assert.That(exception.Message,
             Is.EqualTo("Portable IR contains an unknown enum value."));
@@ -709,9 +994,10 @@ public sealed class PortableIrGraphCodecTests
         {
             System.ArgumentNullException.ThrowIfNull(graph);
             var opaque = graph.Terms.Single(static row =>
-                row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Opaque && row.C != 0));
+                row.Kind == IrTermKind.Opaque && row.C != 0);
             Assert.That(opaque.D, Is.GreaterThanOrEqualTo(0));
-            opaque.C = 0;
+            graph = graph.ReplaceRow(opaque, opaque with { C = 0 });
+            return graph;
         });
 
         Assert.That(failure.Message,
@@ -722,7 +1008,11 @@ public sealed class PortableIrGraphCodecTests
     public void DecoderRejectsNonBooleanScalarPayload()
     {
         var failure = AssertDecoderRejects(graph =>
-            { System.ArgumentNullException.ThrowIfNull(graph); graph.Terms.First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Boolean)).A = 2; });
+            {
+                System.ArgumentNullException.ThrowIfNull(graph);
+                graph = graph.ReplaceRow(graph.Terms.First(static row => row.Kind == IrTermKind.Boolean), graph.Terms.First(static row => row.Kind == IrTermKind.Boolean) with { A = 2 });
+                return graph;
+            });
 
         Assert.That(failure.Message,
             Is.EqualTo("Portable IR term metadata is invalid."));
@@ -732,7 +1022,7 @@ public sealed class PortableIrGraphCodecTests
     public void RootsOnlyGraphDoesNotFabricateAProgram()
     {
         var factory = new IrFactory();
-        IrTerm[] roots = [factory.Integer(42)];
+        ImmutableArray<IrTerm> roots = [factory.Integer(42)];
 
         var encoded = PortableIrGraphCodec.Encode(factory, null, roots, variables: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var decoded = PortableIrGraphCodec.Decode(encoded.Graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -772,73 +1062,77 @@ public sealed class PortableIrGraphCodecTests
             switch (mutation)
             {
                 case MalformedMutation.TermIndex:
-                    graph.Roots[0] = graph.Terms.Length;
+                    graph = graph with { Roots = graph.Roots.SetItem(0, graph.Terms.Length) };
                     break;
                 case MalformedMutation.TermCycle:
-                    var unaryIndex = Array.FindIndex(
+                    var unaryIndex = PortableGraphChanges.FindIndex(
                         graph.Terms,
-                        static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Unary));
-                    graph.Terms[unaryIndex].B = unaryIndex;
+                        static row => row.Kind == IrTermKind.Unary);
+                    graph = graph with { Terms = graph.Terms.SetItem(unaryIndex, graph.Terms[unaryIndex] with { B = unaryIndex }) };
                     break;
                 case MalformedMutation.TypeCycle:
-                    var sequenceIndex = Array.FindIndex(
+                    var sequenceIndex = PortableGraphChanges.FindIndex(
                         graph.Types,
-                        static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTypeKind.Sequence));
-                    graph.Types[sequenceIndex].Element = sequenceIndex;
+                        static row => row.Kind == IrTypeKind.Sequence);
+                    graph = graph with { Types = graph.Types.SetItem(sequenceIndex, graph.Types[sequenceIndex] with { Element = sequenceIndex }) };
                     break;
                 case MalformedMutation.TermKind:
-                    graph.Terms[0].Kind = (IrTermKind)999;
+                    graph = graph with { Terms = graph.Terms.SetItem(0, graph.Terms[0] with { Kind = (IrTermKind)999 }) };
                     break;
                 case MalformedMutation.TermType:
-                    var booleanIndex = Array.FindIndex(
+                    var booleanIndex = PortableGraphChanges.FindIndex(
                         graph.Terms,
-                        static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrTermKind.Boolean));
-                    graph.Terms[booleanIndex].Type = 1;
+                        static row => row.Kind == IrTermKind.Boolean);
+                    graph = graph with { Terms = graph.Terms.SetItem(booleanIndex, graph.Terms[booleanIndex] with { Type = 1 }) };
                     break;
                 case MalformedMutation.InstructionKind:
-                    graph.Blocks[0].Instructions[0].Kind = (IrInstructionKind)999;
+                    graph = graph with { Blocks = graph.Blocks.SetItem(0, graph.Blocks[0] with { Instructions = graph.Blocks[0].Instructions.SetItem(0, graph.Blocks[0].Instructions[0] with { Kind = (IrInstructionKind)999 }) }) };
                     break;
                 case MalformedMutation.NullTopLevelArray:
-                    graph.Roots = null!;
+                    graph = graph with { Roots = default };
                     break;
                 case MalformedMutation.NullMemberParameters:
-                    graph.Members[0].ParameterTypes = null!;
+                    graph = graph with { Members = graph.Members.SetItem(0, graph.Members[0] with { ParameterTypes = default }) };
                     break;
                 case MalformedMutation.NonCanonicalIdentity:
-                    graph.Identities[0] = 1;
+                    graph = graph with { Identities = graph.Identities.SetItem(0, 1) };
                     break;
                 case MalformedMutation.CollapsedMemberPartition:
-                    graph.Members[1] = graph.Members[0];
+                    graph = graph with { Members = graph.Members.SetItem(1, graph.Members[0]) };
                     break;
                 case MalformedMutation.CollapsedTermPartition:
-                    graph.Terms[1] = graph.Terms[0];
+                    graph = graph with { Terms = graph.Terms.SetItem(1, graph.Terms[0]) };
                     break;
                 case MalformedMutation.NullInstructionItems:
-                    graph.Blocks[0].Instructions[0].Items = null!;
+                    graph = graph with { Blocks = graph.Blocks.SetItem(0, graph.Blocks[0] with { Instructions = graph.Blocks[0].Instructions.SetItem(0, graph.Blocks[0].Instructions[0] with { Items = default }) }) };
                     break;
                 case MalformedMutation.LocationKind:
-                    graph.Blocks[0].Instructions
-                        .First(static instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Location != null))
-                        .Location!.Kind = (IrLocationKind)999;
+                    graph = graph.ReplaceRow(graph.Blocks[0].Instructions
+                        .First(static instruction => instruction.Location != null)
+                        .Location!, graph.Blocks[0].Instructions
+                        .First(static instruction => instruction.Location != null)
+                        .Location! with
+                        { Kind = (IrLocationKind)999 });
                     break;
                 case MalformedMutation.ProgramShape:
-                    graph.HasProgram = false;
+                    graph = graph with { HasProgram = false };
                     break;
                 case MalformedMutation.DuplicateHavocVariable:
                     var havoc = graph.Blocks
-                        .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                        .First(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == IrInstructionKind.Havoc));
-                    havoc.Items = [havoc.Items[0], havoc.Items[0]];
+                        .SelectMany(static block => block.Instructions)
+                        .First(static row => row.Kind == IrInstructionKind.Havoc);
+                    graph = graph.ReplaceRow(havoc, havoc with { Items = [havoc.Items[0], havoc.Items[0]] });
                     break;
                 case MalformedMutation.WhitespaceOperationDescription:
-                    graph.Operations[0].Description = " ";
+                    graph = graph with { Operations = graph.Operations.SetItem(0, graph.Operations[0] with { Description = " " }) };
                     break;
                 case MalformedMutation.WhitespaceBlockName:
-                    graph.Blocks[0].Name = "\t";
+                    graph = graph with { Blocks = graph.Blocks.SetItem(0, graph.Blocks[0] with { Name = "\t" }) };
                     break;
                 default:
                     throw new AssertionException("Unknown mutation.");
             }
+            return graph;
         });
 
         if (mutation == MalformedMutation.WhitespaceOperationDescription)
@@ -913,7 +1207,7 @@ public sealed class PortableIrGraphCodecTests
     }
 
     private static InvalidDataException AssertDecoderRejects(
-        Action<PortableIrGraph> mutate,
+        Func<PortableIrGraph, PortableIrGraph> mutate,
         bool serialize = false)
     {
         System.ArgumentNullException.ThrowIfNull(mutate);
@@ -925,13 +1219,13 @@ public sealed class PortableIrGraphCodecTests
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(
                 graph,
-                WorkerProtocolJson.Options);
+                WorkerProtocolJson.Options).ToImmutableArray();
             graph = JsonSerializer.Deserialize<PortableIrGraph>(
-                bytes,
+                bytes.AsSpan(),
                 WorkerProtocolJson.Options)!;
         }
 
-        mutate(graph);
+        graph = mutate(graph);
         return Assert.Throws<InvalidDataException>(
             (Action)(() => PortableIrGraphCodec.Decode(graph, externalVariableIndices: null, cancellationToken: TestContext.CurrentContext.CancellationToken)))!;
     }
@@ -955,51 +1249,55 @@ public sealed class PortableIrGraphCodecTests
         };
         if (kind == DeepGraphKind.Types)
         {
-            var types = graph.Types;
-            Array.Resize(ref types, types.Length + depth);
-            graph.Types = types;
-            for (var index = 4; index < graph.Types.Length; index++)
+            var types = graph.Types.ToBuilder();
+            types.AddRange(Enumerable.Repeat<PortableIrType>(null!, depth));
+            for (var index = 4; index < types.Count; index++)
             {
-                graph.Types[index] = new PortableIrType
+                types[index] = new PortableIrType
                 {
                     Kind = IrTypeKind.Sequence,
                     Name = $"sequence-{index}",
-                    Element = index == graph.Types.Length - 1
-                        ? cyclic ? 4 : 0
-                        : index + 1
+                    Element = index == types.Count - 1
+                    ? cyclic ? 4 : 0
+                    : index + 1
                 };
             }
-            graph.Variables = [new PortableIrVariable("deep", 4)];
-            graph.Terms = [new PortableIrTerm(
+            graph = graph with { Types = types.ToImmutable() };
+            graph = graph with { Variables = [new PortableIrVariable("deep", 4)] };
+            graph = graph with
+            {
+                Terms = [new PortableIrTerm(
                 IrTermKind.Variable,
                 4,
                 a: 0,
-                items: [])];
-            graph.Roots = [0];
+                items: [])]
+            };
+            graph = graph with { Roots = [0] };
         }
         else
         {
-            graph.Terms = new PortableIrTerm[depth];
-            for (var index = 0; index < graph.Terms.Length; index++)
+            var terms = ImmutableArray.CreateBuilder<PortableIrTerm>(depth);
+            terms.AddRange(Enumerable.Repeat<PortableIrTerm>(null!, depth));
+            for (var index = 0; index < terms.Count; index++)
             {
-                graph.Terms[index] = index == graph.Terms.Length - 1 &&
-                    !cyclic
-                    ? new PortableIrTerm
-                    {
-                        Kind = IrTermKind.Boolean,
-                        Type = 0,
-                        A = 1
-                    }
-                    : new PortableIrTerm
-                    {
-                        Kind = IrTermKind.Unary,
-                        Type = 0,
-                        A = (int)IrUnaryOperator.Not,
-                        B = index == graph.Terms.Length - 1 ? 0 : index + 1
-                    };
+                terms[index] = index == terms.Count - 1 &&
+                !cyclic
+                ? new PortableIrTerm
+                {
+                    Kind = IrTermKind.Boolean,
+                    Type = 0,
+                    A = 1
+                }
+                : new PortableIrTerm
+                {
+                    Kind = IrTermKind.Unary,
+                    Type = 0,
+                    A = (int)IrUnaryOperator.Not,
+                    B = index == terms.Count - 1 ? 0 : index + 1
+                };
             }
-
-            graph.Roots = [0];
+            graph = graph with { Terms = terms.ToImmutable() };
+            graph = graph with { Roots = [0] };
         }
         return graph;
     }
@@ -1042,7 +1340,7 @@ public sealed class PortableIrGraphCodecTests
             flagTerm,
             numberTerm,
             factory.Integer(7));
-        IrTerm[] roots = [
+        ImmutableArray<IrTerm> roots = [
             factory.Boolean(true),
             factory.Integer(5),
             factory.String("text"),
@@ -1059,7 +1357,10 @@ public sealed class PortableIrGraphCodecTests
             conditional,
             factory.Cast(factory.ObjectType, boxTerm),
             factory.Length(sequenceTerm),
-            factory.SequenceAccess(sequenceTerm, numberTerm)
+            factory.SequenceAccess(sequenceTerm, numberTerm),
+            // Runtime types appear only in the allocation fixture, which keeps
+            // the canonical wire golden unchanged.
+            .. (includeAllocation ? [factory.TypeTest(boxTerm, boxTerm.Type, exact: false)] : ImmutableArray<IrTerm>.Empty)
         ];
 
         var builder = new IrProgramBuilder(factory);
@@ -1078,6 +1379,12 @@ public sealed class PortableIrGraphCodecTests
         if (includeAllocation)
         {
             builder.Allocate(entry, factory.CreateOperation("allocate"), factory.ObjectType);
+            // An allocation that records its runtime type, with one conversion.
+            factory.RegisterRuntimeType(boxTerm.Type);
+            factory.RegisterRuntimeConversion(boxTerm.Type, boxTerm.Type, converts: true);
+            var typed = factory.CreateOperation("allocate-typed");
+            factory.RegisterAllocationRuntimeType(typed, boxTerm.Type);
+            builder.Allocate(entry, typed, boxTerm.Type);
             builder.Allocate(entry, factory.CreateOperation("allocate-string"), factory.StringType);
             builder.Allocate(entry, factory.CreateOperation("allocate-value"), boxType, box);
             builder.Lock(entry, factory.CreateOperation("synchronize"), boxTerm);
@@ -1120,8 +1427,8 @@ public sealed class PortableIrGraphCodecTests
             factory,
             program,
             roots,
-            Array.IndexOf(roots, conditional),
-            Array.IndexOf(roots, flagTerm));
+            roots.IndexOf(conditional),
+            roots.IndexOf(flagTerm));
     }
 
     public enum MalformedMutation
@@ -1184,12 +1491,12 @@ public sealed class PortableIrGraphCodecTests
     private sealed record CodecFixture(
         IrFactory Factory,
         IrProgram Program,
-        IrTerm[] Roots,
+        ImmutableArray<IrTerm> Roots,
         int ConditionalRoot,
         int FlagRoot)
     {
         public IrFactory Factory { get; init; } = Factory ?? throw new System.ArgumentNullException(nameof(Factory));
         public IrProgram Program { get; init; } = Program ?? throw new System.ArgumentNullException(nameof(Program));
-        public IrTerm[] Roots { get; init; } = Roots ?? throw new System.ArgumentNullException(nameof(Roots));
+        public ImmutableArray<IrTerm> Roots { get; init; } = Roots.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Roots)) : Roots;
     }
 }

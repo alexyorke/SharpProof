@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -13,7 +14,7 @@ public sealed class ParamsArrayNaturalBudgetApiCoverageTests
     [Test]
     public void ActualParamsInvocationsConsumeTheDefaultArrayModelScanBudget()
     {
-        var callCount = RoslynTotalProgramLowerer.MaximumRegionSteps / 2;
+        const int callCount = RoslynTotalProgramLowerer.MaximumRegionSteps / 2;
         var callsSource = string.Join("\n", Enumerable.Repeat("sum += Helper();", callCount));
         var source = "int Target() { int sum = 0; " + callsSource +
             " return sum; } static int Helper(params int[] values) => values.Length + 1;";
@@ -22,12 +23,12 @@ public sealed class ParamsArrayNaturalBudgetApiCoverageTests
         var tree = subject.Compilation.SyntaxTrees.Single();
         var model = subject.Compilation.GetSemanticModel(tree);
         var target = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Target"));
+            .Single(method => method.Identifier.ValueText == "Target");
         var calls = target.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Select(syntax => syntax is null ? throw new System.ArgumentNullException(nameof(syntax)) : ((IInvocationOperation)model.GetOperation(syntax)!)).ToArray();
+            .Select(syntax => (IInvocationOperation)model.GetOperation(syntax)!).ToImmutableArray();
         Assert.That(calls, Has.Length.EqualTo(callCount));
         var session = new TotalSourceCallSession(subject.Compilation, null, null, default,
-            method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (ResolveArrayEmpty(subject.Factory, method)));
+            method => ResolveArrayEmpty(subject.Factory, method));
         Assert.That(session.Enter(subject.Context.Target), Is.True);
         try
         {
@@ -58,7 +59,7 @@ public sealed class ParamsArrayNaturalBudgetApiCoverageTests
         var controlTree = control.Compilation.SyntaxTrees.Single();
         var controlModel = control.Compilation.GetSemanticModel(controlTree);
         var helperSyntax = controlTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Helper"));
+            .Single(method => method.Identifier.ValueText == "Helper");
         var helperSymbol = controlModel.GetDeclaredSymbol(helperSyntax)!;
         var helperGraph = ControlFlowGraph.Create(helperSyntax, controlModel)!;
         bool PrepareCallee(TotalLoweringContext candidate)
@@ -67,13 +68,13 @@ public sealed class ParamsArrayNaturalBudgetApiCoverageTests
             Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, helperSymbol), Is.True);
             Assert.That(candidate.Factory, Is.SameAs(control.Factory));
             Assert.That(helperGraph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(control.Compilation));
-            var prepared = new RoslynProgramLowerer(control.Factory).LowerCandidate(helperGraph, candidate);
+            var prepared = RoslynProgramLowering.LowerCandidate(helperGraph, candidate);
             Assert.That(candidate.Compilation, Is.SameAs(control.Compilation));
             Assert.That(prepared.IsExact, Is.True);
             return prepared.IsExact;
         }
         var supported = new TotalSourceCallSession(control.Compilation, PrepareCallee, null, default,
-            method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (ResolveArrayEmpty(control.Factory, method)));
+            method => ResolveArrayEmpty(control.Factory, method));
         var program = new RoslynTotalProgramLowerer(control.Context, default, supported).Lower(control.Graph);
         Assert.That(program.IsExact, Is.True);
         Assert.That(program.ConstructionLimitExceeded, Is.False);

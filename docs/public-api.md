@@ -5,22 +5,34 @@ Install the main `SharpProof` package as the single standard reference; it enabl
 strict verification automatically and restores its API/analyzer dependencies
 through `SharpProof -> SharpProof.Verifier -> SharpProof.Attributes`.
 `SharpProof.Verifier` is a compatibility entrypoint and owns the analyzer,
-`ContractFor` generator, build-transitive configuration, and worker payloads.
-Its worker supports the canonical Linux container and native Windows, macOS,
-and glibc Linux on x64/ARM64 within the [support matrix](preview-support.md).
+compiler collector, direct-consumer build configuration, and worker payloads.
+Its worker supports the canonical Linux container and native Windows (x64, ARM64,
+x86), macOS (ARM64, x64), Linux (`glibc` 2.17+ and Alpine/`musl`, x64 and ARM64),
+and FreeBSD 14+ (x64, ARM64) within the [support matrix](preview-support.md).
 Implementation assemblies add no supported application API.
+
+Verification and analyzers apply to C# projects that reference SharpProof directly.
+Downstream projects (including VB.NET `.vbproj` consumers) receive the Attributes
+application dependency without inheriting the verifier's build configuration or native
+solver assets. `SharpProof.Attributes` ships `net35`, `net40`, `net45`, `netstandard2.0`
+(`IsTrimmable=True`), and `net8.0` (`IsTrimmable` and `IsAotCompatible`
+trim/AOT analysis enabled) targets with zero runtime dependencies.
 
 ## Attribute targets and arguments
 
 | API | Declared CLR targets | Constructor or principal data |
 | --- | --- | --- |
 | `ContractForAttribute` | Class | Target `Type`; companion must be a static class |
-| `NotNullAttribute`, `PositiveAttribute` | Parameter, return value | No arguments |
+| `NonNullAttribute`, `PositiveAttribute` | Parameter, return value | No arguments |
 | `InRangeAttribute` | Parameter, return value | Inclusive `long minimum, long maximum`; exposes `Minimum`, `Maximum` |
 | `EnforcePureAttribute`, `ZeroAllocationsAttribute`, `DoesNotThrowAttribute` | Constructor, method, property | No arguments |
 | `AllowedCapabilitiesAttribute` | Constructor, method, property | `SharpProofCapability capabilities`; exposes `Capabilities` |
 | `AllowedExceptionsAttribute` | Constructor, method, property | `params Type[] exceptionTypes`; exposes `ExceptionTypes`; repeatable |
 | `EffectContractAttribute` | Constructor, method, property | `SharpProofEffect effects` plus named properties below; repeatable |
+| `ResourceUpperBoundAttribute` | Method | `ResourceMetric metric, long constant, string? sizeParameter = null, long coefficient = 0`; repeatable native cumulative bounds; see [resource bounds](resource-bounds.md#native-resource-contracts) |
+| `ResourceBooleanInputAttribute` | Parameter | `int trueWeight, int falseWeight`; a conditional probability model for a Boolean entry parameter; see [resource bounds](resource-bounds.md) |
+| `ResourceTaskDeploymentAttribute` | Method | `ResourceTaskDeploymentProfile profile, string deploymentManifestSha256, string evidence`; declares the deployment premise for task resource proofs; see [task runtime premises](resource-task-runtime-premises.md) |
+| `ResourceTaskRuntimeUpperBoundAttribute` | Method | `ResourceTaskRuntimeQuantity quantity, long upperBound, string evidence`; repeatable caller-supplied runtime bound for task resource proofs |
 | `SharpProofSuppressAttribute` | Assembly, class, struct, interface, constructor, method, property | Nonempty `string reason`; exposes `Reason`; repeatable |
 | `SharpProofTrustedAttribute` | Assembly, class, struct, interface, constructor, method, property | Nonempty `string reason`; exposes `Reason` |
 
@@ -36,11 +48,18 @@ See [selection and configuration](configuration.md#activation-and-claim-selectio
 contiguous prologue clauses. They are compiler-elided unless
 `SHARPPROOF_CONTRACTS` is defined. That symbol is reserved and unsupported in
 every SharpProof profile: it emits calls to clause methods whose bodies do not
-check conditions, while direct `Contract.Result<T>()` and `Contract.Old<T>(T)`
-calls throw. SharpProof provides no runtime contract-checking mode. Package
+check conditions, while direct `Contract.Result<T>()`, `Contract.Old<T>(T)` and
+`Contract.ValueAtReturn<T>(out T)` calls throw. SharpProof provides no runtime contract-checking mode. Package
 builds reject the symbol in project constants even when
 `SharpProofProfile=off`; active analyzer builds also report SP0025 for an
 effective source-local or generated definition.
+
+Separately from `Contract.Requires` (which states a static caller obligation), core
+.NET BCL runtime guards—`ArgumentNullException.ThrowIfNull`,
+`ArgumentOutOfRangeException.ThrowIf*`, `ArgumentException.ThrowIfNullOrEmpty` /
+`ThrowIfNullOrWhiteSpace`, and `ObjectDisposedException.ThrowIf`—are modeled
+automatically inside C# bodies to establish normal-path invariants and faithful
+throw-path effects and exception types.
 
 Analyzer-side binding requires the referenced API assembly's exact
 name/version identity and embedded payload SHA-256 to match the analyzer
@@ -60,9 +79,26 @@ lookalike produces SPCF0001.
 `ContractForAttribute` associates a static companion class with a target
 interface or class. The analyzer validates the association and member matching
 at compilation end, after all generators have contributed their syntax trees,
-using compiler symbol identity. The package generator is a loading hook and
-emits no source. The companion must be distinct from its target (SPCF0009), and
+using compiler symbol identity. SharpProof ships no source generator. The companion must be distinct from its target (SPCF0009), and
 companion-to-target relationships must be acyclic (SPCF0010).
+A companion member can also declare the effect claims `EnforcePureAttribute`,
+`ZeroAllocationsAttribute`, `AllowedCapabilitiesAttribute`,
+`DoesNotThrowAttribute` and `AllowedExceptionsAttribute` for its target;
+`EffectContractAttribute` and `ResourceUpperBoundAttribute` there produce
+SPCF0011.
+
+A postcondition names an out parameter's final value with
+`Contract.ValueAtReturn(out name)`, because C# does not allow a prologue clause
+to read an out parameter before the body assigns it. It is valid only inside
+`Contract.Ensures`, outside `Contract.Old`, and only for an out parameter of
+the enclosing callable (SP0024 otherwise). A method with out parameters can
+have its postconditions verified. The caller may pass a field or array element
+as an out argument, so a write to it may change memory: when the method has
+clauses, the body is verified only when it reads and writes no field, array or
+object and makes no call, and each clause reads only parameters and the result.
+Two out parameters may be one variable in the caller, so a store to one forgets
+what was known about the others. Effect claims on a method with `ref` or `out` parameters treat each store
+to one as a write to argument state, so `EnforcePure` is refuted by it.
 
 Instance target members use a static companion member with an explicit first
 receiver parameter of the target type. Static target members have no added
@@ -105,7 +141,7 @@ including argument evaluation, is omitted from verifier body execution.
 
 ## Closed parameter and return contracts
 
-`NotNullAttribute`, `PositiveAttribute`, and `InRangeAttribute` apply only to
+`NonNullAttribute`, `PositiveAttribute`, and `InRangeAttribute` apply only to
 parameters and return values. Their constructors and properties are part of
 the supported API. Invalid target or argument shapes produce diagnostics
 instead of being treated as evidence.
@@ -122,10 +158,15 @@ type's entire range.
 The portable validator accepts `sbyte`, `byte`, `short`, `ushort`, `char`,
 `int`, `uint`, and `long`. Total worker binding also admits `ulong`; that
 does not remove the portable analyzer's SP0024 for an unsupported `ulong`
-closed attribute. See [ClosedContractAttributeValidator.cs](../src/SharpProof.Contracts/ClosedContractAttributeValidator.cs)
+closed attribute. See [ClosedContractAttributeValidator.cs](../src/SharpProof.Compiler.Semantics/Contracts/ClosedContractAttributeValidator.cs)
 and [coverage and limits](coverage-and-limits.md) for the separate boundaries.
 
-`NotNullAttribute` accepts reference types, `Nullable<T>`, and type parameters
+`NonNullAttribute` is a SharpProof contract, not the nullable-analysis
+`System.Diagnostics.CodeAnalysis.NotNullAttribute`. The distinct name lets a
+file import both namespaces without an ambiguous reference (CS0104). The
+nullable-analysis attribute selects no SharpProof obligation.
+
+`NonNullAttribute` accepts reference types, `Nullable<T>`, and type parameters
 that are not constrained to non-nullable value types. For `Nullable<T>`, the
 condition means that the value has a value (`HasValue`). A definitely
 non-nullable value such as `int`, or a type parameter constrained with
@@ -222,6 +263,6 @@ public member, and parameter, type-parameter, return, and property-value text
 where applicable. This makes an undocumented addition or stale entry a test
 failure.
 
-Analyzer, generator, protocol, and worker implementation assemblies are
+Analyzer, collector, protocol, and worker implementation assemblies are
 package payloads rather than supported compile assets. Their public CLR
 visibility is not a compatibility promise for consumers.

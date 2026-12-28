@@ -1,6 +1,6 @@
 namespace SharpProof.Worker.Protocol;
 
-public static partial class WorkerProtocolJson
+internal static partial class WorkerProtocolJson
 {
     private static string CreateManifestPayload(WorkerClaimManifest manifest)
     {
@@ -10,22 +10,23 @@ public static partial class WorkerProtocolJson
         var payload = new WorkerClaimManifest
         {
             SchemaVersion = manifest.SchemaVersion,
+            UncheckedCallSites = manifest.UncheckedCallSites,
             Hash = string.Empty,
-            Callables = [.. (manifest.Callables ?? []).Select(static entry =>
-                entry is null ? throw new System.ArgumentNullException(nameof(entry)) : (entry == null ? null! : new WorkerCallableManifestEntry
+            Callables = [.. (EmptyIfDefault(manifest.Callables)).Select(static entry =>
+                entry == null ? null! : new WorkerCallableManifestEntry
                 {
                     CallableId = entry.CallableId,
                     SelectedFeatures = entry.SelectedFeatures,
                     SelectionReasons = entry.SelectionReasons,
                     Location = entry.Location,
                     ClaimIds = entry.ClaimIds,
-                    Assumptions = [.. (entry.Assumptions ?? []).Select(static assumption =>
+                    Assumptions = [.. (EmptyIfDefault(entry.Assumptions)).Select(static assumption =>
                         assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption == null ? null! : new WorkerAssumptionEvidence
                         {
                             Id = assumption.Id,
                             Kind = assumption.Kind
                         }))]
-                }))],
+                })],
             Claims = manifest.Claims
         };
         Canonicalize(payload);

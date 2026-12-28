@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SPED0001_Title" xml:space="preserve">
+    <value>產生 SharpProof 合約隨附類別</value>
+  </data>
+  <data name="SPED0001_MessageFormat" xml:space="preserve">
+    <value>為 '{0}' 產生 SharpProof 合約隨附類別</value>
+  </data>
+  <data name="SPED0001_Description" xml:space="preserve">
+    <value>建立具有相符簽章與擲回例外狀況預留位置的可編輯隨附類別。請明確新增合約子句。</value>
+  </data>
+</root>

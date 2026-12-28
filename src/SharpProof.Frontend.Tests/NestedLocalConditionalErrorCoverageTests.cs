@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -12,7 +13,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class NestedLocalConditionalErrorCoverageTests
 {
-    private static readonly string[] ExpectedErrorIds = ["CS0159"];
+    private static readonly ImmutableArray<string> ExpectedErrorIds = ["CS0159"];
     private const string OuterLabelSource = """
         public static class Subject
         {
@@ -57,14 +58,14 @@ public sealed class NestedLocalConditionalErrorCoverageTests
     public void OuterLabelInElseProducesOwnedConditionalErrorAndRefusesControlFlow()
     {
         var compilation = CreateCompilation(OuterLabelSource);
-        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)).ToArray();
-        Assert.That(errors.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)), Is.EqualTo(ExpectedErrorIds));
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        Assert.That(errors.Select(diagnostic => diagnostic.Id), Is.EqualTo(ExpectedErrorIds));
         using var image = new MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.False);
         var (graph, context, factory) = CreateLocalCandidate(compilation);
-        Assert.That(graph.Blocks.Any(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.IsReachable &&
-            block.ConditionalSuccessor?.Semantics == ControlFlowBranchSemantics.Error)), Is.True);
-        var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        Assert.That(graph.Blocks.Any(block => block.IsReachable &&
+            block.ConditionalSuccessor?.Semantics == ControlFlowBranchSemantics.Error), Is.True);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
@@ -74,7 +75,7 @@ public sealed class NestedLocalConditionalErrorCoverageTests
     public void LocalLabelInElseEmitsAndReplaysSeven()
     {
         var compilation = CreateCompilation(LocalLabelSource);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -84,17 +85,17 @@ public sealed class NestedLocalConditionalErrorCoverageTests
             image.Position = 0;
             var target = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             var (graph, context, factory) = CreateLocalCandidate(compilation);
-            Assert.That(graph.Blocks.Any(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.ConditionalSuccessor?.Semantics == ControlFlowBranchSemantics.Error ||
-                block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Error)), Is.False);
-            var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+            Assert.That(graph.Blocks.Any(block => block.ConditionalSuccessor?.Semantics == ControlFlowBranchSemantics.Error ||
+                block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Error), Is.False);
+            var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
             Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
             Assert.That(lowering.ConstructionLimitExceeded, Is.False);
-            foreach (var input in new[] { false, true })
+            foreach (var input in ImmutableArray.Create(false, true))
             {
                 Assert.That(target.Invoke(null, [input]), Is.EqualTo(7));
                 var parameter = context.Parameters.Single();
                 var execution = new IrProgramInterpreter(factory).Execute(lowering.Program,
-                    new Dictionary<IrVarId, IrValue> { [parameter.Entry] = factory.CreateBooleanValue(input) });
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter.Entry, factory.CreateBooleanValue(input)));
                 Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(execution.ConsumedApproximation, Is.False);
                 Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(7)));
@@ -125,7 +126,7 @@ public sealed class NestedLocalConditionalErrorCoverageTests
         Assert.That(local.Name, Is.EqualTo("Local"));
         Assert.That(SymbolEqualityComparer.Default.Equals(local.ContainingSymbol.OriginalDefinition, target.OriginalDefinition), Is.True);
         var graph = outer.GetLocalFunctionControlFlowGraph(local);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, local);
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);

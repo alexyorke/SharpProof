@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using NUnit.Framework;
 using SharpProof.Testing;
@@ -7,6 +8,38 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class ContractIntrinsicValidationTests
 {
+    [TestCase("Contract.Requires(Contract.ValueAtReturn(out rest) > 0); rest = 1;", "expected use inside Contract.Ensures",
+        TestName = "ValueAtReturnInRequiresIsMisplaced")]
+    [TestCase("Contract.Ensures(Contract.Old(Contract.ValueAtReturn(out rest)) > 0); rest = 1;", "cannot be nested inside Contract.Old",
+        TestName = "ValueAtReturnInsideOldIsNested")]
+    [TestCase("Contract.Ensures(Contract.ValueAtReturn(out value) > 0); rest = 1;", "expected an out parameter of the enclosing callable",
+        TestName = "ValueAtReturnOfAValueParameterIsInvalid")]
+    public async Task ValueAtReturnMisuseIsReported(string body, string reason)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        System.ArgumentNullException.ThrowIfNull(reason);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes;\npublic static class C {\n    public static int M(int value, out int rest) {\n        " + body + "\n        return 0;\n    }\n}\n",
+            "contracts",
+            ["SP0024"]);
+
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
+        Assert.That(
+            diagnostics.Single().GetMessage(CultureInfo.InvariantCulture),
+            Does.Contain("Contract.ValueAtReturn").And.Contain(reason));
+    }
+
+    [Test]
+    public async Task ValueAtReturnOfAnOutParameterInEnsuresIsValid()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes;\npublic static class C {\n    public static int M(out int rest) {\n        Contract.Ensures(Contract.ValueAtReturn(out rest) == 1);\n        rest = 1;\n        return 0;\n    }\n}\n",
+            "contracts",
+            ["SP0024"]);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+
     [Test]
     public async Task ResultInsideOldReportsNestingForDirectContract()
     {
@@ -51,7 +84,7 @@ public sealed class ContractIntrinsicValidationTests
             "contracts",
             []);
 
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0024");
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
         Assert.That(
             diagnostics.Single().GetMessage(CultureInfo.InvariantCulture),
             Does.Contain("Contract.Result")
@@ -68,8 +101,8 @@ public sealed class ContractIntrinsicValidationTests
 
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 2);
         var messages = diagnostics.Select(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture)))
-            .ToArray();
+                diagnostic.GetMessage(CultureInfo.InvariantCulture))
+            .ToImmutableArray();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
@@ -82,13 +115,14 @@ public sealed class ContractIntrinsicValidationTests
     }
 
     private static void AssertNestingDiagnostic(
-        IReadOnlyCollection<Microsoft.CodeAnalysis.Diagnostic> diagnostics)
+        ImmutableArray<Microsoft.CodeAnalysis.Diagnostic> diagnostics)
     {
-        System.ArgumentNullException.ThrowIfNull(diagnostics);
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0024");
+        if (diagnostics.IsDefault)
+        { throw new ArgumentNullException(nameof(diagnostics)); }
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0024"]);
         Assert.That(
             diagnostics.Select(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.GetMessage(CultureInfo.InvariantCulture))),
+                diagnostic.GetMessage(CultureInfo.InvariantCulture)),
             Has.All.Contains("Contract.Result")
                 .And.All.Contains("<nesting>")
                 .And.All.Contains("nested inside Contract.Old")

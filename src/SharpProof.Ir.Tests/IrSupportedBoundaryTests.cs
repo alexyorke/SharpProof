@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 
 namespace SharpProof.Ir.Test;
@@ -5,6 +6,88 @@ namespace SharpProof.Ir.Test;
 [TestFixture]
 public sealed class IrSupportedBoundaryTests
 {
+    [Test]
+    public void ClosureFramesKeepImmutableScopedStorageCertificates()
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Frame");
+        Assert.That(factory.TryGetClosureFrameType(type, out _), Is.False);
+        factory.RegisterClosureFrameType(type, [ResourceStorageKind.Word32, ResourceStorageKind.Reference]);
+        factory.RegisterClosureFrameType(type, [ResourceStorageKind.Word32, ResourceStorageKind.Reference]);
+        Assert.That(factory.TryGetClosureFrameType(type, out var fields), Is.True);
+        Assert.That(fields, Is.EqualTo(new[] { ResourceStorageKind.Word32, ResourceStorageKind.Reference }));
+        Assert.That(factory.CreateReferenceValue(type, new object()).Type, Is.EqualTo(type));
+        Assert.Throws<ArgumentException>((Action)(() => { factory.RegisterClosureFrameType(type, [ResourceStorageKind.Word64]); }));
+        Assert.Throws<ArgumentException>((Action)(() => { factory.RegisterDelegateReferenceType(type); }));
+        Assert.Throws<ArgumentException>((Action)(() => { factory.RegisterInterfaceReferenceType(type); }));
+        Assert.Throws<ArgumentException>((Action)(() => { factory.RegisterClosedClassReferenceType(type, null); }));
+        Assert.Throws<ArgumentException>((Action)(() => { factory.RegisterClosedSealedReferenceType(type); }));
+        var other = new IrFactory();
+        Assert.Throws<ArgumentException>((Action)(() => { other.RegisterClosureFrameType(type, [ResourceStorageKind.Word32]); }));
+        Assert.Throws<ArgumentException>((Action)(() => { other.TryGetClosureFrameType(type, out _); }));
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    [TestCase(5)]
+    [TestCase(6)]
+    public void ClosureFramesRejectUnsupportedOrContradictoryStorage(int kind)
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Frame");
+        if (kind == 4)
+        { factory.RegisterDelegateReferenceType(type); }
+        if (kind == 5)
+        { factory.RegisterClosedSealedReferenceType(type); }
+        if (kind == 6)
+        { factory.RegisterClosedClassReferenceType(type, null); }
+        var fields = kind == 1 ? ImmutableArray<ResourceStorageKind>.Empty :
+            kind == 2 ? ImmutableArray.Create(ResourceStorageKind.Unspecified) : ImmutableArray.Create(ResourceStorageKind.Word32);
+        Assert.Throws(kind == 2 ? Is.TypeOf<ArgumentOutOfRangeException>() : Is.TypeOf<ArgumentException>(),
+            (Action)(() => { factory.RegisterClosureFrameType(kind == 3 ? factory.ObjectType : type, fields); }));
+    }
+    [Test]
+    public void DelegateCertificatesAreScopedAndExcludeClassAndInterfaceCertificates()
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Delegate");
+        Assert.That(factory.IsDelegateReferenceType(type), Is.False);
+        factory.RegisterDelegateReferenceType(type);
+        factory.RegisterDelegateReferenceType(type);
+        Assert.That(factory.IsDelegateReferenceType(type), Is.True);
+        Assert.Throws<ArgumentException>((Action)(() => { factory.RegisterInterfaceReferenceType(type); }));
+        Assert.Throws<ArgumentException>((Action)(() => { factory.RegisterClosedClassReferenceType(type, null); }));
+        var other = new IrFactory();
+        Assert.Throws<ArgumentException>((Action)(() => { other.RegisterDelegateReferenceType(type); }));
+        Assert.Throws<ArgumentException>((Action)(() => { other.IsDelegateReferenceType(type); }));
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    [TestCase(5)]
+    [TestCase(6)]
+    public void InvalidDelegateCertificatesAreRejected(int kind)
+    {
+        var factory = new IrFactory();
+        var nominal = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Reference");
+        if (kind == 5)
+        { factory.RegisterInterfaceReferenceType(nominal); }
+        if (kind == 6)
+        { factory.RegisterClosedClassReferenceType(nominal, null); }
+        var type = kind switch
+        {
+            1 => factory.ObjectType,
+            2 => factory.StringType,
+            3 => factory.IntegerType,
+            4 => factory.GetOrCreateSequenceType(factory.IntegerType),
+            _ => nominal
+        };
+        Assert.Throws<ArgumentException>((Action)(() => { factory.RegisterDelegateReferenceType(type); }));
+    }
     [TestCase(-1, 0)]
     [TestCase(0, -1)]
     [TestCase(0, 1)]
@@ -21,7 +104,7 @@ public sealed class IrSupportedBoundaryTests
     {
         var span = new IrSourceSpan("source.cs", 4, 2);
         var hash = new string('a', 64);
-        foreach (var identity in new[] { new string('x', 4097), new string('\u0800', 1366), "\ud800" })
+        foreach (var identity in ImmutableArray.Create(new string('x', 4097), new string('\u0800', 1366), "\ud800"))
         {
             Assert.That(IrCallPreconditionMarker.TryCreateName(identity, 0, span, span, out var sourceName), Is.False);
             Assert.That(sourceName, Is.Empty);
@@ -52,10 +135,10 @@ public sealed class IrSupportedBoundaryTests
         var second = factory.CreateVariable("second", factory.IntegerType);
         var sum = factory.Binary(IrBinaryOperator.Add, factory.Variable(first), factory.Variable(second));
         Assert.That(IrSubstitution.TrySubstitute(factory, sum,
-            new Dictionary<IrVarId, IrTerm> { [first] = factory.Integer(2) }, new HashSet<IrVarId> { second }, out var valid), Is.True);
+            ImmutableDictionary<IrVarId, IrTerm>.Empty.SetItem(first, factory.Integer(2)), ImmutableHashSet.Create(second), out var valid), Is.True);
         Assert.That(IrSubstitution.TrySubstitute(factory, sum,
-            new Dictionary<IrVarId, IrTerm> { [first] = factory.Integer(2) }, new HashSet<IrVarId>(), out _), Is.False);
-        var result = new IrInterpreter(factory).Evaluate(valid, new Dictionary<IrVarId, IrValue> { [second] = factory.CreateIntegerValue(3) });
+            ImmutableDictionary<IrVarId, IrTerm>.Empty.SetItem(first, factory.Integer(2)), ImmutableHashSet<IrVarId>.Empty, out _), Is.False);
+        var result = new IrInterpreter(factory).Evaluate(valid, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(second, factory.CreateIntegerValue(3)));
         Assert.That(result.Value!.Integer, Is.EqualTo(5));
     }
 
@@ -76,7 +159,7 @@ public sealed class IrSupportedBoundaryTests
         var valid = new IrProgramInterpreter(factory).Execute(program);
         Assert.That(valid.ReturnValue!.Integer, Is.EqualTo(5));
         Assert.Throws<ArgumentException>((Action)(() => new IrProgramInterpreter(factory).Execute(program,
-            new Dictionary<IrVarId, IrValue> { [target] = factory.CreateIntegerValue(1) })));
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(target, factory.CreateIntegerValue(1)))));
     }
 
     [Test]
@@ -100,10 +183,49 @@ public sealed class IrSupportedBoundaryTests
     {
         var legacy = new IrFactory();
         Assert.Throws<ArgumentException>((Action)(() => legacy.RegisterClosedSealedReferenceType(legacy.ObjectType)));
-        var total = new IrFactory(IrExecutionSemantics.Total);
+        var total = new IrFactory();
         Assert.Throws<ArgumentException>((Action)(() => total.RegisterClosedSealedReferenceType(total.IntegerType)));
         var type = total.GetOrCreateReferenceType(total.CreateIdentity(), "Closed");
         total.RegisterClosedSealedReferenceType(type);
         Assert.That(total.IsClosedSealedReferenceType(type), Is.True);
+    }
+
+    [Test]
+    public void ClassAndInterfaceCertificatesRequireConsistentNominalMetadata()
+    {
+        var legacy = new IrFactory();
+        Assert.Throws<ArgumentException>((Action)(() => legacy.RegisterClosedClassReferenceType(legacy.ObjectType, null)));
+        Assert.Throws<ArgumentException>((Action)(() => legacy.RegisterInterfaceReferenceType(legacy.ObjectType)));
+        var factory = new IrFactory();
+        var parent = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Parent");
+        var child = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Child");
+        var other = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Other");
+        var face = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Interface");
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterClosedClassReferenceType(factory.IntegerType, null)));
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterClosedClassReferenceType(child, child)));
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterClosedClassReferenceType(child, factory.ObjectType)));
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterClosedClassReferenceType(child, parent)));
+        factory.RegisterClosedClassReferenceType(parent, null);
+        factory.RegisterClosedClassReferenceType(child, parent);
+        factory.RegisterClosedClassReferenceType(child, parent);
+        factory.RegisterClosedClassReferenceType(other, null);
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterClosedClassReferenceType(child, other)));
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterInterfaceReferenceType(child)));
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterInterfaceReferenceType(factory.IntegerType)));
+        factory.RegisterInterfaceReferenceType(face);
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterClosedClassReferenceType(face, null)));
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterImplementedReferenceInterface(child, other)));
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterImplementedReferenceInterface(face, face)));
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterImplementedReferenceInterface(factory.ObjectType, face)));
+        Assert.Throws<ArgumentException>((Action)(() => factory.RegisterImplementedReferenceInterface(factory.IntegerType, face)));
+        factory.RegisterImplementedReferenceInterface(child, face);
+        factory.RegisterImplementedReferenceInterface(child, face);
+        Assert.That(factory.GetImplementedReferenceInterfaces(child), Is.EqualTo(ImmutableArray.Create(face)));
+        Assert.That(factory.GetImplementedReferenceInterfaces(parent), Is.Empty);
+        Assert.That(factory.IsInterfaceReferenceType(face), Is.True);
+        Assert.That(factory.IsInterfaceReferenceType(parent), Is.False);
+        Assert.That(factory.TryGetClosedClassReferenceBase(child, out var baseType), Is.True);
+        Assert.That(baseType, Is.EqualTo(parent));
+        Assert.That(factory.TryGetClosedClassReferenceBase(face, out _), Is.False);
     }
 }

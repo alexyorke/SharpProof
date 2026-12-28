@@ -5,7 +5,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 if (-not $IsLinux -or $env:SHARPPROOF_CONTAINER -cne '1') {
-    throw 'Package compatibility requires the canonical Linux amd64 lint container.'
+    throw 'Package compatibility requires the canonical Linux amd64 tooling container.'
 }
 $baselineRevision = (Get-Content (Join-Path $repositoryRoot 'eng/lint/api-baseline.txt') -Raw).Trim()
 if ($baselineRevision -notmatch '^[a-f0-9]{40}$') { throw 'API baseline must be an immutable Git commit.' }
@@ -36,10 +36,12 @@ try {
     $origin = & git -C $repositoryRoot remote get-url origin
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the baseline source repository.' }
     Invoke-CompatibilityNative 'git' @('-C', $baselineRoot, 'remote', 'set-url', 'origin', $origin)
-    foreach ($entry in @(
-            @{ root = $baselineRoot; project = $project; output = (Join-Path $packageRoot 'baseline'); validation = 'false'; revision = $baselineRevision },
-            @{ root = $repositoryRoot; project = ('src/' + $project); output = (Join-Path $packageRoot 'current'); validation = 'true'; revision = $currentRevision }
-        )) {
+    # Baselines from before the src/ layout keep the project at the repository root.
+    $baselineProject = if (Test-Path -LiteralPath (Join-Path $baselineRoot ('src/' + $project))) { 'src/' + $project } else { $project }
+    foreach ($entry in [Collections.Immutable.ImmutableArray]::CreateRange[object]([object[]]@(
+                ([ordered]@{ root = $baselineRoot; project = $baselineProject; output = (Join-Path $packageRoot 'baseline'); validation = 'false'; revision = $baselineRevision }).AsReadOnly(),
+                ([ordered]@{ root = $repositoryRoot; project = ('src/' + $project); output = (Join-Path $packageRoot 'current'); validation = 'true'; revision = $currentRevision }).AsReadOnly()
+            ))) {
         $entryRevision = (& git -C $entry.root rev-parse --verify 'HEAD^{commit}').Trim()
         if ($LASTEXITCODE -ne 0 -or $entryRevision -cnotmatch '\A[a-f0-9]{40}\z' -or $entryRevision -cne $entry.revision) {
             throw 'Compatibility source checkout differs from its immutable expected commit.'
@@ -57,14 +59,18 @@ try {
             throw 'Compatibility source commit changed while packing.'
         }
     }
-    $baselinePackages = @(Get-ChildItem (Join-Path $packageRoot 'baseline') -Filter '*.nupkg')
-    $currentPackages = @(Get-ChildItem (Join-Path $packageRoot 'current') -Filter '*.nupkg')
-    if ($baselinePackages.Count -ne 1 -or $currentPackages.Count -ne 1) {
+    $baselinePackages = [Collections.Immutable.ImmutableArray]::CreateRange[object]([object[]]@(Get-ChildItem (Join-Path $packageRoot 'baseline') -Filter '*.nupkg'))
+    $currentPackages = [Collections.Immutable.ImmutableArray]::CreateRange[object]([object[]]@(Get-ChildItem (Join-Path $packageRoot 'current') -Filter '*.nupkg'))
+    if ($baselinePackages.Length -ne 1 -or $currentPackages.Length -ne 1) {
         throw 'Expected exactly one baseline and current public API package.'
     }
-    Invoke-CompatibilityNative 'apicompat' @(
+    $compatibilityArguments = @(
         'package', $currentPackages[0].FullName, '--baseline-package', $baselinePackages[0].FullName,
         '--enable-rule-cannot-change-parameter-name')
+    # Reviewed intentional breaks against the baseline live in one suppression file.
+    $suppressions = Join-Path $repositoryRoot 'eng/lint/api-compat-suppressions.xml'
+    if (Test-Path -LiteralPath $suppressions) { $compatibilityArguments += @('--suppression-file', $suppressions) }
+    Invoke-CompatibilityNative 'apicompat' $compatibilityArguments
     Write-Host "Public package compatibility passed against $baselineRevision."
 }
 finally {

@@ -33,7 +33,7 @@ public sealed class NativeDispatchIsolationTests : IDisposable
                 typeof(CallableSolverSession).Assembly.Location, typeof(SharpProof.Host.ContainerNativeLibrary).Assembly.Location,
                 typeof(Microsoft.Z3.Context).Assembly.Location])
             .Distinct(StringComparer.Ordinal)
-            .Select(static path => path is null ? throw new System.ArgumentNullException(nameof(path)) : (MetadataReference.CreateFromFile(path)));
+            .Select(static path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create(
             "SharpProof.Smt.DispatchChild",
             [CSharpSyntaxTree.ParseText(ChildSource, new CSharpParseOptions(LanguageVersion.CSharp12))],
@@ -58,8 +58,8 @@ public sealed class NativeDispatchIsolationTests : IDisposable
     {
         var start = ProcessRunner.CreateStartInfo(runtimeDirectory!, "dotnet",
         [
-            "exec", "--runtimeconfig", Path.Combine(runtimeDirectory!, "SharpProof.Smt.Test.runtimeconfig.json"),
-            "--depsfile", Path.Combine(runtimeDirectory!, "SharpProof.Smt.Test.deps.json"),
+            "exec", "--runtimeconfig", Path.Combine(runtimeDirectory!, "SharpProof.Smt.Tests.runtimeconfig.json"),
+            "--depsfile", Path.Combine(runtimeDirectory!, "SharpProof.Smt.Tests.deps.json"),
             Path.Combine(runtimeDirectory!, "SharpProof.Smt.DispatchChild.dll"), occupyPool ? "busy" : "control"
         ]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -121,7 +121,7 @@ public sealed class NativeDispatchIsolationTests : IDisposable
         using SharpProof.Host;
         using SharpProof.Ir;
         using SharpProof.Smt;
-        using SharpProof.Verify;
+        using SharpProof.Smt;
 
         internal static class Program
         {
@@ -129,7 +129,7 @@ public sealed class NativeDispatchIsolationTests : IDisposable
             {
                 ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
                 var occupyPool = args.Length == 1 && args[0] == "busy";
-                var factory = new IrFactory(IrExecutionSemantics.Total);
+                var factory = new IrFactory();
                 var x = factory.CreateVariable("x", factory.GetOrCreateIntegerType(32, true));
                 var one = factory.Integer(1);
                 var equalsOne = factory.Binary(IrBinaryOperator.Equal, factory.Variable(x), one);

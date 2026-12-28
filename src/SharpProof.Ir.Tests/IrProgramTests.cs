@@ -1,10 +1,11 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
 
 namespace SharpProof.Ir.Test;
 
 [TestFixture]
-public sealed class IrProgramTests
+internal sealed class IrProgramTests
 {
     [Test]
     public void AssignmentsReadTheCurrentVariableValue()
@@ -84,10 +85,7 @@ public sealed class IrProgramTests
 
         var execution = new IrProgramInterpreter(factory).Execute(
             builder.Build(),
-            new Dictionary<IrVarId, IrValue>
-            {
-                [flag] = factory.CreateBooleanValue(condition)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(flag, factory.CreateBooleanValue(condition)));
 
         Assert.That(
             execution.Status,
@@ -139,10 +137,7 @@ public sealed class IrProgramTests
 
         var result = new IrProgramInterpreter(factory).Execute(
             builder.Build(),
-            new Dictionary<IrVarId, IrValue>
-            {
-                [flag] = malformed
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(flag, malformed));
 
         using (Assert.EnterMultipleScope())
         {
@@ -211,20 +206,20 @@ public sealed class IrProgramTests
             factory.Variable(result));
 
         var instructions = builder.Build().Blocks.Single().Instructions;
-        IrInstructionKind[] expectedKinds = [
+        ImmutableArray<IrInstructionKind> expectedKinds = [
             IrInstructionKind.Store,
             IrInstructionKind.Load,
             IrInstructionKind.Call,
             IrInstructionKind.Havoc,
             IrInstructionKind.Return
         ];
-        int[] expectedIds = [0, 1, 2, 3, 4];
+        ImmutableArray<int> expectedIds = [0, 1, 2, 3, 4];
 
         Assert.That(
-            instructions.Select(static instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Kind)),
+            instructions.Select(static instruction => instruction.Kind),
             Is.EqualTo(expectedKinds));
         Assert.That(
-            instructions.Select(static instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Id.Value)),
+            instructions.Select(static instruction => instruction.Id.Value),
             Is.EqualTo(expectedIds));
         Assert.That(
             ((IrLoadInstruction)instructions[1]).Location.Type,
@@ -258,18 +253,18 @@ public sealed class IrProgramTests
         Assert.That(first.Entry, Is.Not.EqualTo(second.Entry));
         Assert.That(first.Entry.Value, Is.EqualTo(second.Entry.Value));
         Assert.That(
-            first.Blocks.Select(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Id.Value)),
-            Is.EqualTo(second.Blocks.Select(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Id.Value))));
+            first.Blocks.Select(static block => block.Id.Value),
+            Is.EqualTo(second.Blocks.Select(static block => block.Id.Value)));
         Assert.That(
             first.Blocks
-                .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
+                .SelectMany(static block => block.Instructions)
                 .Select(static instruction =>
-                    instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : ((instruction.Id.Value, instruction.Kind))),
+                    (instruction.Id.Value, instruction.Kind)),
             Is.EqualTo(
                 second.Blocks
-                    .SelectMany(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
+                    .SelectMany(static block => block.Instructions)
                     .Select(static instruction =>
-                        instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : ((instruction.Id.Value, instruction.Kind)))));
+                        (instruction.Id.Value, instruction.Kind))));
         Assert.Throws<ArgumentException>(
             (Action)(() => first.GetBlock(second.Entry)));
     }
@@ -475,10 +470,7 @@ public sealed class IrProgramTests
 
         var result = new IrProgramInterpreter(factory).Execute(
             builder.Build(),
-            new Dictionary<IrVarId, IrValue>
-            {
-                [value] = factory.CreateIntegerValue(7)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(value, factory.CreateIntegerValue(7)));
         return (result, havoc, value);
     }
 
@@ -514,7 +506,7 @@ public sealed class IrProgramTests
                     resultVariable,
                     member,
                     factory.Null(receiverType),
-                    DivisionByZero(factory));
+                    UnboundRead(factory));
             });
     }
 
@@ -542,7 +534,7 @@ public sealed class IrProgramTests
                     resultVariable,
                     builder.SequenceLocation(
                         factory.Null(sequenceType),
-                        DivisionByZero(factory)));
+                        UnboundRead(factory)));
             });
     }
 
@@ -559,17 +551,14 @@ public sealed class IrProgramTests
             sequence,
             "failing-store",
             "failing-return",
-            DivisionByZero(factory));
+            UnboundRead(factory));
         var (boundsProgram, boundsStore) = BuildStoreProgram(
             factory,
             sequence,
             "bounds-store",
             "bounds-return",
             factory.Integer(7));
-        var values = new Dictionary<IrVarId, IrValue>
-        {
-            [sequence] = factory.CreateSequenceValue(sequenceType, [])
-        };
+        var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(sequence, factory.CreateSequenceValue(sequenceType, []));
         var interpreter = new IrProgramInterpreter(factory);
 
         var failing =
@@ -579,11 +568,11 @@ public sealed class IrProgramTests
 
         Assert.That(
             failing.Status,
-            Is.EqualTo(IrProgramExecutionStatus.Exception));
+            Is.EqualTo(IrProgramExecutionStatus.Unsupported));
         Assert.That(failing.Instruction, Is.SameAs(failingStore));
         Assert.That(
-            failing.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.DivideByZero));
+            failing.Unsupported!.Reason,
+            Is.EqualTo(IrUnsupportedReason.MissingVariable));
         Assert.That(
             bounds.Status,
             Is.EqualTo(IrProgramExecutionStatus.Exception));
@@ -652,11 +641,11 @@ public sealed class IrProgramTests
 
         Assert.That(
             result.Status,
-            Is.EqualTo(IrProgramExecutionStatus.Exception));
+            Is.EqualTo(IrProgramExecutionStatus.Unsupported));
         Assert.That(result.Instruction, Is.SameAs(instruction));
         Assert.That(
-            result.Exception!.Kind,
-            Is.EqualTo(IrExceptionKind.DivideByZero));
+            result.Unsupported!.Reason,
+            Is.EqualTo(IrUnsupportedReason.MissingVariable));
     }
 
     private static IrProgram CreateShape()
@@ -675,12 +664,10 @@ public sealed class IrProgramTests
         return builder.Build();
     }
 
-    private static IrTerm DivisionByZero(IrFactory factory)
+    // Reading an unbound variable stops evaluation; Total arithmetic never faults.
+    private static IrVariableTerm UnboundRead(IrFactory factory)
     {
         System.ArgumentNullException.ThrowIfNull(factory);
-        return factory.Binary(
-            IrBinaryOperator.Divide,
-            factory.Integer(1),
-            factory.Integer(0));
+        return factory.Variable(factory.CreateVariable("unbound", factory.IntegerType));
     }
 }

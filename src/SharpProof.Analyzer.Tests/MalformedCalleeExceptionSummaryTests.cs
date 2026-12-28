@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
@@ -28,7 +29,7 @@ public sealed class MalformedCalleeExceptionSummaryTests
         var errorSyntax = root.DescendantNodes()
             .OfType<IdentifierNameSyntax>()
             .Single(static syntax =>
-                syntax is null ? throw new System.ArgumentNullException(nameof(syntax)) : (syntax.Identifier.ValueText == "MissingException"));
+                syntax.Identifier.ValueText == "MissingException");
         var errorType = (INamedTypeSymbol)model.GetTypeInfo(errorSyntax).Type!;
         var anonymousSyntax = root.DescendantNodes()
             .OfType<AnonymousObjectCreationExpressionSyntax>()
@@ -46,12 +47,8 @@ public sealed class MalformedCalleeExceptionSummaryTests
         {
             _ = CompilerExceptionTypeIdentity.Encode(anonymousType);
         }));
-        var expected = string.Join(",", new[]
-            {
-                "<error-type>",
-                CompilerExceptionTypeIdentity.Encode(validType)
-            }
-            .OrderBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value), StringComparer.Ordinal));
+        var expected = string.Join(",", ImmutableArray.Create("<error-type>", CompilerExceptionTypeIdentity.Encode(validType))
+            .OrderBy(static value => value, StringComparer.Ordinal));
         Assert.That(
             EffectContractDiagnostics.FormatTypes(
                 [errorType, anonymousType, validType]),

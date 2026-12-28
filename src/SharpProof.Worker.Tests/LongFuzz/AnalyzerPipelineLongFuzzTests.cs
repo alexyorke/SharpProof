@@ -1,6 +1,7 @@
-using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -13,6 +14,7 @@ using NUnit.Framework;
 using SharpProof.Analyzer;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
+using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
@@ -30,11 +32,11 @@ namespace SharpProof.Worker.Test.LongFuzz;
 public sealed class AnalyzerPipelineLongFuzzTests
 {
     private const string Harness = "analyzer-pipeline";
-    private static readonly int[] s_ints = [0, 1, 2, 3, -1, 5, 100, int.MaxValue, int.MinValue];
-    private static readonly int[]?[] s_arrays = [null, [], [3, -1, 0]];
-    private static readonly string?[] s_strings = [null, "", "ab", "abc"];
+    private static readonly ImmutableArray<int> s_ints = [0, 1, 2, 3, -1, 5, 100, int.MaxValue, int.MinValue];
+    private static readonly ImmutableArray<int[]?> s_arrays = [null, [], [3, -1, 0]];
+    private static readonly ImmutableArray<string?> s_strings = [null, "", "ab", "abc"];
     // A few missing boundaries extend coverage without multiplying the Cartesian grid.
-    private static readonly (int X, int Y, int[]? Array, string? Text)[] s_boundaryInputs =
+    private static readonly ImmutableArray<(int X, int Y, int[]? Array, string? Text)> s_boundaryInputs =
     [
         (0, -2, null, null),
         (6, 0, null, null),
@@ -60,8 +62,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                result = new CaseResult("", "", "");
-                result.Problems.Add(("HarnessException", LongFuzzHit.Error, exception.ToString()));
+                result = new CaseResult("", "", "", [("HarnessException", LongFuzzHit.Error, exception.ToString())]);
             }
             foreach (var (kind, severity, details) in result.Problems)
             {
@@ -73,9 +74,9 @@ public sealed class AnalyzerPipelineLongFuzzTests
         Assert.That(session.Cases, Is.Not.Zero, "The campaign must run at least one case: " + summary);
     }
 
-    internal sealed record CaseResult(string Outcome, string Reason, string Runtime)
+    internal sealed record CaseResult(string Outcome, string Reason, string Runtime, ImmutableArray<(string Kind, string Severity, string Details)> Problems)
     {
-        internal List<(string Kind, string Severity, string Details)> Problems { get; } = [];
+        internal ImmutableArray<(string Kind, string Severity, string Details)> Problems { get; init; } = Problems.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Problems)) : Problems;
         public string Outcome { get; init; } = Outcome ?? throw new System.ArgumentNullException(nameof(Outcome));
         public string Reason { get; init; } = Reason ?? throw new System.ArgumentNullException(nameof(Reason));
         public string Runtime { get; init; } = Runtime ?? throw new System.ArgumentNullException(nameof(Runtime));
@@ -91,31 +92,30 @@ public sealed class AnalyzerPipelineLongFuzzTests
         var compilation = CSharpCompilation.Create("Fuzz_" + Guid.NewGuid().ToString("N"), [tree], TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release,
                 nullableContextOptions: NullableContextOptions.Enable));
-        if (compilation.GetDiagnostics().Any(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)))
+        if (compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
         {
             count("compile-error");
-            return new CaseResult("", "", "");
+            return new CaseResult("", "", "", []);
         }
         count("compiled");
-        var problems = new List<(string, string, string)>();
+        var problems = ImmutableArray.CreateBuilder<(string, string, string)>();
         using var temp = new TempDirectory("sharpproof-longfuzz-");
         var manifestPath = Path.Combine(temp.FullName, "manifest.json");
-        var options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["build_property._SharpProofCompilerManifestPath"] = manifestPath,
-            ["build_property._SharpProofCompilationTargetFramework"] = "net9.0",
-            ["build_property._SharpProofProjectDirectory"] = "/project",
-            ["build_property.SharpProofVerifyMaximumExpressionDepth"] =
-                WorkerBudgets.DefaultMaximumExpressionDepth.ToString(CultureInfo.InvariantCulture),
-            ["build_property.SharpProofProfile"] = "advisory",
-            ["build_property.SharpProofFeatures"] = "all",
-            ["build_property.SharpProofVerifyPolicy"] = "advisory",
-            ["build_property.SharpProofAssumptionPolicy"] = "allow"
-        };
-        var exceptions = new ConcurrentBag<string>();
+        var optionBuilder = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
+        optionBuilder["build_property._SharpProofCompilerManifestPath"] = manifestPath;
+        optionBuilder["build_property._SharpProofCompilationTargetFramework"] = "net9.0";
+        optionBuilder["build_property._SharpProofProjectDirectory"] = "/project";
+        optionBuilder["build_property.SharpProofVerifyMaximumExpressionDepth"] =
+                WorkerBudgets.DefaultMaximumExpressionDepth.ToString(CultureInfo.InvariantCulture);
+        optionBuilder["build_property.SharpProofProfile"] = "advisory";
+        optionBuilder["build_property.SharpProofFeatures"] = "all";
+        optionBuilder["build_property.SharpProofVerifyPolicy"] = "advisory";
+        optionBuilder["build_property.SharpProofAssumptionPolicy"] = "allow";
+        var options = optionBuilder.ToImmutable();
+        var exceptions = ImmutableStack<string>.Empty;
         var withAnalyzers = compilation.WithAnalyzers([new SharpProofAnalyzer(), new FinalCompilationCollectorAnalyzer()],
             new CompilationWithAnalyzersOptions(new AnalyzerOptions([], new OptionsProvider(options)),
-                (exception, analyzer, _) => { System.ArgumentNullException.ThrowIfNull(exception); System.ArgumentNullException.ThrowIfNull(analyzer); exceptions.Add(analyzer.GetType().Name + ": " + exception); }, concurrentAnalysis: false,
+                (exception, analyzer, _) => { System.ArgumentNullException.ThrowIfNull(exception); System.ArgumentNullException.ThrowIfNull(analyzer); ImmutableInterlocked.Push(ref exceptions, analyzer.GetType().Name + ": " + exception); }, concurrentAnalysis: false,
                 logAnalyzerExecutionTime: false));
         var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync();
         foreach (var exception in exceptions)
@@ -130,9 +130,10 @@ public sealed class AnalyzerPipelineLongFuzzTests
                 problems.Add(("AnalyzerDiagnostic-" + diagnostic.Id, LongFuzzHit.Error, diagnostic.ToString()));
             }
         }
-        WorkerModelValue[] reportedModel = [];
+        var reportedModel = ImmutableArray<WorkerModelValue>.Empty;
         WorkerClaimOutcome? outcome = null;
         var reason = "";
+        string? resourceLockException = null;
         if (File.Exists(manifestPath))
         {
             count("manifest");
@@ -140,23 +141,31 @@ public sealed class AnalyzerPipelineLongFuzzTests
             {
                 var artifact = CompilerManifestArtifactJson.Deserialize(await File.ReadAllTextAsync(manifestPath), cancellationToken: TestContext.CurrentContext.CancellationToken);
                 using var project = new ShadowTestProject(artifact);
+                artifact = project.Artifact;
                 using var worker = SharpProofWorker.Create(project.Request.Budgets);
                 var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
                 if (response.Errors.Length > 0)
                 {
                     problems.Add(("WorkerErrors", LongFuzzHit.Error,
-                        string.Join(" | ", response.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ":" + error.Message)))));
+                        string.Join(" | ", response.Errors.Select(error => error.Code + ":" + error.Message))));
                 }
                 if (!WorkerProtocolJson.Validate(response).IsValid)
                 {
                     problems.Add(("WorkerResponseInvalid", LongFuzzHit.Error, "The worker response failed protocol validation."));
                 }
-                var claims = response.ClaimResults.Where(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (artifact.Manifest.Claims.Any(claim =>
-                    claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId == result.ClaimId && claim.CallableId.Contains("Target", StringComparison.Ordinal))))).ToArray();
+                var claims = response.ClaimResults.Where(result => artifact.Manifest.Claims.Any(claim =>
+                    claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId == result.ClaimId && claim.CallableId.Contains("Target", StringComparison.Ordinal)))).ToImmutableArray();
                 if (claims.Length == 1)
                 {
+                    // The former array copy rejected a default protocol model here,
+                    // inside the worker-error capture and before publishing an outcome.
+                    if (claims[0].Model.IsDefault)
+                    {
+                        throw new InvalidDataException("The reported entry model is uninitialized.");
+                    }
                     reportedModel = claims[0].Model;
                     outcome = claims[0].Outcome;
+                    resourceLockException = ResourceLockException(claims[0].EffectWitness?.Detail);
                     reason = claims[0].Reason.ToString();
                     count("outcome:" + outcome + (outcome == WorkerClaimOutcome.Unknown ? ":" + reason : ""));
                 }
@@ -177,7 +186,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
 
         if (outcome == WorkerClaimOutcome.Proven)
         {
-            foreach (var diagnostic in diagnostics.Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id is "SP0030" or "SP0013")))
+            foreach (var diagnostic in diagnostics.Where(diagnostic => diagnostic.Id is "SP0030" or "SP0013"))
             {
                 problems.Add(("AnalyzerWorkerDisagree", LongFuzzHit.Error, diagnostic.ToString()));
             }
@@ -198,7 +207,10 @@ public sealed class AnalyzerPipelineLongFuzzTests
         var runtime = "";
         if (outcome is WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted)
         {
-            var observation = RuntimeOracle.Run(source, mode);
+            // Most refutations that the grid misses need a particular value or
+            // length, so a refuted claim also gets a large sample of inputs.
+            var observation = RuntimeOracle.Observe(source, mode, resourceLockException,
+                sampleWidely: outcome == WorkerClaimOutcome.Refuted);
             runtime = observation.Error ?? observation.Violation ?? "no violation on " + observation.Inputs + " inputs";
             if (observation.Error != null)
             {
@@ -215,9 +227,21 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     "No tested input violates the claim the worker refuted (" + observation.Inputs + " inputs)."));
             }
         }
-        var caseResult = new CaseResult(outcome?.ToString() ?? "None", reason, runtime);
-        caseResult.Problems.AddRange(problems);
-        return caseResult;
+        return new CaseResult(outcome?.ToString() ?? "None", reason, runtime, problems.ToImmutable());
+    }
+
+    // Constructing a framework exception with its default message reads a
+    // resource string under a lock, which the worker reports as an
+    // EnforcePure violation. The oracle cannot see the lock, so it watches for
+    // the exception itself, including one the method catches.
+    private static string? ResourceLockException(string? witness)
+    {
+        if (witness?.StartsWith(IrOpaqueCallSite.ExceptionResourceLockPrefix, StringComparison.Ordinal) != true)
+        {
+            return null;
+        }
+        var kind = witness[IrOpaqueCallSite.ExceptionResourceLockPrefix.Length..];
+        return kind.EndsWith("Exception", StringComparison.Ordinal) ? kind : kind + "Exception";
     }
 
     internal sealed record Observation(string? Violation, string? Error, int Inputs);
@@ -231,11 +255,18 @@ public sealed class AnalyzerPipelineLongFuzzTests
             "private static int s_state; public static int StateWrites; " +
             "public static int State { get { return s_state; } set { s_state = value; StateWrites++; } }";
 
+        private const string TargetDeclaration = "public static int Target(";
+
         internal static Observation Run(string source, string mode)
+        {
+            return Observe(source, mode, null, false);
+        }
+
+        internal static Observation Observe(string source, string mode, string? resourceLockException, bool sampleWidely)
         {
             ArgumentNullException.ThrowIfNull(source);
             ArgumentNullException.ThrowIfNull(mode);
-            return RunCore(source, mode, null);
+            return RunCore(source, mode, null, resourceLockException, sampleWidely);
         }
 
         internal static Observation RunExact(string source, string mode, ExactReplayInput exactInput)
@@ -243,10 +274,11 @@ public sealed class AnalyzerPipelineLongFuzzTests
             ArgumentNullException.ThrowIfNull(source);
             ArgumentNullException.ThrowIfNull(mode);
             ArgumentNullException.ThrowIfNull(exactInput);
-            return RunCore(source, mode, exactInput);
+            return RunCore(source, mode, exactInput, null, false);
         }
 
-        private static Observation RunCore(string source, string mode, ExactReplayInput? exactInput)
+        private static Observation RunCore(string source, string mode, ExactReplayInput? exactInput,
+            string? resourceLockException, bool sampleWidely)
         {
             System.ArgumentNullException.ThrowIfNull(mode);
             System.ArgumentNullException.ThrowIfNull(source);
@@ -260,6 +292,16 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     return new(null, instrumented.Error, 0);
                 }
                 runtimeSource = instrumented.Source!;
+            }
+            if (mode == ContractClaimProgramGenerator.ZeroAllocations)
+            {
+                // The optimizing JIT removes allocations whose object never
+                // escapes, such as new int[n].Length. The claim is about the
+                // compiled program, so measure the method unoptimized.
+                runtimeSource = runtimeSource.Replace(TargetDeclaration,
+                    "[System.Runtime.CompilerServices.MethodImpl(" +
+                    "System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)] " + TargetDeclaration,
+                    StringComparison.Ordinal);
             }
             var tree = CSharpSyntaxTree.ParseText(runtimeSource, new CSharpParseOptions(LanguageVersion.CSharp12));
             var compilation = CSharpCompilation.Create("FuzzRt_" + Guid.NewGuid().ToString("N"), [tree],
@@ -279,14 +321,15 @@ public sealed class AnalyzerPipelineLongFuzzTests
                 var type = context.LoadFromStream(image).GetType("C")!;
                 var model = compilation.GetSemanticModel(tree);
                 var sourceIntegers = tree.GetRoot().DescendantNodes().OfType<LiteralExpressionSyntax>()
-                    .Select(literal => literal is null ? throw new System.ArgumentNullException(nameof(literal)) : (model.GetConstantValue(
-                        literal.Parent is PrefixUnaryExpressionSyntax unary ? unary : literal)))
+                    .Select(literal => model.GetConstantValue(
+                        literal.Parent is PrefixUnaryExpressionSyntax unary ? unary : literal))
                     .Where(static constant => constant is { HasValue: true, Value: int })
                     .Select(static constant => ((!constant.HasValue) ? throw new System.ArgumentException("Value must be initialized.", nameof(constant)) : ((int)constant.Value!)))
-                    .Distinct().Order().ToArray();
-                var stringLengths = SourceStringLengths(tree, model).Distinct().Order().ToArray();
-                var arrayLengths = SourceArrayLengths(tree, model).Distinct().Order().ToArray();
-                return Execute(type, mode, trackWrites, sourceIntegers, stringLengths, arrayLengths, exactInput);
+                    .Distinct().Order().ToImmutableArray();
+                var stringLengths = SourceStringLengths(tree, model).Distinct().Order().ToImmutableArray();
+                var arrayLengths = SourceArrayLengths(tree, model).Distinct().Order().ToImmutableArray();
+                return Execute(type, mode, trackWrites, sourceIntegers, stringLengths, arrayLengths, exactInput,
+                    resourceLockException, sampleWidely);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -308,8 +351,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     nullableContextOptions: NullableContextOptions.Enable));
             var model = compilation.GetSemanticModel(tree);
             var stateFields = root.DescendantNodes().OfType<FieldDeclarationSyntax>()
-                .SelectMany(field => field is null ? throw new ArgumentNullException(nameof(field)) : field.Declaration.Variables.Select(variable =>
-                    variable is null ? throw new ArgumentNullException(nameof(variable)) : (Field: field, Variable: variable, Symbol: model.GetDeclaredSymbol(variable) as IFieldSymbol)))
+                .SelectMany(field => field.Declaration.Variables.Select(variable =>
+                    (Field: field, Variable: variable, Symbol: model.GetDeclaredSymbol(variable) as IFieldSymbol)))
                 .Where(static candidate => candidate.Symbol is
                 {
                     Name: "State",
@@ -317,7 +360,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     DeclaredAccessibility: Accessibility.Public,
                     Type.SpecialType: SpecialType.System_Int32
                 })
-                .ToArray();
+                .ToImmutableArray();
             if (stateFields.Length != 1)
             {
                 return (null, Unsupported("could not uniquely identify the public static int State field"));
@@ -336,13 +379,11 @@ public sealed class AnalyzerPipelineLongFuzzTests
                 return SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(expression).Symbol, stateField.Symbol);
             }
 
-            var changes = new List<TextChange>
-            {
-                new(stateField.Field.Span, TrackedState)
-            };
+            var changes = ImmutableArray.CreateBuilder<TextChange>();
+            changes.Add(new(stateField.Field.Span, TrackedState));
             var stateRefExpressions = root.DescendantNodes().OfType<RefExpressionSyntax>()
-                .Where(reference => reference is null ? throw new ArgumentNullException(nameof(reference)) : RefersToState(reference.Expression)).ToArray();
-            var aliases = new List<(RefExpressionSyntax Reference, LocalDeclarationStatementSyntax Statement,
+                .Where(reference => RefersToState(reference.Expression)).ToImmutableArray();
+            var aliases = ImmutableArray.CreateBuilder<(RefExpressionSyntax Reference, LocalDeclarationStatementSyntax Statement,
                 ExpressionStatementSyntax? Write)>();
             foreach (var reference in stateRefExpressions)
             {
@@ -355,19 +396,23 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     declaration.Variables.Count != 1 || declaration.Type is not RefTypeSyntax refType ||
                     local.Type.SpecialType != SpecialType.System_Int32 ||
                     declaration.Parent is not LocalDeclarationStatementSyntax localStatement ||
-                    localStatement.Parent is not BlockSyntax block)
+                    localStatement.Parent is not (BlockSyntax or SwitchSectionSyntax))
                 {
-                    return (null, Unsupported("ref State is not a local int alias in a block"));
+                    return (null, Unsupported("ref State is not a local int alias in a block or switch section"));
                 }
 
                 var aliasReferences = root.DescendantNodes().OfType<IdentifierNameSyntax>()
-                    .Where(identifier => identifier is null ? throw new ArgumentNullException(nameof(identifier)) : SymbolEqualityComparer.Default.Equals(
-                        model.GetSymbolInfo(identifier).Symbol, local)).ToArray();
+                    .Where(identifier => SymbolEqualityComparer.Default.Equals(
+                        model.GetSymbolInfo(identifier).Symbol, local)).ToImmutableArray();
                 if (local.RefKind == RefKind.Ref && refType.ReadOnlyKeyword.IsKind(SyntaxKind.None))
                 {
-                    var index = block.Statements.IndexOf(localStatement);
-                    if (index < 0 || index + 1 >= block.Statements.Count ||
-                        block.Statements[index + 1] is not ExpressionStatementSyntax writeStatement ||
+                    // Switch labels own a statement list without an intervening block.
+                    // Require the store in that same list, never across case sections.
+                    var statements = localStatement.Parent is BlockSyntax block
+                        ? block.Statements : ((SwitchSectionSyntax)localStatement.Parent).Statements;
+                    var index = statements.IndexOf(localStatement);
+                    if (index < 0 || index + 1 >= statements.Count ||
+                        statements[index + 1] is not ExpressionStatementSyntax writeStatement ||
                         writeStatement.Expression is not AssignmentExpressionSyntax assignment ||
                         !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ||
                         assignment.Right is RefExpressionSyntax ||
@@ -394,14 +439,14 @@ public sealed class AnalyzerPipelineLongFuzzTests
             }
 
             if (root.DescendantNodes().OfType<ArgumentSyntax>().Any(argument =>
-                    argument is null ? throw new ArgumentNullException(nameof(argument)) : !argument.RefKindKeyword.IsKind(SyntaxKind.None) && RefersToState(argument.Expression)) ||
+                    !argument.RefKindKeyword.IsKind(SyntaxKind.None) && RefersToState(argument.Expression)) ||
                 root.DescendantNodes().OfType<PrefixUnaryExpressionSyntax>().Any(unary =>
-                    unary is null ? throw new ArgumentNullException(nameof(unary)) : unary.IsKind(SyntaxKind.AddressOfExpression) && RefersToState(unary.Operand)))
+                    unary.IsKind(SyntaxKind.AddressOfExpression) && RefersToState(unary.Operand)))
             {
                 return (null, Unsupported("State is passed or exposed by reference outside a supported local alias"));
             }
 
-            foreach (var alias in aliases)
+            foreach (var alias in aliases.ToImmutable())
             {
                 changes.Add(new TextChange(alias.Reference.Expression.Span, "s_state"));
                 if (alias.Write != null)
@@ -412,7 +457,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
                 }
             }
 
-            return (tree.GetText().WithChanges(changes).ToString(), null);
+            return (tree.GetText().WithChanges(changes.ToImmutable()).ToString(), null);
 
             bool IsByRefUse(IdentifierNameSyntax identifier)
             {
@@ -449,7 +494,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
             System.ArgumentNullException.ThrowIfNull(model);
             System.ArgumentNullException.ThrowIfNull(tree);
             var maximumLength = s_strings.Concat(s_boundaryInputs.Select(static input => input.Text))
-                .OfType<string>().Max(static text => text is null ? throw new System.ArgumentNullException(nameof(text)) : (text.Length));
+                .OfType<string>().Max(static text => text.Length);
             foreach (var comparison in tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>())
             {
                 if (comparison.Kind() is not (SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression or
@@ -485,7 +530,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
             System.ArgumentNullException.ThrowIfNull(model);
             System.ArgumentNullException.ThrowIfNull(tree);
             var maximumLength = s_arrays.Concat(s_boundaryInputs.Select(static input => input.Array))
-                .OfType<int[]>().Max(static array => array is null ? throw new System.ArgumentNullException(nameof(array)) : (array.Length));
+                .OfType<int[]>().Max(static array => array.Length);
             foreach (var comparison in tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>())
             {
                 if (comparison.Kind() is not (SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression or
@@ -559,11 +604,15 @@ public sealed class AnalyzerPipelineLongFuzzTests
             return model.GetConstantValue(expression) is { HasValue: true, Value: int value } && value == 0;
         }
 
-        private static Observation Execute(Type type, string mode, bool trackWrites, int[] sourceIntegers, int[] stringLengths, int[] arrayLengths, ExactReplayInput? exactInput)
+        private static Observation Execute(Type type, string mode, bool trackWrites, ImmutableArray<int> sourceIntegers, ImmutableArray<int> stringLengths, ImmutableArray<int> arrayLengths, ExactReplayInput? exactInput,
+            string? resourceLockException, bool sampleWidely)
         {
-            System.ArgumentNullException.ThrowIfNull(arrayLengths, nameof(arrayLengths));
-            System.ArgumentNullException.ThrowIfNull(sourceIntegers, nameof(sourceIntegers));
-            System.ArgumentNullException.ThrowIfNull(stringLengths, nameof(stringLengths));
+            if (arrayLengths.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(arrayLengths)); }
+            if (sourceIntegers.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(sourceIntegers)); }
+            if (stringLengths.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(stringLengths)); }
             System.ArgumentNullException.ThrowIfNull(type);
             var target = type.GetMethod("Target", BindingFlags.Public | BindingFlags.Static)!;
             var pre = type.GetMethod("Pre", BindingFlags.Public | BindingFlags.Static)!;
@@ -592,7 +641,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
             var inputs = 0;
             IEnumerable<(int X, int Y, int[]? Array, string? Text)> candidates = exactInput is { } exact
                 ? [(exact.X, exact.Y, null, exact.Text)]
-                : Inputs(sourceIntegers, stringLengths, arrayLengths);
+                : Inputs(sourceIntegers, stringLengths, arrayLengths).Concat(sampleWidely ? SampledInputs() : []);
             foreach (var (x, y, a, s) in candidates)
             {
                 Reset();
@@ -601,22 +650,38 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     continue;
                 }
                 inputs++;
-                object?[] args = [x, y, a?.ToArray(), s];
+                ImmutableArray<object?> args = [x, y, a?.ToArray(), s];
                 object? result = null;
                 Exception? thrown = null;
                 Reset();
+                var locked = false;
+                var thread = Environment.CurrentManagedThreadId;
+                void Watch(object? sender, FirstChanceExceptionEventArgs raised)
+                {
+                    locked |= Environment.CurrentManagedThreadId == thread &&
+                        raised.Exception.GetType().Name == resourceLockException;
+                }
+                if (resourceLockException != null)
+                {
+                    AppDomain.CurrentDomain.FirstChanceException += Watch;
+                }
                 try
                 {
-                    result = target.Invoke(null, args);
+                    result = target.Invoke(null, args.ToArray());
                 }
                 catch (TargetInvocationException exception)
                 {
                     thrown = exception.InnerException;
                 }
+                finally
+                {
+                    AppDomain.CurrentDomain.FirstChanceException -= Watch;
+                }
                 var input = "x=" + x + " y=" + y + " a=" + (a == null ? "null" : "[" + string.Join(",", a) + "]") +
                     " s=" + (s == null ? "null" : "\"" + s + "\"");
                 var violation = Check(mode, thrown, result, args, a, input, GetState(), (int)other.GetValue(null)!,
                     trackWrites ? (int)writes!.GetValue(null)! : 0, () => Measure(target, x, y, a, s, Reset), post, x, y);
+                violation ??= locked ? "raised " + resourceLockException + " (resource lock) on " + input : null;
                 if (violation != null)
                 {
                     return new(violation, null, inputs);
@@ -625,11 +690,62 @@ public sealed class AnalyzerPipelineLongFuzzTests
             return new(null, null, inputs);
         }
 
-        private static IEnumerable<(int X, int Y, int[]? Array, string? Text)> Inputs(int[] sourceIntegers, int[] stringLengths, int[] arrayLengths)
+        // A fixed-seed sample that stops at the first violation: small values,
+        // values near the overflow boundaries, and arrays and strings long
+        // enough for the generator's length conditions, often as long as x or y.
+        private static IEnumerable<(int X, int Y, int[]? Array, string? Text)> SampledInputs()
         {
-            System.ArgumentNullException.ThrowIfNull(arrayLengths, nameof(arrayLengths));
-            System.ArgumentNullException.ThrowIfNull(sourceIntegers, nameof(sourceIntegers));
-            System.ArgumentNullException.ThrowIfNull(stringLengths, nameof(stringLengths));
+            const int Samples = 100_000;
+            const int Lengths = 40;
+            ImmutableArray<int> boundaries =
+                [int.MinValue, int.MinValue / 2, -65536, -256, 256, 65536, int.MaxValue / 2, int.MaxValue];
+            var random = new Random(1);
+            int Integer()
+            {
+                return random.Next(10) switch
+                {
+                    0 => random.Next(int.MinValue, int.MaxValue),
+                    1 => 1 << random.Next(32),
+                    < 5 => unchecked(boundaries[random.Next(boundaries.Length)] + random.Next(-10, 11)),
+                    _ => random.Next(-16, Lengths)
+                };
+            }
+            int Length(int x, int y)
+            {
+                var candidate = random.Next(4) switch
+                {
+                    0 => x,
+                    1 => y,
+                    _ => random.Next(Lengths)
+                };
+                return candidate is >= 0 and < Lengths ? candidate : random.Next(Lengths);
+            }
+            for (var i = 0; i < Samples; i++)
+            {
+                var x = Integer();
+                var y = random.Next(4) == 0 ? x : Integer();
+                int[]? array = null;
+                if (random.Next(6) != 0)
+                {
+                    array = new int[Length(x, y)];
+                    for (var j = 0; j < array.Length; j++)
+                    {
+                        array[j] = random.Next(2) == 0 ? 0 : Integer();
+                    }
+                }
+                var text = random.Next(6) == 0 ? null : new string("a\0\uffff"[random.Next(3)], Length(x, y));
+                yield return (x, y, array, text);
+            }
+        }
+
+        private static IEnumerable<(int X, int Y, int[]? Array, string? Text)> Inputs(ImmutableArray<int> sourceIntegers, ImmutableArray<int> stringLengths, ImmutableArray<int> arrayLengths)
+        {
+            if (arrayLengths.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(arrayLengths)); }
+            if (sourceIntegers.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(sourceIntegers)); }
+            if (stringLengths.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(stringLengths)); }
             foreach (var x in s_ints)
             {
                 foreach (var y in s_ints)
@@ -663,26 +779,28 @@ public sealed class AnalyzerPipelineLongFuzzTests
             foreach (var length in stringLengths)
             {
                 var text = s_strings.Concat(s_boundaryInputs.Select(static input => input.Text)).OfType<string>()
-                    .FirstOrDefault(text => text is null ? throw new System.ArgumentNullException(nameof(text)) : (text.Length == length)) ?? new string('x', length);
+                    .FirstOrDefault(text => text.Length == length) ?? new string('x', length);
                 if (!s_strings.Contains(text) && !s_boundaryInputs.Contains((0, 0, null, text)))
                 {
                     yield return (0, 0, null, text);
                 }
             }
             var existingLengths = s_arrays.Concat(s_boundaryInputs.Select(static input => input.Array))
-                .OfType<int[]>().Where(static array => array is null ? throw new System.ArgumentNullException(nameof(array)) : (array.All(static value => value == 0)))
-                .Select(static array => array is null ? throw new System.ArgumentNullException(nameof(array)) : (array.Length)).ToHashSet();
+                .OfType<int[]>().Where(static array => array.All(static value => value == 0))
+                .Select(static array => array.Length).ToImmutableHashSet();
             foreach (var length in arrayLengths.Where(length => !existingLengths.Contains(length)))
             {
                 yield return (0, 0, new int[length], null);
             }
         }
 
-        private static string? Check(string mode, Exception? thrown, object? result, object?[] args, int[]? original, string input,
+        private static string? Check(string mode, Exception? thrown, object? result, ImmutableArray<object?> args, int[]? original, string input,
             int state, int other, int stateWrites, Func<long> measure, MethodInfo post, int x, int y)
         {
             System.ArgumentNullException.ThrowIfNull(input);
             System.ArgumentNullException.ThrowIfNull(measure);
+            if (args.IsDefault)
+            { throw new ArgumentNullException(nameof(args)); }
             switch (mode)
             {
                 case ContractClaimProgramGenerator.DoesNotThrow:
@@ -732,7 +850,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
         }
     }
 
-    private sealed class OptionsProvider(IReadOnlyDictionary<string, string> values) : AnalyzerConfigOptionsProvider
+    private sealed class OptionsProvider(ImmutableDictionary<string, string> values) : AnalyzerConfigOptionsProvider
     {
         private readonly AnalyzerConfigOptions _options = new DictionaryOptions((values ?? throw new System.ArgumentNullException(nameof(values))));
 
@@ -751,9 +869,9 @@ public sealed class AnalyzerPipelineLongFuzzTests
         }
     }
 
-    private sealed class DictionaryOptions(IReadOnlyDictionary<string, string> values) : AnalyzerConfigOptions
+    private sealed class DictionaryOptions(ImmutableDictionary<string, string> values) : AnalyzerConfigOptions
     {
-        private IReadOnlyDictionary<string, string> _guarded_values = values ?? throw new System.ArgumentNullException(nameof(values));
+        private readonly ImmutableDictionary<string, string> _guarded_values = values ?? throw new System.ArgumentNullException(nameof(values));
         public override bool TryGetValue(string key, out string value)
         {
             if (_guarded_values.TryGetValue(key, out var found))

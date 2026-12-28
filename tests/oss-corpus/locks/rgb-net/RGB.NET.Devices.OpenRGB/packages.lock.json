@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "OpenRGB.NET": {
+        "type": "Direct",
+        "requested": "[3.1.1, )",
+        "resolved": "3.1.1",
+        "contentHash": "oM9zmjwaDSAb0MxTK+cMhebFRrK5emnJW3K0zeuYmh5AMVYx0JxsCLQClrdh1x1cZOWCxjnbuJ5VIC6+yJh0zw=="
+      },
+      "rgb.net.core": {
+        "type": "Project"
+      }
+    },
+    "net8.0": {
+      "OpenRGB.NET": {
+        "type": "Direct",
+        "requested": "[3.1.1, )",
+        "resolved": "3.1.1",
+        "contentHash": "oM9zmjwaDSAb0MxTK+cMhebFRrK5emnJW3K0zeuYmh5AMVYx0JxsCLQClrdh1x1cZOWCxjnbuJ5VIC6+yJh0zw=="
+      },
+      "rgb.net.core": {
+        "type": "Project"
+      }
+    },
+    "net9.0": {
+      "OpenRGB.NET": {
+        "type": "Direct",
+        "requested": "[3.1.1, )",
+        "resolved": "3.1.1",
+        "contentHash": "oM9zmjwaDSAb0MxTK+cMhebFRrK5emnJW3K0zeuYmh5AMVYx0JxsCLQClrdh1x1cZOWCxjnbuJ5VIC6+yJh0zw=="
+      },
+      "rgb.net.core": {
+        "type": "Project"
+      }
+    }
+  }
+}

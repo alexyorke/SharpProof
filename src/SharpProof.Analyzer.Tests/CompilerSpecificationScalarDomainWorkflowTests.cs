@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
 
 namespace SharpProof.Analyzer.Test;
@@ -28,12 +30,12 @@ public sealed class CompilerSpecificationScalarDomainWorkflowTests
             }
             """, []).WithAssemblyName("ScalarDomain_" + sourceType);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var image = AnalyzerTestHost.EmitImage(compilation);
         Assert.That(image, Is.Not.Empty);
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("ScalarDomainProbe")!
             .GetMembers("Identity").Single();
-        var runtimeMethod = System.Reflection.Assembly.Load(image)
+        var runtimeMethod = System.Reflection.Assembly.Load((image).ToArray())
             .GetType("ScalarDomainProbe", throwOnError: true)!.GetMethod("Identity")!;
         object? runtimeValue = null;
         Assert.DoesNotThrow((Action)(() => { runtimeValue = runtimeMethod.Invoke(null, [value]); }));
@@ -44,7 +46,7 @@ public sealed class CompilerSpecificationScalarDomainWorkflowTests
             Assert.That(method.Parameters, Has.Length.EqualTo(1));
             Assert.That(SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, method.ReturnType), Is.True);
         }
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var mapped = CompilerSpecificationScalarDomain.MapType(factory, method.ReturnType);
         using (Assert.EnterMultipleScope())
         {

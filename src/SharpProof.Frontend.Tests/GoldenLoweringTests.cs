@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -5,7 +6,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
-using SharpProof.Contracts;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
@@ -48,11 +49,11 @@ public sealed class GoldenLoweringTests
             MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location)) : TestMetadataReferences.Platform;
         var compilation = CSharpCompilation.Create("GoldenLowering", [tree], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
-        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(node => node is null ? throw new System.ArgumentNullException(nameof(node)) : (node.Identifier.ValueText == "Target")).ToArray();
-        var method = methods.Single(node => node is null ? throw new System.ArgumentNullException(nameof(node)) : (node.Body != null || node.ExpressionBody != null));
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(node => node.Identifier.ValueText == "Target").ToImmutableArray();
+        var method = methods.Single(node => node.Body != null || node.ExpressionBody != null);
         var total = fixture.Source.StartsWith("// golden-mode: Total\n", StringComparison.Ordinal);
-        var factory = new IrFactory(total ? IrExecutionSemantics.Total : IrExecutionSemantics.Legacy);
+        var factory = new IrFactory();
         var model = compilation.GetSemanticModel(tree);
         var graph = ControlFlowGraph.Create(method, model)!;
         TotalLoweringContext? context = null;
@@ -67,23 +68,22 @@ public sealed class GoldenLoweringTests
             context = new(factory, symbol);
             if (bindContracts)
             {
-                contracts = new ContractBinder(compilation, factory).BindTotal(context);
+                contracts = new TotalContractBinder(compilation, factory).BindTotal(context);
             }
         }
         var sourceCalls = fixture.Source.Contains("// golden-inline-source: true", StringComparison.Ordinal);
         var frameworkModels = fixture.Source.Contains("// golden-framework-models: true", StringComparison.Ordinal);
         var opaqueCalls = fixture.Source.Contains("// golden-opaque-calls: true", StringComparison.Ordinal);
         var result = context == null ? throw new InvalidOperationException("Golden lowering fixtures lower the Total IR.")
-            : opaqueCalls ? new RoslynProgramLowerer(factory).LowerCandidate(graph, context, PrepareCallee, null,
+            : opaqueCalls ? RoslynProgramLowering.LowerCandidate(graph, context, PrepareCallee, null,
                 TestContext.CurrentContext.CancellationToken, opaqueCalls: true)
-            : frameworkModels ? new RoslynProgramLowerer(factory).LowerCandidate(graph, context, PrepareCallee, null,
+            : frameworkModels ? RoslynProgramLowering.LowerCandidate(graph, context, PrepareCallee, null,
                 TestContext.CurrentContext.CancellationToken, FrameworkModel)
-            : sourceCalls ? new RoslynProgramLowerer(factory).LowerCandidate(graph, context, PrepareCallee, TestContext.CurrentContext.CancellationToken)
-            : new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+            : sourceCalls ? RoslynProgramLowering.LowerCandidate(graph, context, PrepareCallee, TestContext.CurrentContext.CancellationToken)
+            : RoslynProgramLowering.LowerCandidate(graph, context);
         var printer = new IrPrinter(factory);
-        var terms = new Dictionary<IrId, IrTerm>();
+        var termBuilder = ImmutableDictionary.CreateBuilder<IrId, IrTerm>();
         var output = new StringBuilder();
-        output.AppendLine(CultureInfo.InvariantCulture, $"mode: {factory.Semantics}");
         output.AppendLine(CultureInfo.InvariantCulture, $"classification: {result.Classification.Decision}/{result.Classification.Abstention}");
         output.AppendLine(CultureInfo.InvariantCulture, $"entry: {result.Program.Entry}");
         if (context != null)
@@ -110,7 +110,7 @@ public sealed class GoldenLoweringTests
         {
             output.AppendLine(CultureInfo.InvariantCulture, $"variable: {Variable(binding.Variable)} source={binding.Symbol.Name}");
         }
-        foreach (var block in result.Program.Blocks.OrderBy(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Id.Value)))
+        foreach (var block in result.Program.Blocks.OrderBy(block => block.Id.Value))
         {
             output.AppendLine(CultureInfo.InvariantCulture, $"block: {block.Id} {(block.Name is { } name ? factory.GetString(name) : "unnamed")}");
             foreach (var instruction in block.Instructions)
@@ -122,7 +122,7 @@ public sealed class GoldenLoweringTests
                 RememberInstruction(instruction);
             }
         }
-        foreach (var term in terms.Values.OrderBy(term => term is null ? throw new System.ArgumentNullException(nameof(term)) : (term.Id.Value)))
+        foreach (var term in termBuilder.ToImmutable().Values.OrderBy(term => term.Id.Value))
         {
             var type = factory.GetTypeInfo(term.Type);
             var bits = term is IrIntegerTerm integer ? " bits=" + integer.Bits.ToString(CultureInfo.InvariantCulture) : "";
@@ -135,14 +135,14 @@ public sealed class GoldenLoweringTests
                 $"diagnostic: {diagnostic.Operation} {diagnostic.Reason} {(description is { } text ? sourceAnchors.FormatOperationDescription(factory.GetString(text)) : "none")}");
         }
         const string callInputPrefix = "// golden-call-precondition-input: ";
-        var callInput = fixture.Source.Split('\n').SingleOrDefault(line => line is null ? throw new System.ArgumentNullException(nameof(line)) : (line.StartsWith(callInputPrefix, StringComparison.Ordinal)));
+        var callInput = fixture.Source.Split('\n').SingleOrDefault(line => line.StartsWith(callInputPrefix, StringComparison.Ordinal));
         if (callInput != null)
         {
             Assert.That(result.IsExact, Is.True);
             Assert.That(context!.Parameters, Has.Length.EqualTo(1));
             var input = context.Parameters[0].Entry;
             var allocated = 0;
-            var observations = new List<(IrAssignInstruction Marker, bool Value, bool Approximation)>();
+            var observationBuilder = ImmutableArray.CreateBuilder<(IrAssignInstruction Marker, bool Value, bool Approximation)>();
             var replay = new IrProgramReplayOptions(_ => null)
             {
                 AllocationObserver = _ => allocated++,
@@ -151,14 +151,11 @@ public sealed class GoldenLoweringTests
                     System.ArgumentNullException.ThrowIfNull(assignment);
                     System.ArgumentNullException.ThrowIfNull(value);
                     if (result.CallPreconditions.ContainsKey(assignment))
-                    { observations.Add((assignment, value.Boolean, approximation)); }
+                    { observationBuilder.Add((assignment, value.Boolean, approximation)); }
                 }
             };
-            var inputs = new Dictionary<IrVarId, IrValue>
-            {
-                [input] = factory.CreateIntegerValue(factory.GetVariableInfo(input).Type,
-                    int.Parse(callInput[callInputPrefix.Length..], CultureInfo.InvariantCulture))
-            };
+            var inputs = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(input, factory.CreateIntegerValue(factory.GetVariableInfo(input).Type,
+                    int.Parse(callInput[callInputPrefix.Length..], CultureInfo.InvariantCulture)));
             var execution = new IrProgramInterpreter(factory).Execute(result.Program, inputs,
                 RoslynTotalProgramLowerer.MaximumRegionSteps, replay, TestContext.CurrentContext.CancellationToken);
             output.AppendLine(CultureInfo.InvariantCulture, $"call-execution: {execution.Status} allocations={allocated}");
@@ -168,7 +165,7 @@ public sealed class GoldenLoweringTests
                 output.AppendLine(CultureInfo.InvariantCulture,
                     $"call-precondition: {marker.Value.CalleeIdentity} clause={marker.Value.ClauseOrdinal} reached={reached} value={(reached ? tested!.Boolean.ToString() : "none")}");
             }
-            foreach (var observation in observations)
+            foreach (var observation in observationBuilder.ToImmutable())
             {
                 var clause = result.CallPreconditions[observation.Marker];
                 output.AppendLine(CultureInfo.InvariantCulture,
@@ -181,7 +178,7 @@ public sealed class GoldenLoweringTests
         {
             if (target.IsStatic && target.ContainingType.SpecialType == SpecialType.System_String &&
                 target.Name == "Concat" && target.Parameters.Length == 2 &&
-                target.Parameters.All(parameter => parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (parameter.Type.SpecialType == SpecialType.System_String)))
+                target.Parameters.All(parameter => parameter.Type.SpecialType == SpecialType.System_String))
             { return new(2, arguments => arguments.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(arguments)) : (CSharpOperationSemantics.StringConcat(factory, arguments[0], arguments[1])), stringConcatenation: true); }
             if (target.IsStatic && target.ContainingType.SpecialType == SpecialType.System_Array &&
                 target.Name == "Empty" && target.Arity == 1 && target.Parameters.IsEmpty &&
@@ -195,10 +192,10 @@ public sealed class GoldenLoweringTests
             System.ArgumentNullException.ThrowIfNull(frame);
             if (!bindContracts)
             { return true; }
-            var binding = new ContractBinder(compilation, factory).BindTotal(frame);
-            frame.SourceCallPreconditions = [.. binding.Clauses.Where(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind == BoundContractKind.Requires))
-                .Select(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation)))];
-            return binding.IsSuccess && binding.Clauses.All(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind != BoundContractKind.Assume));
+            var binding = new TotalContractBinder(compilation, factory).BindTotal(frame);
+            frame.SourceCallPreconditions = [.. binding.Clauses.Where(clause => clause.Kind == BoundContractKind.Requires)
+                .Select(clause => new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
+            return binding.IsSuccess && binding.Clauses.All(clause => clause.Kind != BoundContractKind.Assume);
         }
 
         string Variable(IrVarId id)
@@ -223,7 +220,7 @@ public sealed class GoldenLoweringTests
                     (value.Target is { } stored ? $" {printer.Print(stored)}" +
                         (value.Index is { } index ? $"[{printer.Print(index)}]" : "") +
                         (value.Field is { } field ? $".m{factory.GetMemberInfo(field).Id.Value}" : "") +
-                        $" = {printer.Print(value.Value!)}" : ""),
+                        (value.Value is { } written ? $" = {printer.Print(written)}" : "") : ""),
                 IrLockInstruction value => $"Lock {printer.Print(value.Receiver)}",
                 IrAssignInstruction value => $"Assign {Variable(value.Target)} = {printer.Print(value.Value)}",
                 IrLoadInstruction value => $"Load {Variable(value.Target)} = {Location(value.Location)}",
@@ -321,11 +318,12 @@ public sealed class GoldenLoweringTests
 
         void RememberTerm(IrTerm term)
         {
-            if (!terms.TryAdd(term.Id, term))
+            if (termBuilder.ContainsKey(term.Id))
             {
                 return;
             }
-            IEnumerable<IrTerm> children = term switch
+            termBuilder.AddUnique(term.Id, term);
+            ImmutableArray<IrTerm> children = term switch
             {
                 IrOpaqueTerm value => value.Receiver == null ? value.Arguments : value.Arguments.Insert(0, value.Receiver),
                 IrUnaryTerm value => [value.Operand],

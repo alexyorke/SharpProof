@@ -26,7 +26,7 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
         Assert.That(fragment.Classification.IsExact, Is.True);
         Assert.That(subject.Context.Variables.Any(binding =>
             SymbolEqualityComparer.Default.Equals(binding.Symbol, subject.Read.Local)), Is.True);
-        var lowered = new RoslynProgramLowerer(subject.Factory).LowerCandidate(subject.Graph, subject.Context);
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
         var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program);
@@ -57,7 +57,7 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
         Assert.That(home.Context.Variables.Any(binding =>
             SymbolEqualityComparer.Default.Equals(binding.Symbol, home.Read.Local)), Is.False);
         Assert.That(home.Context.OwnsBody(home.Graph.OriginalOperation), Is.True);
-        var lowered = new RoslynProgramLowerer(home.Factory).LowerCandidate(home.Graph, home.Context);
+        var lowered = RoslynProgramLowering.LowerCandidate(home.Graph, home.Context);
         Assert.That(lowered.IsExact, Is.False);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
@@ -96,7 +96,7 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
             var compilation = VisualBasicCompilation.Create(name, [tree], TestMetadataReferences.Platform,
                 new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                     optionStrict: OptionStrict.On, optimizationLevel: OptimizationLevel.Release));
-            Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
             using var image = new MemoryStream();
             Assert.That(compilation.Emit(image).Success, Is.True);
             var model = compilation.GetSemanticModel(tree);
@@ -111,7 +111,7 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
             Assert.That(read.Type!.SpecialType, Is.EqualTo(SpecialType.System_Int32));
             Assert.That(SymbolEqualityComparer.Default.Equals(read.Local.ContainingSymbol, method), Is.True);
             Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
-            var context = new TotalLoweringContext(new IrFactory(IrExecutionSemantics.Total), method);
+            var context = new TotalLoweringContext(new IrFactory(), method);
             Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
             var runtime = new AssemblyLoadContext(name, isCollectible: true);
             image.Position = 0;

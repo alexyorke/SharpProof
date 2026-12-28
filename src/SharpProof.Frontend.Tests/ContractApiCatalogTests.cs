@@ -15,7 +15,8 @@ public sealed class ContractApiCatalogTests
                 "Ensures",
                 "Assume",
                 "Old",
-                "Result"]));
+                "Result",
+                "ValueAtReturn"]));
         Assert.That(
             ContractApiCatalog.Attributes.Select(
                 static attribute => attribute.MetadataName),
@@ -23,11 +24,15 @@ public sealed class ContractApiCatalogTests
                 "SharpProof.Attributes.ContractForAttribute",
                 "SharpProof.Attributes.EnforcePureAttribute",
                 "SharpProof.Attributes.ZeroAllocationsAttribute",
+                "SharpProof.Attributes.ResourceBooleanInputAttribute",
+                "SharpProof.Attributes.ResourceTaskDeploymentAttribute",
+                "SharpProof.Attributes.ResourceTaskRuntimeUpperBoundAttribute",
+                "SharpProof.Attributes.ResourceUpperBoundAttribute",
                 "SharpProof.Attributes.AllowedCapabilitiesAttribute",
                 "SharpProof.Attributes.DoesNotThrowAttribute",
                 "SharpProof.Attributes.AllowedExceptionsAttribute",
                 "SharpProof.Attributes.EffectContractAttribute",
-                "SharpProof.Attributes.NotNullAttribute",
+                "SharpProof.Attributes.NonNullAttribute",
                 "SharpProof.Attributes.PositiveAttribute",
                 "SharpProof.Attributes.InRangeAttribute",
                 "SharpProof.Attributes.SharpProofSuppressAttribute",
@@ -44,7 +49,7 @@ public sealed class ContractApiCatalogTests
         var source = File.ReadAllText(Path.Combine(
             TestRepository.FindRoot(),
             "src/SharpProof.Frontend",
-            "ContractApiMetadata.generated.cs"));
+            "ContractApiMetadata.cs"));
 
         Assert.That(source, Does.Not.Contain("foreach"));
         Assert.That(source, Does.Not.Contain("TryGetMethod"));

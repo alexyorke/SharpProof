@@ -23,11 +23,11 @@ internal static partial class CallableVerificationPolicy
                 WorkerCallableCoverageReason.UnsupportedCallable);
         }
 
-        var effectClaims = target.EffectClaims.ToDictionary(
-            static evidence => evidence is null ? throw new System.ArgumentNullException(nameof(evidence)) : (evidence.ClaimId),
-            StringComparer.Ordinal);
+        var effectClaims = ImmutableDictionaryCapture.Create(target.EffectClaims,
+            static evidence => evidence.ClaimId,
+            static evidence => evidence, StringComparer.Ordinal);
         var hasRequires = target.Entry.Assumptions.Any(static assumption =>
-            assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.Precondition));
+            assumption.Kind == WorkerAssumptionKind.Precondition);
         var claims = target.Entry.ClaimIds.Select((claimId, index) =>
             claimId is null ? throw new System.ArgumentNullException(nameof(claimId)) : (effectClaims.TryGetValue(claimId, out var evidence) && NativeEffectClaims.IsNative(evidence.ContractKind) &&
                 evidence.Certainty != WorkerEffectEvidenceCertainty.TrustedCompleteBoundary
@@ -51,7 +51,7 @@ internal static partial class CallableVerificationPolicy
                     target.FailureReason))).ToImmutableArray();
         var reason = claims.Length == 0
             ? WorkerCallableCoverageReason.SemanticUnknown
-            : WorkerResultAssembler.ProjectCallableReasons(claims).Reason;
+            : WorkerResultAssembler.ProjectCallableReason(claims);
         return Result(target, reason, claims);
     }
 
@@ -59,8 +59,6 @@ internal static partial class CallableVerificationPolicy
         CompilerCallablePreparation target, WorkerCallableCoverageReason reason,
         ImmutableArray<WorkerClaimResult> claims)
     {
-
-        System.ArgumentNullException.ThrowIfNull(target);
         RepositoryParameterGuard.RequireInitialized(claims.IsDefault, nameof(claims), "Array must be initialized.");
         return new(
             new WorkerCallableResult

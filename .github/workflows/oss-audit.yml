@@ -1,0 +1,167 @@
+name: OSS audit
+
+# Manual only. Each shard extracts its pinned repositories and audits them on
+# the same runner. Each report includes both per-entry JSONL files and the
+# gate's summary. With a baseline run id, the gate still fails a shard if an
+# entry that lowered exactly in the baseline no longer does.
+
+on:
+  workflow_dispatch:
+    inputs:
+      repositories:
+        description: Comma-separated corpus ids to audit. Empty audits every repository in tests/oss-corpus/sources.json.
+        required: false
+        default: ""
+      baseline_run:
+        description: Run id of an earlier OSS audit run whose reports to compare with. Empty compares with nothing.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Select repositories
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      shards: ${{ steps.select.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - id: select
+        env:
+          ONLY: ${{ inputs.repositories }}
+          BASELINE_RUN: ${{ inputs.baseline_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          from collections import defaultdict
+
+          with open("tests/oss-corpus/sources.json", encoding="utf-8") as source:
+              known = [entry["id"] for entry in json.load(source)["sources"]]
+          requested = {entry.strip() for entry in os.environ["ONLY"].split(",")} - {""}
+          if unknown := requested.difference(known):
+              raise SystemExit("unknown repository ids: " + ", ".join(sorted(unknown)))
+
+          # Stable IDs keep baseline lookups valid across additions and subset
+          # audits. The bucket count bounds the matrix below GitHub's 256 jobs.
+          shards = defaultdict(list)
+          for repository in known:
+              if not requested or repository in requested:
+                  key = hashlib.sha256(repository.encode("utf-8")).digest()[0] % 128
+                  shards[f"{key:03d}"].append(repository)
+
+          baselines = {}
+          if baseline_run := os.environ["BASELINE_RUN"]:
+              if not re.fullmatch(r"[0-9]+", baseline_run):
+                  raise SystemExit("baseline_run must be a GitHub Actions run id")
+              pages = json.loads(subprocess.check_output([
+                  "gh", "api", "--paginate", "--slurp",
+                  f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{baseline_run}/artifacts?per_page=100",
+              ]))
+              pattern = re.compile(rf"oss-audit-report-{baseline_run}-([0-9]+)(?:-shard-([0-9]+))?")
+              for page in pages:
+                  for artifact in page["artifacts"]:
+                      match = pattern.fullmatch(artifact["name"])
+                      if match and not artifact["expired"]:
+                          key = match[2] or "legacy"
+                          attempt = int(match[1])
+                          if key not in baselines or attempt > baselines[key][0]:
+                              baselines[key] = (attempt, artifact["id"])
+              if not baselines:
+                  raise SystemExit(f"no available OSS audit report artifacts in baseline run {baseline_run}")
+
+          matrix = [
+              {
+                  "shard": shard,
+                  "repositories": ",".join(repositories),
+                  "baseline": str(baselines.get(shard, baselines.get("legacy", (0, "")))[1]),
+              }
+              for shard, repositories in sorted(shards.items())
+          ]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"shards={json.dumps(matrix, separators=(',', ':'))}", file=output)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(f"Auditing {sum(map(len, shards.values()))} repositories in {len(shards)} shards.", file=summary)
+          PY
+
+  audit:
+    name: Audit shard ${{ matrix.shard }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      COMPOSE_PROJECT_NAME: sharpproof-oss-audit-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+      SHARPPROOF_CONTAINER_CPU_LIMIT: 4
+      SHARPPROOF_CONTAINER_MEMORY_LIMIT: 12g
+      REPOSITORIES: ${{ matrix.repositories }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      # Download before Docker can create the artifact parent as root.
+      - name: Download the baseline report
+        if: ${{ matrix.baseline != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ matrix.baseline }}
+          path: artifacts/oss-audit-baseline
+          run-id: ${{ inputs.baseline_run }}
+          github-token: ${{ github.token }}
+      - name: Extract the compile inputs
+        run: |
+          IFS=, read -r -a repositories <<< "$REPOSITORIES"
+          for repository in "${repositories[@]}"; do
+            git submodule update --init --depth 1 -- "tests/oss-corpus/repos/$repository"
+            compose="tests/oss-corpus/builds/$repository/compose.yaml"
+            # Use the repository's own Compose project. The audit output is a
+            # bind mount, so removing this project's package volume frees disk
+            # while leaving the extraction available for the analyzer.
+            docker compose --project-name "sp-oss-$repository" -f "$compose" run --rm audit
+            docker compose --project-name "sp-oss-$repository" -f "$compose" down --volumes
+          done
+      - uses: ./.github/actions/setup-tooling
+      - name: Note a shard absent from the baseline
+        if: ${{ inputs.baseline_run != '' && matrix.baseline == '' }}
+        run: echo 'The baseline run has no report for this shard.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Audit the extracted repositories
+        run: ./ci.sh tooling oss-audit -OssSource "$REPOSITORIES"
+      - name: Show the summary
+        if: ${{ !cancelled() }}
+        run: |
+          for report in artifacts/oss-audit-report/comparison.md artifacts/oss-audit-report/summary.md; do
+            if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+      - name: Upload the report
+        if: ${{ !cancelled() && hashFiles('artifacts/oss-audit-report/summary.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oss-audit-report-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: artifacts/oss-audit-report
+          if-no-files-found: error
+          retention-days: 90

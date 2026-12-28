@@ -5,10 +5,27 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace SharpProof.Worker.Protocol;
 
-public static partial class WorkerProtocolJson
+internal static partial class WorkerProtocolJson
 {
+    internal static ImmutableArray<T> EmptyIfDefault<T>(
+        ImmutableArray<T> values /* SPINT001: all values valid - default is the wire null sentinel */)
+    {
+        return values.IsDefault ? [] : values;
+    }
+
+    private static ImmutableArray<T> CopyArrayOwners<T>(
+        ImmutableArray<T> values,
+        Func<T, T> copy)
+    {
+        return values.IsDefault ? default : [.. values.Select(copy)];
+    }
     internal const string CompilerDiagnosticCodePrefix = "compiler.";
     internal const int MaximumJsonBytes = 16 * 1024 * 1024;
+    // A compiler manifest records a source line map entry for every line of
+    // every syntax tree, plus lowered evidence for every selected method, so
+    // it has a larger bounded envelope than requests, results and caches.
+    // Every reader and hasher of a manifest uses this one bound.
+    internal const int MaximumCompilerManifestBytes = 32 * 1024 * 1024;
     internal const int MaximumJsonDepth = 32;
     private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
     private static readonly StringComparer s_ordinal = StringComparer.Ordinal;
@@ -42,20 +59,21 @@ public static partial class WorkerProtocolJson
         return reader.ReadToEnd();
     }
 
-    internal static string ComputeFileSha256(string path)
+    // Hashes a compiler manifest under the manifest bound, streaming it
+    // instead of buffering a copy of up to 32 MiB.
+    internal static string ComputeCompilerManifestSha256(string path)
     {
         path = RepositoryParameterGuard.NotNull(path, nameof(path));
-        using var bounded = OpenBoundedJsonFile(
+        using var bounded = OpenBoundedFile(
             path,
-            $"The JSON file exceeds the {MaximumJsonBytes} byte limit.");
-        using var buffer = new MemoryStream();
-        bounded.CopyTo(buffer);
+            MaximumCompilerManifestBytes,
+            "The compiler manifest must be a nonempty regular file.",
+            "compiler manifest");
+        var hash = ProtocolHashEncoding.ComputeSha256Hex(bounded);
         // The exact-length stream rejects another byte itself. Keep the final
-        // probe after CopyTo so a change at the completed read boundary fails.
+        // probe after hashing so a change at the completed read boundary fails.
         _ = bounded.ReadByte();
-
-        buffer.Position = 0;
-        return ProtocolHashEncoding.ComputeSha256Hex(buffer);
+        return hash;
     }
 
     internal static async Task<string> ReadUtf8FileAsync(
@@ -99,40 +117,54 @@ public static partial class WorkerProtocolJson
 
     public static string ComputeRequestHash(WorkerVerifyRequest request)
     {
-        return ComputeSha256(SerializeBoundedUtf8(
-            ArgumentNullGuard.NotNull(request, nameof(request))));
+        return ComputeBoundedUtf8Hash(
+            ArgumentNullGuard.NotNull(request, nameof(request)));
     }
 
     private static StreamReader OpenJsonReader(string path)
     {
-        path = RepositoryParameterGuard.NotNull(path, nameof(path));
         return new StreamReader(
-            OpenBoundedJsonFile(
+            OpenBoundedFile(
                 path,
-                "The JSON file must be a nonempty regular file."),
+                MaximumJsonBytes,
+                "The JSON file must be a nonempty regular file.",
+                "JSON file"),
             s_strictUtf8,
             detectEncodingFromByteOrderMarks: false);
     }
 
-    private static BoundedReadStream OpenBoundedJsonFile(
+    // Names the oversized file and its size: a bare limit message does not
+    // say which of a run's files hit the cap.
+    internal static string ExceedsLimitMessage(string kind, string path, long length, long maximumBytes)
+    {
+        kind = RepositoryParameterGuard.NotNull(kind, nameof(kind));
+        path = RepositoryParameterGuard.NotNull(path, nameof(path));
+        return string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "The {0} '{1}' is {2} bytes, which exceeds the {3} byte limit.",
+            kind, path, length, maximumBytes);
+    }
+
+    private static BoundedReadStream OpenBoundedFile(
         string path,
-        string emptyFileMessage)
+        int maximumBytes,
+        string emptyFileMessage,
+        string kind)
     {
         // Inspect the directory entry before FileStream opens it. On Unix,
         // opening a FIFO for reading waits for a writer, so a zero-length
         // non-file must fail before the potentially blocking open.
         emptyFileMessage = RepositoryParameterGuard.NotNull(emptyFileMessage, nameof(emptyFileMessage));
-        path = RepositoryParameterGuard.NotNull(path, nameof(path));
         var fileLength = new FileInfo(path).Length;
         if (fileLength <= 0)
         {
             throw new InvalidDataException(
                 emptyFileMessage);
         }
-        if (fileLength > MaximumJsonBytes)
+        if (fileLength > maximumBytes)
         {
             throw new InvalidDataException(
-                $"The JSON file exceeds the {MaximumJsonBytes} byte limit.");
+                ExceedsLimitMessage(kind, path, fileLength, maximumBytes));
         }
 
         FileStream? stream = new FileStream(
@@ -161,17 +193,76 @@ public static partial class WorkerProtocolJson
     public static string SerializeResponse(WorkerVerifyResponse response)
     {
         ArgumentNullGuard.NotNull(response, nameof(response));
-        Canonicalize(response);
-        return SerializeCanonicalResponse(response);
+        return SerializeCanonicalResponse(CanonicalizeCopy(response));
     }
 
+    internal static WorkerVerifyResponse CanonicalizeCopy(WorkerVerifyResponse response)
+    {
+        response = RepositoryParameterGuard.NotNull(response, nameof(response));
+        var manifest = response.Manifest;
+        response = CopyCanonicalizationOwners(response);
+        Canonicalize(response);
+        if (manifest is not null && response.Manifest is not null && SameManifestCollections(manifest, response.Manifest))
+        { response = response with { Manifest = manifest }; }
+        return response;
+    }
+    // Retain the admitted manifest's identity when it is already canonical.
+    // The other copied result owners still isolate sorting from their producers.
+    private static bool SameManifestCollections(WorkerClaimManifest original, WorkerClaimManifest canonical)
+    {
+        if (original.Callables.IsDefault || canonical.Callables.IsDefault ||
+            !SameArrayOrder(original.Claims, canonical.Claims) ||
+            original.Callables.Length != canonical.Callables.Length)
+        { return false; }
+        for (var index = 0; index < original.Callables.Length; index++)
+        {
+            var source = original.Callables[index];
+            var sorted = canonical.Callables[index];
+            if (source is null || sorted is null || source.CallableId != sorted.CallableId ||
+                !ReferenceEquals(source.Location, sorted.Location) ||
+                !SameArrayOrder(source.SelectedFeatures, sorted.SelectedFeatures) ||
+                !SameArrayOrder(source.SelectionReasons, sorted.SelectionReasons) ||
+                !SameArrayOrder(source.ClaimIds, sorted.ClaimIds) ||
+                !SameArrayOrder(source.Assumptions, sorted.Assumptions))
+            { return false; }
+        }
+        return true;
+    }
+
+    private static bool SameArrayOrder<T>(ImmutableArray<T> original, ImmutableArray<T> canonical)
+    {
+        return !original.IsDefault && !canonical.IsDefault && original.SequenceEqual(canonical);
+    }
+    // Public Canonicalize remains an in-place API. Serialization copies each
+    // owner whose collections canonicalization replaces before using that API.
+    private static WorkerVerifyResponse CopyCanonicalizationOwners(WorkerVerifyResponse response)
+    {
+        return response with
+        {
+            Manifest = response.Manifest is null ? null! : response.Manifest with
+            {
+                Callables = CopyArrayOwners(response.Manifest.Callables,
+                    static (WorkerCallableManifestEntry /* SPINT001: all values valid - malformed null entries retain their wire shape */ entry) =>
+                        entry is null ? null! : entry with { })
+            },
+            CallableResults = CopyArrayOwners(response.CallableResults,
+                static (WorkerCallableResult /* SPINT001: all values valid - malformed null entries retain their wire shape */ result) =>
+                    result is null ? null! : result with { }),
+            ClaimResults = CopyArrayOwners(response.ClaimResults,
+                static (WorkerClaimResult /* SPINT001: all values valid - malformed null entries retain their wire shape */ result) =>
+                    result is null ? null! : result with
+                    {
+                        EffectWitness = result.EffectWitness is null ? null : result.EffectWitness with { }
+                    })
+        };
+    }
     internal static string SerializeCanonicalResponse(WorkerVerifyResponse response)
     {
         ArgumentNullGuard.NotNull(response, nameof(response));
         return SerializeBounded(response);
     }
 
-    private static string SerializeBounded<T>(T value /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */)
+    private static string SerializeBounded<T>(T value)
     {
         var json = JsonSerializer.Serialize(value, TypeInfo<T>());
         if (Encoding.UTF8.GetByteCount(json) > MaximumJsonBytes)
@@ -183,16 +274,16 @@ public static partial class WorkerProtocolJson
         return json;
     }
 
-    private static byte[] SerializeBoundedUtf8<T>(T value /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */)
+    private static string ComputeBoundedUtf8Hash<T>(T value)
     {
-        var json = JsonSerializer.SerializeToUtf8Bytes(value, TypeInfo<T>());
+        var json = JsonSerializer.SerializeToUtf8Bytes(value, TypeInfo<T>()).ToImmutableArray();
         if (json.Length > MaximumJsonBytes)
         {
             throw new InvalidDataException(
                 $"The JSON document exceeds the {MaximumJsonBytes} byte limit.");
         }
 
-        return json;
+        return ComputeSha256(json);
     }
 
     public static WorkerProtocolValidationResult Validate(WorkerVerifyRequest? request)
@@ -283,38 +374,37 @@ public static partial class WorkerProtocolJson
             ? CreateClaimIndex(null)
             : CanonicalizeManifest(response.Manifest);
 
-        response.CallableResults = SortOrdinal(response.CallableResults, static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value?.CallableId));
+        response.CallableResults = SortOrdinal(response.CallableResults, static value => value?.CallableId);
         foreach (var result in response.CallableResults.OfType<WorkerCallableResult>())
         {
             result.Assumptions = CanonicalizeAssumptions(result.Assumptions);
         }
 
-        response.ClaimResults = [.. (response.ClaimResults ?? [])
-            .OrderBy(value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (FindClaimCallableId(claimsById, value?.ClaimId)), s_ordinal)
-            .ThenBy(value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (FindClaimOrdinal(claimsById, value?.ClaimId)))
-            .ThenBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value?.ClaimId), s_ordinal)];
+        response.ClaimResults = [.. (EmptyIfDefault(response.ClaimResults))
+            .OrderBy(value => FindClaimCallableId(claimsById, value?.ClaimId), s_ordinal)
+            .ThenBy(value => FindClaimOrdinal(claimsById, value?.ClaimId))
+            .ThenBy(static value => value?.ClaimId, s_ordinal)];
         foreach (var result in response.ClaimResults.OfType<WorkerClaimResult>())
         {
             Canonicalize(result);
         }
 
-        response.Errors = [.. (response.Errors ?? [])
-            .OrderBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value?.Code), s_ordinal)
-            .ThenBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value?.Message), s_ordinal)];
+        response.Errors = [.. (EmptyIfDefault(response.Errors))
+            .OrderBy(static value => value?.Code, s_ordinal)
+            .ThenBy(static value => value?.Message, s_ordinal)];
     }
     private static void Canonicalize(WorkerClaimResult result)
     {
-        result = RepositoryParameterGuard.NotNull(result, nameof(result));
-        result.ProofCore = SortOrdinal(result.ProofCore, static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value));
-        result.Model = [.. (result.Model ?? [])
-            .OrderBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value?.Variable), s_ordinal)
-            .ThenBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value?.Kind), s_ordinal)
-            .ThenBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value?.Value), s_ordinal)];
+        result.ProofCore = SortOrdinal(result.ProofCore, static value => value);
+        result.Model = [.. (EmptyIfDefault(result.Model))
+            .OrderBy(static value => value?.Variable, s_ordinal)
+            .ThenBy(static value => value?.Kind, s_ordinal)
+            .ThenBy(static value => value?.Value, s_ordinal)];
         result.Assumptions = CanonicalizeAssumptions(result.Assumptions);
         if (result.EffectWitness != null)
         {
             result.EffectWitness.ExactExceptionTypeHierarchy = SortOrdinal(
-                result.EffectWitness.ExactExceptionTypeHierarchy, static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value));
+                result.EffectWitness.ExactExceptionTypeHierarchy, static value => value);
         }
     }
 
@@ -413,7 +503,6 @@ public static partial class WorkerProtocolJson
         WorkerVerifyRequest request,
         Validator errors)
     {
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
         if (response.Summary == null)
         {
             return;
@@ -426,13 +515,13 @@ public static partial class WorkerProtocolJson
             return;
         }
 
-        var storableShape = response is
+        var storableShape = !response.Errors.IsDefault && response is
         {
             RunStatus: WorkerRunStatus.Complete,
             FailureReason: WorkerRunFailureReason.None,
             Errors.Length: 0,
-            CallableResults: not null,
-            ClaimResults: not null
+            CallableResults.IsDefault: false,
+            ClaimResults.IsDefault: false
         };
         var valid = status switch
         {
@@ -450,8 +539,6 @@ public static partial class WorkerProtocolJson
         WorkerVersionSummary actual,
         WorkerVersionSummary expected)
     {
-        actual = RepositoryParameterGuard.NotNull(actual, nameof(actual));
-        expected = RepositoryParameterGuard.NotNull(expected, nameof(expected));
         return actual.ProtocolVersion == expected.ProtocolVersion &&
             actual.ManifestSchemaVersion == expected.ManifestSchemaVersion &&
             actual.CacheSchemaVersion == expected.CacheSchemaVersion &&
@@ -464,8 +551,6 @@ public static partial class WorkerProtocolJson
         WorkerBudgets actual,
         WorkerBudgets expected)
     {
-        actual = RepositoryParameterGuard.NotNull(actual, nameof(actual));
-        expected = RepositoryParameterGuard.NotNull(expected, nameof(expected));
         return actual.QueryRlimit == expected.QueryRlimit &&
             actual.MethodRlimit == expected.MethodRlimit &&
             actual.MethodWallTimeMilliseconds == expected.MethodWallTimeMilliseconds &&
@@ -479,7 +564,6 @@ public static partial class WorkerProtocolJson
         bool actualIsValid,
         Validator errors)
     {
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
         if (expected == null)
         {
             return;
@@ -518,8 +602,8 @@ public static partial class WorkerProtocolJson
         string prefix,
         Validator errors,
         out bool allClaimsPostconditions,
-        out WorkerCallableManifestEntry[] callables,
-        out WorkerClaimManifestEntry[] claims)
+        out ImmutableArray<WorkerCallableManifestEntry> callables,
+        out ImmutableArray<WorkerClaimManifestEntry> claims)
     {
         allClaimsPostconditions = false;
         callables = [];
@@ -530,24 +614,23 @@ public static partial class WorkerProtocolJson
             return;
         }
         var initialErrors = errors.Count;
-        errors.Check(manifest.SchemaVersion == WorkerManifestVersions.Current, prefix + ".schema");
+        errors.Check(manifest.SchemaVersion == WorkerManifestVersions.Current, prefix + ".schema")
+            .Check(manifest.UncheckedCallSites >= 0, prefix + ".unchecked_call_sites");
         callables = Present(manifest.Callables, prefix + ".callables", errors);
         claims = Present(manifest.Claims, prefix + ".claims", errors);
-        allClaimsPostconditions = manifest.Claims is { Length: > 0 } &&
+        allClaimsPostconditions = !manifest.Claims.IsDefaultOrEmpty &&
             claims.Length == manifest.Claims.Length;
         var callableIdValues = ValidateUniqueIds(
-            callables.Select(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.CallableId)),
+            callables.Select(static value => value.CallableId),
             prefix + ".callable_id", errors);
         _ = ValidateUniqueIds(
-            claims.Select(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.ClaimId)),
+            claims.Select(static value => value.ClaimId),
             prefix + ".claim_id", errors);
-        var callableIds = new HashSet<string>(
-            callableIdValues
-                .Where(static value => !string.IsNullOrWhiteSpace(value))
-                .Select(static value => value!),
-            s_ordinal);
+        var callableIds = new HashSet<string>(callableIdValues
+            .Where(static value => !string.IsNullOrWhiteSpace(value))
+            .Select(static value => value!), s_ordinal);
         var claimsByCallable = claims.ToLookup(
-            static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : ((string?)value.CallableId),
+            static value => (string?)value.CallableId,
             s_ordinal);
         foreach (var callable in callables)
         {
@@ -590,18 +673,15 @@ public static partial class WorkerProtocolJson
         string prefix,
         Validator errors)
     {
-        callable = RepositoryParameterGuard.NotNull(callable, nameof(callable));
-        claims = RepositoryParameterGuard.NotNull(claims, nameof(claims));
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
         var expected = claims
-            .OrderBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Ordinal))
-            .ThenBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.ClaimId), s_ordinal).ToArray();
+            .OrderBy(static value => value.Ordinal)
+            .ThenBy(static value => value.ClaimId, s_ordinal).ToImmutableArray();
         var denseOrdinals = true;
-        var claimMembership = callable.ClaimIds is
-        { Length: var claimIdCount } &&
-                claimIdCount == expected.Length;
+        var claimMembership = !callable.ClaimIds.IsDefault &&
+            callable.ClaimIds.Length == expected.Length;
         var claimOrder = true;
         var effectSeen = false;
+        var callSeen = false;
         for (var index = 0; index < expected.Length; index++)
         {
             var claim = expected[index];
@@ -619,6 +699,14 @@ public static partial class WorkerProtocolJson
             {
                 claimOrder = false;
             }
+            if (claim.Kind == WorkerClaimKind.CallPrecondition)
+            {
+                callSeen = true;
+            }
+            else if (callSeen)
+            {
+                claimOrder = false;
+            }
         }
 
         errors.Check(
@@ -627,17 +715,17 @@ public static partial class WorkerProtocolJson
             .Check(claimMembership, prefix + ".claim_membership")
             .Check(claimOrder, prefix + ".claim_order");
     }
-    private static WorkerCallableResult[] ValidateCallableResults(
-        WorkerCallableResult[]? values,
+    private static ImmutableArray<WorkerCallableResult> ValidateCallableResults(
+        ImmutableArray<WorkerCallableResult> values,
         ManifestIdentityIndexes manifestIndexes,
         Validator errors,
         out bool allResultsComplete)
     {
         var valid = ValidateResultSet(values,
-            manifestIndexes.Callables.Select(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.CallableId)),
-            static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.CallableId), "response.callable_results",
+            manifestIndexes.Callables.Select(static value => value.CallableId),
+            static value => value.CallableId, "response.callable_results",
             "response.callable_id", "response.callable_set", errors);
-        allResultsComplete = values is { Length: > 0 } &&
+        allResultsComplete = !values.IsDefaultOrEmpty &&
             valid.Length == values.Length;
         foreach (var value in valid)
         {
@@ -653,17 +741,17 @@ public static partial class WorkerProtocolJson
         }
         return valid;
     }
-    private static WorkerClaimResult[] ValidateClaimResults(
-        WorkerClaimResult[]? values,
+    private static ImmutableArray<WorkerClaimResult> ValidateClaimResults(
+        ImmutableArray<WorkerClaimResult> values,
         ManifestIdentityIndexes manifestIndexes,
         Validator errors,
         out bool allResultsDecided)
     {
         var valid = ValidateResultSet(values,
-            manifestIndexes.Claims.Select(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.ClaimId)),
-            static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.ClaimId), "response.claim_results",
+            manifestIndexes.Claims.Select(static value => value.ClaimId),
+            static value => value.ClaimId, "response.claim_results",
             "response.result_claim_id", "response.claim_set", errors);
-        allResultsDecided = values is { Length: > 0 } &&
+        allResultsDecided = !values.IsDefaultOrEmpty &&
             valid.Length == values.Length;
         foreach (var value in valid)
         {
@@ -679,15 +767,17 @@ public static partial class WorkerProtocolJson
         ManifestIdentityIndexes manifestIndexes,
         Validator errors)
     {
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
         errors.Rules(value, WorkerProtocolMetadata.ClaimResultRules);
+        errors.Check(IsPresentationValid(value.Presentation), "response.claim_presentation");
+        errors.Check(IsDiagnosticContextValid(value.Diagnostic) &&
+            (value.Diagnostic is null || value.Outcome == WorkerClaimOutcome.Unknown), "response.claim_diagnostic");
         var claim = manifestIndexes.ClaimsById.Find(value.ClaimId);
         var effectClaim = claim?.Kind == WorkerClaimKind.Effect;
         var hasTrustedBoundary = false;
         var hasUsedTrustedBoundary = false;
         if (effectClaim)
         {
-            foreach (var assumption in value.Assumptions ?? [])
+            foreach (var assumption in EmptyIfDefault(value.Assumptions))
             {
                 if (assumption?.Kind != WorkerAssumptionKind.TrustedBoundary)
                 {
@@ -711,13 +801,14 @@ public static partial class WorkerProtocolJson
                 value.Reason,
                 value.EffectCertainty,
                 value.Vacuity,
-                value.ProofCore is { Length: > 0 },
+                !value.ProofCore.IsDefaultOrEmpty,
                 hasTrustedBoundary,
                 hasUsedTrustedBoundary),
                 "response.effect_evidence")
             .Check(effectClaim && value.Outcome == WorkerClaimOutcome.Refuted
                 ? HasValidEffectWitness(claim!.EffectContractKind, value.EffectWitness)
                 : value.EffectWitness == null, "response.effect_witness");
+        errors.Check(HasValidResourceEvidence(claim, value), "response.resource_evidence");
         if (value.EffectWitness != null)
         {
             errors.Check(HasValidLocation(value.EffectWitness.Location), "response.effect_witness_location");
@@ -740,6 +831,12 @@ public static partial class WorkerProtocolJson
 
     private static bool HasValidEffectWitness(WorkerEffectContractKind kind, WorkerEffectViolationWitness? witness)
     {
+        if (kind == WorkerEffectContractKind.ResourceUpperBound)
+        {
+            return witness is not null && witness.Kind == "resource-bound-exceeded" && !string.IsNullOrWhiteSpace(witness.Detail) &&
+                witness.Effects is WorkerEffectSet.None or WorkerEffectSet.Allocates && witness.Capabilities == WorkerEffectCapabilitySet.None &&
+                !witness.ExactExceptionTypeHierarchy.IsDefault && witness.ExactExceptionTypeHierarchy.Length == 0;
+        }
         if (witness == null || !WorkerProtocolMetadata.IsEffectWitnessValid(witness))
         {
             return false;
@@ -762,34 +859,30 @@ public static partial class WorkerProtocolJson
         };
     }
 
-    private static void ValidateUnknownCoverage(WorkerCallableResult[] callables,
-        WorkerClaimResult[] claims, ManifestIdentityIndexes manifestIndexes,
+    private static void ValidateUnknownCoverage(ImmutableArray<WorkerCallableResult> callables,
+        ImmutableArray<WorkerClaimResult> claims, ManifestIdentityIndexes manifestIndexes,
         Validator errors)
     {
-        callables = RepositoryParameterGuard.NotNull(callables, nameof(callables));
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
-        var incomplete = new HashSet<string>(
-            callables.Where(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Coverage == WorkerCallableCoverage.Incomplete))
-                .Select(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.CallableId)),
-            s_ordinal);
-        errors.Check(!claims.Any(value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Outcome == WorkerClaimOutcome.Unknown &&
+        RepositoryParameterGuard.RequireInitialized(callables.IsDefault, nameof(callables), "Array must be initialized.");
+        var incomplete = callables.Where(static value => value.Coverage == WorkerCallableCoverage.Incomplete)
+            .Select(static value => value.CallableId)
+            .ToImmutableHashSet(s_ordinal);
+        errors.Check(!claims.Any(value => value.Outcome == WorkerClaimOutcome.Unknown &&
             !string.IsNullOrWhiteSpace(value.ClaimId) &&
             manifestIndexes.ClaimsById.Find(value.ClaimId) is { } claim &&
-            !incomplete.Contains(claim.CallableId))),
+            !incomplete.Contains(claim.CallableId)),
             "response.unknown_coverage");
     }
     private static void ValidateRun(
         WorkerVerifyResponse response,
-        WorkerCallableResult[] callables,
-        WorkerClaimResult[] claims,
-        WorkerProtocolError[] protocolErrors,
+        ImmutableArray<WorkerCallableResult> callables,
+        ImmutableArray<WorkerClaimResult> claims,
+        ImmutableArray<WorkerProtocolError> protocolErrors,
         ManifestIdentityIndexes manifestIndexes,
         Validator errors)
     {
-        callables = RepositoryParameterGuard.NotNull(callables, nameof(callables));
-        claims = RepositoryParameterGuard.NotNull(claims, nameof(claims));
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
-        manifestIndexes = RepositoryParameterGuard.NotNull(manifestIndexes, nameof(manifestIndexes));
+        RepositoryParameterGuard.RequireInitialized(callables.IsDefault, nameof(callables), "Array must be initialized.");
+        RepositoryParameterGuard.RequireInitialized(claims.IsDefault, nameof(claims), "Array must be initialized.");
         errors.Defined(response.RunStatus, WorkerRunStatus.Unspecified, "response.run_status")
             .Check(WorkerProtocolMetadata.MatchesRunFailure(
                 response.RunStatus, response.FailureReason),
@@ -807,7 +900,7 @@ public static partial class WorkerProtocolJson
         if (response.Manifest != null && projected)
         {
             var claimsById = claims.ToLookup(
-                static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : ((string?)claim.ClaimId),
+                static claim => (string?)claim.ClaimId,
                 s_ordinal);
             foreach (var callable in callables)
             {
@@ -824,18 +917,22 @@ public static partial class WorkerProtocolJson
         }
     }
 
-    private static WorkerClaimResult[] GetOwnedClaimResults(
+    private static ImmutableArray<WorkerClaimResult> GetOwnedClaimResults(
         WorkerCallableManifestEntry? callable,
         ILookup<string?, WorkerClaimResult> claimsById)
     {
-        claimsById = RepositoryParameterGuard.NotNull(claimsById, nameof(claimsById));
-        if (callable?.ClaimIds == null)
+        if (callable is null || callable.ClaimIds.IsDefault)
         {
             return [];
         }
 
+        if (callable.ClaimIds.Length == 1)
+        {
+            return claimsById[callable.ClaimIds[0]].ToImmutableArray();
+        }
+
         var ownedIds = new HashSet<string?>(s_ordinal);
-        var owned = new List<WorkerClaimResult>();
+        var owned = ImmutableArray.CreateBuilder<WorkerClaimResult>();
         foreach (var claimId in callable.ClaimIds)
         {
             if (ownedIds.Add(claimId))
@@ -843,11 +940,11 @@ public static partial class WorkerProtocolJson
                 owned.AddRange(claimsById[claimId]);
             }
         }
-        return [.. owned];
+        return owned.ToImmutable();
     }
 
     private static void ValidateSummary(WorkerVerificationSummary? summary,
-        WorkerCallableResult[] callables, WorkerClaimResult[] claims, Validator errors)
+        ImmutableArray<WorkerCallableResult> callables, ImmutableArray<WorkerClaimResult> claims, Validator errors)
     {
         if (summary == null)
         {
@@ -859,10 +956,9 @@ public static partial class WorkerProtocolJson
             .Rules(summary, WorkerProtocolMetadata.SummaryRules);
         ValidateBudgets(summary.Budgets, "summary.budgets", errors);
     }
-    private static WorkerProtocolError[] ValidateProtocolErrors(WorkerProtocolError[]? values, Validator errors)
+    private static ImmutableArray<WorkerProtocolError> ValidateProtocolErrors(ImmutableArray<WorkerProtocolError> values, Validator errors)
     {
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
-        if (values != null && values.All(static value => value != null &&
+        if (!values.IsDefault && values.All(static value => value != null &&
             WorkerProtocolMetadata.IsProtocolErrorValid(value)))
         {
             return values;
@@ -873,7 +969,6 @@ public static partial class WorkerProtocolJson
     }
     private static void ValidateBudgets(WorkerBudgets? value, string prefix, Validator errors)
     {
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
         errors.Check(value != null, prefix + ".null");
         if (value != null)
         {
@@ -911,9 +1006,9 @@ public static partial class WorkerProtocolJson
             WorkerProtocolMetadata.HasOnlyKnownFlags(capabilities);
     }
 
-    internal static bool AreDistinctNonblank(string[]? values)
+    internal static bool AreDistinctNonblank(ImmutableArray<string> values /* SPINT001: all values valid - default preserves wire null for validation */)
     {
-        return CompleteUnique(values, static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (!string.IsNullOrWhiteSpace(value)), static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value));
+        return CompleteUnique(values, static value => !string.IsNullOrWhiteSpace(value), static value => value);
     }
 
     internal static bool IsSingleLineText(string? value)
@@ -923,53 +1018,52 @@ public static partial class WorkerProtocolJson
             character is not '\u2028' and not '\u2029');
     }
 
-    internal static bool AreDefinedUnique<T>(T[]? values, T unspecified, bool nonEmpty)
+    internal static bool AreDefinedUnique<T>(ImmutableArray<T> values /* SPINT001: all values valid - default preserves wire null for validation */, T unspecified, bool nonEmpty)
             where T : struct, Enum
     {
-        if (values == null || nonEmpty && values.Length == 0)
+        if (values.IsDefault || nonEmpty && values.Length == 0)
         {
             return false;
         }
 
-        var seen = new HashSet<T>();
+        var seen = ImmutableHashSet.CreateBuilder<T>();
         foreach (var value in values)
         {
-            if (!IsDefined(value, unspecified) || !seen.Add(value))
+            if (!IsDefined(value, unspecified) || seen.Contains(value))
             {
                 return false;
             }
+            seen.Add(value);
         }
 
         return true;
     }
 
-    internal static bool AreValidModel(WorkerModelValue[]? values)
+    internal static bool AreValidModel(ImmutableArray<WorkerModelValue> values /* SPINT001: all values valid - default preserves wire null for validation */)
     {
-        return CompleteUnique(values, static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (!string.IsNullOrWhiteSpace(value.Variable) &&
-                !string.IsNullOrWhiteSpace(value.Kind) && !string.IsNullOrWhiteSpace(value.Value)),
-                static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Variable));
+        return CompleteUnique(values, static value => !string.IsNullOrWhiteSpace(value.Variable) &&
+                !string.IsNullOrWhiteSpace(value.Kind) && !string.IsNullOrWhiteSpace(value.Value),
+                static value => value.Variable);
     }
 
-    internal static bool AreValidAssumptions(WorkerAssumptionEvidence[]? values)
+    internal static bool AreValidAssumptions(ImmutableArray<WorkerAssumptionEvidence> values /* SPINT001: all values valid - default preserves wire null for validation */)
     {
         return CompleteUnique(values,
                 WorkerProtocolMetadata.IsAssumptionValid,
-                static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Id));
+                static value => value.Id);
     }
 
-    private static bool HasProducerAssumptionKinds(WorkerAssumptionEvidence[]? values)
+    private static bool HasProducerAssumptionKinds(ImmutableArray<WorkerAssumptionEvidence> values)
     {
-        return values != null && values.All(static value =>
-            value is null ? throw new System.ArgumentNullException(nameof(value)) : (value != null && WorkerProtocolMetadata.MatchesAssumptionKind(value.Kind)));
+        return !values.IsDefault && values.All(static (WorkerAssumptionEvidence value) =>
+            value != null && WorkerProtocolMetadata.MatchesAssumptionKind(value.Kind));
     }
 
     private static void ValidateManifestAssumptionIdentity(
-        WorkerCallableManifestEntry[] callables, string prefix, Validator errors)
+        ImmutableArray<WorkerCallableManifestEntry> callables, string prefix, Validator errors)
     {
-        callables = RepositoryParameterGuard.NotNull(callables, nameof(callables));
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
-        var identities = new Dictionary<string, (string? CallableId,
-            WorkerAssumptionKind Kind)>(s_ordinal);
+        RepositoryParameterGuard.RequireInitialized(callables.IsDefault, nameof(callables), "Array must be initialized.");
+        var identities = ImmutableDictionary.CreateBuilder<string, (string? CallableId, WorkerAssumptionKind Kind)>(s_ordinal);
         var valid = true;
         foreach (var callable in callables)
         {
@@ -977,7 +1071,7 @@ public static partial class WorkerProtocolJson
             {
                 continue;
             }
-            foreach (var assumption in callable.Assumptions ?? [])
+            foreach (var assumption in EmptyIfDefault(callable.Assumptions))
             {
                 if (assumption == null ||
                     string.IsNullOrWhiteSpace(assumption.Id))
@@ -998,22 +1092,19 @@ public static partial class WorkerProtocolJson
         errors.Check(valid, prefix + ".assumption_identity");
     }
 
-    private static T[] ValidateResultSet<T>(T[]? values, IEnumerable<string?> expectedIds,
+    private static ImmutableArray<T> ValidateResultSet<T>(ImmutableArray<T> values, IEnumerable<string?> expectedIds,
         Func<T, string?> identity, string collectionCode, string identityCode, string setCode,
         Validator errors) where T : class
     {
-        collectionCode = RepositoryParameterGuard.NotNull(collectionCode, nameof(collectionCode));
         var present = Present(values, collectionCode, errors);
         var identities = ValidateUniqueIds(present.Select(identity), identityCode, errors);
         ValidateExactIds(identities, expectedIds, setCode, errors);
         return present;
     }
-    private static string?[] ValidateUniqueIds(
+    private static ImmutableArray<string?> ValidateUniqueIds(
         IEnumerable<string?> values, string code, Validator errors)
     {
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
-        values = RepositoryParameterGuard.NotNull(values, nameof(values));
-        var items = values.ToArray();
+        var items = values.ToImmutableArray();
         var seen = new HashSet<string?>(s_ordinal);
         var valid = true;
         foreach (var value in items)
@@ -1028,118 +1119,121 @@ public static partial class WorkerProtocolJson
     }
     private static void ValidateExactIds(IEnumerable<string?> actual, IEnumerable<string?> expected, string code, Validator errors)
     {
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
         errors.Check(actual.OrderBy(static value => value, s_ordinal)
             .SequenceEqual(expected.OrderBy(static value => value, s_ordinal),
                 s_ordinal), code);
     }
 
-    private static bool CompleteUnique<T>(T[]? values, Func<T, bool> complete, Func<T, string?> key) where T : class
+    private static bool CompleteUnique<T>(ImmutableArray<T> values, Func<T, bool> complete, Func<T, string?> key) where T : class
     {
-        if (values == null)
+        if (values.IsDefault)
         {
             return false;
         }
 
-        var seen = new HashSet<string?>(s_ordinal);
+        var seen = ImmutableHashSet.CreateBuilder<string?>(s_ordinal);
         foreach (var value in values)
         {
-            if (value == null || !complete(value) || !seen.Add(key(value)))
+            if (value == null || !complete(value))
             {
                 return false;
             }
+            var identity = key(value);
+            if (seen.Contains(identity))
+            { return false; }
+            seen.Add(identity);
         }
 
         return true;
     }
 
-    private static T[] Present<T>(T[]? values, string code, Validator errors) where T : class
+    private static ImmutableArray<T> Present<T>(ImmutableArray<T> values, string code, Validator errors) where T : class
     {
-        code = RepositoryParameterGuard.NotNull(code, nameof(code));
-        errors = RepositoryParameterGuard.NotNull(errors, nameof(errors));
-        if (values != null && values.All(static value => value != null))
+        if (!values.IsDefault && values.All(static value => value != null))
         {
             return values;
         }
 
         errors.Add(code);
-        return [.. (values ?? []).Where(static value => value != null)];
+        return [.. (EmptyIfDefault(values)).Where(static value => value != null)];
     }
 
-    private static WorkerAssumptionEvidence[] CanonicalizeAssumptions(WorkerAssumptionEvidence[]? values)
+    private static ImmutableArray<WorkerAssumptionEvidence> CanonicalizeAssumptions(ImmutableArray<WorkerAssumptionEvidence> values)
     {
-        return [.. (values ?? [])
-            .OrderBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (WorkerProtocolMetadata.GetAssumptionOrder(
-                value?.Kind ?? WorkerAssumptionKind.Unspecified)))
-            .ThenBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value?.Id), s_ordinal)];
+        return [.. (EmptyIfDefault(values))
+            .OrderBy(static value => WorkerProtocolMetadata.GetAssumptionOrder(
+                value?.Kind ?? WorkerAssumptionKind.Unspecified))
+            .ThenBy(static value => value?.Id, s_ordinal)];
     }
 
-    private static T[] SortManifestEnums<T>(T[]? values) where T : struct, Enum
+    private static ImmutableArray<T> SortManifestEnums<T>(ImmutableArray<T> values) where T : struct, Enum
     {
-        return [.. (values ?? []).OrderBy(ManifestName, s_ordinal)];
+        return [.. (EmptyIfDefault(values)).OrderBy(ManifestName, s_ordinal)];
     }
 
-    private static T[] SortOrdinal<T>(T[]? values, Func<T, string?> identity)
+    private static ImmutableArray<T> SortOrdinal<T>(ImmutableArray<T> values, Func<T, string?> identity)
     {
-        identity = RepositoryParameterGuard.NotNull(identity, nameof(identity));
-        return [.. (values ?? []).OrderBy(identity, s_ordinal)];
+        return [.. (EmptyIfDefault(values)).OrderBy(identity, s_ordinal)];
     }
 
     internal static bool SameAssumptionDeclarations(
-            WorkerAssumptionEvidence[]? actual,
-            (string Id, WorkerAssumptionKind Kind)[] expected)
+            ImmutableArray<WorkerAssumptionEvidence> actual /* SPINT001: all values valid - default preserves wire null for validation */,
+            IEnumerable<(string Id, WorkerAssumptionKind Kind)> expected)
     {
         expected = RepositoryParameterGuard.NotNull(expected, nameof(expected));
         return NormalizeAssumptionDeclarations(actual).SequenceEqual(expected);
     }
 
-    private static (string Id, WorkerAssumptionKind Kind)[]
-        NormalizeAssumptionDeclarations(WorkerAssumptionEvidence[]? values)
+    private static ImmutableArray<(string Id, WorkerAssumptionKind Kind)>
+        NormalizeAssumptionDeclarations(ImmutableArray<WorkerAssumptionEvidence> values)
     {
-        return [.. (values ?? []).Where(static value => value != null)
-            .OrderBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Id), s_ordinal)
-            .Select(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : ((value.Id, value.Kind)))];
+        if (values.IsDefaultOrEmpty)
+        {
+            return [];
+        }
+        return [.. values.Where(static value => value != null)
+            .OrderBy(static value => value.Id, s_ordinal)
+            .Select(static value => (value.Id, value.Kind))];
     }
 
     private sealed class ManifestIdentityIndexes
     {
         internal ManifestIdentityIndexes(
-            WorkerCallableManifestEntry[] callables,
-            WorkerClaimManifestEntry[] claims)
+            ImmutableArray<WorkerCallableManifestEntry> callables,
+            ImmutableArray<WorkerClaimManifestEntry> claims)
         {
-            callables = RepositoryParameterGuard.NotNull(callables, nameof(callables));
-            claims = RepositoryParameterGuard.NotNull(claims, nameof(claims));
+            RepositoryParameterGuard.RequireInitialized(callables.IsDefault, nameof(callables), "Array must be initialized.");
+            RepositoryParameterGuard.RequireInitialized(claims.IsDefault, nameof(claims), "Array must be initialized.");
             Callables = callables;
             Claims = claims;
             CallablesById = new OrdinalIdentityIndex<
                 WorkerCallableManifestEntry>(
                     Callables,
-                    static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.CallableId));
+                    static item => item.CallableId);
             ClaimsById = new OrdinalIdentityIndex<WorkerClaimManifestEntry>(
                 Claims,
-                static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.ClaimId));
+                static item => item.ClaimId);
             CallableAssumptionsById = CreateCallableAssumptions(Callables);
         }
 
-        internal WorkerCallableManifestEntry[] Callables { get; }
-        internal WorkerClaimManifestEntry[] Claims { get; }
+        internal ImmutableArray<WorkerCallableManifestEntry> Callables { get; }
+        internal ImmutableArray<WorkerClaimManifestEntry> Claims { get; }
         internal OrdinalIdentityIndex<WorkerCallableManifestEntry> CallablesById { get; }
         internal OrdinalIdentityIndex<WorkerClaimManifestEntry> ClaimsById { get; }
-        internal Dictionary<string?, (string Id, WorkerAssumptionKind Kind)[]> CallableAssumptionsById { get; }
+        private Dictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>> CallableAssumptionsById { get; }
 
-        internal (string Id, WorkerAssumptionKind Kind)[] GetCallableAssumptions(string? id)
+        internal ImmutableArray<(string Id, WorkerAssumptionKind Kind)> GetCallableAssumptions(string? id)
         {
             return id != null && CallableAssumptionsById.TryGetValue(id, out var values)
                 ? values
                 : [];
         }
 
-        private static Dictionary<string?, (string Id, WorkerAssumptionKind Kind)[]>
-            CreateCallableAssumptions(WorkerCallableManifestEntry[] callables)
+        private static Dictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>>
+            CreateCallableAssumptions(ImmutableArray<WorkerCallableManifestEntry> callables)
         {
-            callables = RepositoryParameterGuard.NotNull(callables, nameof(callables));
-            var result = new Dictionary<string?, (string Id, WorkerAssumptionKind Kind)[]>(
-                s_ordinal);
+            RepositoryParameterGuard.RequireInitialized(callables.IsDefault, nameof(callables), "Array must be initialized.");
+            var result = new Dictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>>(callables.Length, s_ordinal);
             foreach (var callable in callables)
             {
                 if (callable.CallableId != null && !result.ContainsKey(callable.CallableId))
@@ -1156,9 +1250,9 @@ public static partial class WorkerProtocolJson
     private sealed class OrdinalIdentityIndex<T>
         where T : class
     {
-        private readonly Dictionary<string, T> _byId = new(s_ordinal);
-        private bool _hasNull;
-        private T? _nullValue;
+        private readonly Dictionary<string, T> _byId;
+        private readonly bool _hasNull;
+        private readonly T? _nullValue;
 
         internal OrdinalIdentityIndex(
             IEnumerable<T> values,
@@ -1166,6 +1260,7 @@ public static partial class WorkerProtocolJson
         {
             identity = RepositoryParameterGuard.NotNull(identity, nameof(identity));
             values = RepositoryParameterGuard.NotNull(values, nameof(values));
+            _byId = new Dictionary<string, T>(s_ordinal);
             foreach (var value in values)
             {
                 var id = identity(value);
@@ -1202,7 +1297,7 @@ public static partial class WorkerProtocolJson
             throw UnexpectedManifestEnum(value);
     }
 
-    private static ArgumentOutOfRangeException UnexpectedManifestEnum<T>(T value /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */) where T : struct, Enum
+    private static ArgumentOutOfRangeException UnexpectedManifestEnum<T>(T value) where T : struct, Enum
     {
         return new(nameof(value), value, "The manifest contains an unknown enum value.");
     }
@@ -1228,15 +1323,14 @@ public static partial class WorkerProtocolJson
         CreateClaimIndex(WorkerClaimManifest? manifest)
     {
         return new(
-            (manifest?.Claims ?? []).OfType<WorkerClaimManifestEntry>(),
-            static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.ClaimId));
+            (EmptyIfDefault(manifest?.Claims ?? [])).OfType<WorkerClaimManifestEntry>(),
+            static value => value.ClaimId);
     }
 
     private static int FindClaimOrdinal(
         OrdinalIdentityIndex<WorkerClaimManifestEntry> claimsById,
         string? id)
     {
-        claimsById = RepositoryParameterGuard.NotNull(claimsById, nameof(claimsById));
         return claimsById.Find(id)?.Ordinal ?? int.MaxValue;
     }
 
@@ -1244,7 +1338,6 @@ public static partial class WorkerProtocolJson
         OrdinalIdentityIndex<WorkerClaimManifestEntry> claimsById,
         string? id)
     {
-        claimsById = RepositoryParameterGuard.NotNull(claimsById, nameof(claimsById));
         return claimsById.Find(id)?.CallableId ?? string.Empty;
     }
 
@@ -1253,9 +1346,9 @@ public static partial class WorkerProtocolJson
         return ProtocolHashEncoding.IsSha256(value);
     }
 
-    internal static string ComputeSha256(byte[] bytes)
+    internal static string ComputeSha256(ImmutableArray<byte> bytes)
     {
-        bytes = RepositoryParameterGuard.NotNull(bytes, nameof(bytes));
+        RepositoryParameterGuard.ThrowIfMissing(bytes.IsDefault, nameof(bytes));
         return ProtocolHashEncoding.ComputeSha256Hex(bytes);
     }
     internal static bool IsDefined<T>(T value, T unspecified) where T : struct, Enum
@@ -1266,8 +1359,6 @@ public static partial class WorkerProtocolJson
 
     private static void RequireSha256(string value, string parameter, string kind)
     {
-        kind = RepositoryParameterGuard.NotNull(kind, nameof(kind));
-        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         if (!IsSha256(value))
         {
             throw new ArgumentException($"A lowercase SHA-256 {kind} hash is required.", parameter);

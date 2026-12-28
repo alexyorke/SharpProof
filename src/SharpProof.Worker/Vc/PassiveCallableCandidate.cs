@@ -36,12 +36,10 @@ internal sealed class PassiveCallableCandidate
         if (string.IsNullOrWhiteSpace(callableId))
         { throw new ArgumentException("A callable identity is required.", nameof(callableId)); }
         Program = ArgumentNullGuard.NotNull(program, nameof(program));
-        if (program.Factory.Semantics != IrExecutionSemantics.Total)
-        { throw new ArgumentException("A passive candidate requires Total IR.", nameof(program)); }
         if (parameters.IsDefault || requires.IsDefault || ensures.IsDefault)
         { throw new ArgumentException("Candidate arrays must be initialized."); }
-        var entries = new HashSet<IrVarId>();
-        var identities = new HashSet<IrVarId>();
+        var entries = ImmutableHashSet.CreateBuilder<IrVarId>();
+        var identities = ImmutableHashSet.CreateBuilder<IrVarId>();
         foreach (var parameter in parameters)
         {
             var type = program.Factory.GetVariableInfo(parameter.Entry).Type;
@@ -57,9 +55,11 @@ internal sealed class PassiveCallableCandidate
             if (!identities.Add(resultVariable))
             { throw new ArgumentException("The result must have its own canonical identity.", nameof(result)); }
         }
-        var allowed = parameters.SelectMany(parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (new[] { parameter.Entry, parameter.Current, parameter.Old }))).ToHashSet();
+        var allowedBuilder = ImmutableHashSet.CreateBuilder<IrVarId>();
+        allowedBuilder.UnionWith(parameters.SelectMany(parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (ImmutableArray.Create(parameter.Entry, parameter.Current, parameter.Old)))));
         if (result is { } allowedResult)
-        { allowed.Add(allowedResult); }
+        { allowedBuilder.Add(allowedResult); }
+        var allowed = allowedBuilder.ToImmutable();
         foreach (var clause in requires.Concat(ensures))
         {
             IrFactory.RequireBooleanTerm(program.Factory, clause.Value, nameof(requires));
@@ -79,7 +79,8 @@ internal sealed class PassiveCallableCandidate
         IsBodyAbstraction = isBodyAbstraction;
         var constraints = ImmutableArray.CreateBuilder<IrTerm>();
         CompilerDisjointInputPair? previous = null;
-        foreach (var pair in disjointInputs.IsDefault ? [] : disjointInputs)
+        DisjointInputs = disjointInputs.IsDefault ? [] : disjointInputs;
+        foreach (var pair in DisjointInputs)
         {
             if (pair == null || isBodyAbstraction || pair.Left < 0 || pair.Left >= pair.Right || pair.Right >= parameters.Length ||
                 previous != null && (pair.Left < previous.Left || pair.Left == previous.Left && pair.Right <= previous.Right))
@@ -98,18 +99,27 @@ internal sealed class PassiveCallableCandidate
         CallPreconditions = callPreconditions.IsDefault ? [] : callPreconditions;
         if (CallPreconditions.IsEmpty)
         {
-            if (program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrAssignInstruction>().Any(marker =>
-                marker is null ? throw new System.ArgumentNullException(nameof(marker)) : (IrCallPreconditionMarker.IsReservedName(program.Factory.GetString(program.Factory.GetVariableInfo(marker.Target).Name)))))
+            if (program.Blocks.SelectMany(block => block.Instructions).OfType<IrAssignInstruction>().Any(marker =>
+                IrCallPreconditionMarker.IsReservedName(program.Factory.GetString(program.Factory.GetVariableInfo(marker.Target).Name))))
             { throw new ArgumentException("Reserved call-precondition markers require owned obligation rows.", nameof(callPreconditions)); }
             return;
         }
-        var instructions = program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).ToDictionary(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Id));
-        var markers = new HashSet<IrInstructionId>();
-        var markerTargets = new HashSet<IrVarId>();
-        var writers = instructions.Values.SelectMany(IrInstructionFacts.WrittenVariables)
-            .GroupBy(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable)).ToDictionary(group => group is null ? throw new System.ArgumentNullException(nameof(group)) : (group.Key), group => group is null ? throw new System.ArgumentNullException(nameof(group)) : (group.Count()));
-        var reads = IrTraversal.CollectVariables(instructions.Values.SelectMany(IrInstructionFacts.ReadTerms)
-            .Concat(requires.Concat(ensures).SelectMany(clause => ((clause.Value is null || clause.Safe is null || clause.Operation.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(clause)) : (new[] { clause.Value, clause.Safe })))));
+        var instructionOrder = ImmutableArray.CreateBuilder<IrInstruction>();
+        var instructions = ImmutableDictionaryCapture.Create(program.Blocks.SelectMany(block => block.Instructions),
+            instruction => instruction.Id,
+            instruction =>
+            {
+                System.ArgumentNullException.ThrowIfNull(instruction);
+                instructionOrder.Add(instruction);
+                return instruction;
+            });
+        var instructionRows = instructionOrder.ToImmutable();
+        var markers = ImmutableHashSet.CreateBuilder<IrInstructionId>();
+        var markerTargets = ImmutableHashSet.CreateBuilder<IrVarId>();
+        var writers = ImmutableDictionaryCapture.Create(instructionRows.SelectMany(IrInstructionFacts.WrittenVariables)
+            .GroupBy(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable)), group => group.Key, group => group.Count());
+        var reads = IrTraversal.CollectVariables(instructionRows.SelectMany(IrInstructionFacts.ReadTerms)
+            .Concat(requires.Concat(ensures).SelectMany(clause => ((clause.Value is null || clause.Safe is null || clause.Operation.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(clause)) : (ImmutableArray.Create(clause.Value, clause.Safe))))));
         foreach (var clause in CallPreconditions)
         {
             IrFactory.RequireBooleanTerm(program.Factory, clause.Value, nameof(callPreconditions));
@@ -120,9 +130,9 @@ internal sealed class PassiveCallableCandidate
                 marker.Value.Id != program.Factory.Binary(IrBinaryOperator.AndAlso, clause.Safe, clause.Value).Id)
             { throw new ArgumentException("Call preconditions must own distinct guarded assignments in the original body.", nameof(callPreconditions)); }
         }
-        if (instructions.Values.OfType<IrAssignInstruction>().Any(marker =>
-            marker is null ? throw new System.ArgumentNullException(nameof(marker)) : (IrCallPreconditionMarker.IsReservedName(program.Factory.GetString(program.Factory.GetVariableInfo(marker.Target).Name)) &&
-            !markers.Contains(marker.Id))))
+        if (instructionRows.OfType<IrAssignInstruction>().Any(marker =>
+            IrCallPreconditionMarker.IsReservedName(program.Factory.GetString(program.Factory.GetVariableInfo(marker.Target).Name)) &&
+            !markers.Contains(marker.Id)))
         { throw new ArgumentException("Reserved call-precondition markers require owned obligation rows.", nameof(callPreconditions)); }
     }
 
@@ -133,9 +143,14 @@ internal sealed class PassiveCallableCandidate
     internal ImmutableArray<PassiveParameterBinding> Parameters { get; }
     // The last parameter is `this`, which is never null.
     internal bool HasReceiver { get; init; }
+    // The callable opted in to SharpProofTrustExceptionMessages and this
+    // check is an effect claim: framework exception message lookup is
+    // assumed not to run, as labelled facts the proof core reports.
+    internal bool TrustsExceptionMessages { get; init; }
     internal IrVarId? Result { get; }
     internal ImmutableArray<PassiveContractClause> Requires { get; }
     internal ImmutableArray<PassiveContractClause> Ensures { get; }
     internal ImmutableArray<PassiveCallPrecondition> CallPreconditions { get; }
+    internal ImmutableArray<CompilerDisjointInputPair> DisjointInputs { get; }
     internal ImmutableArray<IrTerm> EntryConstraints { get; }
 }

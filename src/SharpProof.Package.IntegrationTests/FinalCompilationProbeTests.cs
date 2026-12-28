@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using System.Collections.Immutable;
 using System.Security;
 using System.Text;
 using System.Text.Json;
@@ -15,15 +15,6 @@ public sealed class FinalCompilationProbeTests
 {
     private const string NetStandardTargetFramework = "netstandard2.0";
     private const string NetTargetFramework = "net8.0";
-    private static bool IsSupportedWorkerHost =>
-        OperatingSystem.IsLinux() &&
-        RuntimeInformation.ProcessArchitecture == Architecture.X64 &&
-        RuntimeInformation.OSArchitecture == Architecture.X64 &&
-        string.Equals(
-            Environment.GetEnvironmentVariable("SHARPPROOF_CONTAINER"),
-            "1",
-            StringComparison.Ordinal);
-
     internal static void DisposeSharedPackageCache()
     {
         ProbeWorkspace.DisposeSharedPackageCache();
@@ -43,20 +34,21 @@ public sealed class FinalCompilationProbeTests
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         var artifactPaths = workspace.GetArtifactPaths();
         Assert.That(artifactPaths, Has.Length.EqualTo(2));
-        var artifacts = new Dictionary<string, ProbeArtifact>(
-            StringComparer.Ordinal);
+        var artifactsBuilder = ImmutableDictionary.CreateBuilder<string, ProbeArtifact>(StringComparer.Ordinal);
         foreach (var artifactPath in artifactPaths)
         {
             var artifact = await ProbeArtifact.ReadAsync(artifactPath);
-            artifacts.Add(artifact.TargetFramework, artifact);
+            if (artifactsBuilder.ContainsKey(artifact.TargetFramework))
+            {
+                throw new ArgumentException("An item with the same key has already been added. Key: " + artifact.TargetFramework);
+            }
+            artifactsBuilder.Add(artifact.TargetFramework, artifact);
         }
 
+        var artifacts = artifactsBuilder.ToImmutable();
         Assert.That(
             artifacts.Keys,
-            Is.EquivalentTo(new[] {
-                NetStandardTargetFramework,
-                NetTargetFramework
-            }));
+            Is.EquivalentTo(ImmutableArray.Create(NetStandardTargetFramework, NetTargetFramework)));
         var netStandard = artifacts[NetStandardTargetFramework];
         var net = artifacts[NetTargetFramework];
         using (Assert.EnterMultipleScope())
@@ -115,11 +107,12 @@ public sealed class FinalCompilationProbeTests
     [Test]
     public async Task PackedCollectorCapturesAndVerifiesGeneratorOutput()
     {
+        TestRepository.RequireCanonicalContainer();
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = ProbeWorkspace.Create();
         workspace.WritePackedConsumer(feed.Version);
         var handwrittenSource =
-            await File.ReadAllBytesAsync(workspace.SubjectPath);
+            (await File.ReadAllBytesAsync(workspace.SubjectPath)).ToImmutableArray();
 
         var restore = await workspace.RestoreAsync(feed.Source);
         Assert.That(restore.ExitCode, Is.Zero, restore.Output);
@@ -130,6 +123,12 @@ public sealed class FinalCompilationProbeTests
             workspace.PackedProbeArtifactPath);
         var firstManifest = await CompilerManifestArtifact.ReadAsync(
             workspace.CompilerManifestPath);
+        var firstCompilation = CompilerManifestArtifactJson.Deserialize(
+            Encoding.UTF8.GetString(firstManifest.Bytes.AsSpan()),
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var firstResponse = WorkerProtocolJson.DeserializeResponse(
+            await File.ReadAllTextAsync(workspace.VerifyResultPath))
+            ?? throw new InvalidOperationException("The first worker response was not published.");
         Assert.That(
             firstOracle.SyntaxTreePaths,
             Has.Some.EndsWith(CompilerProbeContract.GlobalUsingsHintName));
@@ -155,6 +154,16 @@ public sealed class FinalCompilationProbeTests
             noOpOracle.GetTreeChecksum(
                 CompilerProbeContract.ContractHintName),
             Is.EqualTo(firstGeneratedChecksum));
+        var noOpResponse = WorkerProtocolJson.DeserializeResponse(
+            await File.ReadAllTextAsync(workspace.VerifyResultPath))!;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(firstResponse.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Written));
+            Assert.That(noOpResponse.InputHash, Is.EqualTo(firstResponse.InputHash));
+            Assert.That(noOpResponse.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
+            Assert.That(noOpResponse.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+            Assert.That(noOpResponse.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+        }
 
         workspace.WriteProbeInput("changed-generator-input");
         var changed = await workspace.RebuildAsync();
@@ -163,6 +172,9 @@ public sealed class FinalCompilationProbeTests
             workspace.PackedProbeArtifactPath);
         var changedManifest = await CompilerManifestArtifact.ReadAsync(
             workspace.CompilerManifestPath);
+        var changedCompilation = CompilerManifestArtifactJson.Deserialize(
+            Encoding.UTF8.GetString(changedManifest.Bytes.AsSpan()),
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
@@ -180,22 +192,60 @@ public sealed class FinalCompilationProbeTests
                 Has.Some.EndsWith(CompilerProbeContract.ContractHintName));
             Assert.That(
                 changedManifest.ArtifactSha256,
-                Is.EqualTo(firstManifest.ArtifactSha256),
-                "Changing unrelated generated constants preserves the selected semantic artifact.");
+                Is.Not.EqualTo(firstManifest.ArtifactSha256),
+                "The retained final-compilation snapshot includes changed generated source bytes.");
+            Assert.That(
+                JsonSerializer.Serialize(changedCompilation.Compilation.SyntaxTrees, WorkerProtocolJson.Options),
+                Is.Not.EqualTo(JsonSerializer.Serialize(firstCompilation.Compilation.SyntaxTrees, WorkerProtocolJson.Options)));
+            Assert.That(changedCompilation.Compilation.References, Is.Not.Empty);
+            Assert.That(
+                JsonSerializer.Serialize(changedCompilation.Manifest, WorkerProtocolJson.Options),
+                Is.EqualTo(JsonSerializer.Serialize(firstCompilation.Manifest, WorkerProtocolJson.Options)),
+                "Unrelated generated constants must preserve every callable and claim identity.");
+            Assert.That(
+                JsonSerializer.Serialize(changedCompilation.Callables, WorkerProtocolJson.Options),
+                Is.EqualTo(JsonSerializer.Serialize(firstCompilation.Callables, WorkerProtocolJson.Options)),
+                "Unrelated generated constants must preserve selected callable IR.");
+            Assert.That(
+                JsonSerializer.Serialize(changedCompilation.ReachableSource, WorkerProtocolJson.Options),
+                Is.EqualTo(JsonSerializer.Serialize(firstCompilation.ReachableSource, WorkerProtocolJson.Options)),
+                "Unrelated generated constants must preserve reachable source IR.");
         }
-        if (IsSupportedWorkerHost)
+        var changedResponse = WorkerProtocolJson.DeserializeResponse(
+            await File.ReadAllTextAsync(workspace.VerifyResultPath))!;
+        using (Assert.EnterMultipleScope())
         {
-            var verification = await workspace.VerifyPackedArtifactAsync();
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(
-                    verification.ExitCode,
-                    Is.Zero,
-                    verification.Output);
-                Assert.That(
-                    verification.Output,
-                    Does.Contain("SharpProof Proven"));
-            }
+            Assert.That(changedResponse.InputHash, Is.Not.EqualTo(firstResponse.InputHash));
+            Assert.That(changedResponse.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Written));
+            Assert.That(firstResponse.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+            Assert.That(changedResponse.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+            Assert.That(firstResponse.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(changedResponse.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(changedResponse.ClaimResults.Single().ClaimId, Is.EqualTo(firstResponse.ClaimResults.Single().ClaimId));
+            Assert.That(changedResponse.CallableResults, Is.Not.Empty);
+            Assert.That(
+                JsonSerializer.Serialize(changedResponse.CallableResults, WorkerProtocolJson.Options),
+                Is.EqualTo(JsonSerializer.Serialize(firstResponse.CallableResults, WorkerProtocolJson.Options)),
+                "All callable response identities and coverage must remain stable.");
+        }
+        var verification = await workspace.VerifyPackedArtifactAsync();
+        var replayResponse = WorkerProtocolJson.DeserializeResponse(
+            await File.ReadAllTextAsync(workspace.VerifyResultPath))!;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(
+                verification.ExitCode,
+                Is.Zero,
+                verification.Output);
+            Assert.That(
+                verification.Output,
+                Does.Contain("SharpProof Proven"));
+            Assert.That(await File.ReadAllBytesAsync(workspace.CompilerManifestPath), Is.EqualTo(changedManifest.Bytes));
+            Assert.That(replayResponse.InputHash, Is.EqualTo(changedResponse.InputHash));
+            Assert.That(replayResponse.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
+            Assert.That(replayResponse.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+            Assert.That(replayResponse.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
+            Assert.That(replayResponse.ClaimResults.Single().ClaimId, Is.EqualTo(changedResponse.ClaimResults.Single().ClaimId));
         }
     }
 
@@ -215,7 +265,7 @@ public sealed class FinalCompilationProbeTests
         Assert.That(
             build.Output,
             Does.Contain(
-                "Core MSBuild on Linux x64/ARM64 (glibc), macOS ARM64/x64, or Windows x64"));
+                "SPB020: SharpProof verification is not supported on this build host"));
         _ = await ProbeArtifact.ReadAsync(workspace.PackedProbeArtifactPath);
         _ = await CompilerManifestArtifact.ReadAsync(
             workspace.InvocationCompilerManifestPath);
@@ -224,12 +274,7 @@ public sealed class FinalCompilationProbeTests
     [Test]
     public async Task GeneratedRefutationTraversesArtifactReplayAndCache()
     {
-        if (!IsSupportedWorkerHost)
-        {
-            Assert.Ignore(
-                "The verifier is supported only in the canonical Linux amd64 container.");
-        }
-
+        TestRepository.RequireCanonicalContainer();
         var feed = await PackagedProductFeed.GetAsync();
         using var workspace = ProbeWorkspace.Create();
         workspace.WritePackedConsumer(feed.Version);
@@ -264,9 +309,9 @@ public sealed class FinalCompilationProbeTests
         {
             Assert.That(
                 secondResponse.ClaimResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : ((result.ClaimId, result.Outcome, result.Reason))),
+                    (result.ClaimId, result.Outcome, result.Reason)),
                 Is.EqualTo(firstResponse.ClaimResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : ((result.ClaimId, result.Outcome, result.Reason)))));
+                    (result.ClaimId, result.Outcome, result.Reason))));
             Assert.That(
                 secondResponse.Summary.CacheStatus,
                 Is.EqualTo(WorkerCacheStatus.Hit));
@@ -298,17 +343,7 @@ public sealed class FinalCompilationProbeTests
     private static void AssertPackedBuildOutcome(ProcessResult result)
     {
         System.ArgumentNullException.ThrowIfNull(result);
-        if (IsSupportedWorkerHost)
-        {
-            Assert.That(result.ExitCode, Is.Zero, result.Output);
-            return;
-        }
-
-        Assert.That(result.ExitCode, Is.Not.Zero, result.Output);
-        Assert.That(
-            result.Output,
-            Does.Contain(
-                "canonical Linux amd64 container"));
+        Assert.That(result.ExitCode, Is.Zero, result.Output);
     }
 
     public enum ProbeSuppression
@@ -320,20 +355,24 @@ public sealed class FinalCompilationProbeTests
 
     private sealed class ProbeArtifact
     {
-        private readonly SyntaxTreeRow[] _syntaxTreeRows;
+        private readonly ImmutableArray<SyntaxTreeRow> _syntaxTreeRows;
 
         private ProbeArtifact(
             string targetFramework,
             string options,
-            string[] syntaxTrees,
-            SyntaxTreeRow[] syntaxTreeRows,
-            string[] portableReferences,
-            string[] additionalFiles)
+            ImmutableArray<string> syntaxTrees,
+            ImmutableArray<SyntaxTreeRow> syntaxTreeRows,
+            ImmutableArray<string> portableReferences,
+            ImmutableArray<string> additionalFiles)
         {
-            System.ArgumentNullException.ThrowIfNull(additionalFiles, nameof(additionalFiles));
-            System.ArgumentNullException.ThrowIfNull(portableReferences, nameof(portableReferences));
-            System.ArgumentNullException.ThrowIfNull(syntaxTreeRows, nameof(syntaxTreeRows));
-            System.ArgumentNullException.ThrowIfNull(syntaxTrees, nameof(syntaxTrees));
+            if (additionalFiles.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(additionalFiles)); }
+            if (portableReferences.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(portableReferences)); }
+            if (syntaxTreeRows.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(syntaxTreeRows)); }
+            if (syntaxTrees.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(syntaxTrees)); }
             System.ArgumentNullException.ThrowIfNull(options);
             System.ArgumentNullException.ThrowIfNull(targetFramework);
             TargetFramework = targetFramework;
@@ -352,25 +391,25 @@ public sealed class FinalCompilationProbeTests
         {
             get;
         }
-        internal string[] SyntaxTrees
+        internal ImmutableArray<string> SyntaxTrees
         {
             get;
         }
-        internal string[] PortableReferences
+        internal ImmutableArray<string> PortableReferences
         {
             get;
         }
-        internal string[] AdditionalFiles
+        internal ImmutableArray<string> AdditionalFiles
         {
             get;
         }
-        internal string[] SyntaxTreePaths =>
-            [.. _syntaxTreeRows.Select(static tree => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : (tree.Path))];
-        internal string[] FrameworkReferences =>
+        internal ImmutableArray<string> SyntaxTreePaths =>
+            [.. _syntaxTreeRows.Select(static tree => tree.Path)];
+        internal ImmutableArray<string> FrameworkReferences =>
             [.. PortableReferences.Where(static reference =>
-                    reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (!reference.Contains(
+                    !reference.Contains(
                         "SharpProof.Attributes.dll",
-                        StringComparison.OrdinalIgnoreCase)))];
+                        StringComparison.OrdinalIgnoreCase))];
 
         internal static async Task<ProbeArtifact> ReadAsync(string path)
         {
@@ -418,7 +457,7 @@ public sealed class FinalCompilationProbeTests
             return new ProbeArtifact(
                 targetFramework!,
                 root.GetProperty("options").GetRawText(),
-                [.. syntaxTreeRows.Select(static tree => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : (tree.Raw))],
+                [.. syntaxTreeRows.Select(static tree => tree.Raw)],
                 syntaxTreeRows,
                 GetCanonicalRawRows(
                     root,
@@ -431,10 +470,10 @@ public sealed class FinalCompilationProbeTests
         {
             System.ArgumentNullException.ThrowIfNull(pathSuffix);
             var matches = _syntaxTreeRows
-                .Where(tree => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : (tree.Path.EndsWith(
+                .Where(tree => tree.Path.EndsWith(
                     pathSuffix,
-                    StringComparison.OrdinalIgnoreCase)))
-                .ToArray();
+                    StringComparison.OrdinalIgnoreCase))
+                .ToImmutableArray();
             Assert.That(
                 matches,
                 Has.Length.EqualTo(1),
@@ -442,7 +481,7 @@ public sealed class FinalCompilationProbeTests
             return matches[0].TextSha256;
         }
 
-        private static SyntaxTreeRow[] GetCanonicalSyntaxTrees(
+        private static ImmutableArray<SyntaxTreeRow> GetCanonicalSyntaxTrees(
             JsonElement root,
             string path)
         {
@@ -457,16 +496,16 @@ public sealed class FinalCompilationProbeTests
                     tree.GetProperty("ordinal").GetInt32(),
                     tree.GetProperty("textSha256").GetString() ?? string.Empty,
                     tree.GetRawText()))))
-                .ToArray();
+                .ToImmutableArray();
             Assert.That(
-                trees.Select(static tree => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : ((tree.Path, tree.Ordinal))),
+                trees.Select(static tree => (tree.Path, tree.Ordinal)),
                 Is.EqualTo(trees
-                    .OrderBy(static tree => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : (tree.Path), StringComparer.Ordinal)
-                    .ThenBy(static tree => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : (tree.Ordinal))
-                    .Select(static tree => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : ((tree.Path, tree.Ordinal)))),
+                    .OrderBy(static tree => tree.Path, StringComparer.Ordinal)
+                    .ThenBy(static tree => tree.Ordinal)
+                    .Select(static tree => (tree.Path, tree.Ordinal))),
                 path + ": syntaxTrees");
             Assert.That(
-                trees.Select(static tree => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : (tree.Raw))
+                trees.Select(static tree => tree.Raw)
                     .Distinct(StringComparer.Ordinal)
                     .Count(),
                 Is.EqualTo(trees.Length),
@@ -474,7 +513,7 @@ public sealed class FinalCompilationProbeTests
             return trees;
         }
 
-        private static string[] GetCanonicalRawRows(
+        private static ImmutableArray<string> GetCanonicalRawRows(
             JsonElement root,
             string propertyName,
             string path)
@@ -487,7 +526,7 @@ public sealed class FinalCompilationProbeTests
             var rows = root.GetProperty(propertyName)
                 .EnumerateArray()
                 .Select(static row => ((row.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(row)) : (row.GetRawText())))
-                .ToArray();
+                .ToImmutableArray();
             Assert.That(
                 rows,
                 Is.Ordered.Using<string>(StringComparer.Ordinal),
@@ -512,19 +551,19 @@ public sealed class FinalCompilationProbeTests
     }
 
     private sealed record CompilerManifestArtifact(
-        byte[] Bytes,
+        ImmutableArray<byte> Bytes,
         string ArtifactSha256,
-        string[] ClaimPaths)
+        ImmutableArray<string> ClaimPaths)
     {
         internal static async Task<CompilerManifestArtifact> ReadAsync(
             string path)
         {
             System.ArgumentNullException.ThrowIfNull(path);
             Assert.That(File.Exists(path), Is.True, path);
-            var bytes = await File.ReadAllBytesAsync(path);
-            var text = Encoding.UTF8.GetString(bytes);
+            var bytes = (await File.ReadAllBytesAsync(path)).ToImmutableArray();
+            var text = Encoding.UTF8.GetString(bytes.AsSpan());
             Assert.That(text, Does.Not.Contain('\r'), path);
-            using var document = JsonDocument.Parse(bytes);
+            using var document = JsonDocument.Parse(bytes.AsMemory());
             var root = document.RootElement;
             var compilationSha256 =
                 WorkerProtocolJson.ComputeSha256(bytes);
@@ -533,7 +572,7 @@ public sealed class FinalCompilationProbeTests
                 .EnumerateArray()
                 .Select(static claim => ((claim.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(claim)) : (claim.GetProperty("location")
                     .GetProperty("path").GetString() ?? string.Empty)))
-                .ToArray();
+                .ToImmutableArray();
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(
@@ -555,9 +594,9 @@ public sealed class FinalCompilationProbeTests
                 claimPaths);
         }
 
-        public byte[] Bytes { get; init; } = Bytes ?? throw new System.ArgumentNullException(nameof(Bytes));
+        public ImmutableArray<byte> Bytes { get; init; } = Bytes.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Bytes)) : Bytes;
         public string ArtifactSha256 { get; init; } = ArtifactSha256 ?? throw new System.ArgumentNullException(nameof(ArtifactSha256));
-        public string[] ClaimPaths { get; init; } = ClaimPaths ?? throw new System.ArgumentNullException(nameof(ClaimPaths));
+        public ImmutableArray<string> ClaimPaths { get; init; } = ClaimPaths.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(ClaimPaths)) : ClaimPaths;
     }
 
     private sealed class ProbeWorkspace : IDisposable
@@ -567,6 +606,16 @@ public sealed class FinalCompilationProbeTests
                 "SharpProof.FinalProbe",
                 "package-cache-",
                 "Refusing to remove an unexpected shared package cache.");
+        private static readonly string s_directSharedCompilationServerId =
+            SharedCompilerServer.Register(
+                "sharpproof-final-probe-direct-" +
+                Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" +
+                Guid.NewGuid().ToString("N"));
+        private static readonly string s_packedSharedCompilationServerId =
+            SharedCompilerServer.Register(
+                "sharpproof-final-probe-packed-" +
+                Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" +
+                Guid.NewGuid().ToString("N"));
         private readonly TempDirectory _temporary;
         private readonly string _root;
         private string _sharedCompilationServerId;
@@ -577,8 +626,7 @@ public sealed class FinalCompilationProbeTests
             _temporary = temporary;
             _root = temporary.FullName;
             var root = _root;
-            _sharedCompilationServerId = CreateSharedCompilationServerId(
-                "direct");
+            _sharedCompilationServerId = s_directSharedCompilationServerId;
             ProjectPath = Path.Combine(root, "Consumer.csproj");
             ArtifactDirectory = Path.Combine(root, "probe");
             PackageCache = s_sharedPackageCache.FullName;
@@ -668,8 +716,7 @@ public sealed class FinalCompilationProbeTests
         {
             System.ArgumentNullException.ThrowIfNull(profile);
             System.ArgumentNullException.ThrowIfNull(targetFrameworks);
-            _sharedCompilationServerId = CreateSharedCompilationServerId(
-                "direct");
+            _sharedCompilationServerId = s_directSharedCompilationServerId;
             WriteUtf8(
                 SubjectPath,
                 """
@@ -695,8 +742,7 @@ public sealed class FinalCompilationProbeTests
         internal void WritePackedConsumer(string packageVersion)
         {
             System.ArgumentNullException.ThrowIfNull(packageVersion);
-            _sharedCompilationServerId = CreateSharedCompilationServerId(
-                "packed");
+            _sharedCompilationServerId = s_packedSharedCompilationServerId;
             WriteUtf8(
                 SubjectPath,
                 """
@@ -737,7 +783,8 @@ public sealed class FinalCompilationProbeTests
         internal Task<ProcessResult> RebuildAsync(
             bool forceUnsupportedWorkerHost = false)
         {
-            var arguments = new List<string> {
+            var arguments = ImmutableArray.CreateBuilder<string>();
+            arguments.AddRange(ImmutableArray.Create<string>(
                 "build",
                 ProjectPath,
                 "-t:Rebuild",
@@ -746,14 +793,13 @@ public sealed class FinalCompilationProbeTests
                 "--no-restore",
                 "--nologo",
                 "/m:1",
-                "/nodeReuse:false"
-            };
+                "/nodeReuse:false"));
             if (forceUnsupportedWorkerHost)
             {
                 arguments.Add("-p:_SharpProofVerifierHostSupported=false");
             }
 
-            return RunDotNetAsync([.. arguments]);
+            return RunDotNetAsync(arguments.ToImmutable());
         }
 
         internal Task<ProcessResult> VerifyPackedArtifactAsync()
@@ -814,7 +860,7 @@ public sealed class FinalCompilationProbeTests
         }
 
         private async Task<ProcessResult> RunDotNetAsync(
-            string[] arguments)
+            IEnumerable<string> arguments)
         {
             System.ArgumentNullException.ThrowIfNull(arguments, nameof(arguments));
             var startInfo = ProcessRunner.CreateStartInfo(
@@ -832,20 +878,13 @@ public sealed class FinalCompilationProbeTests
                 result.CombinedOutput);
         }
 
-        private static string CreateSharedCompilationServerId(string role)
-        {
-            System.ArgumentNullException.ThrowIfNull(role);
-            return "sharpproof-final-probe-" + role + "-" +
-                Guid.NewGuid().ToString("N");
-        }
-
-        internal string[] GetArtifactPaths()
+        internal ImmutableArray<string> GetArtifactPaths()
         {
             return Directory.Exists(ArtifactDirectory)
                 ? Directory.GetFiles(
                     ArtifactDirectory,
                     "*.json",
-                    SearchOption.AllDirectories)
+                    SearchOption.AllDirectories).ToImmutableArray()
                 : [];
         }
 

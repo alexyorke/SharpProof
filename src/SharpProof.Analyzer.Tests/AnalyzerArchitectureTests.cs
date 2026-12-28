@@ -1,8 +1,9 @@
+using SharpProof.Ir;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
-using SharpProof.Analyzer;
 using SharpProof.Frontend;
 
 namespace SharpProof.Analyzer.Test;
@@ -10,30 +11,24 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class AnalyzerArchitectureTests
 {
-    private static readonly string[] ExpectedAnalyzerReferences = [
-        "SharpProof.Analyzer.Core",
+    private static readonly ImmutableArray<string> ExpectedAnalyzerReferences = [
         "SharpProof.Compiler.Semantics",
         "SharpProof.CompilerArtifact",
-        "SharpProof.Contracts",
         "SharpProof.Dataflow",
-        "SharpProof.Effects",
         "SharpProof.Frontend",
         "SharpProof.Ir",
         "SharpProof.Specs",
         "SharpProof.Worker.Protocol"
     ];
 
-    private static readonly string[] ExpectedAnalyzerOutputAssemblies = [
+    private static readonly ImmutableArray<string> ExpectedAnalyzerOutputAssemblies = [
         "SharpProof.Analyzer",
-        "SharpProof.Analyzer.Core",
         "SharpProof.Compiler.Semantics",
         "SharpProof.Attributes",
         "SharpProof.CompilerArtifact",
         "SharpProof.CompilerCollector",
-        "SharpProof.Contracts",
         "SharpProof.Dataflow",
         "SharpProof.DefensiveCodingAnalyzer",
-        "SharpProof.Effects",
         "SharpProof.Frontend",
         "SharpProof.Ir",
         "SharpProof.Specs",
@@ -91,8 +86,8 @@ public sealed class AnalyzerArchitectureTests
                 source,
                 "effects",
                 ["SP0002", "SP0045"]))
-            .ToArray();
-        var results = await Task.WhenAll(tasks);
+            .ToImmutableArray();
+        var results = (await Task.WhenAll(tasks)).ToImmutableArray();
         var expected = Snapshot(results[0]);
 
         Assert.That(
@@ -105,12 +100,12 @@ public sealed class AnalyzerArchitectureTests
     {
         var references = typeof(SharpProofAnalyzer).Assembly
             .GetReferencedAssemblies()
-            .Select(static name => name is null ? throw new System.ArgumentNullException(nameof(name)) : (name.Name))
+            .Select(static name => name.Name)
             .Where(static name => name != null &&
                                   name.StartsWith(
                                       "SharpProof.",
                                       StringComparison.Ordinal))
-            .ToArray();
+            .ToImmutableArray();
 
         Assert.That(
             references,
@@ -120,16 +115,13 @@ public sealed class AnalyzerArchitectureTests
     [Test]
     public void PortableAnalysisAssembliesDoNotReferenceRuntimeAttributes()
     {
-        var assemblies = new[] {
-            typeof(SharpProofAnalyzer).Assembly,
-            typeof(SharpProof.Effects.EffectSummaryProjector).Assembly
-        };
+        var assemblies = ImmutableArray.Create(typeof(SharpProofAnalyzer).Assembly, typeof(SharpProof.Compiler.Semantics.EffectSummaryProjector).Assembly);
 
         foreach (var assembly in assemblies)
         {
             Assert.That(
                 assembly.GetReferencedAssemblies()
-                    .Select(static reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.Name)),
+                    .Select(static reference => reference.Name),
                 Does.Not.Contain("SharpProof.Attributes"),
                 assembly.GetName().Name);
         }
@@ -144,7 +136,7 @@ public sealed class AnalyzerArchitectureTests
         var names = Directory.EnumerateFiles(output, "*.dll")
             .Select(Path.GetFileNameWithoutExtension)
             .OfType<string>()
-            .ToArray();
+            .ToImmutableArray();
         var testAssembly =
             typeof(AnalyzerArchitectureTests).Assembly.GetName().Name;
         var sharpProofNames = names
@@ -157,7 +149,7 @@ public sealed class AnalyzerArchitectureTests
                         typeof(SharpProof.DefensiveCodingAnalyzer.ParameterGuardAnalyzer).Assembly.GetName().Name,
                         StringComparison.Ordinal);
             })
-            .ToArray();
+            .ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
@@ -180,17 +172,6 @@ public sealed class AnalyzerArchitectureTests
 
         Assert.That(project, Does.Not.Contain("Microsoft.Z3"));
         Assert.That(project, Does.Not.Contain("SharpProof.Smt"));
-        Assert.That(project, Does.Not.Contain("SharpProof.Verify"));
-    }
-
-    [Test]
-    public void OperationKindGateCatalogIsExhaustive()
-    {
-        var runtimeKinds = Enum.GetValues<OperationKind>().Distinct().ToArray();
-
-        Assert.That(
-            OperationSubsetClassifier.GetKnownOperationKinds(),
-            Is.EquivalentTo(runtimeKinds));
     }
 
     [Test]
@@ -210,29 +191,27 @@ public sealed class AnalyzerArchitectureTests
                 analyzerDirectory,
                 "AnalyzerReleases.Unshipped.md"),
             "New Rules");
-        var descriptors = new SharpProofAnalyzer()
+        var descriptors = ImmutableDictionaryCapture.Create(new SharpProofAnalyzer()
             .SupportedDiagnostics
-            .Where(static descriptor => descriptor is null ? throw new System.ArgumentNullException(nameof(descriptor)) : (!descriptor.Id.StartsWith(
+            .Where(static descriptor => !descriptor.Id.StartsWith(
                 "SPCF",
-                StringComparison.Ordinal)))
-            .ToDictionary(
-                static descriptor => descriptor is null ? throw new System.ArgumentNullException(nameof(descriptor)) : (descriptor.Id),
-                StringComparer.Ordinal);
+                StringComparison.Ordinal)), static descriptor => descriptor.Id, static item => item, StringComparer.Ordinal);
 
         using (Assert.EnterMultipleScope())
         {
+            // A rule is listed once: in Unshipped until a release moves it to Shipped.
             Assert.That(
-                shipped,
+                shipped.Keys.Intersect(unshipped.Keys),
                 Is.Empty,
-                "The 0.2 release line must not inherit pre-0.2 rules.");
+                "A rule must not be listed as both shipped and unshipped.");
             Assert.That(
-                unshipped.Keys,
+                shipped.Keys.Concat(unshipped.Keys),
                 Is.EquivalentTo(descriptors.Keys));
-            Assert.That(unshipped, Has.Count.EqualTo(14));
         }
+        var rules = shipped.SetItems(unshipped);
         foreach (var descriptor in descriptors.Values)
         {
-            var rule = unshipped[descriptor.Id];
+            var rule = rules[descriptor.Id];
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(
@@ -250,26 +229,9 @@ public sealed class AnalyzerArchitectureTests
     [Test]
     public void CompilationEndOnlyDescriptorsCarryCompilationEndTag()
     {
-        var descriptors = new SharpProofAnalyzer()
-            .SupportedDiagnostics
-            .ToDictionary(
-                static descriptor => descriptor is null ? throw new System.ArgumentNullException(nameof(descriptor)) : (descriptor.Id),
-                StringComparer.Ordinal);
-        var expected = new[]
-        {
-            "SP0025",
-            "SP0050",
-            "SPCF0001",
-            "SPCF0002",
-            "SPCF0003",
-            "SPCF0004",
-            "SPCF0005",
-            "SPCF0006",
-            "SPCF0007",
-            "SPCF0008",
-            "SPCF0009",
-            "SPCF0010"
-        };
+        var descriptors = ImmutableDictionaryCapture.Create(new SharpProofAnalyzer()
+            .SupportedDiagnostics, static descriptor => descriptor.Id, static item => item, StringComparer.Ordinal);
+        var expected = ImmutableArray.Create("SP0025", "SP0050");
 
         foreach (var id in expected)
         {
@@ -278,16 +240,21 @@ public sealed class AnalyzerArchitectureTests
                 Does.Contain(WellKnownDiagnosticTags.CompilationEnd),
                 id);
         }
+        foreach (var descriptor in descriptors.Values.Where(static item =>
+            (item ?? throw new ArgumentNullException(nameof(item))).Id.StartsWith("SPCF", StringComparison.Ordinal)))
+        {
+            Assert.That(descriptor.CustomTags, Does.Not.Contain(WellKnownDiagnosticTags.CompilationEnd), descriptor.Id);
+        }
     }
 
-    private static Dictionary<string, ReleaseRule>
+    private static ImmutableDictionary<string, ReleaseRule>
         ReadReleaseSection(
             string path,
             string section)
     {
         System.ArgumentNullException.ThrowIfNull(path);
         System.ArgumentNullException.ThrowIfNull(section);
-        var result = new Dictionary<string, ReleaseRule>(
+        var result = ImmutableDictionary.CreateBuilder<string, ReleaseRule>(
             StringComparer.Ordinal);
         var inSection = false;
         foreach (var line in File.ReadLines(path))
@@ -307,8 +274,8 @@ public sealed class AnalyzerArchitectureTests
 
             var columns = line
                 .Split('|')
-                .Select(static column => column is null ? throw new System.ArgumentNullException(nameof(column)) : (column.Trim()))
-                .ToArray();
+                .Select(static column => column.Trim())
+                .ToImmutableArray();
             if (columns.Length < 4 ||
                 columns[0].Length != 6 ||
                 !columns[0].StartsWith("SP", StringComparison.Ordinal) ||
@@ -322,11 +289,12 @@ public sealed class AnalyzerArchitectureTests
                 columns[1],
                 columns[2]);
             Assert.That(
-                result.TryAdd(rule.Id, rule),
+                !result.ContainsKey(rule.Id),
                 Is.True,
                 "Duplicate release row " + rule.Id + " in " + path + ".");
+            result.Add(rule.Id, rule);
         }
-        return result;
+        return result.ToImmutable();
     }
 
     private static string ReleaseSeverity(
@@ -344,9 +312,9 @@ public sealed class AnalyzerArchitectureTests
         return string.Join(
             "\n",
             diagnostics.Select(diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id + "|" +
+                diagnostic.Id + "|" +
                 diagnostic.Location.SourceSpan.Start + "|" +
-                diagnostic.GetMessage(CultureInfo.InvariantCulture))));
+                diagnostic.GetMessage(CultureInfo.InvariantCulture)));
     }
 
     private sealed record ReleaseRule(

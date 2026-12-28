@@ -1,10 +1,11 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class ProtocolBoundaryContractTests
+internal sealed class ProtocolBoundaryContractTests
 {
     [Test]
     public void BoundedStreamPreservesReadOnlyContractAndOwnsInput()
@@ -52,7 +53,7 @@ public sealed class ProtocolBoundaryContractTests
         manifest.Callables[0].SelectedFeatures = [feature, WorkerSelectedFeature.Contracts];
         WorkerProtocolJson.Canonicalize(manifest);
         Assert.That(manifest.Callables[0].SelectedFeatures,
-            Is.EqualTo(new[] { feature, WorkerSelectedFeature.Contracts }
+            Is.EqualTo(ImmutableArray.Create(feature, WorkerSelectedFeature.Contracts)
                 .OrderBy(value => value.ToString(), StringComparer.Ordinal)));
     }
 
@@ -65,7 +66,7 @@ public sealed class ProtocolBoundaryContractTests
         manifest.Callables[0].SelectionReasons = [reason, WorkerSelectionReason.ExplicitAnnotation];
         WorkerProtocolJson.Canonicalize(manifest);
         Assert.That(manifest.Callables[0].SelectionReasons,
-            Is.EqualTo(new[] { reason, WorkerSelectionReason.ExplicitAnnotation }
+            Is.EqualTo(ImmutableArray.Create(reason, WorkerSelectionReason.ExplicitAnnotation)
                 .OrderBy(value => value.ToString(), StringComparer.Ordinal)));
     }
 
@@ -73,19 +74,19 @@ public sealed class ProtocolBoundaryContractTests
     public void ManifestHashOrdersEveryAssumptionKindAndRejectsUnknownKinds()
     {
         var manifest = Manifest();
-        var kinds = Enum.GetValues<WorkerAssumptionKind>().Reverse().ToArray();
+        var kinds = Enum.GetValues<WorkerAssumptionKind>().Reverse().ToImmutableArray();
         manifest.Callables[0].Assumptions = kinds.Select(kind => new WorkerAssumptionEvidence
         {
             Id = "assumption." + kind,
             Kind = kind
-        }).ToArray();
+        }).ToImmutableArray();
         WorkerProtocolJson.Canonicalize(manifest);
-        Assert.That(manifest.Callables[0].Assumptions.Select(value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Kind)),
+        Assert.That(manifest.Callables[0].Assumptions.Select(value => value.Kind),
             Is.EqualTo(Enum.GetValues<WorkerAssumptionKind>()));
         var hash = WorkerProtocolJson.ComputeManifestHash(manifest);
-        manifest.Callables[0].Assumptions = manifest.Callables[0].Assumptions.Reverse().ToArray();
+        manifest.Callables[0].Assumptions = manifest.Callables[0].Assumptions.Reverse().ToImmutableArray();
         Assert.That(WorkerProtocolJson.ComputeManifestHash(manifest), Is.EqualTo(hash));
-        manifest.Callables[0].Assumptions[0].Kind = (WorkerAssumptionKind)int.MaxValue;
+        { manifest = manifest with { Callables = manifest.Callables.ReplaceAt(0, manifest.Callables[0] with { Assumptions = manifest.Callables[0].Assumptions.ReplaceAt(0, manifest.Callables[0].Assumptions[0] with { Kind = (WorkerAssumptionKind)int.MaxValue }) }) }; }
         Assert.Throws<ArgumentOutOfRangeException>((Action)(() => WorkerProtocolJson.ComputeManifestHash(manifest)));
     }
 
@@ -94,8 +95,8 @@ public sealed class ProtocolBoundaryContractTests
     public void ManifestValidationRejectsAbsentFeatureDeclarations(bool nullArray)
     {
         var manifest = Manifest();
-        manifest.Callables[0].SelectedFeatures = nullArray ? null! : [];
-        Assert.That(WorkerProtocolJson.ValidateManifest(manifest).Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)),
+        manifest.Callables[0].SelectedFeatures = nullArray ? default : [];
+        Assert.That(WorkerProtocolJson.ValidateManifest(manifest).Errors.Select(error => error.Code),
             Does.Contain("manifest.selected_features"));
     }
 
@@ -104,7 +105,7 @@ public sealed class ProtocolBoundaryContractTests
     {
         var manifest = Manifest();
         manifest.Callables[0].ClaimIds = ["claim.different"];
-        Assert.That(WorkerProtocolJson.ValidateManifest(manifest).Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)),
+        Assert.That(WorkerProtocolJson.ValidateManifest(manifest).Errors.Select(error => error.Code),
             Does.Contain("manifest.claim_membership"));
     }
 
@@ -113,12 +114,12 @@ public sealed class ProtocolBoundaryContractTests
     {
         var request = Request();
         var response = Response();
-        response.RequestHash = WorkerProtocolJson.ComputeRequestHash(request);
+        { response = response with { RequestHash = WorkerProtocolJson.ComputeRequestHash(request) }; }
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         var versions = response.Summary.Versions;
-        response.Summary = null!;
+        { response = response with { Summary = null! }; }
         Assert.That(WorkerProtocolJson.ValidateForRequest(response, response.RequestHash,
-            response.InputHash, response.Manifest, request, versions).Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)),
+            response.InputHash, response.Manifest, request, versions).Errors.Select(error => error.Code),
             Does.Contain("response.summary"));
     }
 
@@ -130,13 +131,13 @@ public sealed class ProtocolBoundaryContractTests
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         if (callable)
         {
-            response.CallableResults[0].Coverage = (WorkerCallableCoverage)int.MaxValue;
+            { response = response with { CallableResults = response.CallableResults.ReplaceAt(0, response.CallableResults[0] with { Coverage = (WorkerCallableCoverage)int.MaxValue }) }; }
         }
         else
         {
-            response.ClaimResults[0].Outcome = (WorkerClaimOutcome)int.MaxValue;
+            { response = response with { ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { Outcome = (WorkerClaimOutcome)int.MaxValue }) }; }
         }
-        var codes = WorkerProtocolJson.Validate(response).Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)).ToArray();
+        var codes = WorkerProtocolJson.Validate(response).Errors.Select(error => error.Code).ToImmutableArray();
         Assert.That(codes, Does.Contain(callable ? "response.callable_coverage" : "response.claim_outcome"));
         Assert.That(codes, Does.Contain(callable ? "response.callable_reason" : "response.claim_reason"));
     }

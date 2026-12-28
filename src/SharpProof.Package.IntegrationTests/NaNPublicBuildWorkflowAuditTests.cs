@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
@@ -36,9 +38,9 @@ public sealed class NaNPublicBuildWorkflowAuditTests
         Assert.That(Directory.Exists(evidence), Is.False,
             "A public workflow observation must not replace earlier evidence.");
         Directory.CreateDirectory(evidence);
-        var sourceBytes = Encoding.UTF8.GetBytes(Source);
+        var sourceBytes = Encoding.UTF8.GetBytes(Source).ToImmutableArray();
         Assert.That(WorkerProtocolJson.ComputeSha256(sourceBytes), Is.EqualTo(SourceSha256));
-        await File.WriteAllBytesAsync(Path.Combine(evidence, "Subject.cs"), sourceBytes);
+        await File.WriteAllBytesAsync(Path.Combine(evidence, "Subject.cs"), sourceBytes.AsMemory());
 
         var feed = await PackagedProductFeed.GetAsync();
         using var temporary = TempDirectory.CreateOwned("SharpProof.NaNPublicBuildWorkflow", "consumer-");
@@ -62,19 +64,19 @@ public sealed class NaNPublicBuildWorkflowAuditTests
             </Project>
             """ + "\n";
         await File.WriteAllTextAsync(projectPath, project, new UTF8Encoding(false));
-        await File.WriteAllBytesAsync(Path.Combine(consumer, "Subject.cs"), sourceBytes);
+        await File.WriteAllBytesAsync(Path.Combine(consumer, "Subject.cs"), sourceBytes.AsMemory());
         await File.WriteAllBytesAsync(Path.Combine(consumer, "global.json"),
             await File.ReadAllBytesAsync(Path.Combine(repository, "global.json")));
         var nugetConfig = IsolatedPackageFeedConfiguration.Write(consumer, feed.Source);
-        foreach (var name in new[] { "Consumer.csproj", "global.json", "NuGet.config" })
+        foreach (var name in ImmutableArray.Create("Consumer.csproj", "global.json", "NuGet.config"))
         {
             await SaveFileAsync(Path.Combine(consumer, name), Path.Combine(evidence, name));
         }
-        string[] restoreArguments = [
+        ImmutableArray<string> restoreArguments = [
             "restore", projectPath, "--nologo", "/m:1", "/nodeReuse:false",
             "--configfile", nugetConfig, "--packages", packageCache, "-p:NuGetAudit=false"
         ];
-        string[] buildArguments = [
+        ImmutableArray<string> buildArguments = [
             "build", projectPath, "-c", "Release", "--no-restore", "--nologo",
             "--verbosity", "minimal", "/m:1", "/nodeReuse:false",
             "-p:SharpProofProfile=strict", "-p:SharpProofFeatures=contracts",
@@ -83,15 +85,15 @@ public sealed class NaNPublicBuildWorkflowAuditTests
         ];
         await File.WriteAllTextAsync(Path.Combine(evidence, "commands.json"), JsonSerializer.Serialize(
             new { WorkingDirectory = consumer, FileName = "dotnet", Restore = restoreArguments, Build = buildArguments }));
-        var restore = await ProcessRunner.RunCapturedAsync(consumer, "dotnet", TestContext.CurrentContext.CancellationToken, restoreArguments);
+        var restore = await ProcessRunner.RunCapturedAsync(consumer, "dotnet", restoreArguments, TestContext.CurrentContext.CancellationToken);
         await File.WriteAllTextAsync(Path.Combine(evidence, "restore.log"), restore.CombinedOutput);
         Assert.That(restore.ExitCode, Is.Zero, "Consumer restore setup failed.\n" + restore.CombinedOutput);
-        var build = await ProcessRunner.RunCapturedAsync(consumer, "dotnet", TestContext.CurrentContext.CancellationToken, buildArguments);
+        var build = await ProcessRunner.RunCapturedAsync(consumer, "dotnet", buildArguments, TestContext.CurrentContext.CancellationToken);
         await File.WriteAllTextAsync(Path.Combine(evidence, "build.log"), build.CombinedOutput);
         await TestContext.Out.WriteLineAsync("PUBLIC CONSUMER BUILD\n" + build.CombinedOutput);
 
         var publication = Path.Combine(consumer, "obj", "Release", "net8.0", "SharpProof");
-        foreach (var name in new[] { "request.json", "result.json", "compiler-manifest.json" })
+        foreach (var name in ImmutableArray.Create("request.json", "result.json", "compiler-manifest.json"))
         {
             Assert.That(File.Exists(Path.Combine(publication, name)), Is.True,
                 "Missing public publication artifact " + name + ".\n" + build.CombinedOutput);
@@ -101,9 +103,9 @@ public sealed class NaNPublicBuildWorkflowAuditTests
         Assert.That(File.Exists(assemblyPath), Is.True, "The ordinary build must compile the exact consumer.");
         await SaveFileAsync(assemblyPath, Path.Combine(evidence, "Consumer.dll"));
         Assert.That(WorkerProtocolJson.ComputeSha256(
-            await File.ReadAllBytesAsync(Path.Combine(consumer, "Subject.cs"))), Is.EqualTo(SourceSha256));
-        var manifestBytes = await File.ReadAllBytesAsync(Path.Combine(publication, "compiler-manifest.json"));
-        using var manifestDocument = JsonDocument.Parse(manifestBytes);
+            (await File.ReadAllBytesAsync(Path.Combine(consumer, "Subject.cs"))).ToImmutableArray()), Is.EqualTo(SourceSha256));
+        var manifestBytes = (await File.ReadAllBytesAsync(Path.Combine(publication, "compiler-manifest.json"))).ToImmutableArray();
+        using var manifestDocument = JsonDocument.Parse(manifestBytes.AsMemory());
         var manifestRoot = manifestDocument.RootElement;
         var manifest = manifestRoot.GetProperty("manifest")
             .Deserialize<WorkerClaimManifest>(WorkerProtocolJson.Options)!;
@@ -113,8 +115,16 @@ public sealed class NaNPublicBuildWorkflowAuditTests
             await File.ReadAllTextAsync(Path.Combine(publication, "result.json")))!;
         var packageRoot = Path.Combine(packageCache, "sharpproof.verifier", feed.Version);
         var packageWorker = Path.Combine(packageRoot, "tools", "net10", "SharpProof.Worker.dll");
-        var packageNative = Path.Combine(packageRoot, "tools", "native", "linux-x64", "libz3.so");
-        var nativeSha256 = WorkerProtocolJson.ComputeSha256(await File.ReadAllBytesAsync(packageNative));
+        var packageNative = Path.Combine(packageRoot, "tools", "native", "linux-x64", "libz3.so.br");
+        byte[] nativeBytes;
+        using (var compressed = File.OpenRead(packageNative))
+        using (var brotli = new BrotliStream(compressed, CompressionMode.Decompress))
+        using (var decompressed = new MemoryStream())
+        {
+            await brotli.CopyToAsync(decompressed, TestContext.CurrentContext.CancellationToken);
+            nativeBytes = decompressed.ToArray();
+        }
+        var nativeSha256 = WorkerProtocolJson.ComputeSha256(nativeBytes.ToImmutableArray());
         var workerSha256 = WorkerBinaryIdentity.ComputeSha256(packageWorker, nativeSha256);
         var identity = WorkerCacheIdentity.Current;
         var expectedInputHash = CompilerArtifactInputHash.Compute(
@@ -125,7 +135,7 @@ public sealed class NaNPublicBuildWorkflowAuditTests
             response, WorkerProtocolJson.ComputeRequestHash(request), expectedInputHash,
             manifest, request, response.Summary.Versions);
         Assert.That(validation.IsValid, Is.True,
-            string.Join("\n", validation.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ": " + error.Message))));
+            string.Join("\n", validation.Errors.Select(static error => error.Code + ": " + error.Message)));
         Assert.That(manifest.Callables, Has.Length.EqualTo(1));
         Assert.That(manifest.Claims, Has.Length.EqualTo(1));
         Assert.That(response.ClaimResults, Has.Length.EqualTo(1));
@@ -137,7 +147,7 @@ public sealed class NaNPublicBuildWorkflowAuditTests
         {
             BuildExitCode = build.ExitCode,
             SourceSha256,
-            AssemblySha256 = WorkerProtocolJson.ComputeSha256(await File.ReadAllBytesAsync(assemblyPath)),
+            AssemblySha256 = WorkerProtocolJson.ComputeSha256((await File.ReadAllBytesAsync(assemblyPath)).ToImmutableArray()),
             CompilerManifestSha256 = WorkerProtocolJson.ComputeSha256(manifestBytes),
             WorkerSha256 = workerSha256,
             response.RequestHash,
@@ -170,7 +180,7 @@ public sealed class NaNPublicBuildWorkflowAuditTests
             Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown),
                 "NaN disproves value == copy; opaque double operators must abstain.");
             Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.None));
-            Assert.That(response.ClaimResults.Any(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Outcome == WorkerClaimOutcome.Proven)), Is.False);
+            Assert.That(response.ClaimResults.Any(static item => item.Outcome == WorkerClaimOutcome.Proven), Is.False);
             Assert.That(response.CallableResults.Single().Coverage, Is.EqualTo(WorkerCallableCoverage.Incomplete));
             Assert.That(build.ExitCode, Is.EqualTo(1), "Strict public build must reject an incomplete proof.");
             Assert.That(build.CombinedOutput, Does.Contain("SharpProof Unknown " + callable.CallableId));

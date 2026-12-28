@@ -1,7 +1,9 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
@@ -19,7 +21,7 @@ public sealed class NestedMetadataParameterRequiresApiTests
             "public static int Target([Positive] int value) => Inner(value); " +
             "public static int Inner(" + innerParameter + ") => value + 1; }";
         const string source = "public static class Subject { public static int Target(int value) => Library.Target(value); }";
-        using var subject = new MetadataTestSubject(library, source);
+        using var subject = new MetadataTestSubject(library, source, includeSharpProofReference: true);
         var owner = subject.Compilation.GetTypeByMetadataName("Library")!;
         var target = owner.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var inner = owner.GetMembers("Inner").OfType<IMethodSymbol>().Single();
@@ -56,7 +58,7 @@ public sealed class NestedMetadataParameterRequiresApiTests
         Assert.That(outerBody.ModuleMvid, Is.Not.Empty);
         Assert.That(outerBody.ImageSha256, Is.EqualTo(innerBody.ImageSha256));
         Assert.That(outerBody.ModuleMvid, Is.EqualTo(innerBody.ModuleMvid));
-        var nestedCall = outerBody.Instructions.Single(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Code == "Call"));
+        var nestedCall = outerBody.Instructions.Single(instruction => instruction.Code == "Call");
         Assert.That(nestedCall.Method, Is.Not.Null);
         var dependency = nestedCall.Method!;
         var allMembers = subject.Compilation.WithOptions(subject.Compilation.Options.WithMetadataImportOptions(Microsoft.CodeAnalysis.MetadataImportOptions.All));
@@ -79,7 +81,7 @@ public sealed class NestedMetadataParameterRequiresApiTests
         Assert.That(subject.Method.Invoke(null, [17]), Is.EqualTo(18));
         Assert.That(subject.RootMethod.Invoke(null, [17]), Is.EqualTo(18));
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(subject.Compilation, WorkerFeatureSet.All,
-            CompilerCompilationCapture.CaptureTrees(subject.Compilation, TestContext.CurrentContext.CancellationToken), references,
+            CompilerCompilationCapture.CaptureTrees(subject.Compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), references,
             CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken, enableMetadataRequires: true);
         if (innerHasClaim)
         {
@@ -97,7 +99,7 @@ public sealed class NestedMetadataParameterRequiresApiTests
         var factory = body.Program.Factory;
         var entry = body.Parameters.Single().Entry;
         var replay = new IrProgramInterpreter(factory).Execute(body.Program,
-            new Dictionary<IrVarId, IrValue> { [entry] = factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, 17) });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, 17)));
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(18)));
         Assert.That(replay.ConsumedApproximation, Is.False);

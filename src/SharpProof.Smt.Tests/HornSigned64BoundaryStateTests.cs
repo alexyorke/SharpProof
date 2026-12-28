@@ -9,7 +9,7 @@ public sealed class HornSigned64BoundaryStateTests
     [Test]
     public async Task CountupFromSigned64MinimumHasKernelCheckedBound()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(64, true);
         var variable = factory.CreateVariable("current", type);
         var current = factory.Variable(variable);
@@ -21,8 +21,10 @@ public sealed class HornSigned64BoundaryStateTests
         var relation = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType,
             "invariant:signed64-boundary", factory.BooleanType, isStatic: true, type);
         var atom = factory.PureOpaque(relation, null, current);
-        var states = new Dictionary<IrMemberId, ImmutableArray<IrTerm>> { [relation] = [current] };
-        VerificationQuery[] clauses =
+        var statesBuilder = ImmutableDictionary.CreateBuilder<IrMemberId, ImmutableArray<IrTerm>>();
+        statesBuilder[relation] = [current];
+        var states = statesBuilder.ToImmutable();
+        ImmutableArray<VerificationQuery> clauses =
         [
             Query(factory, [initial], atom),
             Query(factory, [atom, guard], factory.PureOpaque(relation, null, next)),
@@ -54,8 +56,8 @@ public sealed class HornSigned64BoundaryStateTests
         System.ArgumentNullException.ThrowIfNull(assumptions);
         System.ArgumentNullException.ThrowIfNull(factory);
         System.ArgumentNullException.ThrowIfNull(goal);
-        return new(factory, assumptions.Select(predicate => predicate is null ? throw new System.ArgumentNullException(nameof(predicate)) : (new Assumption(factory, predicate,
-            new LoweredJustification(factory.CreateOperation())))),
+        return new(factory, assumptions.Select(predicate => new Assumption(factory, predicate,
+            new LoweredJustification(factory.CreateOperation()))),
             new Goal(factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)));
     }
 }

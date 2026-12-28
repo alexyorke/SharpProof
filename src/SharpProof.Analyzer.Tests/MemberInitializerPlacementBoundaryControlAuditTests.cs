@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -52,14 +53,14 @@ public sealed class MemberInitializerPlacementBoundaryControlAuditTests
         var suppress = compilation.GetTypeByMetadataName(
             "SharpProof.Attributes.SharpProofSuppressAttribute")!;
         var constructor = subject.InstanceConstructors.Single(
-            static method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (!method.IsImplicitlyDeclared));
+            static method => !method.IsImplicitlyDeclared);
         var property = owners.OfType<IPropertySymbol>().Single();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(constructor.GetAttributes().Any(attribute =>
-                attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, suppress))), Is.True);
+                SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, suppress)), Is.True);
             Assert.That(property.GetAttributes().Any(attribute =>
-                attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, suppress))), Is.True);
+                SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, suppress)), Is.True);
         }
         var tree = compilation.SyntaxTrees.Single();
         foreach (var owner in owners)
@@ -93,7 +94,7 @@ public sealed class MemberInitializerPlacementBoundaryControlAuditTests
         {
             var syntax = await tree.GetRootAsync();
             var result = syntax.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                .Single(invocation => invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (invocation.Expression.ToString() == "Contract.Result<int>"));
+                .Single(invocation => invocation.Expression.ToString() == "Contract.Result<int>");
             Assert.That(result.Span.ToString(), Is.EqualTo("[99..121)"));
         }
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
@@ -105,11 +106,11 @@ public sealed class MemberInitializerPlacementBoundaryControlAuditTests
         Assert.That(actual, Is.EqualTo(expected));
     }
 
-    private static async Task<IReadOnlyList<ISymbol>> AssertBoundInitializerOwnersAsync(
+    private static async Task<ImmutableArray<ISymbol>> AssertBoundInitializerOwnersAsync(
         CSharpCompilation compilation, int expectedCalls)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        var owners = new List<ISymbol>();
+        var ownersBuilder = ImmutableArray.CreateBuilder<ISymbol>();
         var api = compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract");
         Assert.That(api, Is.Not.Null);
         foreach (var tree in compilation.SyntaxTrees)
@@ -152,7 +153,7 @@ public sealed class MemberInitializerPlacementBoundaryControlAuditTests
                     _ => []
                 };
                 Assert.That(initializedOwners.Any(symbol =>
-                    symbol is null ? throw new System.ArgumentNullException(nameof(symbol)) : (SymbolEqualityComparer.Default.Equals(symbol, owner))), Is.True);
+                    SymbolEqualityComparer.Default.Equals(symbol, owner)), Is.True);
                 if (declaredOwner is IPropertySymbol)
                 {
                     Assert.That(rawOwner, Is.AssignableTo<IFieldSymbol>());
@@ -170,10 +171,11 @@ public sealed class MemberInitializerPlacementBoundaryControlAuditTests
                     tree.FilePath + invocation.Span + ": real API=" + target +
                     "; raw owner=" + rawOwner + "; declared owner=" + declaredOwner +
                     "; initializer root=" + root.Kind);
-                owners.Add(owner!);
+                ownersBuilder.Add(owner!);
             }
         }
-        Assert.That(owners, Has.Count.EqualTo(expectedCalls));
+        var owners = ownersBuilder.ToImmutable();
+        Assert.That(owners, Has.Length.EqualTo(expectedCalls));
         return owners;
     }
 
@@ -181,7 +183,7 @@ public sealed class MemberInitializerPlacementBoundaryControlAuditTests
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         Assert.That(AnalyzerTestHost.EmitImage(compilation), Is.Not.Empty);
     }
 
@@ -189,11 +191,11 @@ public sealed class MemberInitializerPlacementBoundaryControlAuditTests
     {
         System.ArgumentNullException.ThrowIfNull(diagnostics);
         return string.Join("\n", diagnostics
-            .OrderBy(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Location.SourceTree?.FilePath), StringComparer.Ordinal)
-            .ThenBy(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Location.SourceSpan.Start))
-            .ThenBy(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id), StringComparer.Ordinal)
+            .OrderBy(static diagnostic => diagnostic.Location.SourceTree?.FilePath, StringComparer.Ordinal)
+            .ThenBy(static diagnostic => diagnostic.Location.SourceSpan.Start)
+            .ThenBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)
             .Select(static diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : ($"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceTree?.FilePath}|" +
-                $"{diagnostic.Location.SourceSpan}|{diagnostic.GetMessage(CultureInfo.InvariantCulture)}")));
+                $"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceTree?.FilePath}|" +
+                $"{diagnostic.Location.SourceSpan}|{diagnostic.GetMessage(CultureInfo.InvariantCulture)}"));
     }
 }

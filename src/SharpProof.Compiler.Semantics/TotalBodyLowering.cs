@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using SharpProof.Frontend.Host;
 
 namespace SharpProof.Compiler.Semantics;
@@ -9,18 +10,6 @@ internal static class TotalBodyLowering
 {
     internal const int MaximumWork = 4096;
 
-    internal static bool IsBodyDeclaration(SyntaxNode? declaration)
-    { return TotalSourceCallSession.IsBodyDeclaration(declaration); }
-
-    internal static ControlFlowGraph? CreateGraph(SyntaxNode declaration, IMethodSymbol method, SemanticModel model,
-        CancellationToken cancellationToken)
-    {
-        declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        model = RepositoryParameterGuard.NotNull(model, nameof(model));
-        return TotalSourceCallSession.CreateGraph(declaration, method, model, cancellationToken);
-    }
-
     internal static AccessorDeclarationSyntax? AutoAccessor(SyntaxNode declaration)
     { declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration)); return declaration is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } accessor ? accessor : null; }
 
@@ -28,47 +17,126 @@ internal static class TotalBodyLowering
         TotalLoweringContext context, CancellationToken cancellationToken, ResolveTotalIlBody? resolveIl = null,
         Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel = null,
         Func<INamedTypeSymbol, bool>? initializationFree = null,
-        Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null, bool opaqueCalls = false)
+        Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null, bool opaqueCalls = false, bool stopAtFirstAbstention = false,
+        Func<TotalLoweringContext, bool>? prepareMetadataCallee = null)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         context = RepositoryParameterGuard.NotNull(context, nameof(context));
+        if (!opaqueCalls)
+        {
+            return LowerOnce(compilation, graph, context, resolveIl, resolveScalarModel,
+                initializationFree, prepareMetadata, opaqueCalls: false, approximateElementReads: false,
+                pinElementReads: false, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
+        }
+        // Every read is captured where it executes in a single pass so mutating
+        // bodies never re-lower; fall back to unpinned only if pinning pushed a
+        // non-mutating body past the construction limit.
         var lowering = LowerOnce(compilation, graph, context, resolveIl, resolveScalarModel,
-            initializationFree, prepareMetadata, opaqueCalls, approximateElementReads: false, pinElementReads: false, cancellationToken);
-        if (!opaqueCalls || !lowering.IsExact || !MutatesElements(lowering.Program) ||
-            !ReadsElements(context.Factory, BodyTerms(lowering.Program)))
+            initializationFree, prepareMetadata, opaqueCalls: true, approximateElementReads: false,
+            pinElementReads: true, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
+        if (lowering.IsExact || !lowering.ConstructionLimitExceeded)
         { return lowering; }
-        // Every read is captured where it executes. The native heap records
-        // unknown writes at their own reach, rather than erasing earlier reads.
-        return LowerOnce(compilation, graph, context, resolveIl, resolveScalarModel,
-            initializationFree, prepareMetadata, opaqueCalls, approximateElementReads: false, pinElementReads: true, cancellationToken);
+        var unpinned = LowerOnce(compilation, graph, context, resolveIl, resolveScalarModel,
+            initializationFree, prepareMetadata, opaqueCalls: true, approximateElementReads: false,
+            pinElementReads: false, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
+        return unpinned.IsExact && (!MutatesElements(unpinned.Program) ||
+            !ReadsElements(context.Factory, BodyTerms(unpinned.Program)))
+            ? unpinned : lowering;
+    }
+
+    private sealed class LoweringServices
+    {
+        private LoweringServices(CSharpCompilation compilation)
+        {
+            compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
+            ApiSpecs = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
+            Contracts = new ExternalEffectResolver(compilation, ApiSpecs);
+            InvocationEmission = new InvocationEmissionPolicy(compilation);
+            Selections = ContractSelectionInventory.ForCompilation(compilation);
+        }
+
+        internal ResolvedApiSpecTable ApiSpecs { get; }
+        internal ExternalEffectResolver Contracts { get; }
+        internal InvocationEmissionPolicy InvocationEmission { get; }
+        internal ContractSelectionInventory Selections { get; }
+
+        internal static LoweringServices Create(CSharpCompilation compilation)
+        {
+            compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+            return new(compilation);
+        }
+    }
+
+    private static readonly ConditionalWeakTable<CSharpCompilation, LoweringServices> s_loweringServices = new();
+
+    // Whether each source callee without clauses has a body of at most MaximumWork operations.
+    private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<SyntaxNode, bool>> s_boundedDeclarations = new();
+
+    private static bool IsBoundedDeclaration(Compilation compilation, SyntaxNode syntax, CancellationToken cancellationToken)
+    {
+        return CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree).GetOperation(syntax, cancellationToken) is { } operation &&
+            operation.DescendantsAndSelf().Take(MaximumWork + 1).Count() <= MaximumWork;
     }
 
     private static FrontendProgramLoweringResult LowerOnce(CSharpCompilation compilation, ControlFlowGraph graph,
         TotalLoweringContext context, ResolveTotalIlBody? resolveIl,
         Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel, Func<INamedTypeSymbol, bool>? initializationFree,
         Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata, bool opaqueCalls, bool approximateElementReads,
-        bool pinElementReads, CancellationToken cancellationToken)
+        bool pinElementReads, bool stopAtFirstAbstention, Func<TotalLoweringContext, bool>? prepareMetadataCallee,
+        CancellationToken cancellationToken)
     {
-        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
-        context = RepositoryParameterGuard.NotNull(context, nameof(context));
-        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        context.AllowObjectWidening = prepareMetadata != null;
-        var apiSpecs = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
-        var contracts = new ExternalEffectResolver(compilation, apiSpecs);
-        var invocationEmission = new InvocationEmissionPolicy(compilation);
-        return new RoslynProgramLowerer(context.Factory).LowerCandidate(graph, context, frame =>
+        var services = s_loweringServices.GetValue(compilation, static value => LoweringServices.Create(value));
+        var apiSpecs = services.ApiSpecs;
+        var contracts = services.Contracts;
+        var invocationEmission = services.InvocationEmission;
+        // Every frame shares this lowering's factory, and total binding keeps
+        // no per-call state, so one binder serves all inlined callees.
+        TotalContractBinder? binder = null;
+        return RoslynProgramLowering.LowerCandidate(graph, context, frame =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (initializationFree != null && !initializationFree(frame.Target.ContainingType))
             { return false; }
-            var contracts = new ContractBinder(compilation, context.Factory).BindTotalRequires(frame,
+            // A class's primary constructor, or a compiler-implemented property
+            // accessor, has no body, so no Requires, and runs only as an
+            // unknown call here. One with contract attributes is not called.
+            if (frame.Target is { MethodKind: MethodKind.Constructor, DeclaringSyntaxReferences.Length: 1 } &&
+                frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is TypeDeclarationSyntax { ParameterList: not null })
+            {
+                if (services.Selections.Select(frame.Target) != ContractSelectionFeatures.None)
+                { return false; }
+                frame.SourceCallPreconditions = [];
+                return true;
+            }
+            if (frame.Target is { MethodKind: MethodKind.PropertyGet or MethodKind.PropertySet, DeclaringSyntaxReferences.Length: 1 } &&
+                frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or ParameterSyntax)
+            {
+                if (!frame.Target.GetAttributes().IsEmpty || frame.Target.Parameters.Any(static parameter => !parameter.GetAttributes().IsEmpty) ||
+                    frame.Target.MethodKind == MethodKind.PropertySet && frame.Target.AssociatedSymbol is { } property && !property.GetAttributes().IsEmpty)
+                { return false; }
+                frame.SourceCallPreconditions = [];
+                return true;
+            }
+            var contracts = (binder ??= new TotalContractBinder(compilation, context.Factory)).BindTotalCalleeRequires(frame,
                 cancellationToken: cancellationToken);
             if (!contracts.IsSuccess || frame.Target.DeclaringSyntaxReferences.Length != 1)
             { return false; }
-            frame.SourceCallPreconditions = [.. contracts.Clauses.Where(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind == BoundContractKind.Requires))
-                .Select(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation)))];
+            frame.SourceCallPreconditions = [.. contracts.Clauses.Where(clause => clause.Kind == BoundContractKind.Requires)
+                .Select(clause => new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
+            // A native import has no body to scan for specification calls.
+            if (frame.Target.IsExtern)
+            { return true; }
             var syntax = frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+            if (!frame.HasSpecificationCalls)
+            {
+                // Without a clause there is no call to look for, only the
+                // body's size, which every call of the callee asks again.
+                if (!s_boundedDeclarations.GetValue(compilation, static _ => new()).GetOrAdd(syntax, declaration => IsBoundedDeclaration(compilation, declaration, cancellationToken)))
+                { return false; }
+                frame.DiscardSpecificationAssumptions();
+                return true;
+            }
             var operation = CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree)
                 .GetOperation(syntax, cancellationToken);
             if (operation == null)
@@ -98,8 +166,9 @@ internal static class TotalBodyLowering
             return true;
         }, resolveIl == null ? null : (method, token) => method is null ? throw new System.ArgumentNullException(nameof(method)) : (TrustedContractEffects(contracts, method) == null ? resolveIl(method, token) : null),
             cancellationToken,
-            method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (ResolveScalarModel(method, context.Factory, apiSpecs) ?? resolveScalarModel?.Invoke(method)),
-            prepareMetadata, opaqueCalls, method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (OpaqueEffects(contracts, apiSpecs, method)), approximateElementReads, pinElementReads);
+            method => ResolveScalarModel(method, context.Factory, apiSpecs) ?? resolveScalarModel?.Invoke(method),
+            prepareMetadata, opaqueCalls, method => OpaqueEffects(contracts, apiSpecs, method), approximateElementReads, pinElementReads, stopAtFirstAbstention,
+            prepareMetadataCallee);
     }
 
     internal static TotalScalarCallModel? ResolveScalarModel(IMethodSymbol method, IrFactory factory, ResolvedApiSpecTable apiSpecs)
@@ -115,7 +184,7 @@ internal static class TotalBodyLowering
         return spec.Template.Target.DocumentationCommentId switch
         {
             "M:System.Math.Abs(System.Int32)" =>
-                new TotalScalarCallModel(1, arguments => arguments.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(arguments)) : (CSharpOperationSemantics.Int32MathAbs(factory, arguments[0]))),
+                new TotalScalarCallModel(1, arguments => arguments.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(arguments)) : (CSharpOperationSemantics.Int32MathAbs(factory, arguments[0])), exceptionResourceEffects: true),
             "M:System.Array.Empty``1" when CSharpOperationSemantics.IsReferenceDomain(method.ReturnType) =>
                 new TotalScalarCallModel(0, _ => CSharpOperationSemantics.ArrayEmpty(factory,
                     new RoslynTypeMapper(factory).GetTypeId(method.ReturnType)), effects: IrOpaqueCallEffects.Allocates),
@@ -172,8 +241,6 @@ internal static class TotalBodyLowering
     // implementation is not inlined.
     private static IrOpaqueCallEffects? TrustedContractEffects(ExternalEffectResolver contracts, IMethodSymbol method)
     {
-        contracts = RepositoryParameterGuard.NotNull(contracts, nameof(contracts));
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
         var contract = contracts.ResolveContract(method);
         return contract.Kind == EffectContractResolutionKind.Valid ||
             contract is { Kind: EffectContractResolutionKind.Incomplete, Summary.AnalysisIncompleteReason: EffectAnalysisIncompleteReason.CallPreconditionNotProven } &&
@@ -185,19 +252,18 @@ internal static class TotalBodyLowering
     // the callee's preconditions do; one without parameter contracts has none.
     private static bool HasParameterContracts(IMethodSymbol method)
     {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method.Parameters.SelectMany(parameter => parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (parameter.GetAttributes())).Any(attribute =>
-            attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass?.ContainingNamespace is { Name: "Attributes", ContainingNamespace: { Name: "SharpProof", ContainingNamespace.IsGlobalNamespace: true } }));
+        return method.Parameters.SelectMany(parameter => parameter.GetAttributes()).Any(attribute =>
+            attribute.AttributeClass?.ContainingNamespace is { Name: "Attributes", ContainingNamespace: { Name: "SharpProof", ContainingNamespace.IsGlobalNamespace: true } });
     }
 
-    private static IrOpaqueCallEffects ContractEffects(EffectProjection declared /* SPINT001: all values valid - every effect bitset is projected, including unknown and empty sets */)
+    private static IrOpaqueCallEffects ContractEffects(EffectProjection declared)
     {
         const EffectContractKind Writes = EffectContractKind.WritesReceiverState | EffectContractKind.WritesArgumentState |
             EffectContractKind.WritesCapturedState | EffectContractKind.WritesStaticState | EffectContractKind.WritesAmbientState;
         const EffectContractKind Reads = EffectContractKind.ReadsReceiverState | EffectContractKind.ReadsArgumentState |
             EffectContractKind.ReadsCapturedState | EffectContractKind.ReadsStaticState | EffectContractKind.ReadsAmbientState;
         var effects = IrOpaqueCallEffects.None;
-        foreach (var (kind, call) in new[] {
+        foreach (var (kind, call) in ImmutableArray.Create(
             (EffectContractKind.Throws, IrOpaqueCallEffects.Throws), (EffectContractKind.Allocates, IrOpaqueCallEffects.Allocates),
             (Writes, IrOpaqueCallEffects.Writes), (Reads, IrOpaqueCallEffects.Reads),
             (EffectContractKind.ReadsAmbientState | EffectContractKind.ReadsStaticState | EffectContractKind.ReadsCapturedState,
@@ -205,7 +271,7 @@ internal static class TotalBodyLowering
             (EffectContractKind.Synchronizes, IrOpaqueCallEffects.Synchronizes),
             (EffectContractKind.UsesNondeterminism, IrOpaqueCallEffects.Nondeterminism),
             (EffectContractKind.UsesNativeCode, IrOpaqueCallEffects.NativeCode),
-            (EffectContractKind.UsesReflection, IrOpaqueCallEffects.Reflection) })
+            (EffectContractKind.UsesReflection, IrOpaqueCallEffects.Reflection)))
         {
             if ((declared.Effects & kind) != 0)
             { effects |= call; }
@@ -220,22 +286,26 @@ internal static class TotalBodyLowering
     internal static bool MutatesElements(IrProgram program)
     {
         program = RepositoryParameterGuard.NotNull(program, nameof(program));
-        return program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).Any(instruction =>
-            instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction is IrCallInstruction { Receiver: null, Target: null } or
-                IrWriteInstruction { Region: IrWriteRegion.Element or IrWriteRegion.Field or IrWriteRegion.Parameter }));
+        return program.Blocks.SelectMany(block => block.Instructions).Any(instruction =>
+            instruction is IrCallInstruction { Receiver: null, Target: null } or
+                IrWriteInstruction { Region: IrWriteRegion.Element or IrWriteRegion.Field or IrWriteRegion.Parameter });
     }
 
     internal static IEnumerable<IrTerm> BodyTerms(IrProgram program)
-    { program = RepositoryParameterGuard.NotNull(program, nameof(program)); return program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).SelectMany(IrInstructionFacts.ReadTerms); }
+    { program = RepositoryParameterGuard.NotNull(program, nameof(program)); return program.Blocks.SelectMany(block => block.Instructions).SelectMany(IrInstructionFacts.ReadTerms); }
 
     internal static bool ReadsElements(IrFactory factory, IEnumerable<IrTerm> terms)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         terms = RepositoryParameterGuard.NotNull(terms, nameof(terms));
-        var pending = new Stack<IrTerm>(terms);
-        while (pending.Count != 0)
+        var pending = ImmutableStack<IrTerm>.Empty;
+        foreach (var term in terms)
+        { pending = pending.Push(term); }
+        while (!pending.IsEmpty)
         {
-            switch (pending.Pop())
+            var current = pending.Peek();
+            pending = pending.Pop();
+            switch (current)
             {
                 // IrFactory.SequenceAccess admits sequence types, never strings.
                 case IrSequenceAccessTerm access:
@@ -244,22 +314,25 @@ internal static class TotalBodyLowering
                 case IrOpaqueTerm:
                     return true;
                 case IrUnaryTerm unary:
-                    pending.Push(unary.Operand);
+                    pending = pending.Push(unary.Operand);
                     break;
                 case IrBinaryTerm binary:
-                    pending.Push(binary.Left);
-                    pending.Push(binary.Right);
+                    pending = pending.Push(binary.Left);
+                    pending = pending.Push(binary.Right);
                     break;
                 case IrConditionalTerm conditional:
-                    pending.Push(conditional.Condition);
-                    pending.Push(conditional.WhenTrue);
-                    pending.Push(conditional.WhenFalse);
+                    pending = pending.Push(conditional.Condition);
+                    pending = pending.Push(conditional.WhenTrue);
+                    pending = pending.Push(conditional.WhenFalse);
                     break;
                 case IrCastTerm cast:
-                    pending.Push(cast.Operand);
+                    pending = pending.Push(cast.Operand);
                     break;
                 case IrLengthTerm length:
-                    pending.Push(length.Value);
+                    pending = pending.Push(length.Value);
+                    break;
+                case IrTypeTestTerm test:
+                    pending = pending.Push(test.Value);
                     break;
             }
         }

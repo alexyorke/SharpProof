@@ -1,16 +1,17 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
-using SharpProof.Contracts;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
-public sealed class CompilerCompanionBindingCaptureWorkflowTests
+internal sealed class CompilerCompanionBindingCaptureWorkflowTests
 {
     [TestCase("missing", ContractBindingFailure.MissingCompanion)]
     [TestCase("ambiguous", ContractBindingFailure.AmbiguousCompanion)]
@@ -29,10 +30,10 @@ public sealed class CompilerCompanionBindingCaptureWorkflowTests
         var compilation = AnalyzerTestHost.CreateCompilation(
             "using SharpProof.Attributes; public static class Target { [ZeroAllocations] public static long Read(long value) => value; } " + companions,
             [], filePath: "companion.cs");
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var method = compilation.GetTypeByMetadataName("Target")!
             .GetMembers("Read").OfType<IMethodSymbol>().Single();
-        var binding = new ContractBinder(compilation, new IrFactory()).Bind(method);
+        var binding = new ContractBinder(compilation).Bind(method);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(binding.IsSuccess, Is.False);
@@ -54,7 +55,7 @@ public sealed class CompilerCompanionBindingCaptureWorkflowTests
     private static async Task<CompilerManifestArtifact> CaptureAsync(CSharpCompilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var directory = Path.Combine(Path.GetTempPath(), "SharpProofCompanionCapture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -63,19 +64,17 @@ public sealed class CompilerCompanionBindingCaptureWorkflowTests
             var request = Path.Combine(directory, "request");
             const string invocation = "00112233445566778899aabbccddeeff";
             await File.WriteAllTextAsync(request, invocation);
-            var options = new Dictionary<string, string>
-            {
-                ["build_property.SharpProofProfile"] = "advisory",
-                ["build_property.SharpProofFeatures"] = "all",
-                ["build_property.SharpProofVerifyPolicy"] = "advisory",
-                ["build_property.SharpProofAssumptionPolicy"] = "allow",
-                ["build_property._SharpProofCompilerManifestPath"] = path,
-                ["build_property._SharpProofCompilationTargetFramework"] = "net8.0",
-                ["build_property._SharpProofProjectDirectory"] = directory,
-                ["build_property.SharpProofVerifyMaximumExpressionDepth"] = "64",
-                ["build_property._SharpProofCompilerCaptureRequestPath"] = request
-            };
-            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options,
+            var options = ImmutableDictionary.CreateBuilder<string, string>();
+            options["build_property.SharpProofProfile"] = "advisory";
+            options["build_property.SharpProofFeatures"] = "all";
+            options["build_property.SharpProofVerifyPolicy"] = "advisory";
+            options["build_property.SharpProofAssumptionPolicy"] = "allow";
+            options["build_property._SharpProofCompilerManifestPath"] = path;
+            options["build_property._SharpProofCompilationTargetFramework"] = "net8.0";
+            options["build_property._SharpProofProjectDirectory"] = directory;
+            options["build_property.SharpProofVerifyMaximumExpressionDepth"] = "64";
+            options["build_property._SharpProofCompilerCaptureRequestPath"] = request;
+            var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options.ToImmutable(),
                 analyzer: new FinalCompilationCollectorAnalyzer());
             Assert.That(diagnostics, Is.Empty);
             Assert.That(await File.ReadAllTextAsync(request + ".completed"), Is.EqualTo(invocation));

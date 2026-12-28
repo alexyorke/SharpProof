@@ -1,6 +1,8 @@
+using System.Numerics;
+
 namespace SharpProof.Smt;
 
-internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3ExpressionOwner owner)
+internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3ExpressionOwner owner, bool enableInvariantRelations = false, Func<IrOpaqueTerm, IrValue?>? /* SPINT001: all values valid - null leaves framework values symbolic */ concreteOpaqueValueProvider = null)
 {
     private readonly Dictionary<IrId, Expr> _encoded = (owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (factory is null ? throw new System.ArgumentNullException(nameof(factory)) : (context is null ? throw new System.ArgumentNullException(nameof(context)) : [])));
     private readonly Dictionary<IrVarId, Expr> _variables = [];
@@ -8,15 +10,21 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
     internal void ValidateQuery(VerificationQuery query, SmtQueryResourceMeter meter, CancellationToken cancellationToken)
     {
         var depths = new Dictionary<IrId, int>();
+        var pending = new Stack<(IrTerm Term, int Depth)>();
+        var children = new Stack<IrTerm>();
         foreach (var assumption in query.Assumptions)
         {
-            SmtEncodingDepth.Validate(assumption.Predicate, depths, meter, cancellationToken);
+            SmtEncodingDepth.Validate(assumption.Predicate, depths, pending, children, meter, cancellationToken);
         }
-        SmtEncodingDepth.Validate(query.Goal.Predicate, depths, meter, cancellationToken);
+        SmtEncodingDepth.Validate(query.Goal.Predicate, depths, pending, children, meter, cancellationToken);
         foreach (var variable in query.ModelVariables)
         {
             GetVariable(variable, meter);
         }
+        // Cached selectors can skip Encode entirely. Complete any text facts
+        // interrupted by a previous query before reusing those selectors.
+        if (_text != null)
+        { EnsureText(meter); }
     }
 
     internal Expr GetVariable(IrVarId variable, SmtQueryResourceMeter meter)
@@ -46,7 +54,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
 
     private Expr Encode(IrTerm term, SmtQueryResourceMeter meter)
     {
-        meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
         meter.PollCancellation();
         if (_encoded.TryGetValue(term.Id, out var existing))
         {
@@ -63,13 +70,16 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
             IrStringTerm text => EncodeStringLiteral(text, meter),
             IrEmptyArrayTerm empty => EncodeEmptyArray(empty, meter),
             IrLengthTerm length => EncodeLength(Encode(length.Value, meter), meter),
+            IrTypeTestTerm test => EncodeTypeTest(test, meter),
             IrSequenceAccessTerm access => EncodeArrayAccess(access, meter),
             IrUnaryTerm or IrBinaryTerm => EncodeOperator(term, meter),
             IrConditionalTerm conditional => owner.Own(context.MkITE(EncodeBoolean(conditional.Condition, meter),
                 Encode(conditional.WhenTrue, meter), Encode(conditional.WhenFalse, meter))),
             IrCastTerm cast => EncodeCast(cast, meter),
             IrOpaqueTerm field when IrFieldSites.IsFieldRead(factory, field) => EncodeFieldRead(field, meter),
-            IrOpaqueTerm relation when Relations != null && IrInvariantRelations.IsRelation(factory, relation) =>
+            IrOpaqueTerm singleton when IrOpaqueCallSite.DefaultComparerValueKind(factory, singleton) != null =>
+                EncodeDefaultComparerValue(singleton, meter),
+            IrOpaqueTerm relation when _relations != null && IrInvariantRelations.IsRelation(factory, relation) =>
                 EncodeRelation(relation, meter),
             _ => throw new UnsupportedIrEncodingException()
         };
@@ -77,28 +87,54 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         return expression;
     }
 
+    internal Func<IrOpaqueTerm, IrValue?>? ConcreteOpaqueValueProvider { get; } = concreteOpaqueValueProvider;
+    private readonly Dictionary<IrMemberId, (IrTypeId Type, Expr Value, IrOpaqueTerm Term)> _defaultComparers = [];
+    private readonly List<(IrTypeId Type, Expr Value, IrOpaqueTerm Term)> _defaultComparerOrder = [];
+
+    private Expr EncodeDefaultComparerValue(IrOpaqueTerm term, SmtQueryResourceMeter meter)
+    {
+        var value = owner.Own(context.MkConst("defaultComparer" + term.Member.Value.ToString(CultureInfo.InvariantCulture), ReferenceSort));
+        AddReferenceFact(owner.Own(context.MkNot(owner.Own(context.MkEq(value, NullReference)))));
+        foreach (var previous in _defaultComparerOrder)
+        {
+            meter.Consume();
+            // Distinct certified closed class views cannot share an instance
+            // unless one is a base of the other. Open T/U may coincide.
+            if (factory.TryGetClosedClassReferenceBase(term.Type, out _) &&
+                factory.TryGetClosedClassReferenceBase(previous.Type, out _) && !KnownNominalCompatibility(term.Type, previous.Type, meter))
+            { AddDistinctReferenceFact(value, previous.Value); }
+        }
+        _defaultComparers.Add(term.Member, (term.Type, value, term));
+        _defaultComparerOrder.Add((term.Type, value, term));
+        return value;
+    }
+
     // Only a Horn search encodes unknown invariants, as uninterpreted relations.
-    internal Dictionary<IrMemberId, FuncDecl>? Relations { get; set; }
+    private readonly Dictionary<IrMemberId, FuncDecl>? _relations = enableInvariantRelations ? [] : null;
+    private readonly HashSet<string>? _relationNames = enableInvariantRelations ? new HashSet<string>(StringComparer.Ordinal) : null;
+    private readonly List<KeyValuePair<IrMemberId, FuncDecl>> _relationDeclarations = [];
+    internal Dictionary<IrMemberId, FuncDecl>? Relations => _relations;
+    internal HashSet<string>? RelationNames => _relationNames;
+    internal List<KeyValuePair<IrMemberId, FuncDecl>> RelationDeclarations => _relationDeclarations;
 
     private Expr EncodeRelation(IrOpaqueTerm relation, SmtQueryResourceMeter meter)
     {
-        meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
-        relation = RepositoryParameterGuard.NotNull(relation, nameof(relation));
-        var relations = Relations ?? throw new InvalidOperationException("Invariant relations require Relations to be set.");
-        var arguments = relation.Arguments.Select(argument => argument is null ? throw new System.ArgumentNullException(nameof(argument)) : (Encode(argument, meter))).ToArray();
+        var arguments = relation.Arguments.Select(argument => Encode(argument, meter)).ToImmutableArray();
+        var relations = _relations ?? throw new InvalidOperationException("Invariant relations require Relations to be set.");
         if (!relations.TryGetValue(relation.Member, out var declaration))
         {
-            declaration = context.MkFuncDecl("invariant" + relation.Member.Value.ToString(CultureInfo.InvariantCulture),
-                [.. arguments.Select(argument => argument is null ? throw new System.ArgumentNullException(nameof(argument)) : (argument.Sort))], context.BoolSort);
+            var name = "invariant" + relation.Member.Value.ToString(CultureInfo.InvariantCulture);
+            declaration = context.MkFuncDecl(name,
+                [.. arguments.Select(argument => argument.Sort)], context.BoolSort);
             relations.Add(relation.Member, declaration);
+            _relationNames!.Add(name);
+            _relationDeclarations.Add(new(relation.Member, declaration));
         }
         return owner.Own(context.MkApp(declaration, arguments));
     }
 
     private Expr EncodeOperator(IrTerm term, SmtQueryResourceMeter meter)
     {
-        meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
-        term = RepositoryParameterGuard.NotNull(term, nameof(term));
         if (term is IrUnaryTerm unary)
         {
             var operand = Encode(unary.Operand, meter);
@@ -109,6 +145,9 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         }
         else if (term is IrBinaryTerm binary)
         {
+            // The text of an evaluated concatenation is that of its operands.
+            if (binary.Content is { } content)
+            { return Encode(content, meter); }
             var left = Encode(binary.Left, meter);
             var right = Encode(binary.Right, meter);
             switch (binary.Operator)
@@ -191,15 +230,21 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
     {
         var source = factory.GetTypeInfo(cast.Operand.Type);
         var target = factory.GetTypeInfo(cast.Type);
-        // All references share one sort: widening to object and casts between
-        // class types keep the reference itself.
+        // A concatenated string used as an object has its evaluation's identity.
+        if (cast.Type != factory.StringType && source.Kind == IrTypeKind.String)
+        { return EncodeStringObject(cast.Operand, meter); }
+        // All references share one sort: widening to object and casts from a
+        // reference to a class, interface or string keep the reference itself.
         if (cast.Type == factory.ObjectType && source.Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
-            source.Kind == IrTypeKind.Reference && target.Kind == IrTypeKind.Reference)
+            source.Kind == IrTypeKind.Reference && target.Kind is IrTypeKind.Reference or IrTypeKind.String)
         { return Encode(cast.Operand, meter); }
         if (!IsInteger(source) || !IsInteger(target))
         {
             throw new UnsupportedIrEncodingException();
         }
+        if (target.Width > source.Width && cast.Operand is IrBinaryTerm sum &&
+            EncodeWidenedConstantSum(sum, source, target, meter) is { } widenedSum)
+        { return widenedSum; }
         var value = Encode(cast.Operand, meter) as BitVecExpr ?? throw new UnsupportedIrEncodingException();
         if (source.Width == target.Width)
         {
@@ -208,6 +253,53 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         return owner.Own(target.Width < source.Width ? context.MkExtract((uint)target.Width - 1, 0, value)
             : source.Signed ? context.MkSignExt((uint)(target.Width - source.Width), value)
             : context.MkZeroExt((uint)(target.Width - source.Width), value));
+    }
+
+    // A widened a + k or a - k, for a constant k, is ext(a) + k, less 2^w
+    // when the narrow sum wraps up and plus 2^w when it wraps down. The
+    // operand then stays widened on its own, so a product of the sum is
+    // distributed over it instead of compared as a separate multiplier.
+    private BitVecExpr? EncodeWidenedConstantSum(IrBinaryTerm sum, IrTypeInfo source, IrTypeInfo target, SmtQueryResourceMeter meter)
+    {
+        sum = RepositoryParameterGuard.NotNull(sum, nameof(sum));
+        IrTerm operand;
+        IrIntegerTerm constant;
+        if (sum.Operator is IrBinaryOperator.Add or IrBinaryOperator.Subtract && sum.Right is IrIntegerTerm right)
+        { (operand, constant) = (sum.Left, right); }
+        else if (sum.Operator == IrBinaryOperator.Add && sum.Left is IrIntegerTerm left)
+        { (operand, constant) = (sum.Right, left); }
+        else
+        { return null; }
+        // IR arithmetic has one integer type, so both operands have the source's.
+        var value = Encode(operand, meter) as BitVecExpr ?? throw new UnsupportedIrEncodingException();
+        var k = sum.Operator == IrBinaryOperator.Subtract ? -constant.Integer.NumericValue : constant.Integer.NumericValue;
+        var extended = owner.Own(source.Signed ? context.MkSignExt((uint)(target.Width - source.Width), value)
+            : context.MkZeroExt((uint)(target.Width - source.Width), value));
+        var widened = owner.Own(context.MkBVAdd(extended, WideConstant(k)));
+        if (k.IsZero)
+        { return widened; }
+        var minimum = source.Signed ? -(BigInteger.One << (source.Width - 1)) : BigInteger.Zero;
+        var maximum = source.Signed ? (BigInteger.One << (source.Width - 1)) - 1 : (BigInteger.One << source.Width) - 1;
+        var threshold = owner.Own(context.MkBV(Modulo(k.Sign > 0 ? maximum - k : minimum - k, source.Width).ToString(CultureInfo.InvariantCulture),
+            (uint)source.Width));
+        var wraps = owner.Own(k.Sign > 0
+            ? source.Signed ? context.MkBVSGT(value, threshold) : context.MkBVUGT(value, threshold)
+            : source.Signed ? context.MkBVSLT(value, threshold) : context.MkBVULT(value, threshold));
+        var span = BigInteger.One << source.Width;
+        return (BitVecExpr)owner.Own(context.MkBVAdd(widened, (BitVecExpr)owner.Own(context.MkITE(wraps,
+            WideConstant(k.Sign > 0 ? -span : span), WideConstant(BigInteger.Zero)))));
+
+        BitVecExpr WideConstant(BigInteger number)
+        {
+            return owner.Own(context.MkBV(Modulo(number, target.Width).ToString(CultureInfo.InvariantCulture), (uint)target.Width));
+        }
+
+        static BigInteger Modulo(BigInteger number, int width)
+        {
+            var modulus = BigInteger.One << width;
+            var remainder = BigInteger.Remainder(number, modulus);
+            return remainder.Sign < 0 ? remainder + modulus : remainder;
+        }
     }
 
     internal static IrValue? CreateValue(IrFactory factory, IrTypeId type, Expr expression)
@@ -230,7 +322,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
 
     private static bool IsInteger(IrTypeInfo type)
     {
-        type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return type.Kind == IrTypeKind.Integer && type.Width is 8 or 16 or 32 or 64;
     }
 }
@@ -238,13 +329,15 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
 internal static class SmtEncodingDepth
 {
     internal static void Validate(IrTerm root, Dictionary<IrId, int> maximumDepths,
+        Stack<(IrTerm Term, int Depth)> pending, Stack<IrTerm> children,
         SmtQueryResourceMeter meter, CancellationToken cancellationToken)
     {
         maximumDepths = RepositoryParameterGuard.NotNull(maximumDepths, nameof(maximumDepths));
+        pending = RepositoryParameterGuard.NotNull(pending, nameof(pending));
+        children = RepositoryParameterGuard.NotNull(children, nameof(children));
         meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
         root = RepositoryParameterGuard.NotNull(root, nameof(root));
-        var pending = new Stack<(IrTerm Term, int Depth)>();
-        var children = new Stack<IrTerm>();
+        pending.Clear();
         pending.Push((root, 1));
         while (pending.Count != 0)
         {

@@ -1,13 +1,14 @@
 using NUnit.Framework;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class NativeSpecifiedCallTests
+internal sealed partial class NativeSpecifiedCallTests
 {
     [TestCase("System.Collections.Generic.List<int>")]
     [TestCase("System.Collections.Generic.Dictionary<int, int>")]
+    [TestCase("System.Collections.Generic.HashSet<int>")]
     [TestCase("System.Collections.Generic.Queue<int>")]
     [TestCase("System.Collections.Generic.Stack<int>")]
     public async Task ConcreteCountGettersProveAllocationAndExceptionClaims(string type)
@@ -38,8 +39,9 @@ public sealed partial class NativeSpecifiedCallTests
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
+    // Dictionary callback state is covered by the signed Count regressions;
+    // real reentrant comparer executions refute this former nonnegative case.
     [TestCase("System.Collections.Generic.List<int>")]
-    [TestCase("System.Collections.Generic.Dictionary<int, int>")]
     [TestCase("System.Collections.Generic.Queue<int>")]
     [TestCase("System.Collections.Generic.Stack<int>")]
     public async Task CountGettersProveNonnegativeResults(string type)
@@ -51,7 +53,7 @@ public sealed partial class NativeSpecifiedCallTests
         var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(response.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ": " + error.Message)), Is.Empty);
+        Assert.That(response.Errors.Select(error => error.Code + ": " + error.Message), Is.Empty);
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), response.ClaimResults.Single().ToString());
     }
 

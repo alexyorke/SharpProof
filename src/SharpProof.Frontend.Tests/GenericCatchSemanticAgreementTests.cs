@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -26,7 +27,7 @@ public sealed class GenericCatchSemanticAgreementTests
         var invocationSyntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var invocation = (IInvocationOperation)model.GetOperation(invocationSyntax)!;
         var helperSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Helper"));
+            .Single(method => method.Identifier.ValueText == "Helper");
         var helperSymbol = (IMethodSymbol)model.GetDeclaredSymbol(helperSyntax)!;
         var helperGraph = ControlFlowGraph.Create(helperSyntax, model)!;
         var catchSyntax = helperSyntax.DescendantNodes().OfType<CatchClauseSyntax>().Single();
@@ -49,22 +50,24 @@ public sealed class GenericCatchSemanticAgreementTests
             Assert.That(SymbolEqualityComparer.Default.Equals(parameter.ConstraintTypes[0], exception), Is.True);
             TestContext.WriteLine($"Compiler SDK={typeof(Compilation).Assembly.FullName}; CSharp SDK={typeof(Microsoft.CodeAnalysis.CSharp.CSharpCompilation).Assembly.FullName}; compilation={subject.Compilation.Assembly.Identity}");
             var projectedAdmission = CSharpOperationSemantics.TryCatchKinds(subject.Compilation, parameter, out var projectedKinds);
-            TestContext.WriteLine($"SDK catch parameter BaseType={parameter.BaseType?.ToDisplayString() ?? "<null>"}; BaseKind={parameter.BaseType?.TypeKind}; constraints={string.Join("|", parameter.ConstraintTypes.Select(type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.ToDisplayString())))}; catchAdmitted={projectedAdmission}; kindCount={(projectedKinds.IsDefault ? -1 : projectedKinds.Length)}");
+            TestContext.WriteLine($"SDK catch parameter BaseType={parameter.BaseType?.ToDisplayString() ?? "<null>"}; BaseKind={parameter.BaseType?.TypeKind}; constraints={string.Join("|", parameter.ConstraintTypes.Select(type => type.ToDisplayString()))}; catchAdmitted={projectedAdmission}; kindCount={(projectedKinds.IsDefault ? -1 : projectedKinds.Length)}");
             Assert.That(parameter.BaseType, Is.Null);
             Assert.That(SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.TypeArguments.Single(),
                 subject.Compilation.GetTypeByMetadataName("System.DivideByZeroException")), Is.True);
         }
-        var regions = new Stack<ControlFlowRegion>();
-        regions.Push(helperGraph.Root);
-        var catches = new List<ControlFlowRegion>();
-        while (regions.TryPop(out var region))
+        var regions = ImmutableStack<ControlFlowRegion>.Empty;
+        regions = regions.Push(helperGraph.Root);
+        var catchesBuilder = ImmutableArray.CreateBuilder<ControlFlowRegion>();
+        while (!regions.IsEmpty)
         {
+            regions = regions.Pop(out var region);
             if (region.Kind == ControlFlowRegionKind.Catch)
-            { catches.Add(region); }
+            { catchesBuilder.Add(region); }
             foreach (var child in region.NestedRegions)
-            { regions.Push(child); }
+            { regions = regions.Push(child); }
         }
-        Assert.That(catches, Has.Count.EqualTo(1));
+        var catches = catchesBuilder.ToImmutable();
+        Assert.That(catches, Has.Length.EqualTo(1));
         Assert.That(SymbolEqualityComparer.Default.Equals(catches[0].ExceptionType, catchType), Is.True);
         var catchAdmitted = CSharpOperationSemantics.TryCatchKinds(subject.Compilation, catchType, out var kinds);
         TestContext.WriteLine($"actual catch generic={generic}; type={catchType.TypeKind}; admitted={catchAdmitted}; kinds={(kinds.IsDefault ? -1 : kinds.Length)}");
@@ -77,7 +80,7 @@ public sealed class GenericCatchSemanticAgreementTests
             Assert.That(candidate.Factory, Is.SameAs(subject.Factory));
             Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, helperSymbol), Is.True);
             Assert.That(candidate.HasScalarSignature, Is.True);
-            preparedHelper = new RoslynProgramLowerer(subject.Factory).LowerCandidate(helperGraph, candidate);
+            preparedHelper = RoslynProgramLowering.LowerCandidate(helperGraph, candidate);
             Assert.That(candidate.Compilation, Is.SameAs(subject.Compilation));
             Assert.That(preparedHelper.ConstructionLimitExceeded, Is.False);
             return preparedHelper.IsExact;
@@ -105,7 +108,7 @@ public sealed class GenericCatchSemanticAgreementTests
         Assert.That(actualHelper.IsExact, Is.True);
         Assert.That(actualHelper.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
-        foreach (var input in new[] { 2, 0 })
+        foreach (var input in ImmutableArray.Create(2, 0))
         {
             var expected = input == 0 ? 17 : 5;
             var replay = subject.Execute(lowering, [input]);

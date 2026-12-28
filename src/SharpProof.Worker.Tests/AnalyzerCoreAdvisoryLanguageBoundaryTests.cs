@@ -13,7 +13,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class AnalyzerCoreAdvisoryLanguageBoundaryTests
 {
-    private static readonly string[] ExpectedIds = ["SP0027"];
+    private static readonly ImmutableArray<string> ExpectedIds = ["SP0027"];
 
     [TestCase(false)]
     [TestCase(true)]
@@ -39,7 +39,7 @@ public sealed class AnalyzerCoreAdvisoryLanguageBoundaryTests
                     """, path: "input.vb")],
                 supported.References, new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
             : supported;
-        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -52,8 +52,9 @@ public sealed class AnalyzerCoreAdvisoryLanguageBoundaryTests
             compilation.GetSemanticModel(declaration.SyntaxTree).GetDeclaredSymbol(declaration), method), Is.True);
         var session = new AnalyzerSession(compilation, CompilerConfiguration.AdvisoryAll, TestContext.CurrentContext.CancellationToken);
         Assert.That(session.Compilation, Is.SameAs(compilation));
-        var diagnostics = new List<Diagnostic>();
-        var outcome = AdvisoryRequiresDiagnostics.Analyze(method, declaration, session, diagnostics.Add, TestContext.CurrentContext.CancellationToken);
+        var diagnosticBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
+        var outcome = AdvisoryRequiresDiagnostics.Analyze(method, declaration, session, diagnosticBuilder.Add, TestContext.CurrentContext.CancellationToken);
+        var diagnostics = diagnosticBuilder.ToImmutable();
 
         if (visualBasic)
         {
@@ -65,7 +66,7 @@ public sealed class AnalyzerCoreAdvisoryLanguageBoundaryTests
         {
             Assert.That(compilation.Language, Is.EqualTo(LanguageNames.CSharp));
             Assert.That(outcome, Is.EqualTo(AnalyzerSemanticOutcome.Refuted));
-            Assert.That(diagnostics.Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)), Is.EqualTo(ExpectedIds));
+            Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Is.EqualTo(ExpectedIds));
             var call = declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
             Assert.That(diagnostics.Single().Location.SourceTree, Is.SameAs(declaration.SyntaxTree));
             Assert.That(diagnostics.Single().Location.SourceSpan, Is.EqualTo(call.Span));
@@ -79,8 +80,8 @@ public sealed class AnalyzerCoreAdvisoryLanguageBoundaryTests
         System.ArgumentNullException.ThrowIfNull(source);
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
             .WithSpecificDiagnosticOptions(new SharpProofAnalyzer().SupportedDiagnostics.ToImmutableDictionary(
-                static descriptor => descriptor is null ? throw new System.ArgumentNullException(nameof(descriptor)) : (descriptor.Id),
-                static descriptor => descriptor is null ? throw new System.ArgumentNullException(nameof(descriptor)) : (descriptor.Id == "SP0027" ? ReportDiagnostic.Warn : ReportDiagnostic.Suppress),
+                static descriptor => descriptor.Id,
+                static descriptor => descriptor.Id == "SP0027" ? ReportDiagnostic.Warn : ReportDiagnostic.Suppress,
                 StringComparer.Ordinal));
         return CSharpCompilation.Create("AnalyzerFixture",
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview), "input.cs")],

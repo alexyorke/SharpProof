@@ -3,13 +3,15 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class NativeSpecifiedCallTests
+internal sealed partial class NativeSpecifiedCallTests
 {
-    [Test]
-    public async Task DictionaryEscapingAliasMustInvalidateOriginalReceiverProvenance()
+    [TestCase("var alias = data;")]
+    [TestCase("var (alias, _) = (data, 0);")]
+    public async Task DictionaryEscapingAliasMustInvalidateOriginalReceiverProvenance(string declaration)
     {
+        ArgumentNullException.ThrowIfNull(declaration);
         await CheckInterfaceArrayContract("Mutator change", "Contract.Requires(change != null); Contract.Ensures(Contract.Result<int>() == 23); " +
-            "var data = new System.Collections.Generic.Dictionary<int, int>(); var alias = data; change.Change(alias); " +
+            "var data = new System.Collections.Generic.Dictionary<int, int>(); " + declaration + " change.Change(alias); " +
             "data[1] = 23; data[3] = 99; return data[1];", WorkerClaimOutcome.Unknown,
             members: "public abstract class Mutator { public abstract void Change(System.Collections.Generic.Dictionary<int, int> data); }");
     }

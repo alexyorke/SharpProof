@@ -6,11 +6,11 @@ namespace SharpProof.Smt;
 internal sealed partial class BvEncoder
 {
     private readonly Dictionary<IrMemberId, FuncDecl> _fields = [];
-    private readonly Dictionary<IrMemberId, Dictionary<IrId, (IrOpaqueTerm Read, Expr Owner, Expr? Key)>> _fieldReads = [];
+    private readonly List<KeyValuePair<IrMemberId, FuncDecl>> _fieldOrder = [];
+    private readonly ImmutableDictionary<IrMemberId, ImmutableList<(IrOpaqueTerm Read, Expr Owner, Expr? Key)>.Builder>.Builder _fieldReads = ImmutableDictionary.CreateBuilder<IrMemberId, ImmutableList<(IrOpaqueTerm Read, Expr Owner, Expr? Key)>.Builder>();
 
     private Expr EncodeFieldRead(IrOpaqueTerm read, SmtQueryResourceMeter meter)
     {
-        meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
         var receiver = Encode(read.Receiver ?? throw new System.IO.InvalidDataException("An instance field read has no receiver."), meter);
         if (!_fields.TryGetValue(read.Member, out var field))
         {
@@ -25,17 +25,24 @@ internal sealed partial class BvEncoder
             else
             {
                 var key = factory.GetTypeInfo(read.Arguments[0].Type);
-                if (!IsInteger(key))
-                { throw new UnsupportedIrEncodingException(); }
-                using var keySort = context.MkBitVecSort((uint)key.Width);
+                using var keySort = IsInteger(key) ? context.MkBitVecSort((uint)key.Width) : throw new UnsupportedIrEncodingException();
                 field = context.MkFuncDecl("field" + read.Member.Value.ToString(CultureInfo.InvariantCulture), [ReferenceSort, keySort], result);
             }
             _fields.Add(read.Member, field);
+            _fieldOrder.Add(new(read.Member, field));
         }
         var keyValue = read.Arguments.IsEmpty ? null : Encode(read.Arguments[0], meter);
         if (!_fieldReads.TryGetValue(read.Member, out var observations))
-        { _fieldReads.Add(read.Member, observations = []); }
-        observations[read.Id] = (read, receiver, keyValue);
+        {
+            observations = ImmutableList.CreateBuilder<(IrOpaqueTerm Read, Expr Owner, Expr? Key)>();
+            _fieldReads.AddUnique(read.Member, observations);
+        }
+        var observationIndex = observations.FindIndex(observed => observed.Read.Id == read.Id);
+        var observation = (read, receiver, keyValue);
+        if (observationIndex < 0)
+        { observations.Add(observation); }
+        else
+        { observations[observationIndex] = observation; }
         return owner.Own(keyValue == null ? context.MkApp(field, receiver) : context.MkApp(field, receiver, keyValue));
     }
 
@@ -43,22 +50,21 @@ internal sealed partial class BvEncoder
     private void FillObjectState(IrObjectState state, Expr reference, Model model, SmtQueryResourceMeter meter,
         Func<IrTypeId, Expr, IrValue?> decode)
     {
-        decode = RepositoryParameterGuard.NotNull(decode, nameof(decode));
-        meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
-        model = RepositoryParameterGuard.NotNull(model, nameof(model));
-        reference = RepositoryParameterGuard.NotNull(reference, nameof(reference));
-        state = RepositoryParameterGuard.NotNull(state, nameof(state));
-        foreach (var field in _fields.ToArray())
+        foreach (var field in _fieldOrder)
         {
             meter.Consume();
             var observations = new List<(IrOpaqueTerm Read, Expr Owner, Expr? Key)>();
-            foreach (var observed in _fieldReads[field.Key].Values)
+            foreach (var observed in _fieldReads[field.Key])
             {
                 meter.Consume();
                 using var observedOwner = model.Evaluate(observed.Owner, true);
                 if (observedOwner.Equals(reference))
                 { observations.Add(observed); }
             }
+            // Model completion does not establish a field on an unrelated owner.
+            // Leave unobserved entry storage unavailable to concrete replay.
+            if (observations.Count == 0)
+            { continue; }
             var member = factory.GetMemberInfo(field.Key);
             if (member.ParameterTypes.IsEmpty)
             {
@@ -66,11 +72,15 @@ internal sealed partial class BvEncoder
                 using var value = model.Evaluate(application, true);
                 if (decode(member.ReturnType, value) is { } decoded)
                 {
-                    // List witnesses must describe a materializable finite size.
-                    // Charging the logical Count rejects oversized SAT witnesses,
-                    // without narrowing the SMT domain used for universal proofs.
-                    if (observations.Count != 0 && decoded.Kind == IrValueKind.Integer && factory.GetString(member.Name) == IrFieldSites.Prefix + "list:count")
-                    { meter.Consume((long)(decoded.IntegerBits & int.MaxValue) + 1L); }
+                    // Charge witness size without narrowing universal proofs.
+                    // HashSet/Dictionary callback state can have negative Count;
+                    // bound its magnitude instead of masking away the sign bit.
+                    if (observations.Count != 0 && decoded.Kind == IrValueKind.Integer && factory.GetString(member.Name) is IrFieldSites.Prefix + "list:count" or IrFieldSites.Prefix + "queue:count" or IrFieldSites.Prefix + "stack:count" or IrFieldSites.Prefix + "hash-set:count" or IrFieldSites.Prefix + "dictionary:count")
+                    {
+                        var size = factory.GetString(member.Name) is IrFieldSites.Prefix + "hash-set:count" or IrFieldSites.Prefix + "dictionary:count"
+                            ? System.Numerics.BigInteger.Abs(decoded.IntegerNumericValue) : decoded.IntegerBits & int.MaxValue;
+                        meter.Consume((long)size + 1L);
+                    }
                     state.Fields[field.Key] = decoded;
                 }
                 continue;
@@ -92,7 +102,7 @@ internal sealed partial class BvEncoder
 
     private void DisposeFields()
     {
-        foreach (var field in _fields.Values)
-        { field.Dispose(); }
+        foreach (var field in _fieldOrder)
+        { field.Value.Dispose(); }
     }
 }

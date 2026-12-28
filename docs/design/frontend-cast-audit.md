@@ -1,0 +1,18 @@
+# Direct frontend IR casts
+
+This inventory covers direct `IrFactory.Cast` calls in `src/SharpProof.Frontend`, including calls that do not go through `TotalLoweringContext.BridgeValue`. It addresses the cast's type preconditions, not every other precondition of the surrounding operation. It assumes terms and type IDs belong to the factory that receives them; cross-factory or default IDs are programmer errors. `IrFactory.Cast` continues to enforce its invariant and `CanCast` mirrors its admissible type combinations.
+
+| Location | Why the cast is admitted or how it abstains |
+| --- | --- |
+| `CSharpOperationSemantics.Arithmetic`: `ConvertInteger`, `Shift`, `Compound`, and `PromoteCompoundShiftValue` | The callers check integer kinds before promotion; `Shift` additionally checks the operand and count widths. `PromoteCompoundShift` now rejects a non-integer before reaching the narrow-value cast. All constructed integer types have supported nonzero widths. |
+| `CSharpOperationSemantics.Arrays`: `ElementGuard` and `ArrayReadScalar` | Indexes are checked to be 8-, 16-, or 32-bit integers before promotion or conversion; `Length` is an integer. The resulting casts are integer to integer. |
+| `CSharpOperationSemantics.Comparisons`: `IntegerComparison` | Both clause and body callers now require equal integer operand types before calling it. Its narrow comparison promotes both integer operands to the factory's 32-bit integer. |
+| `CSharpOperationSemantics.ApplyUnaryScalar` | The operand must be an integer, and `CanCast` now rejects an incompatible promoted result type before the cast. |
+| `CSharpOperationSemantics.References`: `ReferenceDowncast` and object widening | Downcasts now require reference-kind operands and targets and check `CanCast`. The object-widening rule checks the operand is reference, sequence, or string; each is nullable in the IR and can cast to object. |
+| `RoslynTotalExpressionLowerer`: reference widening and upcast | Both now check `CanCast` after lowering the operand, and record `UnsupportedType` if the IR types cannot be bridged. |
+| `RoslynTotalExpressionLowerer`: closure-frame store, array index, and `AsObject` | A closure frame is created as a reference type. The array-index cast follows a successful `ElementGuard`, which has admitted only the integer widths above. `AsObject` is used for modeled class, collection, nullable, box, delegate, or modeled-struct owners: these map to reference, string, or sequence IR types, all of which can cast to object. |
+| `RoslynTotalProgramLowerer`: root closure allocation and stores | The frame is created as a reference type. `RootParameterClosurePlan` marks a capture as reference storage only when its C# type is a reference; its mapped IR type is reference, string, or sequence. |
+| `RoslynTotalProgramLowerer.Il`: `IlLoad`, `IlStore`, `IlConversion`, `IlComparison`, and `IlArithmetic` | `ExpandIl` first requires `TotalIlStack.TryValidate`. The validated stack shapes admit references separately, normalize booleans without a cast, and admit numeric conversion and arithmetic only for matching 32- or 64-bit integer stacks. Numeric casts therefore remain integer to integer. |
+| `TotalLoweringContext.BridgeValue` | Its sequence-to-object step is between nullable IR kinds. Its final conversion calls `CanCast` and rejects unsupported types before calling `Cast`. |
+
+The corpus baseline had no analyzer exceptions from these sites. That observation does not replace the guards and preconditions above: malformed or unsupported source and IR domains must still abstain. Regression tests cover the incompatible unary target, non-integer shift operand, and incompatible reference downcast, as well as ordinary integer and comparison behavior.

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
@@ -31,10 +32,10 @@ public sealed class AnalyzerSyntaxHelpersTests
         var constructor = root.DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
         var operation = root.DescendantNodes().OfType<OperatorDeclarationSyntax>().Single();
         var conversion = root.DescendantNodes().OfType<ConversionOperatorDeclarationSyntax>().Single();
-        var accessors = root.DescendantNodes().OfType<AccessorDeclarationSyntax>().ToArray();
+        var accessors = root.DescendantNodes().OfType<AccessorDeclarationSyntax>().ToImmutableArray();
         var eventAccessors = accessors.Where(
             static accessor =>
-                accessor is null ? throw new System.ArgumentNullException(nameof(accessor)) : (accessor.Parent?.Parent is EventDeclarationSyntax));
+                accessor.Parent?.Parent is EventDeclarationSyntax);
         var declaration = root.DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
 
         using (Assert.EnterMultipleScope())
@@ -71,7 +72,7 @@ public sealed class AnalyzerSyntaxHelpersTests
 
         foreach (var accessor in accessors.Where(
                      static accessor =>
-                         accessor is null ? throw new System.ArgumentNullException(nameof(accessor)) : (accessor.Parent?.Parent is PropertyDeclarationSyntax)))
+                         accessor.Parent?.Parent is PropertyDeclarationSyntax))
         {
             Assert.That(
                 AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(accessor).SourceSpan,
@@ -80,7 +81,7 @@ public sealed class AnalyzerSyntaxHelpersTests
 
         foreach (var accessor in accessors.Where(
                      static accessor =>
-                         accessor is null ? throw new System.ArgumentNullException(nameof(accessor)) : (accessor.Parent?.Parent is IndexerDeclarationSyntax)))
+                         accessor.Parent?.Parent is IndexerDeclarationSyntax))
         {
             Assert.That(
                 AnalyzerSyntaxHelpers.GetCallableDeclarationLocation(accessor).SourceSpan,

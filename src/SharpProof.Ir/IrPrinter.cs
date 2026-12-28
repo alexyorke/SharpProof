@@ -1,6 +1,6 @@
 namespace SharpProof.Ir;
 
-public sealed partial class IrPrinter(IrFactory factory)
+internal sealed partial class IrPrinter(IrFactory factory)
 {
     private const int MaximumFormatDepth = 1024;
 
@@ -14,7 +14,7 @@ public sealed partial class IrPrinter(IrFactory factory)
         _factory.EnsureTerm(term, nameof(term));
         // Count expanded work, not unique DAG nodes. Include a conservative
         // escaped-text allowance so a few enormous atoms cannot bypass it.
-        IrTraversal.FoldBottomUp(term, new Dictionary<IrId, long>(), (node, children, costs) =>
+        IrTraversal.FoldBottomUp(term, ImmutableDictionary<IrId, long>.Empty, (node, children, costs) =>
         {
             RepositoryParameterGuard.RequireInitialized(children.IsDefault, nameof(children), "Children must be initialized.");
 
@@ -24,9 +24,10 @@ public sealed partial class IrPrinter(IrFactory factory)
             {
                 IrStringTerm text => _factory.GetString(text.Value).Length,
                 IrNullTerm or IrCastTerm or IrEmptyArrayTerm => _factory.GetString(_factory.GetTypeInfo(node.Type).Name).Length,
+                IrTypeTestTerm test => _factory.GetString(_factory.GetTypeInfo(test.Tested).Name).Length,
                 _ => 0
             };
-            var cost = 64L + 6L * textLength + children.Sum(child => child is null ? throw new System.ArgumentNullException(nameof(child)) : (costs[child.Id]));
+            var cost = 64L + 6L * textLength + children.Sum(child => costs[child.Id]);
             if (cost > 1_048_576)
             {
                 throw new InvalidOperationException("IR term exceeds the printer formatting work limit.");
@@ -38,7 +39,6 @@ public sealed partial class IrPrinter(IrFactory factory)
 
     private string FormatChild(IrTerm term, int depth)
     {
-        term = RepositoryParameterGuard.NotNull(term, nameof(term));
         if (depth >= MaximumFormatDepth)
         {
             throw new InvalidOperationException(
@@ -50,13 +50,12 @@ public sealed partial class IrPrinter(IrFactory factory)
 
     private string FormatOpaque(IrOpaqueTerm opaque, int depth)
     {
-        opaque = RepositoryParameterGuard.NotNull(opaque, nameof(opaque));
         var prefix = opaque.Purity == IrOpaquePurity.Pure
             ? "pure:"
             : "impure:" + opaque.Operation + ":";
         var arguments = string.Join(
             ", ",
-            opaque.Arguments.Select(argument => argument is null ? throw new System.ArgumentNullException(nameof(argument)) : (FormatChild(argument, depth))));
+            opaque.Arguments.Select(argument => FormatChild(argument, depth)));
         var receiver = opaque.Receiver == null
             ? ""
             : FormatChild(opaque.Receiver, depth) +
@@ -76,8 +75,8 @@ public sealed partial class IrPrinter(IrFactory factory)
 
     private static string Quote(string value)
     {
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
-        var builder = new StringBuilder().Append('"');
+        var fragments = ImmutableArray.CreateBuilder<string>();
+        fragments.Add("\"");
         foreach (var character in value)
         {
             var escape = character switch
@@ -91,21 +90,22 @@ public sealed partial class IrPrinter(IrFactory factory)
             };
             if (escape != null)
             {
-                builder.Append(escape);
+                fragments.Add(escape);
                 continue;
             }
             if (character is < ' ' or > '~')
             {
-                builder.Append("\\u").Append(
+                fragments.Add("\\u" +
                     ((int)character).ToString(
                         "X4",
                         CultureInfo.InvariantCulture));
             }
             else
             {
-                builder.Append(character);
+                fragments.Add(character.ToString());
             }
         }
-        return builder.Append('"').ToString();
+        fragments.Add("\"");
+        return string.Concat(fragments.ToImmutable());
     }
 }

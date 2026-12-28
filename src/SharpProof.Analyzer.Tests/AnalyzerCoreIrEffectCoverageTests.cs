@@ -1,9 +1,9 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Compiler.Semantics;
-using SharpProof.Effects;
 using SharpProof.Frontend;
 using SharpProof.Ir;
 using SharpProof.Specs;
@@ -12,14 +12,39 @@ using OperationId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrOperationTag>;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
-public sealed class AnalyzerCoreIrEffectCoverageTests
+internal sealed class AnalyzerCoreIrEffectCoverageTests
 {
+    [TestCase(false, IrExceptionKind.DivideByZero)]
+    [TestCase(true, IrExceptionKind.Overflow)]
+    public void CleanupCanForwardOrReplaceThePendingException(bool replace, IrExceptionKind escaping)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var cleanup = builder.CreateBlock();
+        var exit = builder.CreateBlock();
+        builder.Throw(entry, factory.CreateOperation(), IrExceptionKind.DivideByZero, cleanup);
+        if (replace)
+        {
+            builder.Throw(cleanup, factory.CreateOperation(), IrExceptionKind.Overflow, exit);
+        }
+        else
+        {
+            builder.Goto(cleanup, factory.CreateOperation(), exit);
+        }
+        builder.ExceptionalExit(exit, factory.CreateOperation());
+
+        var analysis = AdvisoryEffectSites.Analyze(builder.Build(), _ => null, Location.None, TestContext.CurrentContext.CancellationToken);
+        Assert.That(analysis.Sites, Has.Length.EqualTo(replace ? 2 : 1));
+        Assert.That(analysis.Sites.Single(static site => site.Escapes).Exception, Is.EqualTo(escaping));
+    }
+
     [TestCase(IrWriteRegion.Local, false)]
     [TestCase(IrWriteRegion.Parameter, true)]
     public void ValidLegacyWriteMarkersRetainTheirDeclaredStateRegions(IrWriteRegion region, bool violates)
     {
         var (compilation, _, caller, declaration, _) = Caller();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         builder.Write(entry, factory.CreateOperation(), region);
@@ -32,7 +57,7 @@ public sealed class AnalyzerCoreIrEffectCoverageTests
         Assert.That(analysis.Sites.Single().Region, Is.EqualTo(region));
         var session = new AnalyzerSession(compilation, CompilerConfiguration.AdvisoryAll, TestContext.CurrentContext.CancellationToken);
         var contract = EffectContractDiagnostics.Declare(caller, declaration.Identifier.GetLocation(), session, TestContext.CurrentContext.CancellationToken)
-            .Single(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == EffectEvaluationContractKind.EffectContract));
+            .Single(claim => claim.Kind == EffectEvaluationContractKind.EffectContract);
         var violation = AdvisoryEffectClaims.FindViolation(contract.Kind, contract.Constraint, analysis.Sites, compilation);
         Assert.That(violation.HasValue, Is.EqualTo(violates));
         if (violates)
@@ -59,7 +84,7 @@ public sealed class AnalyzerCoreIrEffectCoverageTests
         // API facets carry legacy effect flags. Trusted metadata contracts use
         // WithCapabilities instead; that distinct path is checked below.
         Assert.That(IrOpaqueCallSite.Capabilities(flags), Is.Null);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var (program, site) = CallProgram(factory, callee, invocation, flags, sourceSpan: true);
         Assert.That(IrOpaqueCallSite.Effects(factory, site), Is.EqualTo(flags));
         var analysis = AdvisoryEffectSites.Analyze(program,
@@ -73,7 +98,7 @@ public sealed class AnalyzerCoreIrEffectCoverageTests
         Assert.That(call.Location.SourceTree, Is.SameAs(invocation.SyntaxTree));
         var session = new AnalyzerSession(compilation, CompilerConfiguration.AdvisoryAll, TestContext.CurrentContext.CancellationToken);
         var claims = EffectContractDiagnostics.Declare(caller, declaration.Identifier.GetLocation(), session, TestContext.CurrentContext.CancellationToken);
-        var permission = claims.Single(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == EffectEvaluationContractKind.AllowedCapabilities));
+        var permission = claims.Single(claim => claim.Kind == EffectEvaluationContractKind.AllowedCapabilities);
         var violation = AdvisoryEffectClaims.FindViolation(permission.Kind, permission.Constraint, analysis.Sites, compilation);
         if (capability == "None")
         {
@@ -84,7 +109,7 @@ public sealed class AnalyzerCoreIrEffectCoverageTests
             Assert.That(violation, Is.Not.Null);
             Assert.That(violation!.Value.Detail, Does.Contain(capability));
         }
-        var contract = claims.Single(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == EffectEvaluationContractKind.EffectContract));
+        var contract = claims.Single(claim => claim.Kind == EffectEvaluationContractKind.EffectContract);
         var undeclared = AdvisoryEffectClaims.FindViolation(contract.Kind, contract.Constraint, analysis.Sites, compilation);
         Assert.That(undeclared.HasValue, Is.EqualTo(effect != SpecEffect.None));
     }
@@ -93,7 +118,7 @@ public sealed class AnalyzerCoreIrEffectCoverageTests
     public void ASpanlessIrCallUsesTheCallersDeclaredSourceLocation()
     {
         var (_, callee, _, declaration, invocation) = Caller();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var (program, _) = CallProgram(factory, callee, invocation, IrOpaqueCallEffects.None, sourceSpan: false);
         var fallback = declaration.Identifier.GetLocation();
         var analysis = AdvisoryEffectSites.Analyze(program, _ => null, fallback, TestContext.CurrentContext.CancellationToken);
@@ -115,7 +140,7 @@ public sealed class AnalyzerCoreIrEffectCoverageTests
             "using SharpProof.Attributes; public static class Fixture { " +
             "[AllowedCapabilities(SharpProofCapability.None)] public static int Target() => Api.Value(); }",
             "effects", ["SP0016"], new SharpProofAnalyzer(factory), additionalReferences: [external]);
-        AnalyzerTestHost.AssertIds(diagnostics, "SP0016");
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0016"]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "IO");
         Assert.That(factory.Outcomes["Target"], Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
         var compilation = (CSharpCompilation)factory.Session!.Compilation;
@@ -130,14 +155,14 @@ public sealed class AnalyzerCoreIrEffectCoverageTests
         var (body, gap) = AdvisoryLowering.Lower(compilation, method, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(gap, Is.Null);
         Assert.That(body, Is.Not.Null);
-        var call = body!.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrCallInstruction>()
-            .Single(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Receiver == null && instruction.Target == null));
+        var call = body!.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>()
+            .Single(instruction => instruction.Receiver == null && instruction.Target == null);
         var flags = IrOpaqueCallSite.Effects(body.Program.Factory, call.Operation);
         Assert.That(IrOpaqueCallSite.Capabilities(flags), Is.EqualTo((int)projected.Capabilities));
         var ordinary = AdvisoryEffectSites.Analyze(compilation, method, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(ordinary.Gap, Is.Null);
         Assert.That(ordinary.Sites, Has.Length.EqualTo(1));
-        var ordinaryCall = ordinary.Sites.Single(site => site is null ? throw new System.ArgumentNullException(nameof(site)) : (site.Kind == AdvisoryEffectSiteKind.Call));
+        var ordinaryCall = ordinary.Sites.Single(site => site.Kind == AdvisoryEffectSiteKind.Call);
         Assert.That(ordinaryCall.Effects, Is.EqualTo(flags));
         var loweredLocation = body.Locate(call.Operation);
         Assert.That(loweredLocation, Is.Not.Null);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
@@ -10,7 +11,7 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
 {
-    private static readonly string[] ExpectedDiagnosticIds = ["SP0024"];
+    private static readonly ImmutableArray<string> ExpectedDiagnosticIds = ["SP0024"];
 
     [Test]
     public async Task OldInParenthesizedClassPrimaryBaseArgumentReportsPlacementDiagnostic()
@@ -47,7 +48,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         AssertNoCompilationErrors(compilation);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
-        AnalyzerTestHost.AssertIds(diagnostics);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
@@ -69,8 +70,8 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
         var intrinsicCalls = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Where(invocation => invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method &&
-                method.Name is "Result" or "Old")).ToArray();
+            .Where(invocation => model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method &&
+                method.Name is "Result" or "Old").ToImmutableArray();
         Assert.That(intrinsicCalls, Has.Length.EqualTo(2));
         foreach (var invocation in intrinsicCalls)
         {
@@ -84,7 +85,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         var runtime = new AssemblyLoadContext("PrimaryIntrinsicValidLambda", isCollectible: true);
         try
         {
-            using var stream = new MemoryStream(image);
+            using var stream = new MemoryStream((image).ToArray(), writable: false);
             var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
             Assert.That(Activator.CreateInstance(subject), Is.Not.Null);
         }
@@ -94,7 +95,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         }
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
-        AnalyzerTestHost.AssertIds(diagnostics);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [TestCase(false)]
@@ -152,7 +153,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         AssertNoCompilationErrors(compilation);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "effects");
-        AnalyzerTestHost.AssertIds(diagnostics);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     private static async Task AssertMisuseAsync(
@@ -170,8 +171,8 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
         var invocation = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Single(candidate => candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (model.GetSymbolInfo(candidate).Symbol is IMethodSymbol method &&
-                method.Name == intrinsicName));
+            .Single(candidate => model.GetSymbolInfo(candidate).Symbol is IMethodSymbol method &&
+                method.Name == intrinsicName);
         var target = (IMethodSymbol)model.GetSymbolInfo(invocation).Symbol!;
         Assert.That(SymbolEqualityComparer.Default.Equals(target.ContainingType,
             compilation.GetTypeByMetadataName("SharpProof.Attributes.Contract")), Is.True);
@@ -199,7 +200,7 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
             var runtime = new AssemblyLoadContext("PrimaryIntrinsicBoundaryMisuse", isCollectible: true);
             try
             {
-                using var stream = new MemoryStream(image);
+                using var stream = new MemoryStream((image).ToArray(), writable: false);
                 var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
                 var exception = Assert.Throws<TargetInvocationException>(
                     (Action)(() => Activator.CreateInstance(subject)))!;
@@ -215,9 +216,9 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode);
         var observed = string.Join("\n", diagnostics.Select(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : ($"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:" +
-            diagnostic.GetMessage(CultureInfo.InvariantCulture))));
-        Assert.That(diagnostics.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)),
+            $"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:" +
+            diagnostic.GetMessage(CultureInfo.InvariantCulture)));
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id),
             Is.EqualTo(ExpectedDiagnosticIds),
             $"Emit succeeded; CLR={runtimeFailure};mode={mode};owner={owner};" +
             $"span={invocation.Span};argumentSyntaxOperation={argumentSyntaxKind};" +
@@ -236,6 +237,6 @@ public sealed class PrimaryConstructorIntrinsicPlacementBoundaryAuditTests
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 }

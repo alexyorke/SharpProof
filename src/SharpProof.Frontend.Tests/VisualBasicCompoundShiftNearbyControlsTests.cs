@@ -33,7 +33,7 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
         Assert.That(right.Classification.IsExact, Is.True);
         Assert.That(factory.GetTypeInfo(left.Value.Type).Kind, Is.EqualTo(IrTypeKind.Integer));
         Assert.That(factory.GetTypeInfo(right.Value.Type).Kind, Is.EqualTo(IrTypeKind.Reference));
-        var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedMutation));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
@@ -55,14 +55,14 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
         AssertRuntime(compilation, input, count, expected);
         var (graph, assignment, context, factory) = CreateCandidate(compilation);
         Assert.That(assignment.Value.Type!.SpecialType, Is.EqualTo(SpecialType.System_Int32));
-        var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
-        var environment = context.Parameters.ToDictionary(binding => binding is null ? throw new System.ArgumentNullException(nameof(binding)) : (binding.Entry),
-            binding => binding is null ? throw new System.ArgumentNullException(nameof(binding)) : (binding.Parameter.Ordinal == 0 && input is ulong unsigned
+        var environment = ImmutableDictionaryCapture.Create(context.Parameters, binding => binding.Entry,
+            binding => binding.Parameter.Ordinal == 0 && input is ulong unsigned
                 ? factory.CreateIntegerValue(factory.GetVariableInfo(binding.Entry).Type, unsigned)
                 : factory.CreateIntegerValue(factory.GetVariableInfo(binding.Entry).Type,
-                    binding.Parameter.Ordinal == 0 ? Convert.ToInt64(input, CultureInfo.InvariantCulture) : count)));
+                    binding.Parameter.Ordinal == 0 ? Convert.ToInt64(input, CultureInfo.InvariantCulture) : count));
         var replay = new IrProgramInterpreter(factory).Execute(lowering.Program, environment);
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
@@ -79,7 +79,7 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
         var compilation = VisualBasicCompilation.Create("CompoundShiftNearbyControl", [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: strict,
                 checkOverflow: true, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         return compilation;
     }
 
@@ -101,7 +101,7 @@ public sealed class VisualBasicCompoundShiftNearbyControlsTests
         Assert.That(assignment.InConversion.IsUserDefined, Is.False);
         Assert.That(assignment.OutConversion.IsUserDefined, Is.False);
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         var graph = ControlFlowGraph.Create(method, model)!;
         Assert.That(context.HasScalarSignature, Is.True);

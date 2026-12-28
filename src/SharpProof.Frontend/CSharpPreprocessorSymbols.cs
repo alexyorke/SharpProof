@@ -86,17 +86,15 @@ internal static class CSharpPreprocessorSymbols
 
 internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
 {
-    // One policy is shared by every concurrent analyzer callback on a
-    // compilation session, so the caches are guarded.  Values are pure
-    // functions of their keys: compute outside the gate and let the last
-    // writer store the identical result.
-    private readonly object _cacheGate = (compilation is null ? throw new System.ArgumentNullException(nameof(compilation)) : new());
-    private readonly Dictionary<SyntaxTree, ImmutableHashSet<string>>
-        _definedPreprocessorSymbols = [];
-    private readonly Dictionary<IMethodSymbol, bool>
-        _unimplementedPartials = new(SymbolEqualityComparer.Default);
-    private readonly Dictionary<IMethodSymbol, ImmutableArray<string>>
-        _conditionalSymbols = new(SymbolEqualityComparer.Default);
+    // Analyzer callbacks share these pure caches; atomic publication retains
+    // concurrent entries without exposing mutable collection state.
+    private readonly Compilation _compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
+    private ImmutableDictionary<SyntaxTree, ImmutableHashSet<string>>
+        _definedPreprocessorSymbols = ImmutableDictionary<SyntaxTree, ImmutableHashSet<string>>.Empty;
+    private ImmutableDictionary<IMethodSymbol, bool>
+        _unimplementedPartials = ImmutableDictionary<IMethodSymbol, bool>.Empty.WithComparers(SymbolEqualityComparer.Default);
+    private ImmutableDictionary<IMethodSymbol, ImmutableArray<string>>
+        _conditionalSymbols = ImmutableDictionary<IMethodSymbol, ImmutableArray<string>>.Empty.WithComparers(SymbolEqualityComparer.Default);
 
     internal bool IsElided(IOperation operation, bool requireOwningInvocation = false)
     {
@@ -110,10 +108,16 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         if (requireOwningInvocation && (sourceSyntax.SyntaxTree != invocation.Syntax.SyntaxTree ||
             sourceSyntax.Span != invocation.Syntax.Span))
         { return false; }
+        return IsInvocationElided(invocation);
+    }
+
+    internal bool IsInvocationElided(IInvocationOperation invocation)
+    {
+        invocation = ArgumentNullGuard.NotNull(invocation, nameof(invocation));
         var target = invocation.TargetMethod.ReducedFrom ??
             invocation.TargetMethod;
         var isUnimplementedPartial = GetOrAdd(
-            _unimplementedPartials,
+            ref _unimplementedPartials,
             target,
             IsUnimplementedPartial);
         if (isUnimplementedPartial)
@@ -127,7 +131,7 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
             return false;
         }
         var conditionalSymbols = GetOrAdd(
-            _conditionalSymbols,
+            ref _conditionalSymbols,
             target,
             GetConditionalSymbols);
         if (conditionalSymbols.IsDefaultOrEmpty)
@@ -135,7 +139,7 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
             return false;
         }
         var definedSymbols = GetOrAdd(
-            _definedPreprocessorSymbols,
+            ref _definedPreprocessorSymbols,
             invocation.Syntax.SyntaxTree,
             static tree =>
             {
@@ -144,7 +148,7 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
                 return CSharpPreprocessorSymbols.GetDefined(tree, cancellation.Token);
             });
         return conditionalSymbols.All(symbol =>
-            symbol is null ? throw new System.ArgumentNullException(nameof(symbol)) : (!definedSymbols.Contains(symbol)));
+            !definedSymbols.Contains(symbol));
     }
 
     internal IInvocationOperation? OwningInvocation(IOperation operation)
@@ -157,12 +161,23 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         // together, without crossing into an enclosing callable's body.
         var sourceSyntax = operation.Syntax;
         SyntaxNode? callSyntax = null;
+        IInvocationOperation? omittedAdd = null;
         for (var syntax = sourceSyntax; syntax != null; syntax = syntax.Parent)
         {
             if (syntax is ConditionalAccessExpressionSyntax or InvocationExpressionSyntax)
             {
                 callSyntax = syntax;
             }
+            // A collection initializer's Add has no invocation syntax. Its
+            // argument can span several CFG blocks, all of which disappear
+            // along with the call when the conditional symbol is absent.
+            if (syntax is ExpressionSyntax { Parent: InitializerExpressionSyntax initializer } element &&
+                initializer.IsKind(SyntaxKind.CollectionInitializerExpression) &&
+                SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(_compilation, initializer.SyntaxTree)
+                    .GetOperation(initializer) is IObjectOrCollectionInitializerOperation collection &&
+                collection.Initializers.FirstOrDefault(item => item.Syntax.Span == element.Span) is
+                    IInvocationOperation { IsImplicit: true, TargetMethod.Name: "Add" } add && IsInvocationElided(add))
+            { omittedAdd = add; }
             // A lowered delegate creation can use the lambda's own syntax;
             // only operations inside its body establish a callable boundary.
             if (syntax is StatementSyntax or MemberDeclarationSyntax ||
@@ -178,7 +193,7 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
             (!ReferenceEquals(callSyntax, operation.Syntax) ||
                 operation is not (IInvocationOperation or IConditionalAccessOperation)) &&
             SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(
-                compilation, callSyntax.SyntaxTree).GetOperation(callSyntax)
+                _compilation, callSyntax.SyntaxTree).GetOperation(callSyntax)
                 is { } sourceCall)
         {
             operation = sourceCall;
@@ -189,14 +204,15 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         }
         if (operation is not IInvocationOperation invocation)
         {
-            return null;
+            return omittedAdd;
         }
-        return invocation;
+        // An omitted enclosing call owns the whole initializer. Otherwise
+        // the omitted element still owns its nested expressions.
+        return omittedAdd != null && !IsInvocationElided(invocation) ? omittedAdd : invocation;
     }
 
     private ImmutableArray<string> GetConditionalSymbols(IMethodSymbol method)
     {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
         var symbols = ImmutableArray.CreateBuilder<string>();
         for (IMethodSymbol? current = method; current != null; current = current.OverriddenMethod)
         {
@@ -211,7 +227,7 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
                         { Name: "System", ContainingNamespace.IsGlobalNamespace: true } ||
                         attribute.AttributeConstructor == null ||
                         attribute.ApplicationSyntaxReference?.GetSyntax() is not AttributeSyntax syntax ||
-                        syntax.ArgumentList?.Arguments.Count(argument => argument is null ? throw new System.ArgumentNullException(nameof(argument)) : (argument.NameEquals == null)) != 1 ||
+                        syntax.ArgumentList?.Arguments.Count(argument => argument.NameEquals == null) != 1 ||
                         attribute.ConstructorArguments.IsDefaultOrEmpty)
                     { continue; }
                     // Source early decoding counts supplied arguments, even when
@@ -236,7 +252,7 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         if (declaration.ContainingType.NativeIntegerUnderlyingType is not { } underlying)
         { return declaration; }
         return ConditionalMethodIdentityPolicy.ResolveNativeDeclaration(
-            compilation, declaration, underlying);
+            _compilation, declaration, underlying);
     }
 
     private static void AddMetadataConditionalSymbols(IMethodSymbol method, ImmutableArray<string>.Builder symbols)
@@ -251,28 +267,16 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         ConditionalMetadataSymbolReader.AppendSymbols(reader, handle, symbols);
     }
 
-    private TValue GetOrAdd<TKey, TValue>(
-        Dictionary<TKey, TValue> cache,
+    private static TValue GetOrAdd<TKey, TValue>(
+        ref ImmutableDictionary<TKey, TValue> cache,
         TKey key,
         Func<TKey, TValue> create)
         where TKey : notnull
     {
+        RepositoryParameterGuard.NotNull(cache, nameof(cache));
+        ArgumentNullGuard.NotNull(key, nameof(key));
         create = RepositoryParameterGuard.NotNull(create, nameof(create));
-        lock (_cacheGate)
-        {
-            if (cache.TryGetValue(key, out var cached))
-            {
-                return cached;
-            }
-        }
-
-        var value = create(key);
-        lock (_cacheGate)
-        {
-            cache[key] = value;
-        }
-
-        return value;
+        return ImmutableInterlocked.GetOrAdd(ref cache, key, create);
     }
 
     internal static bool IsUnimplementedPartial(IMethodSymbol method)
@@ -281,9 +285,9 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         return method.PartialDefinitionPart == null &&
             method.PartialImplementationPart == null &&
             method.DeclaringSyntaxReferences.Any(reference =>
-                reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference.GetSyntax() is MethodDeclarationSyntax declaration &&
+                reference.GetSyntax() is MethodDeclarationSyntax declaration &&
                 declaration.Modifiers.Any(SyntaxKind.PartialKeyword) &&
                 declaration.Body == null &&
-                declaration.ExpressionBody == null));
+                declaration.ExpressionBody == null);
     }
 }

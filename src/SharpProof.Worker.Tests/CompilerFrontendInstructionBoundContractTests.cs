@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
@@ -7,6 +8,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Frontend;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
@@ -25,7 +27,7 @@ public sealed class CompilerFrontendInstructionBoundContractTests
                 Contract.Requires(x >= 0);
                 Contract.Ensures(Contract.Result<int>() == Contract.Result<int>());
                 Contract.Ensures(Contract.Result<int>() == x);
-                var unsupported = 1.5 * x;
+                decimal? unsupported = 1.5m; unsupported++;
                 throw null!;
             }
         }
@@ -35,7 +37,7 @@ public sealed class CompilerFrontendInstructionBoundContractTests
         public static class Subject { public static void Target() {
             Contract.Ensures(true);
             Contract.Ensures(false);
-            var unsupported = 0; System.Threading.Interlocked.Increment(ref unsupported);
+            decimal? scale = 1.5m; scale++;
             throw null!;
         } }
         """;
@@ -61,7 +63,7 @@ public sealed class CompilerFrontendInstructionBoundContractTests
             "public static class Subject { [DoesNotThrow] public static int Root(int value) {" +
             "var result=value;result+=1;result+=1;result+=1;return result;} }";
         var compilation = Compile(source);
-        Assert.That(Invoke(compilation, "Subject", static type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.GetMethod("Root")!.Invoke(null, [1]))),
+        Assert.That(Invoke(compilation, "Subject", static type => type.GetMethod("Root")!.Invoke(null, [1])),
             Is.EqualTo(4));
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").Single();
         var preparation = Prepare(compilation, method);
@@ -73,10 +75,7 @@ public sealed class CompilerFrontendInstructionBoundContractTests
         var parameter = total.Parameters.Single();
         var factory = total.Program.Factory;
         var execution = new IrProgramInterpreter(factory).Execute(total.Program,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [parameter.Entry] = factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, 1)
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(parameter.Entry, factory.CreateIntegerValue(factory.GetVariableInfo(parameter.Entry).Type, 1)));
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(4)));
@@ -95,15 +94,15 @@ public sealed class CompilerFrontendInstructionBoundContractTests
             }
             """;
         var compilation = Compile(source);
-        Assert.That(Invoke(compilation, "Subject", static type => type is null ? throw new System.ArgumentNullException(nameof(type)) : (type.GetMethod("Root")!.Invoke(null, null))),
+        Assert.That(Invoke(compilation, "Subject", static type => type.GetMethod("Root")!.Invoke(null, null)),
             Is.EqualTo(0));
         var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Subject")!.GetMembers("Root").Single();
         var identity = SemanticClaimIdentity.CreateCallableId(method);
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(compilation, WorkerFeatureSet.All,
-            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken), null,
+            CompilerCompilationCapture.CaptureTrees(compilation, TestContext.CurrentContext.CancellationToken).ToImmutableArray(), null,
             CompilerSpecificationPackProvider.ResolveConfiguration([]), TestContext.CurrentContext.CancellationToken);
         Assert.That(batch.Gaps, Is.Empty);
-        var body = batch.Callers.Single(caller => caller is null ? throw new System.ArgumentNullException(nameof(caller)) : (caller.Body.CallableId == identity)).Body;
+        var body = batch.Callers.Single(caller => caller.Body.CallableId == identity).Body;
         Assert.That(body.IsBodyAbstraction, Is.False);
         Assert.That(body.CallPreconditions, Has.Length.EqualTo(1));
         var count = Count(body.Program);
@@ -183,7 +182,7 @@ public sealed class CompilerFrontendInstructionBoundContractTests
     private static CSharpCompilation Compile(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.Create("InstructionBoundContract", ("Subject.cs", source));
+        var compilation = TestCompilation.CreateExact("InstructionBoundContract", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         return compilation;
     }
@@ -197,13 +196,13 @@ public sealed class CompilerFrontendInstructionBoundContractTests
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(artifact, TestContext.CurrentContext.CancellationToken), out var preparations, TestContext.CurrentContext.CancellationToken);
         var identity = SemanticClaimIdentity.CreateCallableId(method);
-        return preparations.Single(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.Entry.CallableId == identity));
+        return preparations.Single(preparation => preparation.Entry.CallableId == identity);
     }
 
     private static long Count(IrProgram program)
     {
         System.ArgumentNullException.ThrowIfNull(program);
-        return program.Blocks.Sum(static block => block is null ? throw new System.ArgumentNullException(nameof(block)) : ((long)block.Instructions.Length));
+        return program.Blocks.Sum(static block => (long)block.Instructions.Length);
     }
 
     private static void Observe(string source, CompilerTotalCallablePreparation total, long count)

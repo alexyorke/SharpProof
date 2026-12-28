@@ -4,7 +4,7 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class WorkerTests
+internal sealed partial class WorkerTests
 {
     [Test]
     public async Task SarifRejectsInvalidRequestPolicyWithoutChangingWorkerEvidence()
@@ -13,11 +13,11 @@ public sealed partial class WorkerTests
             using SharpProof.Attributes;
             public static class Subject {
                 [AllowedCapabilities(SharpProofCapability.None)]
-                public static int Target(int value) => (int)((decimal)value * 2m);
+                public static int Target(int value) { decimal? d = value; d++; return value; }
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.VerifyPolicy = WorkerVerifyPolicy.WarnOnUnknown;
+        { request = request with { VerifyPolicy = WorkerVerifyPolicy.WarnOnUnknown }; }
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         AssertClaimVerdict(response, WorkerClaimOutcome.Unknown, WorkerClaimReason.UnsupportedBody);
@@ -42,7 +42,7 @@ public sealed partial class WorkerTests
             Assert.That(WorkerProtocolJson.SerializeResponse(response), Is.EqualTo(originalEvidence));
         }
 
-        request.VerifyPolicy = (WorkerVerifyPolicy)int.MaxValue;
+        { request = request with { VerifyPolicy = (WorkerVerifyPolicy)int.MaxValue }; }
         var exception = Assert.Throws<InvalidOperationException>(new Action(() =>
             Launcher.SarifProjection.Serialize(request, response, project.DirectoryPath)));
         using (Assert.EnterMultipleScope())

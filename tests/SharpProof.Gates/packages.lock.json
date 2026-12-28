@@ -1,0 +1,130 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.CodeAnalysis.Analyzers": {
+        "type": "Direct",
+        "requested": "[5.12.0, )",
+        "resolved": "5.12.0",
+        "contentHash": "9tqr42A8A0CdhIJylAW9/Ca6Bd+kZPXQbWVBxl5CaklvUIdjdN1jYKsmCNvW1GsvnJalug4kfvFPsW17wjhCGA=="
+      },
+      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+        "type": "Direct",
+        "requested": "[5.6.0, )",
+        "resolved": "5.6.0",
+        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+      },
+      "Microsoft.CodeAnalysis.Common": {
+        "type": "Direct",
+        "requested": "[5.12.0, )",
+        "resolved": "5.12.0",
+        "contentHash": "0C7o9ys497xp0kZ64sL7C6nY/5WPQlxia28VlezdonBmjxbC6mIovAYs8mBoh/QooxBBZQCo/wMuZnV1kNk9GA==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp": {
+        "type": "Direct",
+        "requested": "[5.12.0, )",
+        "resolved": "5.12.0",
+        "contentHash": "6W6vBcpQFjlxog+KUGNM2fFy+XA2StC1PtnkEkechk68vFy3a28tGjEdnoA7NrxhMdr8a+zh/AmiUtBAmdkQPg==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.12.0]"
+        }
+      },
+      "Microsoft.NETFramework.ReferenceAssemblies.net472": {
+        "type": "Direct",
+        "requested": "[1.0.3, )",
+        "resolved": "1.0.3",
+        "contentHash": "0E7evZXHXaDYYiLRfpyXvCh+yzM2rNTyuZDI+ZO7UUqSc6GfjePiXTdqJGtgIKUwdI81tzQKmaWprnUiPj9hAw=="
+      },
+      "sharpproof.analyzer": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.CSharp": "[4.11.0, )",
+          "Microsoft.CodeAnalysis.Common": "[4.11.0, )",
+          "SharpProof.Compiler.Semantics": "[1.0.0-preview.2, )",
+          "SharpProof.Dataflow": "[1.0.0-preview.2, )"
+        }
+      },
+      "sharpproof.attributes": {
+        "type": "Project"
+      },
+      "sharpproof.compiler.semantics": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.CSharp": "[4.11.0, )",
+          "Microsoft.CodeAnalysis.Common": "[4.11.0, )",
+          "SharpProof.Dataflow": "[1.0.0-preview.2, )",
+          "SharpProof.Frontend": "[1.0.0-preview.2, )",
+          "SharpProof.Specs": "[1.0.0-preview.2, )"
+        }
+      },
+      "sharpproof.compilerartifact": {
+        "type": "Project",
+        "dependencies": {
+          "SharpProof.Ir": "[1.0.0-preview.2, )",
+          "SharpProof.Worker.Protocol": "[1.0.0-preview.2, )"
+        }
+      },
+      "sharpproof.compilercollector": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.CSharp": "[4.11.0, )",
+          "Microsoft.CodeAnalysis.Common": "[4.11.0, )",
+          "SharpProof.Compiler.Semantics": "[1.0.0-preview.2, )",
+          "SharpProof.CompilerArtifact": "[1.0.0-preview.2, )"
+        }
+      },
+      "sharpproof.dataflow": {
+        "type": "Project"
+      },
+      "sharpproof.frontend": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.CSharp": "[4.11.0, )",
+          "Microsoft.CodeAnalysis.Common": "[4.11.0, )",
+          "SharpProof.Ir": "[1.0.0-preview.2, )"
+        }
+      },
+      "sharpproof.host": {
+        "type": "Project"
+      },
+      "sharpproof.ir": {
+        "type": "Project"
+      },
+      "sharpproof.smt": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Z3": "[4.12.2, )",
+          "SharpProof.Ir": "[1.0.0-preview.2, )"
+        }
+      },
+      "sharpproof.specs": {
+        "type": "Project",
+        "dependencies": {
+          "SharpProof.Ir": "[1.0.0-preview.2, )"
+        }
+      },
+      "sharpproof.worker": {
+        "type": "Project",
+        "dependencies": {
+          "SharpProof.CompilerArtifact": "[1.0.0-preview.2, )",
+          "SharpProof.Host": "[1.0.0-preview.2, )",
+          "SharpProof.Smt": "[1.0.0-preview.2, )",
+          "SharpProof.Specs": "[1.0.0-preview.2, )"
+        }
+      },
+      "sharpproof.worker.protocol": {
+        "type": "Project"
+      },
+      "Microsoft.Z3": {
+        "type": "CentralTransitive",
+        "requested": "[4.12.2, )",
+        "resolved": "4.12.2",
+        "contentHash": "dOV/D1K+OH2Ris7HcXHM2OIyHaFc6t3twNg9d8xqRKs3JZBvWgTp+OmzVfNGPn+Yz/wQDAHeWgecJly5aHGYAw=="
+      }
+    }
+  }
+}

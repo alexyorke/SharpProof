@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
@@ -5,13 +6,13 @@ using System.Text.Json.Nodes;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class NativeExceptionConstraintTests
+internal sealed class NativeExceptionConstraintTests
 {
     [TestCase("System.OverflowException", false)]
     [TestCase("System.DivideByZeroException", false)]
@@ -60,7 +61,7 @@ public sealed class NativeExceptionConstraintTests
         try
         {
             var assembly = context.LoadFromStream(image);
-            foreach (var argument in new[] { typeof(int), typeof(string) })
+            foreach (var argument in ImmutableArray.Create(typeof(int), typeof(string)))
             {
                 var target = assembly.GetType("C")!.GetMethod("Target")!.MakeGenericMethod(argument);
                 var node = Activator.CreateInstance(assembly.GetType("Node`1")!.MakeGenericType(argument));
@@ -89,6 +90,16 @@ public sealed class NativeExceptionConstraintTests
     }
 
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node; }")]
+    [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => (object)node; }")]
+    public async Task ReadingADynamicParameterAsObjectCannotThrow(string declaration)
+    {
+        System.ArgumentNullException.ThrowIfNull(declaration);
+        var preparation = RoundTrip("using SharpProof.Attributes; " + declaration);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+    }
+
+    [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node.Read(); }")]
     [TestCase("public static class C<T> { [DoesNotThrow] public static int Target(int x) => System.Environment.TickCount; }")]
     public async Task UnsupportedGenericDomainsAndOperationsRemainUnknown(string declaration)
     {
@@ -122,7 +133,7 @@ public sealed class NativeExceptionConstraintTests
             }
             """);
         var checks = await NativeExceptionEffectVerifier.VerifyClaimsAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(checks.Keys, Is.EquivalentTo(preparation.EffectClaims.Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
+        Assert.That(checks.Keys, Is.EquivalentTo(preparation.EffectClaims.Select(claim => claim.ClaimId)));
         foreach (var claim in preparation.EffectClaims)
         {
             Assert.That(checks[claim.ClaimId].Outcome, claim.ContractKind == WorkerEffectContractKind.DoesNotThrow
@@ -177,22 +188,41 @@ public sealed class NativeExceptionConstraintTests
         switch (mutation)
         {
             case "duplicate-kind":
-                row.AllowedKinds = [IrExceptionKind.Overflow, IrExceptionKind.Overflow];
+                {
+                    row = row with { AllowedKinds = [IrExceptionKind.Overflow, IrExceptionKind.Overflow] };
+                    total = total with { ExceptionConstraints = total.ExceptionConstraints.ReplaceReference(total.ExceptionConstraints.Single(), row) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "unordered-kinds":
-                row.AllowedKinds = [IrExceptionKind.Overflow, IrExceptionKind.DivideByZero];
+                {
+                    row = row with { AllowedKinds = [IrExceptionKind.Overflow, IrExceptionKind.DivideByZero] };
+                    total = total with { ExceptionConstraints = total.ExceptionConstraints.ReplaceReference(total.ExceptionConstraints.Single(), row) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "duplicate-claim":
-                total.ExceptionConstraints = [row, row];
+                {
+                    total = total with { ExceptionConstraints = [row, row] };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "foreign-claim":
-                row.ClaimId = "foreign";
+                {
+                    row = row with { ClaimId = "foreign" };
+                    total = total with { ExceptionConstraints = total.ExceptionConstraints.ReplaceReference(total.ExceptionConstraints.Single(), row) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             case "entry-constraint":
-                artifact.Callables.Single().TotalEntry!.ExceptionConstraints = [row];
+                { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { TotalEntry = artifact.Callables.Single().TotalEntry! with { ExceptionConstraints = [row] } }) }; }
                 break;
             case "null-kinds":
-                row.AllowedKinds = null!;
+                {
+                    row = row with { AllowedKinds = default };
+                    total = total with { ExceptionConstraints = total.ExceptionConstraints.ReplaceReference(total.ExceptionConstraints.Single(), row) };
+                    artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+                }
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(mutation));
@@ -216,7 +246,7 @@ public sealed class NativeExceptionConstraintTests
     public void DoesNotThrowCannotCarryAnAllowance()
     {
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("using SharpProof.Attributes; public static class C { [DoesNotThrow] public static int Target(int x) { return x; } }");
-        artifact.Callables.Single().Total!.ExceptionConstraints.Single().AllowedKinds = [IrExceptionKind.Overflow];
+        { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { ExceptionConstraints = artifact.Callables.Single().Total!.ExceptionConstraints.ReplaceReference(artifact.Callables.Single().Total!.ExceptionConstraints.Single(), artifact.Callables.Single().Total!.ExceptionConstraints.Single() with { AllowedKinds = [IrExceptionKind.Overflow] }) } }) }; }
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.DeserializePrepared(json, out _, cancellationToken: TestContext.CurrentContext.CancellationToken)));
     }

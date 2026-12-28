@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.Attributes;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
@@ -44,8 +45,8 @@ public sealed class CompilerCallableLowererEdgeCaseRegressionTests
         System.ArgumentNullException.ThrowIfNull(source);
         var (compilation, discovery) = CreateCompilation(source);
         var target = discovery.Targets.Values.Single(candidate =>
-            candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.Method.MetadataName == methodName));
-        return new CompilerCallableLowerer(compilation, new IrFactory())
+            candidate.Method.MetadataName == methodName);
+        return new CompilerCallableLowerer(compilation)
             .Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
     }
 
@@ -55,12 +56,12 @@ public sealed class CompilerCallableLowererEdgeCaseRegressionTests
         string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.Create(
+        var compilation = TestCompilation.CreateExact(
             "CompilerCallableLowererEdgeCaseRegressionTests",
-            (Path.Combine(
+            [(Path.Combine(
                     TestContext.CurrentContext.WorkDirectory,
                     "CompilerCallableLowererEdgeCaseSubject.cs"),
-                source));
+                source)]);
 
         var discovery = new ClaimManifestBuilder(compilation).Build();
         return (compilation, discovery);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
@@ -10,7 +11,7 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class InitializerIntrinsicPlacementAuditTests
 {
-    private static readonly string[] ExpectedDiagnosticIds = ["SP0024"];
+    private static readonly ImmutableArray<string> ExpectedDiagnosticIds = ["SP0024"];
 
     private const string Source = """
         using SharpProof.Attributes;
@@ -26,7 +27,7 @@ public sealed class InitializerIntrinsicPlacementAuditTests
     public async Task ResultInBaseInitializerReportsPlacementDiagnostic()
     {
         var compilation = AnalyzerTestHost.CreateCompilation(Source, []);
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var image = AnalyzerTestHost.EmitImage(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var root = await tree.GetRootAsync();
@@ -38,7 +39,7 @@ public sealed class InitializerIntrinsicPlacementAuditTests
         string runtimeFailure;
         try
         {
-            using var stream = new MemoryStream(image);
+            using var stream = new MemoryStream((image).ToArray(), writable: false);
             var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
             var exception = Assert.Throws<TargetInvocationException>((Action)(() => Activator.CreateInstance(subject)))!;
             Assert.That(exception.InnerException, Is.TypeOf<InvalidOperationException>());
@@ -49,8 +50,8 @@ public sealed class InitializerIntrinsicPlacementAuditTests
 
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
         var observed = string.Join("\n", diagnostics.Select(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : ($"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:{diagnostic.GetMessage(CultureInfo.InvariantCulture)}")));
-        Assert.That(diagnostics.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)), Is.EqualTo(ExpectedDiagnosticIds),
+            $"{diagnostic.Id}@{diagnostic.Location.SourceSpan}:{diagnostic.GetMessage(CultureInfo.InvariantCulture)}"));
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(ExpectedDiagnosticIds),
             $"Same-compilation emit succeeded; CLR construction threw InvalidOperationException: {runtimeFailure}\n" +
             $"intrinsic={operation.Kind};ownerKind={owner?.Kind};owner={owner};span={invocation.Span}\nActual diagnostics: {observed}");
         using (Assert.EnterMultipleScope())

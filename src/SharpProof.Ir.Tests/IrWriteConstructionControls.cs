@@ -8,7 +8,7 @@ public sealed class IrWriteConstructionControls
     [Test]
     public void EffectWritePreservesItsEmptyStoreProjectionAndRegionDiagnostic()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         var invalid = Assert.Throws<ArgumentException>((Action)(() =>
@@ -30,9 +30,25 @@ public sealed class IrWriteConstructionControls
     }
 
     [Test]
+    public void FieldEffectRetainsTheReceiverWithoutInventingAValue()
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var site = factory.CreateOperation();
+        var owner = factory.Variable(factory.CreateVariable("owner", factory.ObjectType));
+        var write = builder.Write(entry, site, IrWriteRegion.Field, owner);
+        Assert.That(write.Target, Is.SameAs(owner));
+        Assert.That(write.IsStore, Is.False);
+        Assert.That(write.Field, Is.Null);
+        Assert.Throws<ArgumentException>((Action)(() => builder.Write(entry, site, IrWriteRegion.Field, factory.Integer(1))));
+        Assert.Throws<ArgumentException>((Action)(() => builder.Write(entry, site, IrWriteRegion.Parameter, owner)));
+    }
+
+    [Test]
     public void ElementStorePreservesExactOperandReferencesAndNullDiagnostic()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         var array = factory.Variable(factory.CreateVariable("array", factory.GetOrCreateSequenceType(factory.IntegerType)));
@@ -58,7 +74,7 @@ public sealed class IrWriteConstructionControls
     [Test]
     public void FieldStorePreservesExactOperandReferencesAndNullDiagnostic()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         var receiver = factory.Variable(factory.CreateVariable("owner", factory.ObjectType));

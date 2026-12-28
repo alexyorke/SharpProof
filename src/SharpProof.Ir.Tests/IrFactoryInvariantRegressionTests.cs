@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -64,6 +65,31 @@ public sealed class IrFactoryInvariantRegressionTests
             Assert.That(scalarCast!.ParamName, Is.EqualTo("operand"));
             Assert.That(boxingCast!.ParamName, Is.EqualTo("operand"));
             Assert.That(nullToScalarCast!.ParamName, Is.EqualTo("targetType"));
+        }
+    }
+
+    [Test]
+    public void CanCastAgreesWithCastGuards()
+    {
+        var factory = new IrFactory();
+        var customReferenceType = factory.GetOrCreateReferenceType(
+            factory.CreateIdentity(),
+            "Box");
+        var customValue = factory.CreateVariable(
+            "customValue",
+            customReferenceType);
+
+        using (Assert.EnterMultipleScope())
+        {
+            // The rejected shapes are exactly the ones Cast throws for.
+            Assert.That(factory.CanCast(factory.BooleanType, factory.Integer(1)), Is.False);
+            Assert.That(factory.CanCast(factory.ObjectType, factory.Integer(1)), Is.False);
+            Assert.That(factory.CanCast(factory.IntegerType, factory.Null(factory.StringType)), Is.False);
+
+            // The admitted shapes are identity, unboxing from a reference, and reference-to-reference.
+            Assert.That(factory.CanCast(factory.IntegerType, factory.Integer(1)), Is.True);
+            Assert.That(factory.CanCast(factory.BooleanType, factory.Variable(customValue)), Is.True);
+            Assert.That(factory.CanCast(factory.ObjectType, factory.Null(factory.StringType)), Is.True);
         }
     }
 
@@ -149,8 +175,8 @@ public sealed class IrFactoryInvariantRegressionTests
         var parameterTypes = Enumerable.Repeat(
                 factory.IntegerType,
                 argumentCount)
-            .ToArray();
-        var member = factory.GetOrCreateMember(
+            .ToImmutableArray();
+        var member = factory.GetOrCreateMemberSnapshot(
             factory.CreateIdentity(),
             factory.ObjectType,
             "M",
@@ -277,7 +303,7 @@ public sealed class IrFactoryInvariantRegressionTests
         bool checkEquality) :
         IEqualityComparer<object>
     {
-        private IrFactory _guarded_factory = factory ?? throw new System.ArgumentNullException(nameof(factory));
+        private readonly IrFactory _guarded_factory = factory ?? throw new System.ArgumentNullException(nameof(factory));
         public new bool Equals(object? left, object? right)
         {
             if (checkEquality)

@@ -20,16 +20,13 @@ public sealed class ScalarUnaryAlgebraCoverageTests
         UnaryOperatorKind kind, int inputWidth, int targetWidth, long input,
         long expected, bool isChecked, bool overflow)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var inputType = factory.GetOrCreateIntegerType(inputWidth, true);
         var target = factory.GetOrCreateIntegerType(targetWidth, true);
         var variable = factory.CreateVariable("value", inputType);
         var rule = CSharpOperationSemantics.ApplyUnaryScalar(
             factory, kind, isChecked, factory.Variable(variable), target);
-        var environment = new Dictionary<IrVarId, IrValue>
-        {
-            [variable] = factory.CreateIntegerValue(inputType, input)
-        };
+        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(variable, factory.CreateIntegerValue(inputType, input));
         var interpreter = new IrInterpreter(factory);
         Assert.That(rule.Classification.IsExact, Is.True);
         Assert.That(rule.Value.Type, Is.EqualTo(target));
@@ -52,7 +49,7 @@ public sealed class ScalarUnaryAlgebraCoverageTests
     [TestCase(false)]
     public void OwnedBooleanNotAlgebraPreservesBooleanResult(bool input)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var rule = CSharpOperationSemantics.ApplyUnaryScalar(factory,
             UnaryOperatorKind.Not, false, factory.Boolean(input), factory.BooleanType);
         Assert.That(rule.Classification.IsExact, Is.True);
@@ -66,7 +63,7 @@ public sealed class ScalarUnaryAlgebraCoverageTests
     public void OwnedRejectedUnaryDomainsReturnTheTypedScalarAbstention(
         UnaryOperatorKind kind, bool booleanOperand)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(32, true);
         IrTerm operand = booleanOperand ? factory.Boolean(true) : factory.Integer(type, 17L);
         var rule = CSharpOperationSemantics.ApplyUnaryScalar(factory, kind, false, operand,
@@ -75,6 +72,16 @@ public sealed class ScalarUnaryAlgebraCoverageTests
         Assert.That(rule.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedOperationKind));
         Assert.That(rule.Throws, Is.Empty);
         Assert.That(new IrInterpreter(factory).Evaluate(rule.Value).Value!.Boolean, Is.False);
+    }
+
+    [Test]
+    public void AnIncompatibleUnaryResultTypeAbstainsInsteadOfThrowing()
+    {
+        var factory = new IrFactory();
+        var rule = CSharpOperationSemantics.ApplyUnaryScalar(factory, UnaryOperatorKind.Plus, false,
+            factory.Integer(17), factory.BooleanType);
+        Assert.That(rule.Classification.IsExact, Is.False);
+        Assert.That(rule.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
     }
 
     [TestCase("bool Target(bool value) => !value;", true)]

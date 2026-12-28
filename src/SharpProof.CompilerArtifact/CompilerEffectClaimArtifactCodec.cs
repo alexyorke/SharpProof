@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
@@ -10,7 +11,7 @@ internal static class CompilerEffectClaimArtifactCodec
     internal static void Seal(CompilerEffectClaimArtifact value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
-        if (value.Constraint?.AllowedExceptionTypes is null)
+        if (value.Constraint is null || value.Constraint.AllowedExceptionTypes.IsDefault)
         { throw new InvalidDataException("Compiler effect-claim evidence is invalid."); }
         value.EvidenceSha256 = ComputeSha256(value);
     }
@@ -28,6 +29,12 @@ internal static class CompilerEffectClaimArtifactCodec
         {
             throw new InvalidDataException("Compiler effect-claim evidence is invalid.");
         }
+        if (value.ContractKind == WorkerEffectContractKind.ResourceUpperBound &&
+            (value.Outcome != WorkerClaimOutcome.Unknown || value.Certainty == WorkerEffectEvidenceCertainty.TrustedCompleteBoundary ||
+             value.Reason is not (WorkerClaimReason.EffectSummaryIncomplete or WorkerClaimReason.UnsupportedContract)))
+        { throw new InvalidDataException("A compiler resource declaration cannot carry a proof verdict or trusted cost summary."); }
+        if (value.ContractKind == WorkerEffectContractKind.ResourceUpperBound && value.EvidenceSha256 != ComputeSha256(value))
+        { throw new InvalidDataException("Resource claim evidence digest is invalid."); }
     }
 
     private static bool HasValidConstraint(
@@ -36,7 +43,8 @@ internal static class CompilerEffectClaimArtifactCodec
     {
         if (constraint is not { } value ||
             !WorkerProtocolJson.HasKnownEffects(value.AllowedEffects, value.AllowedCapabilities) ||
-            !HasCanonicalStrings(value.AllowedExceptionTypes))
+            !HasCanonicalStrings(value.AllowedExceptionTypes) ||
+            !WorkerProtocolMetadata.HasValidResourceConstraint(kind, value.ResourceUpperBound))
         {
             return false;
         }
@@ -49,9 +57,9 @@ internal static class CompilerEffectClaimArtifactCodec
             (!rule.ExceptionsMustBeEmpty || value.AllowedExceptionTypes.Length == 0);
     }
 
-    private static bool HasCanonicalStrings(string[]? values)
+    private static bool HasCanonicalStrings(ImmutableArray<string> values)
     {
-        if (values == null)
+        if (values.IsDefault)
         { return false; }
         string? previous = null;
         foreach (var value in values)
@@ -66,7 +74,6 @@ internal static class CompilerEffectClaimArtifactCodec
 
     private static string ComputeSha256(CompilerEffectClaimArtifact value)
     {
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         var constraint = value.Constraint;
         using var hash = new CanonicalHashWriter();
         hash.Add(CompilerEffectEvidenceCatalog.EvidenceDomain)
@@ -78,8 +85,13 @@ internal static class CompilerEffectClaimArtifactCodec
             .Add(value.Certainty)
             .Add(constraint.AllowedEffects)
             .Add(constraint.AllowedCapabilities);
-        foreach (var type in constraint.AllowedExceptionTypes.OrderBy(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item), StringComparer.Ordinal))
+        foreach (var type in constraint.AllowedExceptionTypes.OrderBy(static item => item, StringComparer.Ordinal))
         { hash.Add(type); }
+        if (constraint.ResourceUpperBound is { } resource)
+        {
+            hash.Add(resource.Metric).Add(resource.CostModel).Add(resource.ExpressionModel)
+                .Add(Convert.ToBase64String(resource.UpperBound));
+        }
         return hash.Add(value.Evidence).Finish();
     }
 }

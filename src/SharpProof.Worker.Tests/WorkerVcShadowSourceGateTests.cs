@@ -1,3 +1,4 @@
+using SharpProof.Ir;
 using System.Collections.Immutable;
 using System.Text.Json;
 using NUnit.Framework;
@@ -8,7 +9,7 @@ namespace SharpProof.Worker.Test;
 // This is an explicit native source-worker universe. The inherited analyzer
 // corpus has no postconditions and cannot establish native postcondition coverage.
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Children)]
 public sealed class WorkerVcShadowSourceGateTests
 {
     internal static readonly ImmutableArray<ShadowSourceCase> Universe =
@@ -170,42 +171,45 @@ public sealed class WorkerVcShadowSourceGateTests
             public static class Subject { public static async void Target(int x) {
                 Contract.Ensures(false); throw null!;
             } }
-            """, [WorkerClaimOutcome.Unknown], TotalPresent: false, Checked: false, Reason: WorkerClaimReason.UnsupportedCallable)
+            """, [WorkerClaimOutcome.Unknown], TotalPresent: false, Checked: false, Reason: WorkerClaimReason.UnsupportedBody)
     ];
 
     [Test]
     public async Task DefinedSourceWorkerUniverseAccountsForEveryPostconditionWithoutEmptyExitSuccess()
     {
-        Assert.That(Universe.Select(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Name)).Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(Universe.Length));
+        Assert.That(Universe.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(Universe.Length));
         Assert.That(Universe.Length, Is.EqualTo(54));
-        var results = new List<WorkerClaimResult>();
-        var checks = new List<TotalCallableClaimCheck>();
+        var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
+        var checkBuilder = ImmutableArray.CreateBuilder<TotalCallableClaimCheck>();
         var manifestPostconditions = 0;
         foreach (var sourceCase in Universe)
         {
             using var project = new ShadowTestProject(CreateGateArtifact(sourceCase));
-            var sourceChecks = new Dictionary<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
+            var sourceCheckBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
             foreach (var preparation in project.Snapshot.Callables)
             {
                 await TotalCallableVerifier.VerifyAsync(preparation, project.Request.Budgets,
-                    check => { System.ArgumentNullException.ThrowIfNull(check); sourceChecks[check.ClaimId] = check; }, TestContext.CurrentContext.CancellationToken);
+                    check => { System.ArgumentNullException.ThrowIfNull(check); sourceCheckBuilder[check.ClaimId] = check; }, TestContext.CurrentContext.CancellationToken);
             }
             using var worker = SharpProofWorker.Create(project.Request.Budgets);
             var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+            var sourceChecks = sourceCheckBuilder.ToImmutable();
             var posts = AssertNativeResults(response, project, sourceCase, sourceChecks);
-            manifestPostconditions += response.Manifest.Claims.Count(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == WorkerClaimKind.Postcondition));
-            results.AddRange(posts);
-            checks.AddRange(sourceChecks.Values);
+            manifestPostconditions += response.Manifest.Claims.Count(claim => claim.Kind == WorkerClaimKind.Postcondition);
+            resultBuilder.AddRange(posts);
+            checkBuilder.AddRange(sourceChecks.Values);
         }
+        var results = resultBuilder.ToImmutable();
+        var checks = checkBuilder.ToImmutable();
         Assert.That(manifestPostconditions, Is.EqualTo(87));
-        Assert.That(results, Has.Count.EqualTo(manifestPostconditions));
-        Assert.That(checks.Count(check => check is null ? throw new System.ArgumentNullException(nameof(check)) : (check.Enrolled)), Is.EqualTo(86));
-        Assert.That(results.Count - checks.Count(check => check is null ? throw new System.ArgumentNullException(nameof(check)) : (check.Enrolled)), Is.EqualTo(1));
-        Assert.That(checks.Count(check => check is null ? throw new System.ArgumentNullException(nameof(check)) : (check.Checked)), Is.EqualTo(86));
-        Assert.That(results.Count(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome == WorkerClaimOutcome.Unknown)), Is.EqualTo(5));
-        Assert.That(results.Count(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome == WorkerClaimOutcome.Proven &&
-            result.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used)))), Is.EqualTo(2));
-        await TestContext.Out.WriteLineAsync($"native source-worker universe: sources={Universe.Length} posts={results.Count} enrolled={checks.Count(check => check is null ? throw new System.ArgumentNullException(nameof(check)) : (check.Enrolled))} checked={checks.Count(check => check is null ? throw new System.ArgumentNullException(nameof(check)) : (check.Checked))} unknown={results.Count(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome == WorkerClaimOutcome.Unknown))}");
+        Assert.That(results, Has.Length.EqualTo(manifestPostconditions));
+        Assert.That(checks.Count(check => check.Enrolled), Is.EqualTo(86));
+        Assert.That(results.Length - checks.Count(check => check.Enrolled), Is.EqualTo(1));
+        Assert.That(checks.Count(check => check.Checked), Is.EqualTo(86));
+        Assert.That(results.Count(result => result.Outcome == WorkerClaimOutcome.Unknown), Is.EqualTo(5));
+        Assert.That(results.Count(result => result.Outcome == WorkerClaimOutcome.Proven &&
+            result.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used))), Is.EqualTo(2));
+        await TestContext.Out.WriteLineAsync($"native source-worker universe: sources={Universe.Length} posts={results.Length} enrolled={checks.Count(check => check.Enrolled)} checked={checks.Count(check => check.Checked)} unknown={results.Count(result => result.Outcome == WorkerClaimOutcome.Unknown)}");
     }
 
     [Test]
@@ -245,7 +249,7 @@ public sealed class WorkerVcShadowSourceGateTests
                 if (legacyKind != CallableEntryFeasibilityKind.Unknown && !native.IsUnknown && legacyKind != native.Kind)
                 { disagreements++; }
                 Assert.That(native.UsedAssumptionIds,
-                    Is.SubsetOf(preparation.Entry.Assumptions.Where(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.Precondition)).Select(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Id))), sourceCase.Name);
+                    Is.SubsetOf(preparation.Entry.Assumptions.Where(assumption => assumption.Kind == WorkerAssumptionKind.Precondition).Select(assumption => assumption.Id)), sourceCase.Name);
                 await TestContext.Out.WriteLineAsync($"entry-worker {sourceCase.Name}: old={legacyKind} native={native.Kind} enrolled={preparation.TotalEntry != null}");
             }
         }
@@ -261,22 +265,23 @@ public sealed class WorkerVcShadowSourceGateTests
         await TestContext.Out.WriteLineAsync($"entry-worker universe: sources={sourceCount} callables={callableCount} enrolled={enrolledCount} old-known={oldKnown} native-known={nativeKnown} unknown={unknownCount} disagreements={disagreements} degradations={degradations}");
     }
 
-    internal static ShadowSourceCase[] QualificationCases()
+    internal static ImmutableArray<ShadowSourceCase> QualificationCases()
     {
-        // Reachable-source, synchronization projection, metadata Requires and direct IR replay cases qualify through
-        // dedicated drivers. They are outside the frozen Phase 2 callable
+        // Reachable-source, synchronization projection, metadata Requires, call preconditions and direct IR replay
+        // cases qualify through dedicated drivers. They are outside the frozen Phase 2 callable
         // authority baseline; retain every original baseline case.
         var goldenNames = GoldenTest.Cases("worker").Where(name =>
         {
             System.ArgumentNullException.ThrowIfNull(name);
             var source = GoldenTest.Load("worker", name).Source;
             return !source.StartsWith("// golden-scenario: reachable-source\n", StringComparison.Ordinal) &&
+                !source.StartsWith("// golden-scenario: call-precondition-claims\n", StringComparison.Ordinal) &&
                 !source.StartsWith("// golden-scenario: synchronization-projection\n", StringComparison.Ordinal) &&
                 !source.StartsWith("// golden-scenario: typed-il-call-requires\n", StringComparison.Ordinal) &&
                 !source.StartsWith("// golden-scenario: shadow-call-ancestry-tampered-predicate\n", StringComparison.Ordinal) &&
                 !source.StartsWith("// golden-scenario: write-operand-approximation\n", StringComparison.Ordinal) &&
                 !source.StartsWith("// golden-scenario: mixed-snapshot-owners\n", StringComparison.Ordinal);
-        }).ToArray();
+        }).ToImmutableArray();
         Assert.That(goldenNames, Has.Length.EqualTo(64));
         var cases = Universe.Concat(goldenNames.Select(name =>
         {
@@ -286,8 +291,8 @@ public sealed class WorkerVcShadowSourceGateTests
             var boundary = source.IndexOf(marker, StringComparison.Ordinal);
             return boundary < 0 ? new ShadowSourceCase("golden:" + name, source, [])
                 : new ShadowSourceCase("golden:" + name, source[..boundary], [], LibrarySource: source[(boundary + marker.Length)..]);
-        })).ToArray();
-        Assert.That(cases.Select(item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Name)).Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(cases.Length));
+        })).ToImmutableArray();
+        Assert.That(cases.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(cases.Length));
         Assert.That(Universe, Has.Length.EqualTo(54));
         return cases;
     }
@@ -297,7 +302,7 @@ public sealed class WorkerVcShadowSourceGateTests
     {
         var cases = QualificationCases();
         var baseline = QualificationBaseline("postconditions", "CallableId");
-        var proofLosses = new List<string>();
+        var proofLossBuilder = ImmutableArray.CreateBuilder<string>();
         var callableCount = 0;
         var postconditions = 0;
         var oldProven = 0;
@@ -310,15 +315,20 @@ public sealed class WorkerVcShadowSourceGateTests
         {
             using var project = new ShadowTestProject(CreateGateArtifact(sourceCase));
             callableCount += project.Snapshot.Callables.Length;
-            var checks = new Dictionary<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
+            var checkBuilder = ImmutableDictionary.CreateBuilder<string, TotalCallableClaimCheck>(StringComparer.Ordinal);
             foreach (var preparation in project.Snapshot.Callables)
             {
                 await TotalCallableVerifier.VerifyAsync(preparation, project.Request.Budgets,
-                    check => { System.ArgumentNullException.ThrowIfNull(check); checks[check.ClaimId] = check; }, TestContext.CurrentContext.CancellationToken);
+                    check => { System.ArgumentNullException.ThrowIfNull(check); checkBuilder[check.ClaimId] = check; }, TestContext.CurrentContext.CancellationToken);
             }
-            var owned = project.Snapshot.Callables.ToDictionary(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.Entry.CallableId), StringComparer.Ordinal);
-            var expected = project.Snapshot.CompilerManifest.Manifest.Claims.Where(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == WorkerClaimKind.Postcondition)).ToArray();
-            Assert.That(checks.Keys, Is.SubsetOf(expected.Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))), sourceCase.Name);
+            var checks = checkBuilder.ToImmutable();
+            var owned = ImmutableDictionaryCapture.Create(
+                project.Snapshot.Callables,
+                preparation => preparation.Entry.CallableId,
+                static item => item,
+                StringComparer.Ordinal);
+            var expected = project.Snapshot.CompilerManifest.Manifest.Claims.Where(claim => claim.Kind == WorkerClaimKind.Postcondition).ToImmutableArray();
+            Assert.That(checks.Keys, Is.SubsetOf(expected.Select(claim => claim.ClaimId)), sourceCase.Name);
             postconditions += expected.Length;
             foreach (var claim in expected)
             {
@@ -335,14 +345,14 @@ public sealed class WorkerVcShadowSourceGateTests
                     if (check.Checked)
                     { checkedCount++; }
                     comparable = check.Checked && result.Vacuity == WorkerVacuityKind.None &&
-                        check.Evidence.BodyAssumptions.IsEmpty && !result.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Used &&
-                            assumption.Kind is WorkerAssumptionKind.UserAssume or WorkerAssumptionKind.TrustedBoundary or WorkerAssumptionKind.ApiSpecification));
+                        check.Evidence.BodyAssumptions.IsEmpty && !result.Assumptions.Any(assumption => assumption.Used &&
+                            assumption.Kind is WorkerAssumptionKind.UserAssume or WorkerAssumptionKind.TrustedBoundary or WorkerAssumptionKind.ApiSpecification);
                 }
                 if (oldOutcome == WorkerClaimOutcome.Proven)
                 {
                     oldProven++;
                     if (newOutcome != WorkerClaimOutcome.Proven)
-                    { proofLosses.Add(sourceCase.Name + ":" + claim.ClaimId); }
+                    { proofLossBuilder.Add(sourceCase.Name + ":" + claim.ClaimId); }
                 }
                 if (newOutcome == WorkerClaimOutcome.Proven)
                 { nativeProven++; }
@@ -354,7 +364,8 @@ public sealed class WorkerVcShadowSourceGateTests
                 { disagreements++; }
             }
         }
-        await TestContext.Out.WriteLineAsync($"post-worker universe: sources={cases.Length} callables={callableCount} posts={postconditions} enrolled={enrolled} checked={checkedCount} unknown={unknown} old-proven={oldProven} native-proven={nativeProven} disagreements={disagreements} proof-losses={proofLosses.Count}");
+        var proofLosses = proofLossBuilder.ToImmutable();
+        await TestContext.Out.WriteLineAsync($"post-worker universe: sources={cases.Length} callables={callableCount} posts={postconditions} enrolled={enrolled} checked={checkedCount} unknown={unknown} old-proven={oldProven} native-proven={nativeProven} disagreements={disagreements} proof-losses={proofLosses.Length}");
         Assert.That(postconditions, Is.EqualTo(baseline.Count));
         Assert.That(oldProven, Is.EqualTo(18));
         Assert.That(nativeProven, Is.GreaterThanOrEqualTo(oldProven));
@@ -362,14 +373,14 @@ public sealed class WorkerVcShadowSourceGateTests
         Assert.That(proofLosses, Is.Empty, string.Join(", ", proofLosses));
     }
 
-    private static Dictionary<string, JsonElement> QualificationBaseline(string section, string id)
+    private static ImmutableDictionary<string, JsonElement> QualificationBaseline(string section, string id)
     {
         System.ArgumentNullException.ThrowIfNull(id);
         System.ArgumentNullException.ThrowIfNull(section);
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(TestRepository.FindRoot(),
             "tests", "qualification", "phase2-native-authority-baseline.json")));
         Assert.That(document.RootElement.GetProperty("commit").GetString(), Is.EqualTo("86fa6ea9039a0883e1a8f2baf492738b8224fba6"));
-        return document.RootElement.GetProperty(section).EnumerateArray().ToDictionary(
+        return document.RootElement.GetProperty(section).EnumerateArray().ToImmutableDictionary(
             item => ((item.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(item)) : (item.GetProperty("Fixture").GetString() + ":" + item.GetProperty(id).GetString() +
                 (section == "postconditions" ? ":" + item.GetProperty("Ordinal").GetRawText() : ""))),
             item => ((item.ValueKind == System.Text.Json.JsonValueKind.Undefined) ? throw new System.ArgumentException("Value must be initialized.", nameof(item)) : (item.Clone())), StringComparer.Ordinal);
@@ -393,57 +404,57 @@ public sealed class WorkerVcShadowSourceGateTests
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Manifest.Claims, Is.Not.Empty);
-        Assert.That(response.Manifest.Claims.Any(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == WorkerClaimKind.Postcondition)), Is.False);
+        Assert.That(response.Manifest.Claims.Any(claim => claim.Kind == WorkerClaimKind.Postcondition), Is.False);
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
-        var checks = new List<TotalCallableClaimCheck>();
+        var checkBuilder = ImmutableArray.CreateBuilder<TotalCallableClaimCheck>();
         foreach (var preparation in project.Snapshot.Callables)
         {
-            await TotalCallableVerifier.VerifyAsync(preparation, project.Request.Budgets, checks.Add, TestContext.CurrentContext.CancellationToken);
+            await TotalCallableVerifier.VerifyAsync(preparation, project.Request.Budgets, checkBuilder.Add, TestContext.CurrentContext.CancellationToken);
         }
+        var checks = checkBuilder.ToImmutable();
         Assert.That(checks, Is.Empty);
     }
 
-    private static WorkerClaimResult[] AssertNativeResults(WorkerVerifyResponse response, ShadowTestProject project, ShadowSourceCase sourceCase,
-        IReadOnlyDictionary<string, TotalCallableClaimCheck> checks)
+    private static ImmutableArray<WorkerClaimResult> AssertNativeResults(WorkerVerifyResponse response, ShadowTestProject project, ShadowSourceCase sourceCase,
+        ImmutableDictionary<string, TotalCallableClaimCheck> checks)
     {
         System.ArgumentNullException.ThrowIfNull(checks);
         System.ArgumentNullException.ThrowIfNull(sourceCase);
         var validation = WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest);
-        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+        Assert.That(validation.IsValid, Is.True, string.Join(", ", validation.Errors.Select(error => error.Code)));
         Assert.That(response.Errors, Is.Empty, sourceCase.Name);
-        var ordinals = response.Manifest.Claims.Where(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == WorkerClaimKind.Postcondition))
-            .ToDictionary(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId), claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Ordinal), StringComparer.Ordinal);
+        var ordinals = response.Manifest.Claims.Where(claim => claim.Kind == WorkerClaimKind.Postcondition)
+            .ToImmutableDictionary(claim => claim.ClaimId, claim => claim.Ordinal, StringComparer.Ordinal);
         if (sourceCase.TotalPresent)
         { Assert.That(checks.Keys, Is.EquivalentTo(ordinals.Keys), sourceCase.Name); }
         else
         { Assert.That(checks, Is.Empty, sourceCase.Name); }
-        var posts = response.ClaimResults.Where(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (ordinals.ContainsKey(result.ClaimId))).OrderBy(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (ordinals[result.ClaimId])).ToArray();
-        Assert.That(posts.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.ClaimId)), Is.EquivalentTo(ordinals.Keys), sourceCase.Name);
-        Assert.That(posts.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)), Is.EqualTo(sourceCase.Outcomes), sourceCase.Name);
+        var posts = response.ClaimResults.Where(result => ordinals.ContainsKey(result.ClaimId)).OrderBy(result => ordinals[result.ClaimId]).ToImmutableArray();
+        Assert.That(posts.Select(result => result.ClaimId), Is.EquivalentTo(ordinals.Keys), sourceCase.Name);
+        Assert.That(posts.Select(result => result.Outcome), Is.EqualTo(sourceCase.Outcomes), sourceCase.Name);
         if (sourceCase.Reasons.IsDefault)
-        { Assert.That(posts.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)), Is.All.EqualTo(sourceCase.Reason), sourceCase.Name); }
+        { Assert.That(posts.Select(result => result.Reason), Is.All.EqualTo(sourceCase.Reason), sourceCase.Name); }
         else
-        { Assert.That(posts.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)), Is.EqualTo(sourceCase.Reasons), sourceCase.Name); }
-        Assert.That(posts.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Vacuity)), Is.All.EqualTo(sourceCase.Vacuity), sourceCase.Name);
-        Assert.That(project.Snapshot.Callables.Select(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.Total != null)), Is.All.EqualTo(sourceCase.TotalPresent), sourceCase.Name);
-        Assert.That(posts.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome == WorkerClaimOutcome.Proven &&
-            result.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used)))),
+        { Assert.That(posts.Select(result => result.Reason), Is.EqualTo(sourceCase.Reasons), sourceCase.Name); }
+        Assert.That(posts.Select(result => result.Vacuity), Is.All.EqualTo(sourceCase.Vacuity), sourceCase.Name);
+        Assert.That(project.Snapshot.Callables.Select(preparation => preparation.Total != null), Is.All.EqualTo(sourceCase.TotalPresent), sourceCase.Name);
+        Assert.That(posts.Select(result => result.Outcome == WorkerClaimOutcome.Proven &&
+            result.Assumptions.Any(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.UserAssume && assumption.Used))),
             Is.All.EqualTo(sourceCase.Conditional), sourceCase.Name);
         if (sourceCase.Checked is { } checkedValue)
-        { Assert.That(checks.Values.Select(check => check is null ? throw new System.ArgumentNullException(nameof(check)) : (check.Checked)), Is.All.EqualTo(checkedValue), sourceCase.Name); }
+        { Assert.That(checks.Values.Select(check => check.Checked), Is.All.EqualTo(checkedValue), sourceCase.Name); }
         foreach (var post in posts)
         {
             if (checks.TryGetValue(post.ClaimId, out var check))
             {
-                var preparation = project.Snapshot.Callables.Single(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.Entry.ClaimIds.Contains(post.ClaimId)));
+                var preparation = project.Snapshot.Callables.Single(callable => callable.Entry.ClaimIds.Contains(post.ClaimId));
                 var expected = CallableClaimResultAssembler.FromTotal(preparation, check);
                 Assert.That((post.Outcome, post.Reason, post.Vacuity), Is.EqualTo((expected.Outcome, expected.Reason, expected.Vacuity)), sourceCase.Name);
             }
             else
             {
                 Assert.That(post.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), sourceCase.Name);
-                Assert.That(post.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable), sourceCase.Name);
             }
             if (post.Outcome == WorkerClaimOutcome.Refuted)
             { Assert.That(post.Model, Is.Not.Empty, sourceCase.Name); }

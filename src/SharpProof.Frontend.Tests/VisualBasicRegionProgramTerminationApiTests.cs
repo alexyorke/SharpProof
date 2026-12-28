@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -24,25 +25,25 @@ public sealed class VisualBasicRegionProgramTerminationApiTests
         var compilation = VisualBasicCompilation.Create("RegionTermination", [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.ConsoleApplication, optionStrict: OptionStrict.On,
                 optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
         var declaration = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>()
-            .Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.SubOrFunctionStatement.Identifier.ValueText == "Target"));
+            .Single(block => block.SubOrFunctionStatement.Identifier.ValueText == "Target");
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         Assert.That(target.ReturnType.SpecialType, Is.EqualTo(SpecialType.System_Int32));
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
         Assert.That(graph.OriginalOperation.Descendants().OfType<IEndOperation>().Count(), Is.EqualTo(terminate ? 1 : 0));
-        var regions = EnumerateRegions(graph.Root).ToArray();
-        Assert.That(regions.Count(region => region is null ? throw new System.ArgumentNullException(nameof(region)) : (region.Kind == ControlFlowRegionKind.TryAndFinally)), Is.EqualTo(1));
-        Assert.That(regions.Count(region => region is null ? throw new System.ArgumentNullException(nameof(region)) : (region.Kind == ControlFlowRegionKind.Try)), Is.EqualTo(1));
-        Assert.That(regions.Count(region => region is null ? throw new System.ArgumentNullException(nameof(region)) : (region.Kind == ControlFlowRegionKind.Finally)), Is.EqualTo(1));
-        var edges = graph.Blocks.Select(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.FallThroughSuccessor))
+        var regions = EnumerateRegions(graph.Root).ToImmutableArray();
+        Assert.That(regions.Count(region => region.Kind == ControlFlowRegionKind.TryAndFinally), Is.EqualTo(1));
+        Assert.That(regions.Count(region => region.Kind == ControlFlowRegionKind.Try), Is.EqualTo(1));
+        Assert.That(regions.Count(region => region.Kind == ControlFlowRegionKind.Finally), Is.EqualTo(1));
+        var edges = graph.Blocks.Select(block => block.FallThroughSuccessor)
             .Where(edge => edge?.Semantics == (terminate
-                ? ControlFlowBranchSemantics.ProgramTermination : ControlFlowBranchSemantics.Return)).ToArray();
+                ? ControlFlowBranchSemantics.ProgramTermination : ControlFlowBranchSemantics.Return)).ToImmutableArray();
         Assert.That(edges, Has.Length.EqualTo(1));
         var edge = edges.Single()!;
         Assert.That(edge.Source.IsReachable, Is.True);
@@ -60,11 +61,11 @@ public sealed class VisualBasicRegionProgramTerminationApiTests
             Assert.That(edge.FinallyRegions, Has.Length.EqualTo(1));
             Assert.That(edge.FinallyRegions.Single().Kind, Is.EqualTo(ControlFlowRegionKind.Finally));
         }
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
         Assert.That(lowered.IsExact, Is.EqualTo(!terminate));
         if (terminate)
@@ -82,7 +83,7 @@ public sealed class VisualBasicRegionProgramTerminationApiTests
             Assert.That(runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!.Invoke(null, [3]), Is.EqualTo(4));
             var entry = context.Parameters.Single().Entry;
             var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                new Dictionary<IrVarId, IrValue> { [entry] = factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, 3) });
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, 3)));
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(4)));
             Assert.That(replay.ConsumedApproximation, Is.False);

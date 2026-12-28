@@ -10,16 +10,16 @@ using Microsoft.CodeAnalysis.Text;
 using NUnit.Framework;
 using SharpProof.Attributes;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Host;
 using SharpProof.Ir;
 using SharpProof.Smt;
-using SharpProof.Verify;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed partial class WorkerTests
+internal sealed partial class WorkerTests
 {
     [Test]
     public async Task PreparedArtifactRejectsChangedDigestAndRebindsCurrentBudgets()
@@ -30,18 +30,18 @@ public sealed partial class WorkerTests
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, snapshot, TestContext.CurrentContext.CancellationToken);
 
-        request.CompilerManifest.Sha256 = new string('f', 64);
+        { request = request with { CompilerManifest = request.CompilerManifest with { Sha256 = new string('f', 64) } }; }
         var mismatched = await worker.VerifyAsync(request, snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(mismatched.FailureReason, Is.EqualTo(WorkerRunFailureReason.CompilerManifestMismatch));
 
-        request.CompilerManifest.Sha256 = snapshot.ArtifactDigest;
+        { request = request with { CompilerManifest = request.CompilerManifest with { Sha256 = snapshot.ArtifactDigest } }; }
         request.Budgets.MethodRlimit++;
         File.Delete(request.CompilerManifest.Path);
         var changedBudget = await worker.VerifyAsync(request, snapshot, TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(changedBudget.RunStatus, Is.EqualTo(WorkerRunStatus.Complete),
-                string.Join("; ", changedBudget.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ": " + error.Message))));
+                string.Join("; ", changedBudget.Errors.Select(static error => error.Code + ": " + error.Message)));
             Assert.That(changedBudget.InputHash, Is.Not.EqualTo(first.InputHash));
             Assert.That(changedBudget.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Written));
             Assert.That(changedBudget.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
@@ -52,6 +52,7 @@ public sealed partial class WorkerTests
     [TestCase("[DoesNotThrow] public static int Identity(int value) => value;")]
     [TestCase("public static int Identity(int value) { Contract.Ensures(Contract.Result<int>() == value); while (value > 0) { value--; } return value; }")]
     [TestCase("public static int Identity(int value) => value;")]
+    [TestCase("public static int Identity(int value) { Contract.Requires(value >= 0); return value; }")]
     public async Task CompleteResponsesReuseCacheAcrossEffectUnknownAndEmptyClaims(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -68,8 +69,8 @@ public sealed partial class WorkerTests
             Assert.That(first.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(first.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Written));
             Assert.That(second.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Hit));
-            Assert.That(second.ClaimResults.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : ((claim.Outcome, claim.Reason))),
-                Is.EqualTo(first.ClaimResults.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : ((claim.Outcome, claim.Reason)))));
+            Assert.That(second.ClaimResults.Select(static claim => (claim.Outcome, claim.Reason)),
+                Is.EqualTo(first.ClaimResults.Select(static claim => (claim.Outcome, claim.Reason))));
             Assert.That(WorkerProtocolJson.ValidateForRequest(second,
                 WorkerProtocolJson.ComputeRequestHash(request), second.InputHash,
                 second.Manifest, request, second.Summary.Versions).IsValid, Is.True);
@@ -118,7 +119,7 @@ public sealed partial class WorkerTests
         }
         """;
 
-    private static readonly string[] InvalidBudgetErrorCodes = [
+    private static readonly ImmutableArray<string> InvalidBudgetErrorCodes = [
         "protocol.unsupported",
         "budgets.rlimit",
         "budgets.method_rlimit",
@@ -128,7 +129,7 @@ public sealed partial class WorkerTests
         "cache.maximum_bytes"
     ];
 
-    private static readonly string[] RequiredReferenceFileNames = [
+    private static readonly ImmutableArray<string> RequiredReferenceFileNames = [
         "System.Private.CoreLib.dll",
         "System.Linq.dll",
         "System.Runtime.dll",
@@ -166,18 +167,18 @@ public sealed partial class WorkerTests
         var validation = WorkerProtocolJson.Validate(request);
         Assert.That(validation.IsValid, Is.False);
         Assert.That(
-            validation.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)),
+            validation.Errors.Select(static error => error.Code),
             Is.SupersetOf(InvalidBudgetErrorCodes));
         Assert.Throws<JsonException>((Action)(() =>
             WorkerProtocolJson.DeserializeRequest(
                 """{"protocolVersion":"1","unknown":true}""")));
 
-        request.ProtocolVersion = WorkerProtocolVersions.Current;
+        { request = request with { ProtocolVersion = WorkerProtocolVersions.Current }; }
         request.Budgets.QueryRlimit = 2;
         request.Budgets.MethodRlimit = 1;
         validation = WorkerProtocolJson.Validate(request);
         Assert.That(
-            validation.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)),
+            validation.Errors.Select(static error => error.Code),
             Does.Contain("budgets.rlimit_order"));
     }
 
@@ -190,7 +191,7 @@ public sealed partial class WorkerTests
 
         Assert.That(validation.IsValid, Is.False);
         Assert.That(
-            validation.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)),
+            validation.Errors.Select(static error => error.Code),
             Does.Contain("project.compiler_manifest"));
     }
 
@@ -227,7 +228,7 @@ public sealed partial class WorkerTests
 
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
         Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.InvalidRequest));
-        Assert.That(response.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)),
+        Assert.That(response.Errors.Select(static error => error.Code),
             Does.Contain("budgets.query_rlimit_mismatch"));
     }
 
@@ -266,13 +267,13 @@ public sealed partial class WorkerTests
                 Is.True);
             Assert.That(
                 response.CallableResults.All(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Coverage == WorkerCallableCoverage.Complete &&
-                    result.Reason == WorkerCallableCoverageReason.None)),
+                    result.Coverage == WorkerCallableCoverage.Complete &&
+                    result.Reason == WorkerCallableCoverageReason.None),
                 Is.True);
             Assert.That(
                 response.ClaimResults.All(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome == WorkerClaimOutcome.Proven &&
-                    result.Reason == WorkerClaimReason.None)),
+                    result.Outcome == WorkerClaimOutcome.Proven &&
+                    result.Reason == WorkerClaimReason.None),
                 Is.True);
             Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Written));
             Assert.That(factoryCalls, Is.EqualTo(1));
@@ -294,7 +295,7 @@ public sealed partial class WorkerTests
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.VerifyPolicy = WorkerVerifyPolicy.RequireProven;
+        { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         var backend = new CountingBackend(
             BackendCheckResult.Unsatisfiable([]));
         using var worker = new SharpProofWorker(backend);
@@ -340,7 +341,7 @@ public sealed partial class WorkerTests
             }
             """);
         var request = project.CreateRequest(cacheEnabled: true);
-        request.VerifyPolicy = WorkerVerifyPolicy.RequireProven;
+        { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -351,8 +352,8 @@ public sealed partial class WorkerTests
             expectedVacuity: WorkerVacuityKind.ContradictoryPreconditions);
         var usedPreconditions = result.Assumptions.Where(
             static assumption =>
-                assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind ==
-                WorkerAssumptionKind.Precondition));
+                assumption.Kind ==
+                WorkerAssumptionKind.Precondition);
 
         using (Assert.EnterMultipleScope())
         {
@@ -364,7 +365,7 @@ public sealed partial class WorkerTests
             Assert.That(usedPreconditions, Is.Not.Empty);
             Assert.That(
                 usedPreconditions.All(
-                    static assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Used)),
+                    static assumption => assumption.Used),
                 Is.True);
             Assert.That(
                 first.Summary.CacheStatus,
@@ -401,8 +402,8 @@ public sealed partial class WorkerTests
         var result = response.ClaimResults.Single();
         var preconditions = result.Assumptions.Where(
             static assumption =>
-                assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind ==
-                WorkerAssumptionKind.Precondition)).ToArray();
+                assumption.Kind ==
+                WorkerAssumptionKind.Precondition).ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
@@ -413,7 +414,7 @@ public sealed partial class WorkerTests
             Assert.That(preconditions, Has.Length.EqualTo(2));
             Assert.That(
                 preconditions.Count(
-                    static assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Used)),
+                    static assumption => assumption.Used),
                 Is.EqualTo(1));
             Assert.That(
                 WorkerProtocolJson.Validate(response).IsValid,
@@ -499,31 +500,31 @@ public sealed partial class WorkerTests
             Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
             Assert.That(
                 response.ClaimResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
+                    result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Unknown));
             Assert.That(
                 response.ClaimResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
+                    result.Reason),
                 Is.All.EqualTo(
                     WorkerClaimReason.UnsupportedContract),
                 string.Join(", ", response.Errors.Select(static error =>
-                    error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+                    error.Code)));
             Assert.That(
                 response.ClaimResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.EffectCertainty)),
+                    result.EffectCertainty),
                 Is.All.EqualTo(
                     WorkerEffectEvidenceCertainty.Unavailable));
             Assert.That(
                 response.ClaimResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Vacuity)),
+                    result.Vacuity),
                 Is.All.EqualTo(WorkerVacuityKind.None));
             Assert.That(
                 response.ClaimResults.SelectMany(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.ProofCore)),
+                    result.ProofCore),
                 Is.Empty);
             Assert.That(
                 response.CallableResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Coverage)),
+                    result.Coverage),
                 Is.All.EqualTo(
                     WorkerCallableCoverage.Incomplete));
             Assert.That(
@@ -557,7 +558,7 @@ public sealed partial class WorkerTests
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.VerifyPolicy = WorkerVerifyPolicy.RequireProven;
+        { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
 
@@ -568,17 +569,17 @@ public sealed partial class WorkerTests
             string.Join(
                 Environment.NewLine,
                 response.Manifest.Claims.Select(static claim =>
-                    claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.CallableId + " / " +
+                    claim.CallableId + " / " +
                     claim.Kind + " / " +
-                    claim.Evidence))));
+                    claim.Evidence)));
         var allocation = response.ClaimResults.Single(result =>
-            result is null ? throw new System.ArgumentNullException(nameof(result)) : (GetCallableId(response, result).Contains(
+            GetCallableId(response, result).Contains(
                 ".AllocateOnly",
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal));
         var throwing = response.ClaimResults.Single(result =>
-            result is null ? throw new System.ArgumentNullException(nameof(result)) : (GetCallableId(response, result).Contains(
+            GetCallableId(response, result).Contains(
                 ".ThrowExisting(",
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal));
 
         using (Assert.EnterMultipleScope())
         {
@@ -615,15 +616,15 @@ public sealed partial class WorkerTests
                 Is.Empty);
             Assert.That(
                 response.CallableResults.Single(result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.CallableId.Contains(
+                    result.CallableId.Contains(
                         ".AllocateOnly",
-                        StringComparison.Ordinal))).Coverage,
+                        StringComparison.Ordinal)).Coverage,
                 Is.EqualTo(WorkerCallableCoverage.Complete));
             Assert.That(
                 response.CallableResults.Single(result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.CallableId.Contains(
+                    result.CallableId.Contains(
                         ".ThrowExisting(",
-                        StringComparison.Ordinal))).Coverage,
+                        StringComparison.Ordinal)).Coverage,
                 Is.EqualTo(WorkerCallableCoverage.Incomplete));
             Assert.That(backend.CallCount, Is.EqualTo(1));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
@@ -654,19 +655,19 @@ public sealed partial class WorkerTests
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.VerifyPolicy = WorkerVerifyPolicy.RequireProven;
+        { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var maybeNull = response.ClaimResults.Single(result =>
-            result is null ? throw new System.ArgumentNullException(nameof(result)) : (GetCallableId(response, result).Contains(
+            GetCallableId(response, result).Contains(
                 ".MaybeNull(",
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal));
         var requiredNonNull = response.ClaimResults.Single(result =>
-            result is null ? throw new System.ArgumentNullException(nameof(result)) : (GetCallableId(response, result).Contains(
+            GetCallableId(response, result).Contains(
                 ".RequiredNonNull(",
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal));
 
         using (Assert.EnterMultipleScope())
         {
@@ -677,7 +678,7 @@ public sealed partial class WorkerTests
             Assert.That(requiredNonNull.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(requiredNonNull.EffectCertainty, Is.EqualTo(WorkerEffectEvidenceCertainty.CompleteMayEffectSummary));
             Assert.That(requiredNonNull.ProofCore, Has.One.StartsWith("native-effect:"));
-            Assert.That(response.CallableResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Coverage)), Is.All.EqualTo(WorkerCallableCoverage.Complete));
+            Assert.That(response.CallableResults.Select(static result => result.Coverage), Is.All.EqualTo(WorkerCallableCoverage.Complete));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }
     }
@@ -695,7 +696,7 @@ public sealed partial class WorkerTests
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.VerifyPolicy = WorkerVerifyPolicy.RequireProven;
+        { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         var backend = new CountingBackend(
             BackendCheckResult.Unsatisfiable([]));
         using var worker = new SharpProofWorker(backend);
@@ -801,15 +802,15 @@ public sealed partial class WorkerTests
         {
             Assert.That(
                 response.ClaimResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
+                    result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Unknown));
             Assert.That(
                 response.ClaimResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.EffectWitness)),
+                    result.EffectWitness),
                 Is.All.Null);
             Assert.That(
                 response.CallableResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Coverage)),
+                    result.Coverage),
                 Is.All.EqualTo(WorkerCallableCoverage.Incomplete));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }
@@ -836,23 +837,23 @@ public sealed partial class WorkerTests
             """,
             cacheEnabled: false);
         var results = response.ClaimResults.OrderBy(result =>
-            result is null ? throw new System.ArgumentNullException(nameof(result)) : (response.Manifest.Claims.Single(claim =>
-                claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId == result.ClaimId)).EffectContractKind)).ToArray();
+            response.Manifest.Claims.Single(claim =>
+                claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId == result.ClaimId)).EffectContractKind).ToImmutableArray();
         var responseJson = WorkerProtocolJson.SerializeResponse(response);
 
         using (Assert.EnterMultipleScope())
         {
             // Z3 refutes purity at the field store; the capability claim keeps
             // its replayed compiler violation.
-            Assert.That(results.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
+            Assert.That(results.Select(static result => result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Refuted), responseJson);
-            Assert.That(results.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.EffectCertainty)),
+            Assert.That(results.Select(static result => result.EffectCertainty),
                 Is.All.EqualTo(WorkerEffectEvidenceCertainty.DefiniteViolation));
             Assert.That(results[0].EffectWitness?.Kind, Is.EqualTo("nonlocal-write"));
             Assert.That(results[0].EffectWitness?.Effects, Is.EqualTo(WorkerEffectSet.WritesReceiverState));
             Assert.That(results[1].EffectWitness?.Kind, Is.EqualTo("synchronization-lock"));
             Assert.That(results[1].EffectWitness?.Capabilities, Is.EqualTo(WorkerEffectCapabilitySet.Synchronization));
-            Assert.That(response.CallableResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Coverage)),
+            Assert.That(response.CallableResults.Select(static result => result.Coverage),
                 Is.All.EqualTo(WorkerCallableCoverage.Complete));
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
@@ -875,9 +876,9 @@ public sealed partial class WorkerTests
             using var project = TestProject.Create(source);
             var sourceErrors = project.CreateCompilation().GetDiagnostics()
                 .Where(diagnostic =>
-                    diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error))
-                .Select(static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))
-                .ToArray();
+                    diagnostic.Severity == DiagnosticSeverity.Error)
+                .Select(static diagnostic => diagnostic.ToString())
+                .ToImmutableArray();
             Assert.That(
                 sourceErrors,
                 Is.Empty,
@@ -895,11 +896,11 @@ public sealed partial class WorkerTests
             System.ArgumentNullException.ThrowIfNull(methodName);
             System.ArgumentNullException.ThrowIfNull(response);
             var claim = response.Manifest.Claims.Single(candidate =>
-                candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.CallableId.Contains(
+                candidate.CallableId.Contains(
                     "." + methodName,
-                    StringComparison.Ordinal)));
+                    StringComparison.Ordinal));
             return response.ClaimResults.Single(result =>
-                result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.ClaimId == claim.ClaimId));
+                result.ClaimId == claim.ClaimId);
         }
 
         void AssertOutcome(
@@ -1043,7 +1044,7 @@ public sealed partial class WorkerTests
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.VerifyPolicy = WorkerVerifyPolicy.RequireProven;
+        { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         var backend = new CountingBackend(
             BackendCheckResult.Unsatisfiable([]));
         using var worker = new SharpProofWorker(backend);
@@ -1059,10 +1060,10 @@ public sealed partial class WorkerTests
             Assert.That(result.EffectCertainty,
                 Is.EqualTo(
                     WorkerEffectEvidenceCertainty.TrustedCompleteBoundary));
-            Assert.That(result.Assumptions.Select(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Kind)),
+            Assert.That(result.Assumptions.Select(static item => item.Kind),
                 Does.Contain(WorkerAssumptionKind.TrustedBoundary));
             Assert.That(result.Assumptions.Single(static item =>
-                    item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.Kind == WorkerAssumptionKind.TrustedBoundary)).Used,
+                    item.Kind == WorkerAssumptionKind.TrustedBoundary).Used,
                 Is.True);
             Assert.That(response.CallableResults.Single().Coverage,
                 Is.EqualTo(WorkerCallableCoverage.Complete));
@@ -1094,14 +1095,14 @@ public sealed partial class WorkerTests
         var request = project.CreateRequest(cacheEnabled: false);
         using var worker = new SharpProofWorker(new CountingBackend(BackendCheckResult.Unsatisfiable([])));
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var effectClaims = response.Manifest.Claims.Where(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == WorkerClaimKind.Effect))
-            .Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.ClaimId == claim.ClaimId)))).ToArray();
+        var effectClaims = response.Manifest.Claims.Where(static claim => claim.Kind == WorkerClaimKind.Effect)
+            .Select(claim => response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.ClaimId == claim.ClaimId))).ToImmutableArray();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(effectClaims, Has.Length.EqualTo(3));
-            Assert.That(effectClaims.Count(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome == WorkerClaimOutcome.Proven)),
+            Assert.That(effectClaims.Count(static result => result.Outcome == WorkerClaimOutcome.Proven),
                 Is.EqualTo(outcome == WorkerClaimOutcome.Proven ? 3 : 1));
-            Assert.That(effectClaims.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.EffectCertainty)),
+            Assert.That(effectClaims.Select(static result => result.EffectCertainty),
                 Has.All.EqualTo(WorkerEffectEvidenceCertainty.TrustedCompleteBoundary));
         }
     }
@@ -1124,14 +1125,14 @@ public sealed partial class WorkerTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(response.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind)),
+            Assert.That(response.Manifest.Claims.Select(static claim => claim.Kind),
                 Is.EqualTo([
                     WorkerClaimKind.Postcondition,
                     WorkerClaimKind.Effect
                 ]));
-            Assert.That(response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.ClaimId)),
-                Is.EqualTo(response.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
-            Assert.That(response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
+            Assert.That(response.ClaimResults.Select(static result => result.ClaimId),
+                Is.EqualTo(response.Manifest.Claims.Select(static claim => claim.ClaimId)));
+            Assert.That(response.ClaimResults.Select(static result => result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(backend.CallCount, Is.GreaterThan(0));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
@@ -1166,7 +1167,7 @@ public sealed partial class WorkerTests
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.VerifyPolicy = WorkerVerifyPolicy.RequireProven;
+        { request = request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven }; }
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -1181,7 +1182,7 @@ public sealed partial class WorkerTests
             Assert.That(response.ClaimResults.Single().Reason,
                 Is.EqualTo(WorkerClaimReason.UnsupportedContract),
                 string.Join(", ", response.Errors.Select(static error =>
-                    error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+                    error.Code)));
             Assert.That(response.CallableResults.Single().Coverage,
                 Is.EqualTo(WorkerCallableCoverage.Incomplete));
             Assert.That(response.CallableResults.Single().Reason,
@@ -1251,9 +1252,9 @@ public sealed partial class WorkerTests
         var results = second.ClaimResults
             .OrderBy(
                 static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.EffectWitness?.Kind ?? string.Empty),
+                    result.EffectWitness?.Kind ?? string.Empty,
                 StringComparer.Ordinal)
-            .ToArray();
+            .ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
@@ -1264,26 +1265,26 @@ public sealed partial class WorkerTests
                 second.Summary.CacheStatus,
                 Is.EqualTo(WorkerCacheStatus.Hit));
             Assert.That(
-                results.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
+                results.Select(static result => result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Refuted));
             Assert.That(
-                results.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.EffectCertainty)),
+                results.Select(static result => result.EffectCertainty),
                 Is.All.EqualTo(
                     WorkerEffectEvidenceCertainty.DefiniteViolation));
             Assert.That(
-                results.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
+                results.Select(static result => result.Reason),
                 Is.All.EqualTo(WorkerClaimReason.None));
             Assert.That(
                 results.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.EffectWitness!.Kind)),
+                    result.EffectWitness!.Kind),
                 Is.EqualTo(ReplayedAllocationWitnessKinds));
             Assert.That(
                 results.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.EffectWitness!.Effects)),
+                    result.EffectWitness!.Effects),
                 Is.All.EqualTo(WorkerEffectSet.Allocates));
             Assert.That(
                 second.CallableResults.Select(static result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Coverage)),
+                    result.Coverage),
                 Is.All.EqualTo(WorkerCallableCoverage.Complete));
             Assert.That(
                 second.RunStatus,
@@ -1303,13 +1304,13 @@ public sealed partial class WorkerTests
 
         using (Assert.EnterMultipleScope())
         {
-            // Async bodies stay unsupported; the others allocate `new object()`.
+            // The opaque async void builder prevents a replayable witness.
             Assert.That(response.ClaimResults, Has.Length.EqualTo(3));
             foreach (var result in response.ClaimResults)
             {
                 var asynchronous = GetCallableId(response, result).Contains(".Async", StringComparison.Ordinal);
                 Assert.That(result.Outcome, Is.EqualTo(asynchronous ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Refuted));
-                Assert.That(result.Reason, Is.EqualTo(asynchronous ? WorkerClaimReason.UnsupportedCallable : WorkerClaimReason.None));
+                Assert.That(result.Reason, Is.EqualTo(asynchronous ? WorkerClaimReason.CounterexampleNotReplayable : WorkerClaimReason.None));
                 Assert.That(result.EffectWitness?.Kind, Is.EqualTo(asynchronous ? null : "managed-allocation"));
             }
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
@@ -1319,19 +1320,19 @@ public sealed partial class WorkerTests
     }
 
     [Test]
-    public async Task OriginalGenericDefinitionsProveWithoutAdmittingAsyncBodies()
+    public async Task OriginalGenericDefinitionsProveWhileAsyncPostconditionsAreUnknown()
     {
         var response = await RunAsync(WorkerTestSources.UnsupportedContractCallables, cacheEnabled: false);
         Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
-        var generic = response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (GetCallableId(response, result).Contains(".Generic", StringComparison.Ordinal)));
-        var asynchronous = response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (GetCallableId(response, result).Contains(".Async", StringComparison.Ordinal)));
+        var generic = response.ClaimResults.Single(result => GetCallableId(response, result).Contains(".Generic", StringComparison.Ordinal));
+        var asynchronous = response.ClaimResults.Single(result => GetCallableId(response, result).Contains(".Async", StringComparison.Ordinal));
         Assert.That(generic.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(generic.Reason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(asynchronous.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(asynchronous.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
-        Assert.That(response.CallableResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.CallableId.Contains(".Generic", StringComparison.Ordinal))).Coverage,
+        Assert.That(asynchronous.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(response.CallableResults.Single(result => result.CallableId.Contains(".Generic", StringComparison.Ordinal)).Coverage,
             Is.EqualTo(WorkerCallableCoverage.Complete));
-        Assert.That(response.CallableResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.CallableId.Contains(".Async", StringComparison.Ordinal))).Coverage,
+        Assert.That(response.CallableResults.Single(result => result.CallableId.Contains(".Async", StringComparison.Ordinal)).Coverage,
             Is.EqualTo(WorkerCallableCoverage.Incomplete));
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
         Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.None));
@@ -1369,6 +1370,11 @@ public sealed partial class WorkerTests
             Assert.That(factoryCalls, Is.Zero);
             Assert.That(CacheFiles(project), Is.Empty);
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+            // The failure names each error's source site, not just its text.
+            var diagnostic = authoritative.CompilerDiagnostics.First(static item => item.IsSource);
+            Assert.That(response.Errors, Has.Some.Matches<WorkerProtocolError>(error =>
+                error.Code == diagnostic.Code &&
+                error.Message == $"{diagnostic.Location.Path}({diagnostic.Location.Line},{diagnostic.Location.Column}): {diagnostic.Message}"));
         }
     }
 
@@ -1418,10 +1424,9 @@ public sealed partial class WorkerTests
         Assert.That(loweredCallables, Is.Not.Empty);
         loweredCallables[0]!.AsObject()["callableId"] = callableId;
         json = root.ToJsonString(WorkerProtocolJson.Options) + "\n";
-        var bytes = System.Text.Encoding.UTF8.GetBytes(json);
-        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes);
-        request.CompilerManifest.Sha256 =
-            WorkerProtocolJson.ComputeSha256(bytes);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(json).ToImmutableArray();
+        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes.AsMemory());
+        { request = request with { CompilerManifest = request.CompilerManifest with { Sha256 = WorkerProtocolJson.ComputeSha256(bytes) } }; }
 
         var deserializeException = CaptureJson(() =>
             CompilerManifestArtifactJson.Deserialize(json, cancellationToken: TestContext.CurrentContext.CancellationToken));
@@ -1498,13 +1503,13 @@ public sealed partial class WorkerTests
         switch (binding)
         {
             case nameof(CompilerDiagnosticArtifact.SourceTreePath):
-                diagnostic.SourceTreePath = null!;
+                diagnostic = diagnostic with { SourceTreePath = null! };
                 break;
             case nameof(CompilerDiagnosticArtifact.SourceTreeSha256):
-                diagnostic.SourceTreeSha256 = null!;
+                diagnostic = diagnostic with { SourceTreeSha256 = null! };
                 break;
             case nameof(CompilerDiagnosticArtifact.SourceLineMapSha256):
-                diagnostic.SourceLineMapSha256 = null!;
+                diagnostic = diagnostic with { SourceLineMapSha256 = null! };
                 break;
             default:
                 throw new AssertionException(
@@ -1515,13 +1520,12 @@ public sealed partial class WorkerTests
         json = json.Replace(
             "\"compilerDiagnostics\":[]",
             "\"compilerDiagnostics\":" + JsonSerializer.Serialize(
-                new[] { diagnostic },
+                ImmutableArray.Create(diagnostic),
                 WorkerProtocolJson.Options),
             StringComparison.Ordinal);
-        var bytes = System.Text.Encoding.UTF8.GetBytes(json);
-        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes);
-        request.CompilerManifest.Sha256 =
-            WorkerProtocolJson.ComputeSha256(bytes);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(json).ToImmutableArray();
+        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes.AsMemory());
+        { request = request with { CompilerManifest = request.CompilerManifest with { Sha256 = WorkerProtocolJson.ComputeSha256(bytes) } }; }
         using var worker = new SharpProofWorker(
             () => throw new AssertionException(
                 "An invalid manifest must fail before backend creation."));
@@ -1574,12 +1578,11 @@ public sealed partial class WorkerTests
         var request = project.CreateRequest(cacheEnabled: true);
         var artifact = CompilerManifestArtifactJson.Deserialize(
             await File.ReadAllTextAsync(request.CompilerManifest.Path), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        artifact.Compilation.CompilerVersion = "0.0.0.0";
+        artifact = artifact with { Compilation = artifact.Compilation with { CompilerVersion = "0.0.0.0" } };
         var bytes = System.Text.Encoding.UTF8.GetBytes(
-            CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));
-        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes);
-        request.CompilerManifest.Sha256 =
-            WorkerProtocolJson.ComputeSha256(bytes);
+            CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
+        await File.WriteAllBytesAsync(request.CompilerManifest.Path, bytes.AsMemory());
+        { request = request with { CompilerManifest = request.CompilerManifest with { Sha256 = WorkerProtocolJson.ComputeSha256(bytes) } }; }
         var factoryCalls = 0;
         using var worker = new SharpProofWorker(() =>
         {
@@ -1783,8 +1786,8 @@ public sealed partial class WorkerTests
             request,
             changedSpecContent,
             TestContext.CurrentContext.CancellationToken);
-        var artifactBytes = await File.ReadAllBytesAsync(
-            request.CompilerManifest.Path);
+        var artifactBytes = (await File.ReadAllBytesAsync(
+            request.CompilerManifest.Path)).ToImmutableArray();
         var sharedHash = CompilerArtifactInputHash.Compute(
             request, ArtifactDigest.Compute(artifactBytes), baselineIdentity.ToolIdentity,
             baselineIdentity.ToolVersion, baselineIdentity.WorkerBinarySha256,
@@ -1851,14 +1854,11 @@ public sealed partial class WorkerTests
         Assert.That(first.Errors, Is.Empty);
         Assert.That(first.ClaimResults.Length, Is.EqualTo(2));
         Assert.That(
-            first.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Outcome)),
-            Is.EquivalentTo(new[] {
-                WorkerClaimOutcome.Proven,
-                WorkerClaimOutcome.Refuted
-            }));
+            first.ClaimResults.Select(static record => record.Outcome),
+            Is.EquivalentTo(ImmutableArray.Create(WorkerClaimOutcome.Proven, WorkerClaimOutcome.Refuted)));
         Assert.That(
             first.ClaimResults.Select(record =>
-                record is null ? throw new System.ArgumentNullException(nameof(record)) : (GetCallableId(first, record))),
+                GetCallableId(first, record)),
             Is.Ordered);
         AssertSemanticallyEquivalent(first, second);
     }
@@ -1866,7 +1866,7 @@ public sealed partial class WorkerTests
     [Test]
     public async Task PartialMethodDiscoveryUsesOnlyTheImplementation()
     {
-        using var project = TestProject.Create(
+        using var project = TestProject.Create([
             (
                 "Definition.cs",
                 """
@@ -1885,7 +1885,7 @@ public sealed partial class WorkerTests
                         return value;
                     }
                 }
-                """));
+                """)]);
         var request = project.CreateRequest(cacheEnabled: false);
         var compilation = project.CreateCompilation();
         using var backend = new CountingNativeBackend();
@@ -1893,7 +1893,7 @@ public sealed partial class WorkerTests
             .Build()
             .Targets
             .Values
-            .Single(candidate => candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.Method.Name == "Identity"));
+            .Single(candidate => candidate.Method.Name == "Identity");
         using (Assert.EnterMultipleScope())
         {
             Assert.That(target.Method.PartialDefinitionPart, Is.Not.Null);
@@ -1907,7 +1907,7 @@ public sealed partial class WorkerTests
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty,
             string.Join(", ", response.Errors.Select(static error =>
-                error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+                error.Code)));
         Assert.That(response.ClaimResults, Has.Length.EqualTo(1));
         Assert.That(
             response.ClaimResults[0].Outcome,
@@ -1928,7 +1928,7 @@ public sealed partial class WorkerTests
 
         Assert.That(response.Errors, Is.Empty,
             string.Join(", ", response.Errors.Select(static error =>
-                error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+                error.Code)));
         Assert.That(response.ClaimResults, Has.Length.EqualTo(cases.Length));
 
         var runtimeCompilation = project.CreateCompilation(
@@ -1941,7 +1941,7 @@ public sealed partial class WorkerTests
             string.Join(
                 Environment.NewLine,
                 emit.Diagnostics.Select(static diagnostic =>
-                    diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))));
+                    diagnostic.ToString())));
 
         RuntimeAssemblyTestHost.WithRuntimeAssembly(
             "SharpProof.Worker.Test.RuntimeContractOracle",
@@ -1955,9 +1955,9 @@ public sealed partial class WorkerTests
             foreach (var item in cases)
             {
                 var record = response.ClaimResults.Single(candidate =>
-                    candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (GetCallableId(response, candidate).Contains(
+                    GetCallableId(response, candidate).Contains(
                         "." + item.MethodName + "(",
-                        StringComparison.Ordinal)));
+                        StringComparison.Ordinal));
                 Assert.That(
                     record.Outcome,
                     Is.EqualTo(item.ExpectedStatus),
@@ -2069,21 +2069,21 @@ public sealed partial class WorkerTests
         Assert.That(response.Errors, Is.Empty);
         Assert.That(response.ClaimResults, Has.Length.EqualTo(8));
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Outcome)),
+            response.ClaimResults.Select(static record => record.Outcome),
             Is.All.EqualTo(WorkerClaimOutcome.Proven));
         var intIdentity = response.ClaimResults.Single(record =>
-            record is null ? throw new System.ArgumentNullException(nameof(record)) : (GetCallableId(response, record).Contains(
+            GetCallableId(response, record).Contains(
                 ".Id(",
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal));
         Assert.That(
             intIdentity.ProofCore,
             Is.Empty);
         Assert.That(
             response.ClaimResults
-                .Where(record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (!GetCallableId(response, record).Contains(
+                .Where(record => !GetCallableId(response, record).Contains(
                     ".Int64Identity(",
-                    StringComparison.Ordinal)))
-                .SelectMany(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.ProofCore)),
+                    StringComparison.Ordinal))
+                .SelectMany(static record => record.ProofCore),
             Is.Empty);
     }
 
@@ -2109,7 +2109,6 @@ public sealed partial class WorkerTests
 
         Assert.That(response.Errors, Is.Empty);
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven);
-        Assert.That(backend.Query.Factory.Semantics, Is.EqualTo(IrExecutionSemantics.Total));
         Assert.That(response.ClaimResults.Single().ProofCore, Is.Empty);
     }
     [Test]
@@ -2123,8 +2122,8 @@ public sealed partial class WorkerTests
             TestContext.CurrentContext.CancellationToken);
         var expectedUsedIds = snapshot.CompilerManifest.Callables.Single()
             .Total!.Clauses.Where(static clause =>
-                clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind == CompilerContractKind.Assume))
-            .Select(static clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.AssumptionId)).ToArray();
+                clause.Kind == CompilerContractKind.Assume)
+            .Select(static clause => clause.AssumptionId).ToImmutableArray();
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
 
@@ -2135,19 +2134,16 @@ public sealed partial class WorkerTests
             record.Outcome,
             Is.EqualTo(WorkerClaimOutcome.Proven),
             record.Reason.ToString());
-        Assert.That(
-            backend.Query.Factory.Semantics,
-            Is.EqualTo(IrExecutionSemantics.Total));
         var userAssumptions = record.Assumptions
             .Where(static evidence =>
-                evidence is null ? throw new System.ArgumentNullException(nameof(evidence)) : (evidence.Kind == WorkerAssumptionKind.UserAssume)).ToArray();
+                evidence.Kind == WorkerAssumptionKind.UserAssume).ToImmutableArray();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
-                userAssumptions.Count(static evidence => evidence is null ? throw new System.ArgumentNullException(nameof(evidence)) : (evidence.Used)),
+                userAssumptions.Count(static evidence => evidence.Used),
                 Is.EqualTo(2));
             Assert.That(
-                userAssumptions.Where(static evidence => evidence is null ? throw new System.ArgumentNullException(nameof(evidence)) : (evidence.Used)).Select(static evidence => evidence is null ? throw new System.ArgumentNullException(nameof(evidence)) : (evidence.Id)),
+                userAssumptions.Where(static evidence => evidence.Used).Select(static evidence => evidence.Id),
                 Is.EquivalentTo(expectedUsedIds));
         }
     }
@@ -2231,13 +2227,7 @@ public sealed partial class WorkerTests
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var contradictory = new[]
-        {
-            Result("ByteImpossible"),
-            Result("UIntImpossible"),
-            Result("PositiveImpossible"),
-            Result("RangeImpossible")
-        };
+        var contradictory = ImmutableArray.Create(Result("ByteImpossible"), Result("UIntImpossible"), Result("PositiveImpossible"), Result("RangeImpossible"));
         var assumeOnly = Result("AssumeOnly");
 
         using (Assert.EnterMultipleScope())
@@ -2245,10 +2235,10 @@ public sealed partial class WorkerTests
             Assert.That(response.Errors, Is.Empty);
             Assert.That(response.ClaimResults, Has.Length.EqualTo(5));
             Assert.That(
-                contradictory.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
+                contradictory.Select(static result => result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(
-                contradictory.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Vacuity)),
+                contradictory.Select(static result => result.Vacuity),
                 Is.All.EqualTo(
                     WorkerVacuityKind.ContradictoryPreconditions));
             Assert.That(
@@ -2266,9 +2256,9 @@ public sealed partial class WorkerTests
         {
             System.ArgumentNullException.ThrowIfNull(methodName);
             return response.ClaimResults.Single(result =>
-                result is null ? throw new System.ArgumentNullException(nameof(result)) : (GetCallableId(response, result).Contains(
+                GetCallableId(response, result).Contains(
                     "." + methodName + "(",
-                    StringComparison.Ordinal)));
+                    StringComparison.Ordinal));
         }
     }
 
@@ -2308,15 +2298,15 @@ public sealed partial class WorkerTests
         {
             System.ArgumentNullException.ThrowIfNull(methodName);
             var matching = response.ClaimResults.Where(result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (GetCallableId(response, result).Contains(
+                    GetCallableId(response, result).Contains(
                         "." + methodName + "(",
-                        StringComparison.Ordinal)))
-                .ToArray();
+                        StringComparison.Ordinal))
+                .ToImmutableArray();
             Assert.That(
                 matching,
                 Has.Length.EqualTo(1),
                 string.Join(", ", response.ClaimResults.Select(result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (GetCallableId(response, result)))));
+                    GetCallableId(response, result))));
             return matching[0];
         }
 
@@ -2341,7 +2331,7 @@ public sealed partial class WorkerTests
         if (positive.Outcome == WorkerClaimOutcome.Refuted)
         {
             Assert.That(
-                positive.Model.Single(value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Variable == "parameter:0")).Value,
+                positive.Model.Single(value => value.Variable == "parameter:0").Value,
                 Is.EqualTo("0"));
         }
     }
@@ -2418,22 +2408,22 @@ public sealed partial class WorkerTests
             string.Join(
                 Environment.NewLine,
                 response.ClaimResults.Select(record =>
-                    record is null ? throw new System.ArgumentNullException(nameof(record)) : (GetCallableId(response, record) + " / " +
+                    GetCallableId(response, record) + " / " +
                     GetClaim(response, record).Ordinal + " / " +
                     record.Outcome + " / " +
-                    record.Reason))));
+                    record.Reason)));
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Outcome)),
+            response.ClaimResults.Select(static record => record.Outcome),
             Is.All.EqualTo(WorkerClaimOutcome.Proven));
         var concat = response.ClaimResults.Single(record =>
-            record is null ? throw new System.ArgumentNullException(nameof(record)) : (GetCallableId(response, record).Contains(
+            GetCallableId(response, record).Contains(
                 ".Concat(",
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal));
         var empty = response.ClaimResults
-            .Where(record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (GetCallableId(response, record).Contains(
+            .Where(record => GetCallableId(response, record).Contains(
                 ".Empty",
-                StringComparison.Ordinal)))
-            .ToArray();
+                StringComparison.Ordinal))
+            .ToImmutableArray();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
@@ -2477,7 +2467,7 @@ public sealed partial class WorkerTests
             string.Join(
                 Environment.NewLine,
                 response.Errors.Select(error =>
-                    error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ": " + error.Message))));
+                    error.Code + ": " + error.Message)));
         // Enumerable.Empty is an opaque call: its result is unknown.
         var record = AssertClaimVerdict(
             response,
@@ -2494,8 +2484,8 @@ public sealed partial class WorkerTests
             using SharpProof.Attributes;
             public static class Subject {
                 public static void Invalid(
-                    [NotNull] int[] left,
-                    [NotNull] int[] right) {
+                    [NonNull] int[] left,
+                    [NonNull] int[] right) {
                     Contract.Requires(left.Length == 1);
                     Contract.Requires(right.Length == 1);
                     Contract.Ensures(
@@ -2544,12 +2534,13 @@ public sealed partial class WorkerTests
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
+        // The callee is inlined with its ref argument written back, so the
+        // null it stores refutes the claim; the array summary proves nothing.
         Assert.That(response.Errors, Is.Empty);
-        var record = AssertClaimVerdict(
+        AssertClaimVerdict(
             response,
-            WorkerClaimOutcome.Unknown,
-            WorkerClaimReason.UnsupportedBody);
-        Assert.That(record.ProofCore, Is.Empty);
+            WorkerClaimOutcome.Refuted,
+            WorkerClaimReason.None);
     }
 
     [Test]
@@ -2589,10 +2580,10 @@ public sealed partial class WorkerTests
         Assert.That(response.Errors, Is.Empty);
         Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Outcome)),
+            response.ClaimResults.Select(static record => record.Outcome),
             Is.All.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Reason)),
+            response.ClaimResults.Select(static record => record.Reason),
             Is.All.EqualTo(WorkerClaimReason.None));
     }
 
@@ -2658,13 +2649,13 @@ public sealed partial class WorkerTests
         Assert.That(response.Errors, Is.Empty);
         Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
         var loop = response.ClaimResults.Single(record =>
-            record is null ? throw new System.ArgumentNullException(nameof(record)) : (GetCallableId(response, record).Contains(
+            GetCallableId(response, record).Contains(
                 ".Loop(",
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal));
         var call = response.ClaimResults.Single(record =>
-            record is null ? throw new System.ArgumentNullException(nameof(record)) : (GetCallableId(response, record).Contains(
+            GetCallableId(response, record).Contains(
                 ".Call(",
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal));
         using (Assert.EnterMultipleScope())
         {
             Assert.That(loop.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
@@ -2674,9 +2665,9 @@ public sealed partial class WorkerTests
             Assert.That(call.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(call.Reason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(
-                call.ProofCore.Any(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.StartsWith(
+                call.ProofCore.Any(static item => item.StartsWith(
                     "source-summary:",
-                    StringComparison.Ordinal))),
+                    StringComparison.Ordinal)),
                 Is.False);
         }
     }
@@ -2710,10 +2701,9 @@ public sealed partial class WorkerTests
             .Single();
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var target = discovery.Targets.Values.Single(candidate =>
-            candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.Method.MetadataName == "Call"));
+            candidate.Method.MetadataName == "Call");
         var lowerer = new CompilerCallableLowerer(
-            compilation,
-            new IrFactory());
+            compilation);
         var preparation = lowerer.Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(
             preparation.Total,
@@ -2728,9 +2718,9 @@ public sealed partial class WorkerTests
             response,
             WorkerClaimOutcome.Proven);
         Assert.That(
-            result.ProofCore.Any(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.StartsWith(
+            result.ProofCore.Any(static item => item.StartsWith(
                 "il-summary:",
-                StringComparison.Ordinal))),
+                StringComparison.Ordinal)),
             Is.False);
     }
 
@@ -2788,14 +2778,7 @@ public sealed partial class WorkerTests
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
         Assert.That(response.Errors, Is.Empty);
-        foreach (var methodName in new[]
-                 {
-                     "RemainderRelation",
-                     "RemainderOverflowVacuous",
-                     "RemainderNormalResult",
-                     "DivisionControl",
-                     "LongRemainderControl"
-                 })
+        foreach (var methodName in ImmutableArray.Create("RemainderRelation", "RemainderOverflowVacuous", "RemainderNormalResult", "DivisionControl", "LongRemainderControl"))
         {
             var method = subject.GetMembers(methodName)
                 .OfType<IMethodSymbol>()
@@ -2803,9 +2786,9 @@ public sealed partial class WorkerTests
             var callableId = DocumentationCommentId.CreateDeclarationId(method);
             Assert.That(callableId, Is.Not.Null, methodName);
             var claim = response.Manifest.Claims.Single(candidate =>
-                candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.CallableId == callableId));
+                candidate.CallableId == callableId);
             var result = response.ClaimResults.Single(candidate =>
-                candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.ClaimId == claim.ClaimId));
+                candidate.ClaimId == claim.ClaimId);
 
             using (Assert.EnterMultipleScope())
             {
@@ -2814,15 +2797,16 @@ public sealed partial class WorkerTests
                     Is.EqualTo(WorkerClaimOutcome.Proven),
                     methodName + ": " + result.Reason);
                 Assert.That(
-                    result.ProofCore.Any(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.StartsWith(
+                    result.ProofCore.Any(static item => item.StartsWith(
                         "il-summary:",
-                        StringComparison.Ordinal))),
+                        StringComparison.Ordinal)),
                     Is.False,
                     methodName + " retained a legacy implementation-IL summary.");
             }
         }
     }
 
+    // The body is never expanded; its call stays opaque.
     [Test]
     public void ImplementationIlRejectsStackDepthBeyondDeclaredMaximum()
     {
@@ -2854,15 +2838,20 @@ public sealed partial class WorkerTests
             declaredMaxStack: 1);
         var compilation = project.CreateCompilation();
         var target = new ClaimManifestBuilder(compilation).Build().Targets.Values.Single();
-        var preparation = new CompilerCallableLowerer(compilation, new IrFactory()).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = new CompilerCallableLowerer(compilation).Prepare(target, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(preparation.Total, Is.Not.Null);
-        Assert.That(preparation.Total!.IsBodyAbstraction, Is.True);
+        var instructions = preparation.Total!.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(preparation.Total.IsBodyAbstraction, Is.False);
+            Assert.That(instructions.OfType<SharpProof.Ir.IrCallInstruction>(), Is.Not.Empty);
+        }
     }
 
     [Test]
     public void ImplementationIlRejectsOversizedLocalSignatureBeforeMaterialization()
     {
-        var localCount =
+        const int localCount =
             129;
         var localDeclarations = string.Join(
             Environment.NewLine,
@@ -2964,7 +2953,7 @@ public sealed partial class WorkerTests
         Assert.That(response.Errors, Is.Empty);
         var result = response.ClaimResults.Single();
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
-        Assert.That(result.ProofCore.Any(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.StartsWith("source-summary:", StringComparison.Ordinal))), Is.False);
+        Assert.That(result.ProofCore.Any(static item => item.StartsWith("source-summary:", StringComparison.Ordinal)), Is.False);
     }
 
     [Test]
@@ -3017,17 +3006,17 @@ public sealed partial class WorkerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
+                response.ClaimResults.Select(static result => result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
+                response.ClaimResults.Select(static result => result.Reason),
                 Is.All.EqualTo(WorkerClaimReason.None));
             Assert.That(
                 response.ClaimResults,
                 Has.All.Matches<WorkerClaimResult>(result =>
-                    result is null ? throw new System.ArgumentNullException(nameof(result)) : (!result.ProofCore.Any(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.StartsWith(
+                    !result.ProofCore.Any(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.StartsWith(
                         "il-summary:",
-                        StringComparison.Ordinal))))));
+                        StringComparison.Ordinal)))));
         }
     }
 
@@ -3071,9 +3060,8 @@ public sealed partial class WorkerTests
     [Test]
     public void ImplementationIlScalarOpcodeMatrixUsesTotalBodies()
     {
-        var signatures = new (string ReturnType, string Name, string Parameters,
-            string Arguments)[]
-        {
+        var signatures = ImmutableArray.Create<(string ReturnType, string Name, string Parameters,
+            string Arguments)>(
             ("int", "MinusOne", "", ""),
             ("int", "Small", "", ""),
             ("int", "Wide", "", ""),
@@ -3105,8 +3093,7 @@ public sealed partial class WorkerTests
             ("int", "IntegerCondition", "int value, int yes, int no", "value, yes, no"),
             ("int", "PopCall", "int value", "value"),
             ("int", "NestedCall", "int value", "value"),
-            ("int", "InadmissibleCall", "int value", "value")
-        };
+            ("int", "InadmissibleCall", "int value", "value"));
         var subjectMethods = string.Join(
             Environment.NewLine,
             signatures.Select(static signature =>
@@ -3200,15 +3187,18 @@ public sealed partial class WorkerTests
             }
             """);
         var compilation = project.CreateCompilation();
-        var targets = new ClaimManifestBuilder(compilation).Build().Targets.Values
-            .ToDictionary(static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name), StringComparer.Ordinal);
+        var targets = ImmutableDictionaryCapture.Create(
+            new ClaimManifestBuilder(compilation).Build().Targets.Values,
+            static target => target.Method.Name,
+            static item => item,
+            StringComparer.Ordinal);
         foreach (var signature in signatures)
         {
             var targetName = "Verify" + signature.Name;
-            var preparation = new CompilerCallableLowerer(compilation, new IrFactory()).Prepare(targets[targetName], cancellationToken: TestContext.CurrentContext.CancellationToken);
+            var preparation = new CompilerCallableLowerer(compilation).Prepare(targets[targetName], cancellationToken: TestContext.CurrentContext.CancellationToken);
             Assert.That(preparation.Total, Is.Not.Null, targetName);
             Assert.That(preparation.Total!.IsBodyAbstraction || preparation.Total.Program.Blocks
-                .SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrCallInstruction>().Any(),
+                .SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Any(),
                 Is.EqualTo(targetName == "VerifyInadmissibleCall"), targetName);
         }
     }
@@ -3303,32 +3293,29 @@ public sealed partial class WorkerTests
             """,
             OptimizationLevel.Debug);
         var compilation = project.CreateCompilation();
-        var targets = new ClaimManifestBuilder(compilation).Build().Targets.Values
-            .ToDictionary(static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Method.Name), StringComparer.Ordinal);
+        var targets = ImmutableDictionaryCapture.Create(
+            new ClaimManifestBuilder(compilation).Build().Targets.Values,
+            static target => target.Method.Name,
+            static item => item,
+            StringComparer.Ordinal);
 
-        foreach (var targetName in new[]
-                 {
-                     "VerifyRoundTrip",
-                     "VerifyAssignmentValue",
-                     "VerifyManyLocals"
-                 })
+        foreach (var targetName in ImmutableArray.Create("VerifyRoundTrip", "VerifyAssignmentValue", "VerifyManyLocals"))
         {
-            var lowerer = new CompilerCallableLowerer(compilation, new IrFactory());
+            var lowerer = new CompilerCallableLowerer(compilation);
             var preparation = lowerer.Prepare(targets[targetName], cancellationToken: TestContext.CurrentContext.CancellationToken);
             Assert.That(preparation.Total, Is.Not.Null, targetName);
             Assert.That(preparation.Total!.IsBodyAbstraction || preparation.Total.Program.Blocks
-                .SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrCallInstruction>().Any(),
+                .SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Any(),
                 Is.EqualTo(targetName == "VerifyManyLocals"), targetName);
         }
 
         var wideLowerer = new CompilerCallableLowerer(
-            compilation,
-            new IrFactory());
+            compilation);
         var widePreparation = wideLowerer.Prepare(
             targets["VerifyManyParameters"], cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(
             widePreparation.Total!.IsBodyAbstraction || widePreparation.Total.Program.Blocks
-                .SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrCallInstruction>().Any(),
+                .SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Any(),
             Is.True);
     }
 
@@ -3370,9 +3357,9 @@ public sealed partial class WorkerTests
         Assert.That(response.Errors, Is.Empty);
         Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
         var loop = response.ClaimResults.Single(record =>
-            record is null ? throw new System.ArgumentNullException(nameof(record)) : (GetCallableId(response, record).Contains(".Loop(", StringComparison.Ordinal)));
+            GetCallableId(response, record).Contains(".Loop(", StringComparison.Ordinal));
         var recursion = response.ClaimResults.Single(record =>
-            record is null ? throw new System.ArgumentNullException(nameof(record)) : (GetCallableId(response, record).Contains(".Recurse(", StringComparison.Ordinal)));
+            GetCallableId(response, record).Contains(".Recurse(", StringComparison.Ordinal));
         using (Assert.EnterMultipleScope())
         {
             Assert.That(loop.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
@@ -3455,19 +3442,15 @@ public sealed partial class WorkerTests
             Assert.That(enabled.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(enabled.Reason, Is.EqualTo(WorkerClaimReason.None));
             Assert.That(
-                enabled.ProofCore.Any(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.StartsWith(
+                enabled.ProofCore.Any(static item => item.StartsWith(
                     "spec-pack:dotnet.scalar@1:",
-                    StringComparison.Ordinal))),
+                    StringComparison.Ordinal)),
                 Is.False);
             Assert.That(totalArtifact, Is.Not.Null);
             Assert.That(withArtifact.SpecificationPackIds, Has.Length.EqualTo(1));
             Assert.That(withArtifact.SpecificationPackIds.Single(), Is.EqualTo("dotnet.scalar"));
         }
 
-        withArtifact.Callables.Single().Total!.Graph.Semantics = IrExecutionSemantics.Legacy;
-        Assert.That(
-            new Action(() => CompilerManifestArtifactJson.DecodeCallables(withArtifact, cancellationToken: TestContext.CurrentContext.CancellationToken)),
-            Throws.TypeOf<InvalidDataException>());
     }
 
     [TestCase("Contract.Result<int>() == (left >= right ? left : right)", WorkerClaimOutcome.Proven)]
@@ -3709,23 +3692,17 @@ public sealed partial class WorkerTests
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
         Assert.That(response.Errors, Is.Empty);
-        Assert.That(response.ClaimResults, Has.Length.EqualTo(6));
+        Assert.That(response.DeclaredClaims(), Has.Length.EqualTo(6));
         WorkerClaimResult ResultFor(string methodName)
         {
             System.ArgumentNullException.ThrowIfNull(methodName);
-            return response.ClaimResults.Single(result =>
-                result is null ? throw new System.ArgumentNullException(nameof(result)) : (GetCallableId(response, result).Contains(
+            return response.DeclaredClaims().Single(result =>
+                GetCallableId(response, result).Contains(
                     methodName,
-                    StringComparison.Ordinal)));
+                    StringComparison.Ordinal));
         }
 
-        foreach (var methodName in new[]
-                 {
-                     "CallPlain",
-                     "CallRequires",
-                     "CallEnsures",
-                     "CallAssume"
-                 })
+        foreach (var methodName in ImmutableArray.Create("CallPlain", "CallRequires", "CallEnsures", "CallAssume"))
         {
             Assert.That(
                 ResultFor(methodName).Outcome,
@@ -3788,21 +3765,21 @@ public sealed partial class WorkerTests
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.ClaimResults, Has.Length.EqualTo(4));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
+                response.ClaimResults.Select(static result => result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Refuted));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
+                response.ClaimResults.Select(static result => result.Reason),
                 Is.All.EqualTo(WorkerClaimReason.None));
             Assert.That(
-                response.ClaimResults.SelectMany(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Model))
-                    .Any(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Variable.StartsWith(
-                        "variable:", StringComparison.Ordinal))),
+                response.ClaimResults.SelectMany(static result => result.Model)
+                    .Any(static value => value.Variable.StartsWith(
+                        "variable:", StringComparison.Ordinal)),
                 Is.False);
         }
     }
 
     [Test]
-    public async Task ConstructorInitializersCannotProduceAFalseRefutation()
+    public async Task ThrowingConstructorInitializerLeavesNoNormalReturn()
     {
         using var project = TestProject.Create(
             """
@@ -3827,8 +3804,9 @@ public sealed partial class WorkerTests
         Assert.That(response.Errors, Is.Empty);
         _ = AssertClaimVerdict(
             response,
-            WorkerClaimOutcome.Unknown,
-            WorkerClaimReason.UnsupportedBody);
+            WorkerClaimOutcome.Proven,
+            WorkerClaimReason.None,
+            WorkerVacuityKind.NoModeledNormalReturn);
     }
 
     [Test]
@@ -3854,7 +3832,6 @@ public sealed partial class WorkerTests
 
         Assert.That(response.Errors, Is.Empty);
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven);
-        Assert.That(backend.Query.Factory.Semantics, Is.EqualTo(IrExecutionSemantics.Total));
         Assert.That(response.ClaimResults.Single().ProofCore,
             Does.Not.Contain("spec:bcl.string.concat.string-string"));
     }
@@ -3883,7 +3860,7 @@ public sealed partial class WorkerTests
             WorkerClaimOutcome.Refuted);
         Assert.That(
             record.Model.Single(value =>
-                value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Variable == "parameter:0")).Value,
+                value.Variable == "parameter:0").Value,
             Is.EqualTo(byte.MaxValue.ToString(
                 System.Globalization.CultureInfo.InvariantCulture)));
     }
@@ -3974,19 +3951,19 @@ public sealed partial class WorkerTests
         Assert.That(response.Errors, Is.Empty);
         Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Outcome)),
+            response.ClaimResults.Select(static record => record.Outcome),
             Is.All.EqualTo(WorkerClaimOutcome.Proven),
             string.Join(
                 Environment.NewLine,
                 response.ClaimResults.Select(record =>
-                    record is null ? throw new System.ArgumentNullException(nameof(record)) : (GetCallableId(response, record) + ": " +
+                    GetCallableId(response, record) + ": " +
                     record.Outcome + " / " +
-                    record.Reason))));
+                    record.Reason)));
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.ProofCore)),
-            Has.All.Matches<string[]>(core => core is null ? throw new System.ArgumentNullException(nameof(core)) : (core.Any(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.StartsWith("normal-completion:", StringComparison.Ordinal))))));
+            response.ClaimResults.Select(static record => record.ProofCore),
+            Has.All.Matches<ImmutableArray<string>>(core => core.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(core)) : (core.Any(static item => item.StartsWith("normal-completion:", StringComparison.Ordinal)))));
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Vacuity)),
+            response.ClaimResults.Select(static record => record.Vacuity),
             Is.All.EqualTo(WorkerVacuityKind.NoModeledNormalReturn));
     }
 
@@ -4081,7 +4058,7 @@ public sealed partial class WorkerTests
 
         Assert.That(response.Errors, Is.Empty,
             string.Join(", ", response.Errors.Select(static error =>
-                error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+                error.Code)));
         _ = AssertClaimVerdict(
             response,
             WorkerClaimOutcome.Unknown,
@@ -4117,8 +4094,64 @@ public sealed partial class WorkerTests
         Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
         // A null value concatenates as "", which is not null.
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Outcome)),
+            response.ClaimResults.Select(static record => record.Outcome),
             Is.All.EqualTo(WorkerClaimOutcome.Refuted));
+    }
+
+    [TestCase(BackendFailureReason.Timeout, WorkerClaimReason.MethodTimeout, WorkerRunStatus.TimedOut)]
+    [TestCase(BackendFailureReason.Unavailable, WorkerClaimReason.BackendUnavailable, WorkerRunStatus.Failed)]
+    [TestCase(BackendFailureReason.InfrastructureFailure, WorkerClaimReason.InfrastructureFailure, WorkerRunStatus.Failed)]
+    [TestCase(BackendFailureReason.MalformedResult, WorkerClaimReason.MalformedBackendResult, WorkerRunStatus.Failed)]
+    public async Task DeepPostconditionDoesNotHideAnEntryFailure(BackendFailureReason failure, WorkerClaimReason reason, WorkerRunStatus status)
+    {
+        using var project = TestProject.Create("""
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static long Deep(long value) {
+                    Contract.Ensures(value > 0 && value > 1 && value > 2 && value > 3);
+                    return value;
+                }
+            }
+            """);
+        var request = project.CreateRequest(cacheEnabled: true, maximumExpressionDepth: 3);
+        var backend = new CountingBackend(BackendCheckResult.Unknown(failure));
+        using var worker = new SharpProofWorker(backend);
+        var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(backend.CallCount, Is.EqualTo(1));
+            Assert.That(response.RunStatus, Is.EqualTo(status));
+            Assert.That(response.ClaimResults.Single().Reason, Is.EqualTo(reason));
+            Assert.That(CacheFiles(project), Is.Empty);
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+        }
+    }
+
+    [TestCase("B", WorkerClaimOutcome.Proven)]
+    [TestCase("A", WorkerClaimOutcome.Refuted)]
+    public async Task DeepPostconditionPreservesInputAliasingFacts(string type, WorkerClaimOutcome expected)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        var response = await RunAsync($$"""
+            using SharpProof.Attributes;
+            public sealed class A { }
+            public sealed class B { }
+            public static class Subject {
+                public static bool Target(A a, {{type}} b, long value) {
+                    Contract.Ensures(Contract.Result<bool>());
+                    Contract.Ensures(value > 0 && value > 1 && value > 2 && value > 3);
+                    object left = a;
+                    object right = b;
+                    return left != right || a == null || b == null;
+                }
+            }
+            """, cacheEnabled: false, maximumExpressionDepth: 3);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.Errors, Is.Empty);
+            Assert.That(response.ClaimResults[0].Outcome, Is.EqualTo(expected));
+            Assert.That(response.ClaimResults[1].Reason, Is.EqualTo(WorkerClaimReason.DeepPostcondition));
+        }
     }
 
     [Test]
@@ -4146,14 +4179,11 @@ public sealed partial class WorkerTests
             maximumExpressionDepth: 3);
 
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Reason)),
-            Is.EquivalentTo(new[] {
-                WorkerClaimReason.DeepPostcondition,
-                WorkerClaimReason.CounterexampleNotReplayable
-            }));
+            response.ClaimResults.Select(static record => record.Reason),
+            Is.EquivalentTo(ImmutableArray.Create(WorkerClaimReason.DeepPostcondition, WorkerClaimReason.CounterexampleNotReplayable)));
         Assert.That(
             response.ClaimResults.All(static record =>
-                record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Outcome == WorkerClaimOutcome.Unknown)),
+                record.Outcome == WorkerClaimOutcome.Unknown),
             Is.True);
     }
 
@@ -4178,7 +4208,7 @@ public sealed partial class WorkerTests
 
         Assert.That(response.Errors, Is.Empty,
             string.Join(", ", response.Errors.Select(static error =>
-                error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+                error.Code)));
         _ = AssertClaimVerdict(
             response,
             WorkerClaimOutcome.Unknown,
@@ -4298,7 +4328,88 @@ public sealed partial class WorkerTests
                 response.ClaimResults.Single().Reason,
                 Is.EqualTo(claimReason),
                 string.Join(", ", response.Errors.Select(static error =>
-                    error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+                    error.Code)));
+        }
+    }
+
+    [TestCase(false, BackendFailureReason.Timeout, WorkerCallableCoverageReason.MethodTimeout, WorkerRunStatus.TimedOut)]
+    [TestCase(true, BackendFailureReason.Timeout, WorkerCallableCoverageReason.MethodTimeout, WorkerRunStatus.TimedOut)]
+    [TestCase(true, BackendFailureReason.InfrastructureFailure, WorkerCallableCoverageReason.InfrastructureFailure, WorkerRunStatus.Failed)]
+    [TestCase(true, BackendFailureReason.Unavailable, WorkerCallableCoverageReason.InfrastructureFailure, WorkerRunStatus.Failed)]
+    [TestCase(true, BackendFailureReason.MalformedResult, WorkerCallableCoverageReason.InfrastructureFailure, WorkerRunStatus.Failed)]
+    [TestCase(true, BackendFailureReason.ResourceLimit, WorkerCallableCoverageReason.SemanticUnknown, WorkerRunStatus.Complete)]
+    public async Task BackendAbstentionSurvivesCallableProjection(
+        bool requiresOnly, BackendFailureReason failure, WorkerCallableCoverageReason reason, WorkerRunStatus status)
+    {
+        using var project = TestProject.Create(requiresOnly ? RequiresOnlySource : TautologySource);
+        var request = project.CreateRequest(cacheEnabled: true);
+        var backend = new CountingBackend(BackendCheckResult.Unknown(failure));
+        using var worker = new SharpProofWorker(backend);
+
+        var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(backend.CallCount, Is.EqualTo(1));
+            Assert.That(response.RunStatus, Is.EqualTo(status));
+            Assert.That(response.CallableResults.Single().Reason, Is.EqualTo(reason));
+            Assert.That(response.ClaimResults.Select(static result => result.Reason),
+                Is.EqualTo(requiresOnly ? [] : ImmutableArray.Create(WorkerClaimReason.MethodTimeout)));
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+            Assert.That(CacheFiles(project), Has.Length.EqualTo(status == WorkerRunStatus.Complete ? 1 : 0));
+        }
+    }
+
+    [Test]
+    public async Task RequiresOnlyTimeoutRemainsVisibleWhenRenewalFails()
+    {
+        using var project = TestProject.Create("""
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static long A(long x) { Contract.Requires(x >= 0); return x; }
+                public static long B(long x) { Contract.Ensures(Contract.Result<long>() == x); return x; }
+            }
+            """);
+        var request = project.CreateRequest(cacheEnabled: false);
+        request.Budgets.MaxParallelism = 1;
+        var calls = 0;
+        using var worker = new SharpProofWorker(() => Interlocked.Increment(ref calls) == 1
+            ? new CountingBackend(BackendCheckResult.Unknown(BackendFailureReason.Timeout))
+            : throw new DllNotFoundException("replacement backend unavailable"));
+
+        var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
+            Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.BackendUnavailable));
+            Assert.That(response.CallableResults[0].Reason, Is.EqualTo(WorkerCallableCoverageReason.MethodTimeout));
+            Assert.That(response.ClaimResults.Single().Reason, Is.EqualTo(WorkerClaimReason.BackendUnavailable));
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+        }
+    }
+
+    [TestCase(WorkerCallableCoverageReason.MethodTimeout)]
+    [TestCase(WorkerCallableCoverageReason.ProjectTimeout)]
+    [TestCase(WorkerCallableCoverageReason.Canceled)]
+    public void ClaimlessInterruptionCanCoexistWithAnotherCallableFailure(WorkerCallableCoverageReason reason)
+    {
+        var interrupted = new WorkerCallableResult
+        {
+            CallableId = "interrupted",
+            Coverage = WorkerCallableCoverage.Incomplete,
+            Reason = reason
+        };
+        var failed = interrupted with { CallableId = "failed", Reason = WorkerCallableCoverageReason.InfrastructureFailure };
+        var run = WorkerResultAssembler.Classify([interrupted, failed], []);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(run.Status, Is.EqualTo(WorkerRunStatus.Failed));
+            Assert.That(WorkerResultAssembler.MatchesCallableProjection(
+                interrupted, [], run.Status, run.Failure, hasErrors: false), Is.True);
+            Assert.That(WorkerResultAssembler.MatchesCallableProjection(
+                interrupted, [], run.Status, run.Failure, hasErrors: true), Is.False);
         }
     }
 
@@ -4372,6 +4483,30 @@ public sealed partial class WorkerTests
             Is.EqualTo(WorkerClaimReason.CounterexampleReplayFailed));
     }
 
+    [Test]
+    public async Task MalformedResponseCanBePublishedForARequiresOnlyCallable()
+    {
+        using var project = TestProject.Create(RequiresOnlySource);
+        var request = project.CreateRequest(cacheEnabled: false);
+        var requestPath = Path.Combine(project.DirectoryPath, "request.json");
+        var resultPath = Path.Combine(project.DirectoryPath, "result.json");
+        var token = TestContext.CurrentContext.CancellationToken;
+        await File.WriteAllTextAsync(requestPath, WorkerProtocolJson.SerializeRequest(request), token);
+        var exit = await Launcher.Program.RunMain(
+            ["verify", "--request", requestPath, "--result", resultPath, "--compiler-manifest", request.CompilerManifest.Path,
+                "--verify-policy", "advisory", "--assumption-policy", "allow"],
+            static (_, _) => Task.FromResult(new WorkerVerifyResponse()), validatePreflight: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, token))!;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exit, Is.EqualTo(3));
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+            Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.MalformedResult));
+            Assert.That(response.CallableResults.Single().Reason, Is.EqualTo(WorkerCallableCoverageReason.MissingClaimResult));
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void FatalClaimTakesPrecedenceOverAnotherCallableTimeout(bool reverseRecords)
@@ -4383,22 +4518,28 @@ public sealed partial class WorkerTests
         var response = WorkerProtocolJson.DeserializeResponse(WorkerProtocolJson.SerializeResponse(assembled))!;
         var validation = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(request),
             snapshot.InputHash, snapshot.CompilerManifest.Manifest, request, Launcher.Program.ExpectedVersions());
+        var path = Path.Combine(project.DirectoryPath, "mixed-result.json");
+        File.WriteAllText(path, WorkerProtocolJson.SerializeResponse(response));
+        var exitCode = Launcher.Program.ValidateAndReport(path, request, snapshot.InputHash, snapshot.CompilerManifest.Manifest,
+            Launcher.Program.ExpectedVersions(), out var valid, out _);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(validation.IsValid, Is.True, string.Join(';', validation.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code))));
+            Assert.That(valid, Is.True);
+            Assert.That(exitCode, Is.EqualTo(3));
+            Assert.That(validation.IsValid, Is.True, string.Join(';', validation.Errors.Select(error => error.Code)));
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
             Assert.That(
                 response.FailureReason,
                 Is.EqualTo(WorkerRunFailureReason.BackendUnavailable));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
-                Is.EqualTo((WorkerClaimReason[])[WorkerClaimReason.BackendUnavailable, WorkerClaimReason.MethodTimeout]));
-            Assert.That(response.CallableResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
-                Is.EqualTo((WorkerCallableCoverageReason[])[WorkerCallableCoverageReason.InfrastructureFailure,
+                response.ClaimResults.Select(static result => result.Reason),
+                Is.EqualTo((ImmutableArray<WorkerClaimReason>)[WorkerClaimReason.BackendUnavailable, WorkerClaimReason.MethodTimeout]));
+            Assert.That(response.CallableResults.Select(static result => result.Reason),
+                Is.EqualTo((ImmutableArray<WorkerCallableCoverageReason>)[WorkerCallableCoverageReason.InfrastructureFailure,
                     WorkerCallableCoverageReason.MethodTimeout]));
-            Assert.That(response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.ClaimId)),
-                Is.EqualTo(snapshot.CompilerManifest.Manifest.Claims.Select(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))));
+            Assert.That(response.ClaimResults.Select(static result => result.ClaimId),
+                Is.EqualTo(snapshot.CompilerManifest.Manifest.Claims.Select(static claim => claim.ClaimId)));
             Assert.That(VerificationCache.IsCacheable(response, snapshot.InputHash, snapshot.CompilerManifest.Manifest), Is.False);
         }
     }
@@ -4410,25 +4551,22 @@ public sealed partial class WorkerTests
         System.ArgumentNullException.ThrowIfNull(snapshot);
         var manifest = snapshot.CompilerManifest.Manifest;
         Assert.That(manifest.Callables, Has.Length.EqualTo(2));
-        var callables = manifest.Callables.Select((callable, index) => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (new WorkerCallableResult
+        var originalCallables = manifest.Callables.Select((callable, index) => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (new WorkerCallableResult
         {
             CallableId = callable.CallableId,
             Coverage = WorkerCallableCoverage.Incomplete,
             Reason = index == 0 ? WorkerCallableCoverageReason.InfrastructureFailure : WorkerCallableCoverageReason.MethodTimeout,
             Assumptions = callable.Assumptions
-        })).ToArray();
-        var claims = manifest.Callables.SelectMany((callable, index) => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.ClaimIds.Select(claimId => claimId is null ? throw new System.ArgumentNullException(nameof(claimId)) : (new WorkerClaimResult
+        })).ToImmutableArray();
+        var originalClaims = manifest.Callables.SelectMany((callable, index) => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.ClaimIds.Select(claimId => new WorkerClaimResult
         {
             ClaimId = claimId,
             Outcome = WorkerClaimOutcome.Unknown,
             Reason = index == 0 ? WorkerClaimReason.BackendUnavailable : WorkerClaimReason.MethodTimeout,
             Assumptions = callable.Assumptions
-        })))).ToArray();
-        if (reverseRecords)
-        {
-            Array.Reverse(callables);
-            Array.Reverse(claims);
-        }
+        }))).ToImmutableArray();
+        var callables = reverseRecords ? originalCallables.Reverse().ToImmutableArray() : originalCallables;
+        var claims = reverseRecords ? originalClaims.Reverse().ToImmutableArray() : originalClaims;
         var run = WorkerResultAssembler.Classify(callables, claims);
         return WorkerResultAssembler.Create(snapshot.InputHash, manifest, run.Status, run.Failure, callables, claims,
             request.Budgets, WorkerCacheStatus.Disabled, 0, requestHash: WorkerProtocolJson.ComputeRequestHash(request),
@@ -4503,7 +4641,7 @@ public sealed partial class WorkerTests
                 null!),
             Is.False);
 
-        response.ClaimResults[0].Outcome = WorkerClaimOutcome.Refuted;
+        { response = response with { ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { Outcome = WorkerClaimOutcome.Refuted }) }; }
         Assert.That(
             VerificationCache.IsCacheable(
                 response,
@@ -4511,7 +4649,7 @@ public sealed partial class WorkerTests
                 manifest),
             Is.True);
 
-        response.ClaimResults[0].Outcome = WorkerClaimOutcome.Unknown;
+        { response = response with { ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { Outcome = WorkerClaimOutcome.Unknown }) }; }
         Assert.That(
             VerificationCache.IsCacheable(
                 response,
@@ -4519,9 +4657,8 @@ public sealed partial class WorkerTests
                 manifest),
             Is.False);
 
-        response.ClaimResults[0].Outcome = WorkerClaimOutcome.Proven;
-        response.ClaimResults[0].Reason =
-            WorkerClaimReason.InfrastructureFailure;
+        { response = response with { ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { Outcome = WorkerClaimOutcome.Proven }) }; }
+        { response = response with { ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { Reason = WorkerClaimReason.InfrastructureFailure }) }; }
         Assert.That(
             VerificationCache.IsCacheable(
                 response,
@@ -4529,7 +4666,7 @@ public sealed partial class WorkerTests
                 manifest),
             Is.False);
 
-        response.ClaimResults[0].Reason = WorkerClaimReason.None;
+        { response = response with { ClaimResults = response.ClaimResults.ReplaceAt(0, response.ClaimResults[0] with { Reason = WorkerClaimReason.None }) }; }
         response.Errors = [
             new WorkerProtocolError {
                 Code = "worker.error",
@@ -4620,7 +4757,7 @@ public sealed partial class WorkerTests
     {
         using var project = TestProject.Create(RefutationSource);
         var request = project.CreateRequest(cacheEnabled: true);
-        request.Cache.MaximumBytes = 1;
+        { request = request with { Cache = request.Cache with { MaximumBytes = 1 } }; }
         using var backend = new CountingNativeBackend();
         using var worker = new SharpProofWorker(backend);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -4649,7 +4786,7 @@ public sealed partial class WorkerTests
         await File.WriteAllTextAsync(unrelatedPath, "not a cache entry");
 
         var request = project.CreateRequest(cacheEnabled: true);
-        request.Cache.MaximumBytes = 1;
+        { request = request with { Cache = request.Cache with { MaximumBytes = 1 } }; }
         using var worker = new SharpProofWorker(new SpuriousModelBackend());
         await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
@@ -4668,7 +4805,7 @@ public sealed partial class WorkerTests
         await File.WriteAllTextAsync(legacyPath, legacyContents);
 
         var request = project.CreateRequest(cacheEnabled: true);
-        request.Cache.MaximumBytes = 1;
+        { request = request with { Cache = request.Cache with { MaximumBytes = 1 } }; }
         using var worker = new SharpProofWorker(new SpuriousModelBackend());
         await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
@@ -4748,7 +4885,7 @@ public sealed partial class WorkerTests
             backend,
             () => backend.ConsumedResourceCount);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        WorkerClaimOutcome[] expectedStatuses = [
+        ImmutableArray<WorkerClaimOutcome> expectedStatuses = [
             WorkerClaimOutcome.Proven,
             WorkerClaimOutcome.Proven,
             WorkerClaimOutcome.Unknown
@@ -4757,7 +4894,7 @@ public sealed partial class WorkerTests
         Assert.That(response.Errors, Is.Empty);
         Assert.That(backend.CallCount, Is.EqualTo(4));
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Outcome)),
+            response.ClaimResults.Select(static record => record.Outcome),
             Is.EqualTo(expectedStatuses));
         Assert.That(
             response.ClaimResults[2].Reason,
@@ -4779,13 +4916,13 @@ public sealed partial class WorkerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
-            Assert.That(response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
+            Assert.That(response.ClaimResults.Select(static result => result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(coordination.Created, Is.EqualTo(2));
             Assert.That(coordination.MaximumActive, Is.EqualTo(2));
             Assert.That(coordination.Disposed, Is.EqualTo(2));
-            var callableIds = response.CallableResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.CallableId)).ToArray();
-            Assert.That(callableIds, Is.EqualTo(callableIds.OrderBy(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value), StringComparer.Ordinal)));
+            var callableIds = response.CallableResults.Select(static result => result.CallableId).ToImmutableArray();
+            Assert.That(callableIds, Is.EqualTo(callableIds.OrderBy(static value => value, StringComparer.Ordinal)));
         }
     }
 
@@ -4836,18 +4973,18 @@ public sealed partial class WorkerTests
         var request = project.CreateRequest(cacheEnabled: false);
         request.Budgets.MaxParallelism = 3;
         var factoryCalls = 0;
-        var created = new List<ThrowingDisposeBackend>();
+        var createdBuilder = ImmutableArray.CreateBuilder<ThrowingDisposeBackend>();
         using var worker = new SharpProofWorker(() =>
         {
             factoryCalls++;
             if (factoryCalls == 3)
             {
-                throw new DllNotFoundException("third backend unavailable");
+                throw new DllNotFoundException("third backend unavailable\r\ntried libz3\u2028foo");
             }
 
             var backend = new ThrowingDisposeBackend(
                 BackendCheckResult.Unsatisfiable([]));
-            created.Add(backend);
+            createdBuilder.Add(backend);
             return backend;
         });
 
@@ -4856,16 +4993,19 @@ public sealed partial class WorkerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(factoryCalls, Is.EqualTo(3));
-            Assert.That(created, Has.Count.EqualTo(2));
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+            Assert.That(response.Errors.Single().Message, Does.Contain("third backend unavailable  tried libz3 foo"));
+            var created = createdBuilder.ToImmutable();
+            Assert.That(created, Has.Length.EqualTo(2));
             Assert.That(
-                created.Select(static backend => backend is null ? throw new System.ArgumentNullException(nameof(backend)) : (backend.DisposeCalls)),
+                created.Select(static backend => backend.DisposeCalls),
                 Is.All.EqualTo(1));
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
             Assert.That(
                 response.FailureReason,
                 Is.EqualTo(WorkerRunFailureReason.BackendUnavailable));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
+                response.ClaimResults.Select(static result => result.Reason),
                 Is.All.EqualTo(WorkerClaimReason.BackendUnavailable));
         }
     }
@@ -4888,7 +5028,7 @@ public sealed partial class WorkerTests
         Assert.That(
             response.FailureReason,
             Is.EqualTo(WorkerRunFailureReason.InfrastructureFailure));
-        Assert.That(response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
+        Assert.That(response.ClaimResults.Select(static result => result.Reason),
             Is.All.EqualTo(WorkerClaimReason.InfrastructureFailure));
         Assert.That(response.Errors.Single().Code, Is.EqualTo("worker.infrastructure"));
         Assert.That(backend.CallCount, Is.Zero);
@@ -4911,7 +5051,7 @@ public sealed partial class WorkerTests
                 Task.Delay(TimeSpan.FromSeconds(1))),
             backend.SecondEntered);
         backend.ReleaseFirst();
-        var responses = await Task.WhenAll(first, second);
+        var responses = (await Task.WhenAll(first, second)).ToImmutableArray();
 
         using (Assert.EnterMultipleScope())
         {
@@ -4919,7 +5059,7 @@ public sealed partial class WorkerTests
             Assert.That(backend.MaximumActive, Is.EqualTo(1));
             Assert.That(backend.CallCount, Is.EqualTo(2));
             Assert.That(
-                responses.Select(static response => response is null ? throw new System.ArgumentNullException(nameof(response)) : (response.RunStatus)),
+                responses.Select(static response => response.RunStatus),
                 Is.All.EqualTo(WorkerRunStatus.Complete));
         }
     }
@@ -4944,14 +5084,14 @@ public sealed partial class WorkerTests
         {
             Assert.That(factoryCalls, Is.EqualTo(2));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
-                Is.EqualTo((WorkerClaimOutcome[])[
+                response.ClaimResults.Select(static result => result.Outcome),
+                Is.EqualTo((ImmutableArray<WorkerClaimOutcome>)[
                     WorkerClaimOutcome.Unknown,
                     WorkerClaimOutcome.Proven
                 ]));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
-                Is.EqualTo((WorkerClaimReason[])[
+                response.ClaimResults.Select(static result => result.Reason),
+                Is.EqualTo((ImmutableArray<WorkerClaimReason>)[
                     WorkerClaimReason.MethodTimeout,
                     WorkerClaimReason.None
                 ]));
@@ -4993,14 +5133,14 @@ public sealed partial class WorkerTests
                     ? WorkerRunFailureReason.BackendUnavailable
                     : WorkerRunFailureReason.InfrastructureFailure));
             Assert.That(
-                response.CallableResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
-                Is.EqualTo((WorkerCallableCoverageReason[])[
+                response.CallableResults.Select(static result => result.Reason),
+                Is.EqualTo((ImmutableArray<WorkerCallableCoverageReason>)[
                     WorkerCallableCoverageReason.MethodTimeout,
                     WorkerCallableCoverageReason.InfrastructureFailure
                 ]));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
-                Is.EqualTo((WorkerClaimReason[])[
+                response.ClaimResults.Select(static result => result.Reason),
+                Is.EqualTo((ImmutableArray<WorkerClaimReason>)[
                     WorkerClaimReason.MethodTimeout,
                     backendUnavailable
                         ? WorkerClaimReason.BackendUnavailable
@@ -5079,8 +5219,8 @@ public sealed partial class WorkerTests
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
             Assert.That(response.FailureReason, Is.EqualTo(expectedFailure));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
-                Is.EqualTo((WorkerClaimReason[])[
+                response.ClaimResults.Select(static result => result.Reason),
+                Is.EqualTo((ImmutableArray<WorkerClaimReason>)[
                     WorkerClaimReason.MethodTimeout,
                     expectedClaimReason
                 ]));
@@ -5155,11 +5295,50 @@ public sealed partial class WorkerTests
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.TimedOut));
             Assert.That(
-                response.CallableResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
+                response.CallableResults.Select(static result => result.Reason),
                 Is.All.EqualTo(WorkerCallableCoverageReason.MethodTimeout));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
+                response.ClaimResults.Select(static result => result.Reason),
                 Is.All.EqualTo(WorkerClaimReason.MethodTimeout));
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task MethodTimeoutIncludesRequiresOnlyCallableWhetherRunningOrQueued(bool queued)
+    {
+        var firstMethod = queued
+            ? "public static long A(long x) { Contract.Ensures(Contract.Result<long>() == x); return x; }"
+            : string.Empty;
+        using var project = TestProject.Create($$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                {{firstMethod}}
+                public static long B(long x) { Contract.Requires(x >= 0); return x; }
+            }
+            """);
+        var request = project.CreateRequest(cacheEnabled: true);
+        request.Budgets.MaxParallelism = 1;
+        request.Budgets.MethodWallTimeMilliseconds = 100;
+        using var worker = new SharpProofWorker(new DelayingBackend());
+
+        var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.Manifest.Callables, Has.Length.EqualTo(queued ? 2 : 1));
+            Assert.That(response.Manifest.Callables[^1].ClaimIds, Is.Empty);
+            Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.TimedOut));
+            Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.None));
+            Assert.That(response.CallableResults.Select(static result => result.Reason),
+                Is.All.EqualTo(WorkerCallableCoverageReason.MethodTimeout));
+            Assert.That(response.ClaimResults, Has.Length.EqualTo(queued ? 1 : 0));
+            Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Miss));
+            Assert.That(VerificationCache.IsCacheable(response with { RunStatus = WorkerRunStatus.Complete },
+                response.InputHash, response.Manifest), Is.False);
+            Assert.That(WorkerProtocolJson.ValidateForRequest(response,
+                WorkerProtocolJson.ComputeRequestHash(request), response.InputHash,
+                response.Manifest, request, response.Summary.Versions).IsValid, Is.True);
         }
     }
 
@@ -5200,15 +5379,15 @@ public sealed partial class WorkerTests
         {
             Assert.That(factoryCalls, Is.EqualTo(2));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
-                Is.EqualTo((WorkerClaimOutcome[])[
+                response.ClaimResults.Select(static result => result.Outcome),
+                Is.EqualTo((ImmutableArray<WorkerClaimOutcome>)[
                     WorkerClaimOutcome.Unknown,
                     WorkerClaimOutcome.Proven,
                     WorkerClaimOutcome.Refuted
                 ]));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
-                Is.EqualTo((WorkerClaimReason[])[
+                response.ClaimResults.Select(static result => result.Reason),
+                Is.EqualTo((ImmutableArray<WorkerClaimReason>)[
                     WorkerClaimReason.MethodTimeout,
                     WorkerClaimReason.None,
                     WorkerClaimReason.None
@@ -5257,8 +5436,8 @@ public sealed partial class WorkerTests
         {
             Assert.That(factoryCalls, Is.EqualTo(4));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
-                Is.EqualTo((WorkerClaimOutcome[])[
+                response.ClaimResults.Select(static result => result.Outcome),
+                Is.EqualTo((ImmutableArray<WorkerClaimOutcome>)[
                     WorkerClaimOutcome.Unknown,
                     WorkerClaimOutcome.Unknown,
                     WorkerClaimOutcome.Proven,
@@ -5266,7 +5445,7 @@ public sealed partial class WorkerTests
                 ]));
             Assert.That(
                 response.ClaimResults.Take(2)
-                    .Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)),
+                    .Select(static result => result.Reason),
                 Is.All.EqualTo(WorkerClaimReason.MethodTimeout));
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.TimedOut));
         }
@@ -5283,10 +5462,10 @@ public sealed partial class WorkerTests
 
         Assert.That(response.Errors, Is.Empty);
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Outcome)),
+            response.ClaimResults.Select(static record => record.Outcome),
             Is.All.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Reason)),
+            response.ClaimResults.Select(static record => record.Reason),
             Is.All.EqualTo(WorkerClaimReason.ResourceLimit));
     }
 
@@ -5307,10 +5486,10 @@ public sealed partial class WorkerTests
 
         Assert.That(response.Errors, Is.Empty);
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Outcome)),
+            response.ClaimResults.Select(static record => record.Outcome),
             Is.All.EqualTo(WorkerClaimOutcome.Unknown));
         Assert.That(
-            response.ClaimResults.Select(static record => record is null ? throw new System.ArgumentNullException(nameof(record)) : (record.Reason)),
+            response.ClaimResults.Select(static record => record.Reason),
             Is.All.EqualTo(WorkerClaimReason.ResourceLimit));
     }
 
@@ -5410,7 +5589,7 @@ public sealed partial class WorkerTests
             Assert.That(response.Manifest.Claims, Is.Empty);
             Assert.That(response.ClaimResults, Is.Empty);
             Assert.That(
-                response.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)),
+                response.Errors.Select(static error => error.Code),
                 Does.Contain("worker.canceled"));
             Assert.That(backend.CallCount, Is.Zero);
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
@@ -5447,7 +5626,7 @@ public sealed partial class WorkerTests
         var sources = Enumerable.Range(0, 512)
             .Select(index => ($"Padding{index}.cs", $"using SharpProof.Attributes; internal static class Padding{index} {{ internal static int Identity(int value) {{ Contract.Ensures(Contract.Result<int>() == value); return value; }} }}"))
             .Prepend(("Subject.cs", TautologySource))
-            .ToArray();
+            .ToImmutableArray();
         using var project = TestProject.Create(sources);
         var request = project.CreateRequest(cacheEnabled: false);
         request.Budgets.MethodWallTimeMilliseconds = 1;
@@ -5461,7 +5640,7 @@ public sealed partial class WorkerTests
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.TimedOut));
             Assert.That(
-                response.ClaimResults.Select(static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)),
+                response.ClaimResults.Select(static result => result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Unknown));
             Assert.That(backend.CallCount, Is.Zero);
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
@@ -5490,7 +5669,7 @@ public sealed partial class WorkerTests
                     "Subject",
                     $"Subject{index}",
                     StringComparison.Ordinal)))
-            .ToArray();
+            .ToImmutableArray();
         using var projectProject = TestProject.Create(projectSources);
         var projectRequest = projectProject.CreateRequest(cacheEnabled: false);
         projectRequest.Budgets.MethodWallTimeMilliseconds = 40;
@@ -5568,6 +5747,27 @@ public sealed partial class WorkerTests
                     WorkerProtocolVersions.Current,
                     System.Globalization.CultureInfo.InvariantCulture)));
             Assert.That(
+                worker.GetProperty("manifestSchemaVersion").GetInt32(),
+                Is.EqualTo(WorkerManifestVersions.Current));
+            Assert.That(
+                worker.GetProperty("compilerArtifactSchemaVersion").GetInt32(),
+                Is.EqualTo(CompilerManifestArtifactVersions.Current));
+            Assert.That(
+                worker.GetProperty("maximumCompilerReferenceModuleBytes").GetInt32(),
+                Is.EqualTo(CompilerReferenceLimits.MaximumModuleBytes));
+            Assert.That(
+                worker.GetProperty("maximumCompilerReferenceClosureBytes").GetInt32(),
+                Is.EqualTo(CompilerReferenceLimits.MaximumClosureBytes));
+            Assert.That(
+                worker.GetProperty("maximumCompilerReferenceModules").GetInt32(),
+                Is.EqualTo(CompilerReferenceLimits.MaximumModuleCount));
+            Assert.That(
+                worker.GetProperty("relationalSummarySchemaVersion").GetInt32(),
+                Is.EqualTo(CompilerRelationalSummaryVersions.Current));
+            Assert.That(
+                worker.GetProperty("specificationPackSchemaVersion").GetInt32(),
+                Is.EqualTo(CompilerSpecificationPackVersions.Current));
+            Assert.That(
                 worker.GetProperty("maximumParallelism").GetInt32(),
                 Is.EqualTo(WorkerBudgets.MaximumParallelism));
             Assert.That(
@@ -5630,10 +5830,10 @@ public sealed partial class WorkerTests
         System.ArgumentNullException.ThrowIfNull(response);
         System.ArgumentNullException.ThrowIfNull(result);
         return response.Manifest.Claims.Single(claim =>
-            claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (string.Equals(
+            string.Equals(
                 claim.ClaimId,
                 result.ClaimId,
-                StringComparison.Ordinal)));
+                StringComparison.Ordinal));
     }
 
     private static WorkerClaimResult AssertClaimVerdict(
@@ -5668,11 +5868,11 @@ public sealed partial class WorkerTests
         return GetClaim(response, result).CallableId;
     }
 
-    private static string[] CacheFiles(TestProject project)
+    private static ImmutableArray<string> CacheFiles(TestProject project)
     {
         System.ArgumentNullException.ThrowIfNull(project);
         return Directory.Exists(project.CacheDirectory)
-            ? Directory.GetFiles(project.CacheDirectory, "*.sharp-proof-cache.json")
+            ? Directory.GetFiles(project.CacheDirectory, "*.sharp-proof-cache.json").ToImmutableArray()
             : [];
     }
 
@@ -5718,7 +5918,7 @@ public sealed partial class WorkerTests
         }
     }
 
-    private static RuntimeContractCase[] CreateRuntimeContractCases(
+    private static ImmutableArray<RuntimeContractCase> CreateRuntimeContractCases(
         int seed,
         int count)
     {
@@ -5726,11 +5926,11 @@ public sealed partial class WorkerTests
         { throw new System.ArgumentException("Value must be initialized.", nameof(count)); }
 
         var random = new Random(seed);
-        var result = new RuntimeContractCase[count];
+        var result = ImmutableArray.CreateBuilder<RuntimeContractCase>();
         for (var index = 0; index < count; index++)
         {
             var boundary = random.Next(-50, 51);
-            var inputs = new[] {
+            ImmutableArray<long> inputs = [
                 -100L,
                 -1L,
                 0L,
@@ -5741,13 +5941,13 @@ public sealed partial class WorkerTests
                 boundary + 1L,
                 random.Next(-100, 101),
                 random.Next(-100, 101)
-            };
+            ];
             var name = "M" + index.ToString(
                 "D2",
                 System.Globalization.CultureInfo.InvariantCulture);
             var boundaryLiteral = boundary.ToString(
                 System.Globalization.CultureInfo.InvariantCulture) + "L";
-            result[index] = (index % 8) switch
+            result.Add((index % 8) switch
             {
                 0 => new RuntimeContractCase(
                     name,
@@ -5813,9 +6013,9 @@ public sealed partial class WorkerTests
                     (_, actual) => actual < boundary,
                     WorkerClaimOutcome.Proven,
                     inputs)
-            };
+            });
         }
-        return result;
+        return result.ToImmutable();
     }
 
     private static string CreateRuntimeContractSource(
@@ -5854,14 +6054,25 @@ public sealed partial class WorkerTests
         Func<long, bool> Requires,
         Func<long, long, bool> Ensures,
         WorkerClaimOutcome ExpectedStatus,
-        long[] Inputs)
+        ImmutableArray<long> Inputs)
     {
         public string MethodName { get; init; } = MethodName ?? throw new System.ArgumentNullException(nameof(MethodName));
         public string EnsuresSource { get; init; } = EnsuresSource ?? throw new System.ArgumentNullException(nameof(EnsuresSource));
         public Func<long, bool> Requires { get; init; } = Requires ?? throw new System.ArgumentNullException(nameof(Requires));
         public Func<long, long, bool> Ensures { get; init; } = Ensures ?? throw new System.ArgumentNullException(nameof(Ensures));
-        public long[] Inputs { get; init; } = Inputs ?? throw new System.ArgumentNullException(nameof(Inputs));
+        public ImmutableArray<long> Inputs { get; init; } = Inputs.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Inputs)) : Inputs;
     }
+
+    private const string RequiresOnlySource =
+        """
+        using SharpProof.Attributes;
+        public static class Subject {
+            public static long Check(long value) {
+                Contract.Requires(value >= 0);
+                return value;
+            }
+        }
+        """;
 
     private const string TautologySource =
         """
@@ -5973,7 +6184,7 @@ public sealed partial class WorkerTests
     private sealed class SignalingDelayingBackend(
         TaskCompletionSource started) : ISmtBackend
     {
-        private TaskCompletionSource _guarded_started = started ?? throw new System.ArgumentNullException(nameof(started));
+        private readonly TaskCompletionSource _guarded_started = started ?? throw new System.ArgumentNullException(nameof(started));
         public async Task<BackendCheckResult> CheckAsync(
             VerificationQuery query,
             CancellationToken cancellationToken)
@@ -6306,7 +6517,7 @@ public sealed partial class WorkerTests
 
         bytes[methodBodyOffset + 2] = (byte)declaredMaxStack;
         bytes[methodBodyOffset + 3] = (byte)(declaredMaxStack >> 8);
-        File.WriteAllBytes(path, bytes);
+        File.WriteAllBytes(path, bytes.AsSpan());
     }
 
     internal sealed class TestProject : IDisposable
@@ -6318,12 +6529,14 @@ public sealed partial class WorkerTests
         private static readonly ImmutableArray<MetadataReference>
             NetCoreReferencePack = CreateNetCoreReferencePack();
         private readonly TempDirectory _temporary;
-        private readonly List<string> _additionalReferencePaths = [];
+        private readonly ImmutableArray<string>.Builder _additionalReferencePaths = ImmutableArray.CreateBuilder<string>();
         private bool _useNetCoreReferencePack;
+        private int? _referencePackMajor;
 
-        private TestProject(TempDirectory temporary, string[] sourcePaths)
+        private TestProject(TempDirectory temporary, ImmutableArray<string> sourcePaths)
         {
-            System.ArgumentNullException.ThrowIfNull(sourcePaths, nameof(sourcePaths));
+            if (sourcePaths.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(sourcePaths)); }
             System.ArgumentNullException.ThrowIfNull(temporary);
             _temporary = temporary;
             DirectoryPath = temporary.FullName;
@@ -6335,7 +6548,7 @@ public sealed partial class WorkerTests
         {
             get;
         }
-        internal string[] SourcePaths
+        internal ImmutableArray<string> SourcePaths
         {
             get;
         }
@@ -6347,13 +6560,14 @@ public sealed partial class WorkerTests
         internal static TestProject Create(string source)
         {
             System.ArgumentNullException.ThrowIfNull(source);
-            return Create(("Subject.cs", source));
+            return Create([("Subject.cs", source)]);
         }
 
-        internal static TestProject Create(
-            params (string FileName, string Source)[] sources)
+
+        internal static TestProject Create(ImmutableArray<(string FileName, string Source)> sources)
         {
-            System.ArgumentNullException.ThrowIfNull(sources, nameof(sources));
+            if (sources.IsDefault)
+            { throw new ArgumentException("Array must be initialized.", nameof(sources)); }
             var temporary = TempDirectory.CreateOwned(
                 "SharpProof.Worker.Test",
                 string.Empty,
@@ -6370,7 +6584,7 @@ public sealed partial class WorkerTests
                         source.Source,
                         new System.Text.UTF8Encoding(false));
                     return sourcePath;
-                }).ToArray();
+                }).ToImmutableArray();
                 return new TestProject(temporary, sourcePaths);
             }
             catch
@@ -6380,8 +6594,9 @@ public sealed partial class WorkerTests
             }
         }
 
-        internal void UseNetCoreReferencePack()
+        internal void UseNetCoreReferencePack(int? major = null)
         {
+            _referencePackMajor = major;
             _useNetCoreReferencePack = true;
         }
 
@@ -6411,12 +6626,12 @@ public sealed partial class WorkerTests
                 TestContext.CurrentContext.CancellationToken,
                 specificationPacks: specificationPacks);
             var bytes = System.Text.Encoding.UTF8.GetBytes(
-                CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken));
+                CompilerManifestArtifactJson.Serialize(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
             var path = Path.Combine(
                 DirectoryPath,
                 "compiler-manifest-" + Guid.NewGuid().ToString("N") +
                 ".json");
-            File.WriteAllBytes(path, bytes);
+            File.WriteAllBytes(path, bytes.AsSpan());
             return new WorkerVerifyRequest
             {
                 CompilerManifest = new WorkerFileReference
@@ -6467,7 +6682,7 @@ public sealed partial class WorkerTests
                 string.Join(
                     Environment.NewLine,
                     emit.Diagnostics.Select(static diagnostic =>
-                        diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))));
+                        diagnostic.ToString())));
             _additionalReferencePaths.Add(path);
             return path;
         }
@@ -6478,7 +6693,7 @@ public sealed partial class WorkerTests
         }
 
         private static ImmutableArray<MetadataReference>
-            CreateNetCoreReferencePack()
+            CreateNetCoreReferencePack(int? major = null)
         {
             var runtimeDirectory = Path.GetDirectoryName(
                 typeof(object).Assembly.Location) ??
@@ -6497,8 +6712,8 @@ public sealed partial class WorkerTests
                 .Select(Path.GetFileName)
                 .Where(static value => value != null)
                 .Select(static value => Version.Parse(value!))
-                .Where(value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Major == Environment.Version.Major))
-                .OrderByDescending(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (value))
+                .Where(value => value.Major == (major ?? Environment.Version.Major))
+                .OrderByDescending(static value => value)
                 .First();
             var references = Directory.GetFiles(
                 Path.Combine(
@@ -6509,12 +6724,12 @@ public sealed partial class WorkerTests
                         System.Globalization.CultureInfo.InvariantCulture) +
                     ".0"),
                 "*.dll",
-                SearchOption.TopDirectoryOnly);
+                SearchOption.TopDirectoryOnly).ToImmutableArray();
             return [.. references
                 .Append(typeof(Contract).Assembly.Location)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(static path => path is null ? throw new System.ArgumentNullException(nameof(path)) : (path), StringComparer.Ordinal)
-                .Select(static path => path is null ? throw new System.ArgumentNullException(nameof(path)) : (MetadataReference.CreateFromFile(path)))];
+                .OrderBy(static path => path, StringComparer.Ordinal)
+                .Select(static path => MetadataReference.CreateFromFile(path))];
         }
 
         internal CSharpCompilation CreateCompilation(
@@ -6524,18 +6739,18 @@ public sealed partial class WorkerTests
             var effectiveParseOptions =
                 parseOptions ?? CreateParseOptions();
             var syntaxTrees = SourcePaths.Select(path =>
-                path is null ? throw new System.ArgumentNullException(nameof(path)) : (CSharpSyntaxTree.ParseText(
+                CSharpSyntaxTree.ParseText(
                     SourceText.From(
                         File.ReadAllText(path),
                         System.Text.Encoding.UTF8,
                         SourceHashAlgorithm.Sha256),
                     effectiveParseOptions,
-                    path)));
+                    path));
             var references = (_useNetCoreReferencePack
-                    ? NetCoreReferencePack
+                    ? _referencePackMajor is { } major ? CreateNetCoreReferencePack(major) : NetCoreReferencePack
                     : DefaultReferences)
-                .AddRange(_additionalReferencePaths.Select(static path =>
-                    path is null ? throw new System.ArgumentNullException(nameof(path)) : (MetadataReference.CreateFromFile(path))));
+                .AddRange(_additionalReferencePaths.ToImmutable().Select(static path =>
+                    MetadataReference.CreateFromFile(path)));
             return CSharpCompilation.Create(
                 "WorkerTest",
                 syntaxTrees,

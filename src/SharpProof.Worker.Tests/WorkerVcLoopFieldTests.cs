@@ -43,22 +43,22 @@ public sealed class WorkerVcLoopFieldTests
                 count = 0;
                 for (var i = 0; i < n; i++) { count++; }
             }
-            public void FillAndCount([NotNull] int[] values) {
+            public void FillAndCount([NonNull] int[] values) {
                 Contract.Ensures(count == values.Length);
                 count = 0;
                 for (var i = 0; i < values.Length; i++) { values[i] = 0; count++; }
             }
-            public void FillAndAdd([NotNull] int[] values) {
+            public void FillAndAdd([NonNull] int[] values) {
                 Contract.Requires(values.Length <= 1000 && count >= 0 && count <= 1000);
                 Contract.Ensures(count == Contract.Old(count) + values.Length);
                 for (var i = 0; i < values.Length; i++) { values[i] = 0; count++; }
             }
-            public void FillKeepsFlag([NotNull] int[] values) {
+            public void FillKeepsFlag([NonNull] int[] values) {
                 Contract.Requires(flag);
                 Contract.Ensures(flag);
                 for (var i = 0; i < values.Length; i++) { values[i] = 1; }
             }
-            public static void ParameterLoop([NotNull] Counter other, int n) {
+            public static void ParameterLoop([NonNull] Counter other, int n) {
                 Contract.Requires(n >= 0);
                 Contract.Ensures(other.count == n);
                 other.count = 0;
@@ -74,6 +74,10 @@ public sealed class WorkerVcLoopFieldTests
     {
         using var project = WorkerTests.TestProject.Create(Source);
         var request = project.CreateRequest(cacheEnabled: false);
+        // These tests ask whether the loop proofs succeed, not how fast. A
+        // loaded CI runner took FillAndAdd past the default 10 s wall clock;
+        // the resource limits still bound the search.
+        request.Budgets.MethodWallTimeMilliseconds = 60000;
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(s_response.Errors, Is.Empty);
@@ -105,9 +109,9 @@ public sealed class WorkerVcLoopFieldTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var name = "M:Counter." + method;
-        var callable = response.Manifest.Callables.Single(callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId == name ||
+        var callable = response.Manifest.Callables.Single(callable => callable.CallableId == name ||
             callable.CallableId.StartsWith(name + "(", StringComparison.Ordinal) ||
-            callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal)));
-        return response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (callable.ClaimIds.Contains(result.ClaimId)));
+            callable.CallableId.StartsWith(name + "~", StringComparison.Ordinal));
+        return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

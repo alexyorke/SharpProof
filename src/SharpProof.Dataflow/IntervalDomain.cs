@@ -3,7 +3,7 @@ namespace SharpProof.Dataflow;
 /// <summary>
 /// Reduced interval and congruence domain over signed 64-bit integers.
 /// </summary>
-public sealed class IntervalDomain : CanonicalAbstractDomain<IntervalValue>
+internal sealed class IntervalDomain : CanonicalAbstractDomain<IntervalValue>
 {
     public static IntervalDomain Instance { get; } = new();
     private IntervalDomain()
@@ -188,7 +188,7 @@ public sealed class IntervalDomain : CanonicalAbstractDomain<IntervalValue>
     }
 
     private static (BigInteger Modulus, BigInteger Remainder) GetCongruenceHull(
-        IntervalValue left /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */, IntervalValue right /* SPINT001: all values valid - Bottom, Top, and every interval are valid abstract-domain inputs */)
+        IntervalValue left, IntervalValue right)
     {
         var difference = BigInteger.Abs(left.Remainder - right.Remainder);
         var modulus = BigInteger.GreatestCommonDivisor(

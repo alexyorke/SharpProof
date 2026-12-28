@@ -1,15 +1,26 @@
 namespace SharpProof.Ir;
 
-public sealed class IrProgramBuilder(IrFactory factory)
+internal sealed class IrProgramBuilder(IrFactory factory)
 {
     private static long s_nextScope;
     private readonly IrFactory _factory =
         ArgumentNullGuard.NotNull(factory, nameof(factory));
     private readonly long _scope = Interlocked.Increment(ref s_nextScope);
-    private readonly List<MutableBlock> _blocks = [];
+    private readonly List<BlockDraft> _blocks = [];
     private int _nextInstruction;
     private IrBlockId? _entry;
+    private IrStringId? _callBodyName;
+    private IrStringId? _callContinuedName;
     private bool _built;
+
+    internal void EnsureBlockCapacity(int additionalBlocks)
+    {
+        var needed = _blocks.Count + additionalBlocks;
+        if (_blocks.Capacity < needed)
+        {
+            _blocks.Capacity = needed;
+        }
+    }
 
     public IrBlockId CreateBlock(string? name = null)
     {
@@ -18,7 +29,27 @@ public sealed class IrProgramBuilder(IrFactory factory)
         var nameId = string.IsNullOrWhiteSpace(name)
             ? (IrStringId?)null
             : _factory.InternString(name!);
-        _blocks.Add(new MutableBlock(id, nameId));
+        _blocks.Add(new BlockDraft(id, nameId));
+        _entry ??= id;
+        return id;
+    }
+
+    internal IrBlockId CreateCallBodyBlock(int instructionCapacity = 4)
+    {
+        EnsureMutable();
+        var id = new IrBlockId(_scope, _blocks.Count);
+        _callBodyName ??= _factory.InternString("call:body");
+        _blocks.Add(new BlockDraft(id, _callBodyName, instructionCapacity > 0 ? instructionCapacity : 4));
+        _entry ??= id;
+        return id;
+    }
+
+    internal IrBlockId CreateCallContinuedBlock()
+    {
+        EnsureMutable();
+        var id = new IrBlockId(_scope, _blocks.Count);
+        _callContinuedName ??= _factory.InternString("call:continued");
+        _blocks.Add(new BlockDraft(id, _callContinuedName));
         _entry ??= id;
         return id;
     }
@@ -35,19 +66,24 @@ public sealed class IrProgramBuilder(IrFactory factory)
     {
         RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
         ArgumentNullGuard.NotNull(arguments, nameof(arguments));
-        ImmutableArray<IrTerm> immutableArguments = [.. arguments];
+        return MemberLocationSnapshot(member, receiver, [.. arguments]);
+    }
 
+    internal IrMemberLocation MemberLocationSnapshot(IrMemberId member, IrTerm? receiver, ImmutableArray<IrTerm> arguments)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
+        RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         var memberInfo = _factory.GetMemberInfo(member);
         _factory.ValidateCallShape(
             memberInfo,
             receiver,
-            immutableArguments,
+            arguments,
             nameof(arguments));
         return new IrMemberLocation(
             memberInfo.ReturnType,
             member,
             receiver,
-            immutableArguments);
+            arguments);
     }
 
     public IrSequenceLocation SequenceLocation(IrTerm sequence, IrTerm index)
@@ -68,8 +104,18 @@ public sealed class IrProgramBuilder(IrFactory factory)
     public IrWriteInstruction Write(IrBlockId block, OperationId operation, IrWriteRegion region)
     { RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation)); return Append(block, new IrWriteInstruction(NextInstructionId(), operation, region)); }
 
-    // Stores value at sequence[index]; the caller has already guarded the
-    // array's nullness and the index's range.
+    // An element or field write with a known owner but no modeled value.
+    public IrWriteInstruction Write(IrBlockId block, OperationId operation, IrWriteRegion region, IrTerm sequence)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
+        sequence = RepositoryParameterGuard.NotNull(sequence, nameof(sequence));
+        return Append(block, new IrWriteInstruction(NextInstructionId(), operation, region, sequence));
+    }
+
+    // Stores one cell, or every cell in [index, index + length). A range uses
+    // Int32 positions and length. The caller guards nullness and the complete
+    // nonnegative in-bounds interval; replay independently rejects invalid IR.
     public IrWriteInstruction ElementStore(IrBlockId block, OperationId operation, IrTerm sequence, IrTerm index, IrTerm value)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -77,6 +123,15 @@ public sealed class IrProgramBuilder(IrFactory factory)
         return Append(block, new IrWriteInstruction(NextInstructionId(), operation,
             ArgumentNullGuard.NotNull(sequence, nameof(sequence)), ArgumentNullGuard.NotNull(index, nameof(index)),
             ArgumentNullGuard.NotNull(value, nameof(value))));
+    }
+
+    public IrWriteInstruction ElementStore(IrBlockId block, OperationId operation, IrTerm sequence, IrTerm index, IrTerm value, IrTerm? length)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
+        return Append(block, new IrWriteInstruction(NextInstructionId(), operation,
+            ArgumentNullGuard.NotNull(sequence, nameof(sequence)), ArgumentNullGuard.NotNull(index, nameof(index)),
+            ArgumentNullGuard.NotNull(value, nameof(value)), length));
     }
 
     // Stores value in receiver's field; the caller has already guarded the
@@ -161,6 +216,30 @@ public sealed class IrProgramBuilder(IrFactory factory)
                 [.. arguments]));
     }
 
+    // Whether any call was added: a call may run code this body does not hold.
+    internal bool HasCall { get; private set; }
+
+    // Variables that such a call may write through a reference.
+    internal HashSet<IrVarId> CallWritten { get; } = [];
+
+    internal IrCallInstruction CallSnapshot(
+        IrBlockId block,
+        OperationId operation,
+        IrVarId? target,
+        IrMemberId member,
+        IrTerm? receiver,
+        ImmutableArray<IrTerm> arguments)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
+        RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
+        RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
+        HasCall = true;
+        return Append(
+            block,
+            new IrCallInstruction(
+                NextInstructionId(), operation, target, member, receiver, arguments));
+    }
     public IrAssumeInstruction Assume(IrBlockId block, OperationId operation, IrTerm condition)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -203,7 +282,18 @@ public sealed class IrProgramBuilder(IrFactory factory)
         RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
         ArgumentNullGuard.NotNull(variables, nameof(variables));
 
-        var distinct = variables
+        return HavocSnapshot(block, operation, havocKind, origin, variables.ToImmutableArray());
+    }
+
+    internal IrHavocInstruction HavocSnapshot(
+        IrBlockId block, OperationId operation, IrHavocKind havocKind,
+        IrHavocOrigin origin, ImmutableArray<IrVarId> variables)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
+        RepositoryParameterGuard.RequireInitialized(variables.IsDefault, nameof(variables), "Array must be initialized.");
+        // Most havocs name one variable, which needs no set or sort.
+        var distinct = variables.Length == 0 || variables.Length == 1 && !variables[0].IsDefault ? variables : variables
             .Distinct()
             .OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))
             .ToImmutableArray();
@@ -266,6 +356,62 @@ public sealed class IrProgramBuilder(IrFactory factory)
         return Append(block, new IrExceptionalExitInstruction(NextInstructionId(), operation));
     }
 
+    internal IrAssignInstruction CloneValidatedAssign(IrBlockId block, OperationId operation, IrVarId target, IrTerm value)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
+        RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        EnsureMutable();
+        return AppendValidated(block, new IrAssignInstruction(NextInstructionId(), operation, target, value));
+    }
+
+    internal IrInstruction CloneValidatedInstruction(
+        IrBlockId block,
+        IrInstruction instruction,
+        IrBlockId /* SPINT001: all values valid - default for non-branching instructions */ targetBlock = default,
+        IrBlockId /* SPINT001: all values valid - default for non-branching instructions */ falseBlock = default)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
+        EnsureMutable();
+        var id = NextInstructionId();
+        IrInstruction cloned = instruction switch
+        {
+            IrAllocationInstruction allocation =>
+                new IrAllocationInstruction(id, allocation.Operation, allocation.AllocatedType, allocation.Target, allocation.Length, allocation.InitialValues),
+            IrLockInstruction synchronization =>
+                new IrLockInstruction(id, synchronization.Operation, synchronization.Receiver),
+            IrWriteInstruction { Target: { } stored, Field: null, Index: { } index, Value: { } value } write =>
+                new IrWriteInstruction(id, write.Operation, stored, index, value, write.Length),
+            IrWriteInstruction { Target: { } storedReceiver, Field: { } field, Value: { } value } write =>
+                new IrWriteInstruction(id, write.Operation, write.Region, storedReceiver, field, value, write.Index),
+            IrWriteInstruction { Target: { } named, Value: null } write =>
+                new IrWriteInstruction(id, write.Operation, write.Region, named),
+            IrWriteInstruction write =>
+                new IrWriteInstruction(id, write.Operation, write.Region),
+            IrHavocInstruction havoc =>
+                new IrHavocInstruction(id, havoc.Operation, havoc.HavocKind, havoc.Variables, havoc.Origin),
+            IrCallInstruction call => CloneCall(id, call),
+            IrBranchInstruction branch =>
+                new IrBranchInstruction(id, branch.Operation, branch.Condition, targetBlock, falseBlock),
+            IrGotoInstruction go =>
+                new IrGotoInstruction(id, go.Operation, targetBlock),
+            IrThrowInstruction thrown =>
+                new IrThrowInstruction(id, thrown.Operation, thrown.ExceptionKind, targetBlock),
+            IrExceptionalExitInstruction exceptional =>
+                new IrExceptionalExitInstruction(id, exceptional.Operation),
+            _ => throw new ArgumentException("Instruction kind cannot be cloned directly.", nameof(instruction))
+        };
+        return AppendValidated(block, cloned);
+
+        IrCallInstruction CloneCall(IrInstructionId instructionId, IrCallInstruction call)
+        {
+            HasCall = true;
+            return new IrCallInstruction(instructionId, call.Operation, call.Target, call.Member, call.Receiver, call.Arguments);
+        }
+    }
+
     public IrProgram Build()
     {
         EnsureMutable();
@@ -275,7 +421,7 @@ public sealed class IrProgramBuilder(IrFactory factory)
                 "A program must contain at least one block.");
         }
 
-        var blocks = ImmutableArray.CreateBuilder<IrBasicBlock>(_blocks.Count);
+        var blocks = ImmutableArray.CreateBuilder<IrBasicBlock>();
         foreach (var block in _blocks)
         {
             if (block.Instructions.Count == 0 ||
@@ -292,13 +438,12 @@ public sealed class IrProgramBuilder(IrFactory factory)
             _factory,
             _scope,
             _entry.Value,
-            blocks.MoveToImmutable());
+            blocks.ToImmutable());
     }
 
     private T Append<T>(IrBlockId blockId, T instruction) where T : IrInstruction, IIrTerminator
     {
         RepositoryParameterGuard.ThrowIfInvalid(blockId.IsDefault, nameof(blockId));
-        instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
         EnsureMutable();
         _factory.GetOperationInfo(instruction.Operation);
         instruction.Accept(TerminatorValidationVisitor.Instance, this);
@@ -337,12 +482,24 @@ public sealed class IrProgramBuilder(IrFactory factory)
                 ValidateTerm(write.Value, "value") != fieldInfo.ReturnType)
             { throw InvalidArgument("A field store requires an object, an instance field and a value of its type.", "field"); }
         }
+        else if (write is { Target: { } named, Index: null, Value: null, Length: null })
+        {
+            var kind = _factory.GetTypeInfo(ValidateTerm(named, "target")).Kind;
+            if (write.Region == IrWriteRegion.Field)
+            {
+                if (kind != IrTypeKind.Reference)
+                { throw InvalidArgument("A named field write requires an object.", "target"); }
+            }
+            else if (write.Region != IrWriteRegion.Element || kind != IrTypeKind.Sequence)
+            { throw InvalidArgument("A named element write requires an array.", "target"); }
+        }
         else if (write.Target is { } stored)
         {
             var sequenceType = _factory.GetTypeInfo(ValidateTerm(stored, "target"));
             if (write.Region != IrWriteRegion.Element || sequenceType.Kind != IrTypeKind.Sequence ||
                 write.Index == null || write.Value == null ||
                 _factory.GetTypeInfo(ValidateTerm(write.Index, "index")).Kind != IrTypeKind.Integer ||
+                write.Length is { } rangeLength && (ValidateTerm(rangeLength, "length") != _factory.IntegerType || write.Index.Type != _factory.IntegerType) ||
                 ValidateTerm(write.Value, "value") != sequenceType.ElementType)
             { throw InvalidArgument("An element store requires an array, an integer index and a value of its element type.", "target"); }
         }
@@ -356,16 +513,21 @@ public sealed class IrProgramBuilder(IrFactory factory)
         _factory.GetOperationInfo(allocation.Operation);
         if (_factory.GetTypeInfo(allocation.AllocatedType).Kind is not (IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String))
         { throw InvalidArgument("An allocation requires a reference, sequence or string type.", "allocatedType"); }
+        var stringAllocation = _factory.GetTypeInfo(allocation.AllocatedType).Kind == IrTypeKind.String && allocation.Length != null;
+        if (stringAllocation && (allocation.InitialValues.Length != 1 || allocation.InitialValues[0] is not IrIntegerTerm character ||
+            _factory.GetTypeInfo(ValidateTerm(character, "initialValues")) is not { Kind: IrTypeKind.Integer, Width: 16, Signed: false } ||
+            character.Value < 0 || character.Value > char.MaxValue || char.IsSurrogate((char)(int)character.Value)))
+        { throw InvalidArgument("A repeated string requires one constant character outside the surrogate range.", "initialValues"); }
         if (allocation.Target is { } allocatedTarget &&
             (_factory.GetTypeInfo(allocation.AllocatedType).Kind != IrTypeKind.Reference &&
-                !(_factory.GetTypeInfo(allocation.AllocatedType).Kind == IrTypeKind.Sequence && allocation.Length != null) ||
+                !((_factory.GetTypeInfo(allocation.AllocatedType).Kind == IrTypeKind.Sequence || stringAllocation) && allocation.Length != null) ||
                 _factory.GetVariableInfo(allocatedTarget).Type != allocation.AllocatedType))
         { throw InvalidArgument("An identity-producing allocation requires matching reference storage.", "target"); }
         if (allocation.Length is { } length &&
-            (_factory.GetTypeInfo(allocation.AllocatedType).Kind != IrTypeKind.Sequence || allocation.Target == null ||
-                ValidateTerm(length, "length") != _factory.IntegerType || _factory.Semantics != IrExecutionSemantics.Total))
-        { throw InvalidArgument("An array allocation requires Total sequence storage and an Int32 length.", "length"); }
-        if (!allocation.InitialValues.IsEmpty)
+            ((_factory.GetTypeInfo(allocation.AllocatedType).Kind != IrTypeKind.Sequence && !stringAllocation) || allocation.Target == null ||
+                ValidateTerm(length, "length") != _factory.IntegerType))
+        { throw InvalidArgument("An array or repeated string allocation requires Total matching storage and an Int32 length.", "length"); }
+        if (!stringAllocation && !allocation.InitialValues.IsEmpty)
         {
             if (allocation.Length is not IrIntegerTerm dimension || dimension.Value != allocation.InitialValues.Length)
             { throw InvalidArgument("An initialized array requires its exact constant length.", "initialValues"); }
@@ -478,7 +640,6 @@ public sealed class IrProgramBuilder(IrFactory factory)
     private T AppendValidated<T>(IrBlockId blockId, T instruction) where T : IrInstruction
     {
         RepositoryParameterGuard.ThrowIfInvalid(blockId.IsDefault, nameof(blockId));
-        instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
         var block = GetBlock(blockId);
         if (block.Instructions.Count != 0 &&
             block.Instructions[block.Instructions.Count - 1].IsTerminal)
@@ -541,7 +702,7 @@ public sealed class IrProgramBuilder(IrFactory factory)
         }
     }
 
-    private MutableBlock GetBlock(IrBlockId id)
+    private BlockDraft GetBlock(IrBlockId id)
     {
         if (id.Scope != _scope)
         {
@@ -611,8 +772,6 @@ public sealed class IrProgramBuilder(IrFactory factory)
     private static void RequireSameType(
         IrTypeId actual, IrTypeId expected, string detail, string parameterName)
     {
-        detail = RepositoryParameterGuard.NotNull(detail, nameof(detail));
-        parameterName = RepositoryParameterGuard.NotNull(parameterName, nameof(parameterName));
         if (actual != expected)
         {
             throw new ArgumentException(detail, parameterName);
@@ -622,8 +781,6 @@ public sealed class IrProgramBuilder(IrFactory factory)
     private static ArgumentException InvalidArgument(
         string detail, string parameterName)
     {
-        detail = RepositoryParameterGuard.NotNull(detail, nameof(detail));
-        parameterName = RepositoryParameterGuard.NotNull(parameterName, nameof(parameterName));
         return new(detail, parameterName);
     }
 
@@ -636,15 +793,18 @@ public sealed class IrProgramBuilder(IrFactory factory)
         }
     }
 
-    private sealed class MutableBlock(IrBlockId id, IrStringId? name)
+    private sealed class BlockDraft(IrBlockId id, IrStringId? name, int capacity = 8)
     {
         internal IrBlockId Id { get; } = (id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : id);
         internal IrStringId? Name { get; } = name;
-        internal List<IrInstruction> Instructions { get; } = [];
+        // Most blocks hold a few instructions, fewer than a builder's default room.
+        internal ImmutableArray<IrInstruction>.Builder Instructions { get; } = ImmutableArray.CreateBuilder<IrInstruction>(capacity);
 
         internal IrBasicBlock Freeze()
         {
-            return new(Id, Name, [.. Instructions]);
+            return new(Id, Name, Instructions.Count == Instructions.Capacity
+                ? Instructions.MoveToImmutable()
+                : Instructions.ToImmutable());
         }
     }
 }

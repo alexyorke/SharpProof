@@ -1,7 +1,8 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -9,13 +10,15 @@ namespace SharpProof.Worker.Test;
 // Element stores fault on a null array and an index outside it, and write
 // Element state. Once a body writes elements, element reads are approximations.
 [TestFixture]
-public sealed class NativeArrayElementTests
+internal sealed class NativeArrayElementTests
 {
     private const string Guarded = "Contract.Requires(values != null && values.Length > 2); ";
 
     [TestCase("Contract.Requires(values == null); values[0] = 1;", IrExceptionKind.NullReference)]
     [TestCase("Contract.Requires(values != null); values[0] = 1;", IrExceptionKind.IndexOutOfRange)]
     [TestCase("Contract.Requires(values != null); values[0]++;", IrExceptionKind.IndexOutOfRange)]
+    [TestCase("Contract.Requires(values == null); values[^1] += 1;", IrExceptionKind.NullReference)]
+    [TestCase("Contract.Requires(values != null); values[^1] += 1;", IrExceptionKind.IndexOutOfRange)]
     public async Task StoresFaultOnNullAndBounds(string body, IrExceptionKind kind)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -29,7 +32,7 @@ public sealed class NativeArrayElementTests
     public async Task GuardedStoresNeitherThrowNorAllocate()
     {
         var preparation = Prepare("[DoesNotThrow, ZeroAllocations] public static void Target(int[] values) { " + Guarded +
-            "values[1] = 5; values[2]++; values[0] += values[1]; }");
+            "values[1] = 5; values[2]++; values[0] += values[1]; values[^1] += 1; }");
         var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         var allocations = await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
@@ -125,10 +128,11 @@ public sealed class NativeArrayElementTests
     private static async Task<WorkerClaimOutcome> PostconditionAsync(CompilerCallablePreparation preparation)
     {
         System.ArgumentNullException.ThrowIfNull(preparation);
-        var results = new List<WorkerClaimResult>();
+        var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
         await TotalCallableVerifier.VerifyAsync(preparation, new WorkerBudgets(),
-            check => { System.ArgumentNullException.ThrowIfNull(check); results.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
-        return results.Count == 0 ? WorkerClaimOutcome.Unknown : results[^1].Outcome;
+            check => { System.ArgumentNullException.ThrowIfNull(check); resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
+        var results = resultBuilder.ToImmutable();
+        return results.Length == 0 ? WorkerClaimOutcome.Unknown : results[^1].Outcome;
     }
 
     private static CompilerCallablePreparation Prepare(string method, bool effects = true)
@@ -137,7 +141,7 @@ public sealed class NativeArrayElementTests
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { " + method + " }");
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return preparations.Single(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (effects ? preparation.EffectClaims.Length != 0
-            : preparation.Entry.CallableId.Contains("C.Target", StringComparison.Ordinal)));
+        return preparations.Single(preparation => effects ? preparation.EffectClaims.Length != 0
+            : preparation.Entry.CallableId.Contains("C.Target", StringComparison.Ordinal));
     }
 }

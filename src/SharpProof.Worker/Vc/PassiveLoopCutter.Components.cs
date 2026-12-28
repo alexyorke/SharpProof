@@ -18,14 +18,15 @@ internal sealed partial class PassiveLoopCutter
         var immutable = new HashSet<IrVarId>();
         foreach (var parameter in _candidate.Parameters)
         { Spend(); immutable.Add(parameter.Entry); immutable.Add(parameter.Old); }
+        var pending = new Stack<IrBlockId>();
         for (var ordinal = _finished.Count - 1; ordinal >= 0; ordinal--)
         {
             Spend();
             var first = _finished[ordinal];
             if (visited.Contains(first))
             { continue; }
-            var nodes = new HashSet<IrBlockId>();
-            var pending = new Stack<IrBlockId>();
+            var nodes = new List<IrBlockId>();
+            pending.Clear();
             pending.Push(first);
             while (pending.Count != 0)
             {
@@ -80,7 +81,6 @@ internal sealed partial class PassiveLoopCutter
 
     private ImmutableArray<IrVarId> WrittenVariables(IEnumerable<IrBlockId> nodes)
     {
-        System.ArgumentNullException.ThrowIfNull(nodes);
         var writes = new HashSet<IrVarId>();
         foreach (var node in nodes)
         {

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -34,9 +33,9 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
             [moduleTree], TestMetadataReferences.WithoutSharpProof.Add(globalReference),
             new CSharpCompilationOptions(OutputKind.NetModule));
         Assert.That(moduleCompilation.GetDiagnostics().Where(static diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var sourceAttribute = moduleCompilation.Assembly.GetAttributes().Single(static attribute =>
-            attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass?.ToDisplayString() == "SharpProof.Attributes.SharpProofTrustedAttribute"));
+            attribute.AttributeClass?.ToDisplayString() == "SharpProof.Attributes.SharpProofTrustedAttribute");
         Assert.That(sourceAttribute.ApplicationSyntaxReference!.SyntaxTree, Is.SameAs(moduleTree));
         Assert.That(SymbolEqualityComparer.Default.Equals(sourceAttribute.AttributeClass!.ContainingAssembly,
             moduleCompilation.GetAssemblyOrModuleSymbol(globalReference)), Is.True);
@@ -44,7 +43,7 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
         var moduleEmit = moduleCompilation.Emit(moduleImage);
         Assert.That(moduleEmit.Success, Is.True, string.Join(Environment.NewLine, moduleEmit.Diagnostics));
         var moduleName = moduleCompilation.Assembly.Modules.Single().Name;
-        var moduleReference = MetadataReference.CreateFromImage(moduleImage.ToArray(),
+        var moduleReference = MetadataReference.CreateFromImage(ImmutableArray.Create<byte>(moduleImage.GetBuffer().AsSpan(0, checked((int)moduleImage.Length))),
             MetadataReferenceProperties.Module, filePath: moduleName);
         Assert.That(moduleReference.Properties.Kind, Is.EqualTo(MetadataImageKind.Module));
 
@@ -60,7 +59,7 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
             [tree], TestMetadataReferences.WithoutSharpProof.Add(attributesReference).Add(moduleReference),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -71,9 +70,9 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
         Assert.That(SymbolEqualityComparer.Default.Equals(module.ContainingAssembly, compilation.Assembly), Is.True);
         Assert.That(compilation.Assembly.Modules.Count(), Is.EqualTo(2));
         Assert.That(module.Locations, Is.Not.Empty);
-        Assert.That(module.Locations.All(static location => location is null ? throw new System.ArgumentNullException(nameof(location)) : (location.IsInMetadata)), Is.True);
+        Assert.That(module.Locations.All(static location => location.IsInMetadata), Is.True);
         var attribute = compilation.Assembly.GetAttributes().Single(static candidate =>
-            candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.AttributeClass?.ToDisplayString() == "SharpProof.Attributes.SharpProofTrustedAttribute"));
+            candidate.AttributeClass?.ToDisplayString() == "SharpProof.Attributes.SharpProofTrustedAttribute");
         Assert.That(attribute.ApplicationSyntaxReference, Is.Null);
         Assert.That(attribute.ConstructorArguments.Single().Value, Is.EqualTo("Reviewed ordinary module boundary."));
         var attributesAssembly = (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(attributesReference)!;
@@ -87,20 +86,20 @@ public sealed class AnalyzerCorePublicDriverNetModuleBoundaryTests
         {
             Assert.That(SymbolEqualityComparer.Default.Equals(canonical, attribute.AttributeClass), Is.True);
         }
-        var sourceLocation = compilation.Assembly.Locations.Single(static location => location is null ? throw new System.ArgumentNullException(nameof(location)) : (location.IsInSource));
+        var sourceLocation = compilation.Assembly.Locations.Single(static location => location.IsInSource);
         Assert.That(sourceLocation.SourceTree, Is.SameAs(tree));
         Assert.That(compilation.GetSemanticModel(tree).Compilation, Is.SameAs(compilation));
 
         var analyzer = new SharpProofAnalyzer();
-        var exceptions = new ConcurrentQueue<string>();
+        var exceptions = ImmutableArray.CreateBuilder<string>();
         var driver = compilation.WithAnalyzers([analyzer], new CompilationWithAnalyzersOptions(
             new AnalyzerOptions([], new OptionsProvider()),
-            (exception, _, _) => { System.ArgumentNullException.ThrowIfNull(exception); exceptions.Enqueue(exception.ToString()); },
+            (exception, _, _) => { System.ArgumentNullException.ThrowIfNull(exception); lock (exceptions) { exceptions.Add(exception.ToString()); } },
             concurrentAnalysis: true, logAnalyzerExecutionTime: true,
             reportSuppressedDiagnostics: true));
         Assert.That(driver.Analyzers.Single(), Is.SameAs(analyzer));
         var diagnostics = await driver.GetAnalyzerDiagnosticsAsync();
-        Assert.That(exceptions, Is.Empty);
+        Assert.That(exceptions.ToImmutable(), Is.Empty);
         if (aliasOnly)
         {
             Assert.That(diagnostics, Has.Length.EqualTo(1));

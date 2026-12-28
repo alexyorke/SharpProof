@@ -1,9 +1,11 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -11,7 +13,7 @@ namespace SharpProof.Worker.Test;
 // A call that is neither inlined nor modeled is opaque: unknown result, an
 // exception of unknown type, and unknown effects.
 [TestFixture]
-public sealed class NativeOpaqueCallTests
+internal sealed class NativeOpaqueCallTests
 {
     [TestCase(false, false, "untouched")]
     [TestCase(false, true, "untouched")]
@@ -80,10 +82,11 @@ public sealed class NativeOpaqueCallTests
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         using var project = new ShadowTestProject(artifact);
+        artifact = project.Artifact;
         var preparation = project.Snapshot.Callables.Single();
         Assert.That(preparation.Total, Is.Not.Null, preparation.FailureReason.ToString());
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
-        var call = candidate.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrCallInstruction>().Single();
+        var call = candidate.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
         var description = candidate.Factory.GetString(candidate.Factory.GetOperationInfo(call.Operation).Description!.Value);
         Assert.That(description, Does.StartWith("opaque-call:"));
         var effects = int.Parse(description.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture);
@@ -174,7 +177,7 @@ public sealed class NativeOpaqueCallTests
         var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
-            foreach (var result in new[] { allocations, purity })
+            foreach (var result in ImmutableArray.Create(allocations, purity))
             {
                 if (proven)
                 { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
@@ -189,11 +192,13 @@ public sealed class NativeOpaqueCallTests
 
     [TestCase("var ignored = time.ToBinary(); return value;", WorkerClaimOutcome.Proven)]
     [TestCase("var copy = time; var ignored = copy.AddTicks(1).Ticks; return value;", WorkerClaimOutcome.Proven)]
-    [TestCase("var created = new System.DateTime(1); return value;", WorkerClaimOutcome.Unknown)]
+    [TestCase("var created = new System.DateTime(1); return value;", WorkerClaimOutcome.Proven)]
+    [TestCase("var created = new System.DateTime(1); return created.Ticks == 1 ? value : value + 1;", WorkerClaimOutcome.Unknown)]
     public async Task StructValuesAreOpaque(string body, WorkerClaimOutcome outcome)
     {
         // Only opaque calls read a struct, so mutation through `this` is
-        // unobservable; constructing one stays unsupported.
+        // unobservable. Constructing one is an unknown call that builds an
+        // unknown value, and nothing it holds is known.
         System.ArgumentNullException.ThrowIfNull(body);
         var preparation = Prepare("public static int Target(System.DateTime time, int value) { " +
             "Contract.Ensures(Contract.Result<int>() == value); " + body + " }");
@@ -204,7 +209,7 @@ public sealed class NativeOpaqueCallTests
     [TestCase(false, null)]
     public async Task CatchAllHandlesDispatchedAndConstrainedCalls(bool guarded, Type? outcome)
     {
-        var body = "var entry = _collection.Find(item.Key); return entry.Value.Equals(item.Value);";
+        const string body = "var entry = _collection.Find(item.Key); return entry.Value.Equals(item.Value);";
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("""
             using System.Collections.Generic;
             using SharpProof.Attributes;
@@ -215,7 +220,7 @@ public sealed class NativeOpaqueCallTests
             """ + (guarded ? "try { " + body + " } catch (System.Exception) { return false; }" : body) + " } }");
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var result = await NativeExceptionEffectVerifier.VerifyAsync(
-            preparations.Single(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.EffectClaims.Length != 0)), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            preparations.Single(preparation => preparation.EffectClaims.Length != 0), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         if (outcome != null)
         { Assert.That(result.Outcome, Is.TypeOf(outcome), result.Reason.ToString()); }
         else
@@ -235,10 +240,11 @@ public sealed class NativeOpaqueCallTests
     private static async Task<WorkerClaimOutcome> PostconditionAsync(CompilerCallablePreparation preparation)
     {
         System.ArgumentNullException.ThrowIfNull(preparation);
-        var results = new List<WorkerClaimResult>();
+        var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
         await TotalCallableVerifier.VerifyAsync(preparation, new WorkerBudgets(),
-            check => { System.ArgumentNullException.ThrowIfNull(check); results.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
-        return results.Count == 0 ? WorkerClaimOutcome.Unknown : results[^1].Outcome;
+            check => { System.ArgumentNullException.ThrowIfNull(check); resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
+        var results = resultBuilder.ToImmutable();
+        return results.Length == 0 ? WorkerClaimOutcome.Unknown : results[^1].Outcome;
     }
 
     private static CompilerCallablePreparation Prepare(string method)
@@ -247,6 +253,6 @@ public sealed class NativeOpaqueCallTests
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { " + method + " }");
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return preparations.Single(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.Entry.CallableId.Contains("C.Target", StringComparison.Ordinal)));
+        return preparations.Single(preparation => preparation.Entry.CallableId.Contains("C.Target", StringComparison.Ordinal));
     }
 }

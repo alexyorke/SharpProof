@@ -3,7 +3,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
-using SharpProof.Verify;
+using SharpProof.CompilerCollector;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -29,7 +30,7 @@ public sealed class CompilerStaticInterfaceSourceCensusTests
                 private static int Invoke<T>(int value) where T : IStaticRoot => T.Root(value);
             }
             """;
-        var compilation = TestCompilation.Create("ExplicitStaticInterface", ("static-interface.cs", source));
+        var compilation = TestCompilation.CreateExact("ExplicitStaticInterface", [("static-interface.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var image = new MemoryStream();
         var emission = compilation.Emit(image);
@@ -47,7 +48,7 @@ public sealed class CompilerStaticInterfaceSourceCensusTests
         var tree = compilation.SyntaxTrees.Single();
         var syntax = await tree.GetRootAsync();
         var declaration = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(node => node is null ? throw new System.ArgumentNullException(nameof(node)) : (node.ExplicitInterfaceSpecifier != null));
+            .Single(node => node.ExplicitInterfaceSpecifier != null);
         var model = compilation.GetSemanticModel(tree);
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         Assert.That(method.IsStatic, Is.True);
@@ -61,11 +62,11 @@ public sealed class CompilerStaticInterfaceSourceCensusTests
 
         var builder = new ClaimManifestBuilder(compilation);
         var inventory = builder.BuildPotentialCallShadow();
-        var gap = inventory.Gaps.Single(candidate => candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.Start == declaration.SpanStart));
+        var gap = inventory.Gaps.Single(candidate => candidate.Start == declaration.SpanStart);
         Assert.That(gap.Reason, Is.EqualTo("UnsupportedOwner"));
         Assert.That(gap.TreeOrdinal, Is.Zero);
         Assert.That(gap.Length, Is.EqualTo(declaration.Span.Length));
-        Assert.That(inventory.Owners.Any(owner => owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (SymbolEqualityComparer.Default.Equals(owner.Method, method))), Is.False);
+        Assert.That(inventory.Owners.Any(owner => SymbolEqualityComparer.Default.Equals(owner.Method, method)), Is.False);
         Assert.That(inventory.Owners.Single().Method.Name, Is.EqualTo("Run"));
         var discovery = builder.Build();
         var target = discovery.Targets.Single().Value;
@@ -83,6 +84,7 @@ public sealed class CompilerStaticInterfaceSourceCensusTests
         Assert.That(callable.Total, Is.Not.Null);
         Assert.That(callable.Total!.IsBodyAbstraction, Is.False);
         using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        artifact = project.Artifact;
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);

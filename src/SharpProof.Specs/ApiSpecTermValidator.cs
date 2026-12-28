@@ -11,9 +11,9 @@ internal static partial class ApiSpecTermValidator
 
     internal static TermFacts Validate(
         SpecTermDeclaration declaration,
-        IReadOnlyDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> variables,
+        ImmutableDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> variables,
         ApiSpecFacets facets,
-        IDictionary<SpecTermDeclaration, ValidatedSpecTerm> validatedTerms,
+        ImmutableDictionary<SpecTermDeclaration, ValidatedSpecTerm>.Builder validatedTerms,
         bool allowResult = true)
     {
         variables = ArgumentNullGuard.NotNull(variables, nameof(variables));
@@ -28,26 +28,21 @@ internal static partial class ApiSpecTermValidator
         // Digests and instantiation expand shared subtrees. Bound that work
         // before either traversal, without changing the digest representation.
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
-        var measured = new Dictionary<SpecTermDeclaration, (int Height, int Nodes)>(
+        var measured = ImmutableDictionary.CreateBuilder<SpecTermDeclaration, (int Height, int Nodes)>(
             DeclarationReferenceComparer.Instance);
         _ = Measure(declaration, 1);
 
         (int Height, int Nodes) Measure(SpecTermDeclaration term, int depth)
         {
-            if (term == null)
-            {
-                throw new ArgumentException("Spec expressions cannot contain null.", nameof(declaration));
-            }
-            if (depth > MaximumExpressionDepth)
+            // Validation has already walked the declaration, so every term is present. A shared
+            // subtree is measured once, and its height counts in every place it appears.
+            var known = measured.TryGetValue(term, out var cached);
+            if (depth + (known ? cached.Height : 1) - 1 > MaximumExpressionDepth)
             {
                 throw new ArgumentException("Spec expressions exceed the expression depth limit.", nameof(declaration));
             }
-            if (measured.TryGetValue(term, out var cached))
+            if (known)
             {
-                if (depth + cached.Height - 1 > MaximumExpressionDepth)
-                {
-                    throw new ArgumentException("Spec expressions exceed the expression depth limit.", nameof(declaration));
-                }
                 return cached;
             }
             var height = 1;
@@ -75,12 +70,11 @@ internal static partial class ApiSpecTermValidator
                 throw new ArgumentException("Spec expressions exceed the expanded expression work limit.", nameof(declaration));
             }
             var result = (height, nodes);
-            measured.Add(term, result);
+            measured.AddUnique(term, result);
             return result;
 
             void Include(SpecTermDeclaration child)
             {
-                child = RepositoryParameterGuard.NotNull(child, nameof(child));
                 var size = Measure(child, depth + 1);
                 height = Math.Max(height, size.Height + 1);
                 nodes = Math.Min(MaximumExpandedExpressionNodes + 1, nodes + size.Nodes);
@@ -91,13 +85,13 @@ internal static partial class ApiSpecTermValidator
     internal sealed partial class ValidatedSpecTerm
     {
         private sealed class ValidationContext(
-            IReadOnlyDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> variables,
+            ImmutableDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> variables,
             ApiSpecFacets facets,
-            IDictionary<SpecTermDeclaration, ValidatedSpecTerm> validatedTerms,
+            ImmutableDictionary<SpecTermDeclaration, ValidatedSpecTerm>.Builder validatedTerms,
             bool allowResult)
         {
-            private readonly Dictionary<SpecTermDeclaration, TermFacts> _validated =
-                (validatedTerms is null ? throw new System.ArgumentNullException(nameof(validatedTerms)) : (facets is null ? throw new System.ArgumentNullException(nameof(facets)) : (variables is null ? throw new System.ArgumentNullException(nameof(variables)) : new(DeclarationReferenceComparer.Instance))));
+            private readonly ImmutableDictionary<SpecTermDeclaration, TermFacts>.Builder _validated =
+                (validatedTerms is null ? throw new System.ArgumentNullException(nameof(validatedTerms)) : (facets is null ? throw new System.ArgumentNullException(nameof(facets)) : (variables is null ? throw new System.ArgumentNullException(nameof(variables)) : ImmutableDictionary.CreateBuilder<SpecTermDeclaration, TermFacts>(DeclarationReferenceComparer.Instance))));
 
             internal TermFacts Validate(SpecTermDeclaration declaration, int depth)
             {
@@ -122,7 +116,7 @@ internal static partial class ApiSpecTermValidator
 
                 var validated = ValidateCore(declaration, depth);
                 facts = validated.Facts;
-                _validated.Add(declaration, facts);
+                _validated.AddUnique(declaration, facts);
                 validatedTerms[declaration] = validated.Node;
                 return facts;
             }
@@ -199,9 +193,13 @@ internal static partial class ApiSpecTermValidator
 
                         return (new(nullValue.Type, true, false, null), new ValidatedSpecTerm(nullValue, null, []));
                     case SpecUnaryDeclaration unary:
-                        return (ValidateUnary(unary, depth), new ValidatedSpecTerm(unary, unary.Operator, [unary.Operand]));
+                        var unaryFacts = ValidateUnary(unary, depth);
+                        return (unaryFacts, new ValidatedSpecTerm(
+                            unary, unary.Operator, [unary.Operand], unaryFacts.Integer));
                     case SpecBinaryDeclaration binary:
-                        return (ValidateBinary(binary, depth), new ValidatedSpecTerm(binary, binary.Operator, [binary.Left, binary.Right]));
+                        var binaryFacts = ValidateBinary(binary, depth);
+                        return (binaryFacts, new ValidatedSpecTerm(
+                            binary, binary.Operator, [binary.Left, binary.Right], binaryFacts.Integer));
                     case SpecConditionalDeclaration conditional:
                         return (ValidateConditional(conditional, depth), new ValidatedSpecTerm(conditional, null, [conditional.Condition, conditional.WhenTrue, conditional.WhenFalse]));
                     case SpecLengthDeclaration length:

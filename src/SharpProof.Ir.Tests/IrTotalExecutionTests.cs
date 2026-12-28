@@ -5,12 +5,67 @@ using SharpProof.Ir;
 namespace SharpProof.Ir.Test;
 
 [TestFixture]
-public sealed class IrTotalExecutionTests
+internal sealed class IrTotalExecutionTests
 {
+    [TestCase(0, 100, IrProgramExecutionStatus.Returned, 0)]
+    [TestCase(3, 100, IrProgramExecutionStatus.Returned, 1)]
+    [TestCase(-1, 100, IrProgramExecutionStatus.Exception, 0)]
+    [TestCase(100, 4, IrProgramExecutionStatus.StepLimit, 0)]
+    public void RepeatedStringReplayObservesOnlySuccessfulFreshStorage(int count, int steps, IrProgramExecutionStatus expected, int allocations)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var target = factory.CreateVariable("text", factory.StringType);
+        builder.Allocate(entry, factory.CreateOperation(), factory.StringType, target, factory.Integer(count),
+            [factory.Integer(factory.GetOrCreateIntegerType(16, signed: false), 'x')]);
+        builder.Return(entry, factory.CreateOperation(), factory.Variable(target));
+        var observed = new List<int>();
+        var general = 0;
+        var options = new IrProgramReplayOptions(_ => null)
+        {
+            StringAllocationPrefixObserver = (instruction, characters, approximation) =>
+            {
+                ArgumentNullException.ThrowIfNull(instruction);
+                Assert.That(approximation, Is.False);
+                observed.Add(characters);
+            },
+            AllocationObserver = instruction =>
+            {
+                ArgumentNullException.ThrowIfNull(instruction);
+                general++;
+            }
+        };
+        var result = new IrProgramInterpreter(factory).Execute(builder.Build(), null, steps, options);
+        Assert.That(result.Status, Is.EqualTo(expected));
+        Assert.That(observed, Has.Count.EqualTo(allocations));
+        Assert.That(general, Is.EqualTo(allocations));
+        if (count < 0)
+        { Assert.That(result.Exception!.Kind, Is.EqualTo(IrExceptionKind.ArgumentOutOfRange)); }
+        if (expected == IrProgramExecutionStatus.Returned)
+        { Assert.That(result.ReturnValue!.Payload, Is.EqualTo(new string('x', count))); }
+    }
+
+    [TestCase(0)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void RepeatedStringAllocationRejectsInvalidFillPayload(int kind)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var target = factory.CreateVariable("text", factory.StringType);
+        var character = factory.Integer(factory.GetOrCreateIntegerType(16, signed: false), kind == 3 ? 0xD800 : 'x');
+        ImmutableArray<IrTerm> fill = kind == 0 ? [] : kind == 2 ? [character, character] : [character];
+        Assert.Throws<ArgumentException>((Action)(() =>
+        {
+            builder.Allocate(entry, factory.CreateOperation(), factory.StringType, target, factory.Integer(3), fill);
+        }));
+    }
     [Test]
     public void AssignmentObservationsRetainApproximationStateAtEachCheckpoint()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var marker = factory.CreateVariable("marker", factory.BooleanType);
         var unknown = factory.CreateVariable("unknown", factory.BooleanType);
         var builder = new IrProgramBuilder(factory);
@@ -22,7 +77,7 @@ public sealed class IrTotalExecutionTests
         var third = builder.Assign(entry, factory.CreateOperation(), marker, factory.Boolean(false));
         builder.Throw(entry, factory.CreateOperation(), IrExceptionKind.DivideByZero, exit);
         builder.ExceptionalExit(exit, factory.CreateOperation());
-        var observed = new List<(IrAssignInstruction Instruction, bool Value, bool Approximation)>();
+        var observed = ImmutableArray.CreateBuilder<(IrAssignInstruction Instruction, bool Value, bool Approximation)>();
         var replay = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(true))
         {
             AssignmentObserver = (instruction, value, approximation) => { System.ArgumentNullException.ThrowIfNull(instruction); System.ArgumentNullException.ThrowIfNull(value); observed.Add((instruction, value.Boolean, approximation)); }
@@ -30,13 +85,13 @@ public sealed class IrTotalExecutionTests
         var result = new IrProgramInterpreter(factory).Execute(builder.Build(), null, 64, replay);
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
         Assert.That(result.ConsumedApproximation, Is.True);
-        Assert.That(observed, Is.EqualTo(new[] { (first, false, false), (second, true, true), (third, false, true) }));
+        Assert.That(observed.ToImmutable(), Is.EqualTo(ImmutableArray.Create((first, false, false), (second, true, true), (third, false, true))));
     }
 
     [Test]
     public void FailedAssignmentDoesNotEmitAnObservationOrEraseAnEarlierCheckpoint()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var marker = factory.CreateVariable("marker", factory.BooleanType);
         var missing = factory.CreateVariable("missing", factory.BooleanType);
         var builder = new IrProgramBuilder(factory);
@@ -44,14 +99,14 @@ public sealed class IrTotalExecutionTests
         var first = builder.Assign(entry, factory.CreateOperation(), marker, factory.Boolean(false));
         builder.Assign(entry, factory.CreateOperation(), marker, factory.Variable(missing));
         builder.Return(entry, factory.CreateOperation());
-        var observed = new List<IrAssignInstruction>();
+        var observed = ImmutableArray.CreateBuilder<IrAssignInstruction>();
         var replay = new IrProgramReplayOptions(_ => null)
         {
             AssignmentObserver = (instruction, _, _) => { System.ArgumentNullException.ThrowIfNull(instruction); observed.Add(instruction); }
         };
         var result = new IrProgramInterpreter(factory).Execute(builder.Build(), null, 64, replay);
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Unsupported));
-        Assert.That(observed, Is.EqualTo(new[] { first }));
+        Assert.That(observed.ToImmutable(), Is.EqualTo(ImmutableArray.Create(first)));
     }
 
     [TestCase("allocation", true)]
@@ -61,7 +116,7 @@ public sealed class IrTotalExecutionTests
     public void EffectPrefixObservationsIncludeOperandApproximation(string kind, bool supplied)
     {
         System.ArgumentNullException.ThrowIfNull(kind);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var operand = factory.CreateVariable("operand", kind == "allocation" ? factory.IntegerType : factory.ObjectType);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
@@ -80,7 +135,7 @@ public sealed class IrTotalExecutionTests
             builder.Lock(entry, site, factory.Variable(operand));
             builder.Return(entry, factory.CreateOperation());
         }
-        var observed = new List<(OperationId Site, bool Approximation)>();
+        var observed = ImmutableArray.CreateBuilder<(OperationId Site, bool Approximation)>();
         var replay = new IrProgramReplayOptions(_ => kind == "allocation"
             ? factory.CreateIntegerValue(0) : factory.CreateReferenceValue(factory.ObjectType, new object()))
         {
@@ -91,9 +146,9 @@ public sealed class IrTotalExecutionTests
         Assert.That(result.Status, Is.EqualTo(kind == "allocation" && supplied
             ? IrProgramExecutionStatus.Returned : IrProgramExecutionStatus.Unsupported));
         if (supplied)
-        { Assert.That(observed, Is.EqualTo(new[] { (site, true) })); }
+        { Assert.That(observed.ToImmutable(), Is.EqualTo(ImmutableArray.Create((site, true)))); }
         else
-        { Assert.That(observed, Is.Empty); }
+        { Assert.That(observed.ToImmutable(), Is.Empty); }
     }
 
     [Test]
@@ -114,48 +169,39 @@ public sealed class IrTotalExecutionTests
     }
 
     [Test]
-    public void EmptyArrayTermsRequireTotalOwnedSequenceTypes()
+    public void EmptyArrayTermsRequireOwnedSequenceTypes()
     {
-        var total = new IrFactory(IrExecutionSemantics.Total);
+        var total = new IrFactory();
         var type = total.GetOrCreateSequenceType(total.IntegerType);
         var empty = total.EmptyArray(type);
         Assert.That(total.EmptyArray(type), Is.SameAs(empty));
         Assert.That(total.CreateEmptyArrayValue(type), Is.SameAs(total.CreateEmptyArrayValue(type)));
         Assert.That(new IrPrinter(total).Print(empty), Does.StartWith("empty("));
         Assert.Throws<ArgumentException>(new Action(() => total.EmptyArray(total.IntegerType)));
-        var foreign = new IrFactory(IrExecutionSemantics.Total);
+        var foreign = new IrFactory();
         Assert.Throws<ArgumentException>(new Action(() => total.EmptyArray(foreign.GetOrCreateSequenceType(foreign.IntegerType))));
-        var legacy = new IrFactory();
-        Assert.Throws<ArgumentException>(new Action(() => legacy.EmptyArray(legacy.GetOrCreateSequenceType(legacy.IntegerType))));
     }
 
     [TestCase(true)]
     [TestCase(false)]
-    public void TotalStringEqualityUsesConcreteIdentityWhileLegacyUsesContent(bool alias)
+    public void StringEqualityUsesConcreteIdentity(bool alias)
     {
         var first = new string('x', 3);
         var second = alias ? first : new string('x', 3);
-        foreach (var semantics in new[] { IrExecutionSemantics.Legacy, IrExecutionSemantics.Total })
-        {
-            var factory = new IrFactory(semantics);
-            var x = factory.CreateVariable("x", factory.StringType);
-            var y = factory.CreateVariable("y", factory.StringType);
-            var equal = factory.Binary(IrBinaryOperator.Equal, factory.Variable(x), factory.Variable(y));
-            var values = new Dictionary<IrVarId, IrValue>
-            { [x] = factory.CreateStringValue(first), [y] = factory.CreateStringValue(second) };
-            var evaluated = new IrInterpreter(factory).Evaluate(equal, values);
-            Assert.That(evaluated.Status, Is.EqualTo(IrEvaluationStatus.Value));
-            Assert.That(evaluated.Value!.Boolean, Is.EqualTo(alias || semantics == IrExecutionSemantics.Legacy));
-        }
+        var factory = new IrFactory();
+        var x = factory.CreateVariable("x", factory.StringType);
+        var y = factory.CreateVariable("y", factory.StringType);
+        var equal = factory.Binary(IrBinaryOperator.Equal, factory.Variable(x), factory.Variable(y));
+        var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(x, factory.CreateStringValue(first)).SetItem(y, factory.CreateStringValue(second));
+        var evaluated = new IrInterpreter(factory).Evaluate(equal, values);
+        Assert.That(evaluated.Status, Is.EqualTo(IrEvaluationStatus.Value));
+        Assert.That(evaluated.Value!.Boolean, Is.EqualTo(alias));
     }
 
     [Test]
-    public void TotalDefaultsUseInt32WhileParameterlessFactoryRetainsLegacy()
+    public void DefaultIntegerTypeIsInt32()
     {
-        var legacy = new IrFactory();
-        var total = new IrFactory(IrExecutionSemantics.Total);
-        Assert.That(typeof(IrFactory).GetConstructor(Type.EmptyTypes), Is.Not.Null);
-        Assert.That(legacy.GetTypeInfo(legacy.IntegerType).Width, Is.Zero);
+        var total = new IrFactory();
         Assert.That(total.IntegerType, Is.EqualTo(total.GetOrCreateIntegerType(32, true)));
         Assert.That(total.Length(total.Null(total.StringType)).Type, Is.EqualTo(total.IntegerType));
         Assert.That(new IrInterpreter(total).Evaluate(total.Length(total.Null(total.StringType))).Value!.Integer, Is.Zero);
@@ -169,7 +215,7 @@ public sealed class IrTotalExecutionTests
     public void TotalArithmeticAndFoldingUseTheSameBitVectorCompletion(
         IrBinaryOperator operation, int left, int right, ulong expected)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var x = factory.CreateVariable("x", factory.IntegerType);
         var y = factory.CreateVariable("y", factory.IntegerType);
         var term = factory.Binary(operation, factory.Variable(x), factory.Variable(y));
@@ -189,7 +235,7 @@ public sealed class IrTotalExecutionTests
     public void ApproximationIsConsumedOnlyByAnActualRead(string scenario, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var x = factory.CreateVariable("x", factory.IntegerType);
         var y = factory.CreateVariable("y", factory.IntegerType);
         var flag = factory.CreateVariable("flag", factory.BooleanType);
@@ -219,7 +265,7 @@ public sealed class IrTotalExecutionTests
     [Test]
     public void ThrowPreservesTheOriginalOperationUntilExceptionalExit()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         var cleanup = builder.CreateBlock();
@@ -231,7 +277,7 @@ public sealed class IrTotalExecutionTests
         var program = builder.Build();
         var order = IrBlockOrder.TryCreateAcyclicOrder(program, _ => true, out var failure);
         Assert.That(failure, Is.EqualTo(IrAcyclicOrderFailure.None));
-        Assert.That(order, Is.EqualTo(new[] { entry, cleanup, exit }));
+        Assert.That(order, Is.EqualTo(ImmutableArray.Create(entry, cleanup, exit)));
         var successors = IrInstructionFacts.TryGetSuccessors(program.GetBlock(entry).Terminator);
         Assert.That(successors!.Value.First, Is.EqualTo(cleanup));
         Assert.That(successors.Value.Second, Is.Null);
@@ -248,7 +294,7 @@ public sealed class IrTotalExecutionTests
     [Test]
     public void ThrowCycleIsRejectedByAcyclicOrdering()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         builder.Throw(entry, factory.CreateOperation(), IrExceptionKind.DivideByZero, entry);
@@ -257,28 +303,13 @@ public sealed class IrTotalExecutionTests
         Assert.That(failure, Is.EqualTo(IrAcyclicOrderFailure.CyclicControlFlow));
     }
 
-    [Test]
-    public void LegacyExecutionRejectsModeledHavocBeforeInvokingItsProvider()
-    {
-        var factory = new IrFactory();
-        var builder = new IrProgramBuilder(factory);
-        var entry = builder.CreateBlock();
-        builder.Return(entry, factory.CreateOperation(), factory.Integer(1));
-        var invoked = false;
-        var options = new IrProgramReplayOptions(_ => { invoked = true; return factory.CreateIntegerValue(2); });
-        var exception = Assert.Throws<ArgumentException>((Action)(() =>
-            new IrProgramInterpreter(factory).Execute(builder.Build(), null, 100, options)));
-        Assert.That(exception!.ParamName, Is.EqualTo("replayOptions"));
-        Assert.That(invoked, Is.False);
-    }
-
     [TestCase("replacement", IrProgramExecutionStatus.Exception)]
     [TestCase("handled", IrProgramExecutionStatus.Returned)]
     [TestCase("naked-exit", IrProgramExecutionStatus.Unsupported)]
     public void ExceptionalContinuationsAreDistinctFromNormalReturn(string scenario, IrProgramExecutionStatus expected)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         var cleanup = builder.CreateBlock();
@@ -323,7 +354,7 @@ public sealed class IrTotalExecutionTests
     [TestCase(IrHavocOrigin.Approximation, true)]
     public void HavocOccurrencesArePerVisitAndSharedAcrossVariables(IrHavocOrigin origin, bool approximate)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var x = factory.CreateVariable("x", factory.IntegerType);
         var y = factory.CreateVariable("y", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
@@ -333,7 +364,7 @@ public sealed class IrTotalExecutionTests
         builder.Branch(entry, factory.CreateOperation(), factory.Binary(IrBinaryOperator.LessThan,
             factory.Variable(x), factory.Integer(1)), entry, exit);
         builder.Return(exit, factory.CreateOperation(), factory.Variable(y));
-        var requests = new List<IrHavocRequest>();
+        var requests = ImmutableArray.CreateBuilder<IrHavocRequest>();
         var result = new IrProgramInterpreter(factory).Execute(builder.Build(), null, 100,
             new IrProgramReplayOptions(request =>
             {
@@ -343,9 +374,9 @@ public sealed class IrTotalExecutionTests
             }));
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(result.ReturnValue!.Integer, Is.EqualTo(1));
-        int[] expectedOccurrences = [0, 0, 1, 1];
-        Assert.That(requests.Select(request => request is null ? throw new System.ArgumentNullException(nameof(request)) : (request.Occurrence)), Is.EqualTo(expectedOccurrences));
-        Assert.That(requests.Select(request => request is null ? throw new System.ArgumentNullException(nameof(request)) : (request.Instruction)), Has.All.EqualTo(havoc.Id));
+        ImmutableArray<int> expectedOccurrences = [0, 0, 1, 1];
+        Assert.That(requests.ToImmutable().Select(request => request.Occurrence), Is.EqualTo(expectedOccurrences));
+        Assert.That(requests.ToImmutable().Select(request => request.Instruction), Has.All.EqualTo(havoc.Id));
         Assert.That(result.ConsumedApproximation, Is.EqualTo(approximate));
     }
 
@@ -355,7 +386,7 @@ public sealed class IrTotalExecutionTests
     public void UnsupportedHavocModelsFailClosed(string scenario)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var x = factory.CreateVariable("x", factory.IntegerType);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
@@ -373,7 +404,7 @@ public sealed class IrTotalExecutionTests
     public void CallOperandsUseTheSameActualReadObserver(string scenario, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var x = factory.CreateVariable("x", scenario == "receiver" ? factory.ObjectType : factory.IntegerType);
         var unavailable = factory.CreateVariable("unavailable", factory.IntegerType);
         var resultVariable = factory.CreateVariable("result", factory.IntegerType);
@@ -403,17 +434,18 @@ public sealed class IrTotalExecutionTests
     public void SkippedCallsStillEvaluateTheirOperands(string scenario, bool consumed, bool returned)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var unknown = factory.CreateVariable("unknown", factory.IntegerType);
         var missing = factory.CreateVariable("missing", factory.IntegerType);
-        var arguments = scenario == "missing-first" ? new IrTerm[] { factory.Variable(missing), factory.Variable(unknown) }
-            : new IrTerm[] { scenario == "unused" ? factory.Integer(4) : factory.Variable(unknown) };
-        var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "Call", factory.IntegerType,
-            true, arguments.Select(argument => argument is null ? throw new System.ArgumentNullException(nameof(argument)) : (argument.Type)).ToArray());
+        ImmutableArray<IrTerm> arguments = scenario == "missing-first"
+            ? [factory.Variable(missing), factory.Variable(unknown)]
+            : [scenario == "unused" ? factory.Integer(4) : factory.Variable(unknown)];
+        var member = factory.GetOrCreateMemberSnapshot(factory.CreateIdentity(), factory.ObjectType, "Call", factory.IntegerType,
+            true, arguments.Select(argument => argument.Type).ToImmutableArray());
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         builder.Havoc(entry, factory.CreateOperation(), IrHavocKind.Variables, IrHavocOrigin.Approximation, unknown);
-        builder.Call(entry, factory.CreateOperation(), null, member, null, arguments);
+        builder.CallSnapshot(entry, factory.CreateOperation(), null, member, null, arguments);
         builder.Return(entry, factory.CreateOperation(), factory.Integer(0));
         var result = new IrProgramInterpreter(factory).Execute(builder.Build(), null, 100,
             new IrProgramReplayOptions(_ => factory.CreateIntegerValue(2)));
@@ -429,7 +461,7 @@ public sealed class IrTotalExecutionTests
     [TestCase(true, true, true)]
     public void HostedCallArgumentsReadCurrentHeap(bool array, bool store, bool snapshot)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = array ? factory.GetOrCreateSequenceType(factory.IntegerType) : factory.ObjectType;
         var owner = factory.CreateVariable("owner", type);
         var alias = factory.CreateVariable("alternate", type);
@@ -453,7 +485,7 @@ public sealed class IrTotalExecutionTests
         var initial = array ? factory.CreateSequenceValue(type, [factory.CreateIntegerValue(3)])
             : factory.CreateReferenceValue(type, new IrObjectState().WithField(field, factory.CreateIntegerValue(3)));
         var result = new IrProgramInterpreter(factory).Execute(builder.Build(),
-            new Dictionary<IrVarId, IrValue> { [owner] = initial, [alias] = initial }, 100,
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(owner, initial).SetItem(alias, initial), 100,
             (_, _, values) => values.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(values)) : (values.Single()),
             new IrProgramReplayOptions(_ => null) { SnapshotVariables = snapshot ? [alias] : [] }, TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
@@ -467,7 +499,7 @@ public sealed class IrTotalExecutionTests
     [TestCase(true, true)]
     public void SkippedInstanceCallsRespectReceiverReadOrder(bool missing, bool hosted)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var owner = factory.CreateVariable("owner", factory.ObjectType);
         var argument = factory.CreateVariable("argument", factory.IntegerType);
         var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "Call", factory.IntegerType, false, [factory.IntegerType]);
@@ -476,9 +508,10 @@ public sealed class IrTotalExecutionTests
         builder.Havoc(entry, factory.CreateOperation(), IrHavocKind.Variables, IrHavocOrigin.Approximation, argument);
         builder.Call(entry, factory.CreateOperation(), null, member, factory.Variable(owner), factory.Variable(argument));
         builder.Return(entry, factory.CreateOperation(), factory.Integer(0));
-        var initial = new Dictionary<IrVarId, IrValue>();
+        var initialBuilder = ImmutableDictionary.CreateBuilder<IrVarId, IrValue>();
         if (!missing)
-        { initial.Add(owner, factory.CreateNullValue(factory.ObjectType)); }
+        { initialBuilder.Add(owner, factory.CreateNullValue(factory.ObjectType)); }
+        var initial = initialBuilder.ToImmutable();
         var hostCalls = 0;
         IrValue? Host(IrCallInstruction call, IrValue? receiver, ImmutableArray<IrValue> arguments)
         { System.ArgumentNullException.ThrowIfNull(call, nameof(call)); if (arguments.IsDefault) { throw new System.ArgumentException("Array must be initialized.", nameof(arguments)); } hostCalls++; return factory.CreateIntegerValue(0); }
@@ -497,7 +530,7 @@ public sealed class IrTotalExecutionTests
     [TestCase(true, true)]
     public void HostedCallReceiverReadsCurrentHeap(bool store, bool snapshot)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var holder = factory.CreateVariable("holder", factory.ObjectType);
         var alias = factory.CreateVariable("alternate", factory.ObjectType);
         var replacement = factory.CreateVariable("replacement", factory.ObjectType);
@@ -513,12 +546,7 @@ public sealed class IrTotalExecutionTests
         builder.Call(entry, factory.CreateOperation(), target, member, factory.PureOpaque(field, factory.Variable(snapshot ? alias : holder)));
         builder.Return(entry, factory.CreateOperation(), factory.Variable(target));
         var initialHolder = factory.CreateReferenceValue(factory.ObjectType, new IrObjectState().WithField(field, oldValue));
-        var result = new IrProgramInterpreter(factory).Execute(builder.Build(), new Dictionary<IrVarId, IrValue>
-        {
-            [holder] = initialHolder,
-            [alias] = initialHolder,
-            [replacement] = newValue
-        }, 100, (_, receiver, _) => receiver is null ? throw new System.ArgumentNullException(nameof(receiver)) : (factory.CreateIntegerValue(ReferenceEquals(receiver!.Reference, newValue.Reference) ? 7 : 3)),
+        var result = new IrProgramInterpreter(factory).Execute(builder.Build(), global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(holder, initialHolder).SetItem(alias, initialHolder).SetItem(replacement, newValue), 100, (_, receiver, _) => receiver is null ? throw new System.ArgumentNullException(nameof(receiver)) : (factory.CreateIntegerValue(ReferenceEquals(receiver!.Reference, newValue.Reference) ? 7 : 3)),
             new IrProgramReplayOptions(_ => null) { SnapshotVariables = snapshot ? [alias] : [] }, TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(result.ReturnValue!.Integer, Is.EqualTo(store && !snapshot ? 7 : 3));
@@ -529,11 +557,11 @@ public sealed class IrTotalExecutionTests
     [TestCase(true)]
     public void SnapshotRolesRejectUnownedVariableIds(bool foreign)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         builder.Return(entry, factory.CreateOperation(), factory.Integer(0));
-        var other = new IrFactory(IrExecutionSemantics.Total);
+        var other = new IrFactory();
         var options = new IrProgramReplayOptions(_ => null)
         { SnapshotVariables = [foreign ? other.CreateVariable("old", other.IntegerType) : default] };
         Assert.Throws<ArgumentException>((Action)(() => new IrProgramInterpreter(factory).Execute(builder.Build(), null, 100, options)));
@@ -542,7 +570,7 @@ public sealed class IrTotalExecutionTests
     [Test]
     public void TotalSequenceAndUnboxingFaultsUseTypedDefaults()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var elementType = factory.GetOrCreateIntegerType(64, false);
         var sequenceType = factory.GetOrCreateSequenceType(factory.CreateIdentity(), elementType, "values");
         var sequence = factory.CreateVariable("sequence", sequenceType);
@@ -550,13 +578,12 @@ public sealed class IrTotalExecutionTests
         var values = ImmutableDictionary<IrVarId, IrValue>.Empty
             .Add(sequence, factory.CreateSequenceValue(sequenceType, []))
             .Add(boxed, factory.CreateReferenceValue(factory.ObjectType, 1));
-        var terms = new[]
-        {
+        var terms = ImmutableArray.Create(
             factory.SequenceAccess(factory.Null(sequenceType), factory.Integer(0)),
             factory.SequenceAccess(factory.Variable(sequence), factory.Integer(-1)),
             factory.Cast(elementType, factory.Null(factory.ObjectType)),
             factory.Cast(elementType, factory.Variable(boxed))
-        };
+        );
         foreach (var term in terms)
         {
             var result = new IrInterpreter(factory).Evaluate(term, values);
@@ -575,7 +602,7 @@ public sealed class IrTotalExecutionTests
     public void MemberLocationOperandsPreserveReadOrderBeforeMemoryFailure(bool store, string receiverKind, bool consumed)
     {
         System.ArgumentNullException.ThrowIfNull(receiverKind);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var receiver = factory.CreateVariable("receiver", factory.ObjectType);
         var argument = factory.CreateVariable("argument", factory.IntegerType);
         var value = factory.CreateVariable("value", factory.IntegerType);
@@ -596,12 +623,13 @@ public sealed class IrTotalExecutionTests
             builder.Load(entry, site, value, location);
         }
         builder.Return(entry, factory.CreateOperation());
-        var initial = ImmutableDictionary<IrVarId, IrValue>.Empty;
+        var initialBuilder = ImmutableDictionary.CreateBuilder<IrVarId, IrValue>();
         if (receiverKind != "missing")
         {
-            initial = initial.Add(receiver, receiverKind == "null" ? factory.CreateNullValue(factory.ObjectType)
+            initialBuilder.Add(receiver, receiverKind == "null" ? factory.CreateNullValue(factory.ObjectType)
                 : factory.CreateReferenceValue(factory.ObjectType, new object()));
         }
+        var initial = initialBuilder.ToImmutable();
         var result = new IrProgramInterpreter(factory).Execute(builder.Build(), initial, 100,
             new IrProgramReplayOptions(_ => factory.CreateIntegerValue(2)));
         Assert.That(result.ConsumedApproximation, Is.EqualTo(consumed));
@@ -621,7 +649,7 @@ public sealed class IrTotalExecutionTests
     [Test]
     public void TotalUnboxingFaultsUseBooleanAndStringDefaults()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var boxed = factory.CreateVariable("boxed", factory.ObjectType);
         var values = ImmutableDictionary<IrVarId, IrValue>.Empty
             .Add(boxed, factory.CreateReferenceValue(factory.ObjectType, new object()));
@@ -640,46 +668,45 @@ public sealed class IrTotalExecutionTests
     [TestCase(false, IrUnsupportedReason.MissingVariable)]
     public void ReadsAreObservedAfterSuccessfulLookupBeforeTypeValidation(bool present, IrUnsupportedReason reason)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("value", factory.IntegerType);
-        var values = ImmutableDictionary<IrVarId, IrValue>.Empty;
+        var valueBuilder = ImmutableDictionary.CreateBuilder<IrVarId, IrValue>();
         if (present)
         {
-            values = values.Add(variable, factory.CreateBooleanValue(true));
+            valueBuilder.Add(variable, factory.CreateBooleanValue(true));
         }
-        var observed = new List<IrVarId>();
+        var values = valueBuilder.ToImmutable();
+        var observed = ImmutableArray.CreateBuilder<IrVarId>();
         var result = new IrInterpreter(factory).Evaluate(factory.Variable(variable), values,
             observed.Add, TestContext.CurrentContext.CancellationToken);
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
         Assert.That(result.Unsupported!.Reason, Is.EqualTo(reason));
-        Assert.That(observed, Is.EqualTo(present ? new[] { variable } : Array.Empty<IrVarId>()));
+        Assert.That(observed.ToImmutable(), Is.EqualTo(present ? ImmutableArray.Create(variable) : ImmutableArray<IrVarId>.Empty));
     }
 
     [Test]
     public async Task ConcurrentEvaluationsKeepSeparateLazyReadObservers()
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var flag = factory.CreateVariable("flag", factory.BooleanType);
         var x = factory.CreateVariable("x", factory.IntegerType);
         var y = factory.CreateVariable("y", factory.IntegerType);
         var term = factory.Conditional(factory.Variable(flag), factory.Variable(x), factory.Variable(y));
         var interpreter = new IrInterpreter(factory);
         using var barrier = new Barrier(2);
-        var whenTrue = new List<IrVarId>();
-        var whenFalse = new List<IrVarId>();
-        var tasks = new[]
-        {
+        var whenTrue = ImmutableArray.CreateBuilder<IrVarId>();
+        var whenFalse = ImmutableArray.CreateBuilder<IrVarId>();
+        var tasks = ImmutableArray.Create(
             Task.Run(() => Evaluate(true, whenTrue)),
-            Task.Run(() => Evaluate(false, whenFalse))
-        };
-        var results = await Task.WhenAll(tasks);
-        Assert.That(results.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Status)), Is.All.EqualTo(IrEvaluationStatus.Value));
+            Task.Run(() => Evaluate(false, whenFalse)));
+        var results = (await Task.WhenAll(tasks)).ToImmutableArray();
+        Assert.That(results.Select(result => result.Status), Is.All.EqualTo(IrEvaluationStatus.Value));
         Assert.That(results[0].Value!.Integer, Is.EqualTo(11));
         Assert.That(results[1].Value!.Integer, Is.EqualTo(22));
-        Assert.That(whenTrue, Is.EqualTo(new[] { flag, x }));
-        Assert.That(whenFalse, Is.EqualTo(new[] { flag, y }));
+        Assert.That(whenTrue.ToImmutable(), Is.EqualTo(ImmutableArray.Create(flag, x)));
+        Assert.That(whenFalse.ToImmutable(), Is.EqualTo(ImmutableArray.Create(flag, y)));
 
-        IrEvaluationResult Evaluate(bool selected, List<IrVarId> observed)
+        IrEvaluationResult Evaluate(bool selected, ImmutableArray<IrVarId>.Builder observed)
         {
             System.ArgumentNullException.ThrowIfNull(observed);
             var values = ImmutableDictionary<IrVarId, IrValue>.Empty
@@ -701,4 +728,71 @@ public sealed class IrTotalExecutionTests
     }
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032", Justification = "Private test exception only checks exact runtime-type admission.")]
     private sealed class DerivedRangeException : ArgumentOutOfRangeException { }
+    [TestCase(0, false, 16, IrProgramExecutionStatus.Returned, 1)]
+    [TestCase(3, false, 16, IrProgramExecutionStatus.Returned, 1)]
+    [TestCase(3, true, 16, IrProgramExecutionStatus.Returned, 1)]
+    [TestCase(-1, false, 16, IrProgramExecutionStatus.Exception, 0)]
+    [TestCase(100, false, 4, IrProgramExecutionStatus.StepLimit, 0)]
+    public void QuantitativeArrayEventsRequireSuccessfulAllocation(int length, bool approximate, int steps,
+        IrProgramExecutionStatus expected, int count)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var block = builder.CreateBlock();
+        var size = factory.CreateVariable("size", factory.IntegerType);
+        if (approximate)
+        { builder.Havoc(block, factory.CreateOperation(), IrHavocKind.Variables, IrHavocOrigin.Approximation, size); }
+        else
+        { builder.Assign(block, factory.CreateOperation(), size, factory.Integer(length)); }
+        var arrayType = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var array = factory.CreateVariable("array", arrayType);
+        builder.Allocate(block, factory.CreateOperation(), arrayType, array, factory.Variable(size));
+        builder.Return(block, factory.CreateOperation());
+        var observed = new List<(int Length, bool Approximation)>();
+        var options = new IrProgramReplayOptions(_ => factory.CreateIntegerValue(length))
+        {
+            ArrayAllocationPrefixObserver = (instruction, elements, approximation) =>
+            {
+                ArgumentNullException.ThrowIfNull(instruction);
+                observed.Add((elements, approximation));
+            }
+        };
+        var result = new IrProgramInterpreter(factory).Execute(builder.Build(), null, steps, options);
+        Assert.That(result.Status, Is.EqualTo(expected));
+        Assert.That(observed, Has.Count.EqualTo(count));
+        if (count == 1)
+        { Assert.That(observed.Single(), Is.EqualTo((length, approximate))); }
+    }
+    [TestCase(true, true, false, 1)]
+    [TestCase(true, false, false, 0)]
+    [TestCase(false, true, false, 0)]
+    [TestCase(true, true, true, 1)]
+    public void SourceLoopEventsRequireAMarkedTrueEdge(bool marked, bool condition, bool approximation, int expected)
+    {
+        var factory = new IrFactory();
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var exit = builder.CreateBlock();
+        var guard = factory.CreateVariable("guard", factory.BooleanType);
+        if (approximation)
+        { builder.Havoc(entry, factory.CreateOperation(), IrHavocKind.Variables, IrHavocOrigin.Approximation, guard); }
+        else
+        { builder.Assign(entry, factory.CreateOperation(), guard, factory.Boolean(condition)); }
+        builder.Branch(entry, factory.CreateOperation(marked ? IrSourceLoopEntry.GuardMarker : "ordinary-if"), factory.Variable(guard), exit, exit);
+        builder.Return(exit, factory.CreateOperation());
+        var observed = new List<bool>();
+        var options = new IrProgramReplayOptions(_ => factory.CreateBooleanValue(condition))
+        {
+            SourceLoopEntryObserver = (instruction, consumed) =>
+            {
+                ArgumentNullException.ThrowIfNull(instruction);
+                observed.Add(consumed);
+            }
+        };
+        var result = new IrProgramInterpreter(factory).Execute(builder.Build(), null, 16, options);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(observed, Has.Count.EqualTo(expected));
+        if (expected == 1)
+        { Assert.That(observed.Single(), Is.EqualTo(approximation)); }
+    }
 }

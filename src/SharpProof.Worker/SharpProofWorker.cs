@@ -4,7 +4,7 @@ using System.Threading.Channels;
 
 namespace SharpProof.Worker;
 
-public sealed class SharpProofWorker : IDisposable
+internal sealed class SharpProofWorker : IDisposable
 {
     private readonly ISmtBackend? _backend;
     private readonly Func<ISmtBackend>? _backendFactory;
@@ -70,7 +70,14 @@ public sealed class SharpProofWorker : IDisposable
         CancellationToken cancellationToken, long? operationStarted = null)
     {
         request = request ?? throw new ArgumentNullException(nameof(request));
+#if NET8_0_OR_GREATER
         ObjectDisposedException.ThrowIf(_disposed, this);
+#else
+        if (_disposed)
+        {
+            throw new ObjectDisposedException(GetType().FullName);
+        }
+#endif
         var started = operationStarted ?? Stopwatch.GetTimestamp();
         var validation = WorkerProtocolJson.Validate(request);
         if (!validation.IsValid)
@@ -89,8 +96,8 @@ public sealed class SharpProofWorker : IDisposable
         }
 
         var requestHash = WorkerProtocolJson.ComputeRequestHash(request);
-        CompilerCallablePreparation[]? interruptedTargets = null;
-        CallableVerificationResult[]? interruptedResults = null;
+        ImmutableArray<CompilerCallablePreparation> interruptedTargets = default;
+        ImmutableArray<CallableVerificationResult>.Builder? interruptedResults = null;
         using var projectBoundary =
             CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken);
@@ -109,22 +116,24 @@ public sealed class SharpProofWorker : IDisposable
         }
         WorkerVerifyResponse Failed(WorkerRunFailureReason reason, string code, string message, string inputHash = "")
         {
-            System.ArgumentNullException.ThrowIfNull(code);
-            System.ArgumentNullException.ThrowIfNull(inputHash);
-            System.ArgumentNullException.ThrowIfNull(message);
             return Failure(inputHash, reason, request.Budgets, started, Error(code, message), requestHash);
         }
 
         WorkerVerifyResponse Interrupted(WorkerInputSnapshot? input = null)
         {
             var canceled = cancellationToken.IsCancellationRequested;
-            if (input != null && interruptedTargets != null && interruptedResults != null)
+            if (input != null && !interruptedTargets.IsDefault && interruptedResults != null)
             {
                 // Lanes have settled before this projection. Keep their validated
                 // publications and synthesize interruption results only for work not started.
-                var settled = interruptedTargets.Select((target, index) => ((index < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(index)) : (target is null ? throw new System.ArgumentNullException(nameof(target)) : (interruptedResults[index] ?? Unknown(target,
+                ImmutableArray<CallableVerificationResult> publishedResults;
+                lock (interruptedResults)
+                {
+                    publishedResults = interruptedResults.ToImmutable();
+                }
+                var settled = interruptedTargets.Select((target, index) => ((index < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(index)) : (target is null ? throw new System.ArgumentNullException(nameof(target)) : (publishedResults[index] ?? Unknown(target,
                     canceled ? WorkerClaimReason.Canceled : WorkerClaimReason.ProjectTimeout,
-                    canceled ? WorkerCallableCoverageReason.Canceled : WorkerCallableCoverageReason.ProjectTimeout))))).ToArray();
+                    canceled ? WorkerCallableCoverageReason.Canceled : WorkerCallableCoverageReason.ProjectTimeout))))).ToImmutableArray();
                 var projected = ProjectResults(settled);
                 var run = WorkerResultAssembler.Classify(projected.Callables, projected.Claims);
                 return WorkerResultAssembler.Create(input.InputHash, input.CompilerManifest.Manifest,
@@ -151,7 +160,8 @@ public sealed class SharpProofWorker : IDisposable
             return Interrupted();
         }
         WorkerInputSnapshot snapshot;
-        VerificationLane[] solverLanes = [];
+        ImmutableArray<VerificationLane> solverLanes = [];
+        var laneRenewalGate = new object();
         var ownsInjectedBackendRunGate = false;
         var authoritativeResponseCompleted = false;
         try
@@ -187,7 +197,6 @@ public sealed class SharpProofWorker : IDisposable
         WorkerVerifyResponse FailedAfterManifest(WorkerRunFailureReason reason,
             IEnumerable<WorkerProtocolError> errors, WorkerClaimReason claimReason = WorkerClaimReason.InfrastructureFailure)
         {
-            System.ArgumentNullException.ThrowIfNull(errors);
             return ManifestFailure(snapshot.InputHash, snapshot.CompilerManifest.Manifest,
                 request.Budgets, started, reason, errors, requestHash, claimReason);
         }
@@ -210,7 +219,7 @@ public sealed class SharpProofWorker : IDisposable
             {
                 return FailedAfterManifest(WorkerRunFailureReason.CompilationFailure,
                     snapshot.CompilerManifest.CompilerDiagnostics.Select(static item =>
-                        item is null ? throw new System.ArgumentNullException(nameof(item)) : (new WorkerProtocolError { Code = item.Code, Message = item.Message })));
+                        new WorkerProtocolError { Code = item.Code, Message = CompilerDiagnosticMessage(item) }));
             }
 
             var targets = snapshot.Callables;
@@ -220,8 +229,6 @@ public sealed class SharpProofWorker : IDisposable
                 IEnumerable<WorkerCallableResult> callables, IEnumerable<WorkerClaimResult> claims,
                 WorkerCacheStatus resultCacheStatus, IEnumerable<WorkerProtocolError>? errors = null)
             {
-                System.ArgumentNullException.ThrowIfNull(callables);
-                System.ArgumentNullException.ThrowIfNull(claims);
                 ThrowIfProjectInterrupted();
                 var assembled = WorkerResultAssembler.Create(snapshot.InputHash, manifest, status, reason, callables, claims,
                     request.Budgets, resultCacheStatus, Elapsed(started), errors,
@@ -273,7 +280,7 @@ public sealed class SharpProofWorker : IDisposable
             }
             ThrowIfProjectInterrupted();
             var orderedTargets = targets.OrderBy(
-                static target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (target.Entry.CallableId), StringComparer.Ordinal).ToArray();
+                static target => target.Entry.CallableId, StringComparer.Ordinal).ToImmutableArray();
             var laneCreation = TryCreateLanes(
                 request.Budgets,
                 CountSolverTargets(orderedTargets),
@@ -299,38 +306,57 @@ public sealed class SharpProofWorker : IDisposable
                         ? WorkerClaimReason.BackendUnavailable
                         : WorkerClaimReason.InfrastructureFailure);
             }
-            var results = new CallableVerificationResult[orderedTargets.Length];
+            var results = ImmutableArray.CreateBuilder<CallableVerificationResult>(orderedTargets.Length);
+            results.Count = orderedTargets.Length;
             interruptedTargets = orderedTargets;
             interruptedResults = results;
             for (var index = 0; index < orderedTargets.Length; index++)
             {
                 if (!CanVerifyTarget(orderedTargets[index]))
                 {
-                    results[index] = CallableVerificationPolicy.FailedLowering(
-                        orderedTargets[index], projectBoundary.Token);
+                    lock (results)
+                    {
+                        results[index] = CallableVerificationPolicy.FailedLowering(
+                            orderedTargets[index], projectBoundary.Token);
+                    }
                 }
             }
+            var costs = new WorkerCallableCost?[orderedTargets.Length];
             var scheduler = new VerificationTargetScheduler(orderedTargets.Length);
+            var verificationOrder = VerificationOrder(orderedTargets);
             async Task RunLane(VerificationLane lane)
             {
-                System.ArgumentNullException.ThrowIfNull(lane);
-                while (scheduler.TryClaim(out var index))
+                while (scheduler.TryClaim(out var position))
                 {
+                    var index = verificationOrder[position];
                     if (!CanVerifyTarget(orderedTargets[index]))
                     {
                         continue;
                     }
 
                     ThrowIfProjectInterrupted();
+                    var consumedResources = 0L;
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
                     var result = await VerifyNativeTargetAsync(lane.Backend, orderedTargets[index], request.Budgets,
                         lane.ReadConsumedResourceCount, request.Budgets.MethodWallTimeMilliseconds,
-                        projectBoundary, cancellationToken).ConfigureAwait(false);
-                    results[index] = result;
-                    if (result.Callable.Reason ==
-                            WorkerCallableCoverageReason.MethodTimeout &&
+                        projectBoundary, cancellationToken, consumed => consumedResources = consumed).ConfigureAwait(false);
+                    lock (results)
+                    {
+                        results[index] = result;
+                        costs[index] = new WorkerCallableCost
+                        {
+                            CallableId = orderedTargets[index].Entry.CallableId,
+                            ConsumedRlimit = consumedResources,
+                            ElapsedMilliseconds = clock.ElapsedMilliseconds
+                        };
+                    }
+                    // A fatal sibling can take priority in the callable summary,
+                    // but any timed-out query still retires the backend.
+                    if ((result.Callable.Reason == WorkerCallableCoverageReason.MethodTimeout ||
+                         result.Claims.Any(static claim => claim.Reason == WorkerClaimReason.MethodTimeout)) &&
                         !projectBoundary.IsCancellationRequested)
                     {
-                        var renewal = lane.Renew(solverLanes);
+                        var renewal = lane.Renew(solverLanes, laneRenewalGate);
                         if (renewal != LaneRenewalResult.Success)
                         {
                             if (renewal == LaneRenewalResult.Unsupported && _backend != null)
@@ -362,24 +388,36 @@ public sealed class SharpProofWorker : IDisposable
             ThrowIfProjectInterrupted();
 
             var (completedRetirementCallableReason, completedRetirementClaimReason) = scheduler.SnapshotRetirement();
-            for (var index = 0; index < results.Length; index++)
+            for (var index = 0; index < results.Count; index++)
             {
                 ThrowIfProjectInterrupted();
-                if (results[index] == null)
+                lock (results)
                 {
-                    results[index] = Unknown(
-                        orderedTargets[index],
-                        completedRetirementClaimReason,
-                        completedRetirementCallableReason);
+                    if (results[index] == null)
+                    {
+                        results[index] = Unknown(
+                            orderedTargets[index],
+                            completedRetirementClaimReason,
+                            completedRetirementCallableReason);
+                    }
                 }
             }
 
-            var projected = ProjectResults(results);
+            ImmutableArray<CallableVerificationResult> completedResults;
+            lock (results)
+            {
+                completedResults = results.ToImmutable();
+            }
+            var projected = ProjectResults(completedResults);
             var callableResults = projected.Callables;
             var claimResults = projected.Claims;
             ThrowIfProjectInterrupted();
             var run = WorkerResultAssembler.Classify(callableResults, claimResults);
             var response = Assemble(run.Status, run.Failure, callableResults, claimResults, cacheStatus);
+            lock (results)
+            {
+                response = WorkerResultAssembler.WithCosts(response, costs.OfType<WorkerCallableCost>());
+            }
             var completion = CompleteResponse(response, snapshot, request.Budgets,
                 requestHash, started, projectBoundary);
             response = completion.Response;
@@ -440,7 +478,6 @@ public sealed class SharpProofWorker : IDisposable
     private static VerificationCache? CreateCacheIfEnabled(
         WorkerVerifyRequest request, string projectDirectory, out WorkerCacheStatus status)
     {
-        System.ArgumentNullException.ThrowIfNull(projectDirectory);
         if (!request.Cache.Enabled)
         {
             status = WorkerCacheStatus.Disabled;
@@ -468,11 +505,6 @@ public sealed class SharpProofWorker : IDisposable
         WorkerRunFailureReason reason, IEnumerable<WorkerProtocolError> errors, string requestHash,
         WorkerClaimReason claimReason = WorkerClaimReason.InfrastructureFailure)
     {
-        System.ArgumentNullException.ThrowIfNull(budgets);
-        System.ArgumentNullException.ThrowIfNull(errors);
-        System.ArgumentNullException.ThrowIfNull(inputHash);
-        System.ArgumentNullException.ThrowIfNull(manifest);
-        System.ArgumentNullException.ThrowIfNull(requestHash);
         return WorkerResultAssembler.CreateIncomplete(
             inputHash, requestHash, manifest, budgets,
             WorkerRunStatus.Failed, reason,
@@ -484,14 +516,26 @@ public sealed class SharpProofWorker : IDisposable
     private static WorkerVerifyResponse Failure(string inputHash, WorkerRunFailureReason reason,
         WorkerBudgets budgets, long started, IEnumerable<WorkerProtocolError> errors, string? requestHash = null)
     {
-        System.ArgumentNullException.ThrowIfNull(budgets);
-        System.ArgumentNullException.ThrowIfNull(errors);
-        System.ArgumentNullException.ThrowIfNull(inputHash);
         return WorkerResultAssembler.Create(
             string.IsNullOrEmpty(inputHash) ? WorkerResultAssembler.EmptyInputHash : inputHash,
             WorkerResultAssembler.EmptyManifest(), WorkerRunStatus.Failed, reason,
             [], [], budgets, WorkerCacheStatus.Disabled, Elapsed(started), errors,
             requestHash, Versions());
+    }
+
+    // Names the error's source site, so a failed run points at what to fix.
+    internal static string CompilerDiagnosticMessage(CompilerDiagnosticArtifact diagnostic)
+    {
+        System.ArgumentNullException.ThrowIfNull(diagnostic);
+        return diagnostic.IsSource && diagnostic.Location.Path.Length != 0
+            ? string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "{0}({1},{2}): {3}",
+                diagnostic.Location.Path,
+                diagnostic.Location.Line,
+                diagnostic.Location.Column,
+                diagnostic.Message)
+            : diagnostic.Message;
     }
 
     private static WorkerVersionSummary Versions()
@@ -505,10 +549,8 @@ public sealed class SharpProofWorker : IDisposable
         };
     }
 
-    private static WorkerProtocolError[] Error(string code, string message)
+    private static ImmutableArray<WorkerProtocolError> Error(string code, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(code);
-        System.ArgumentNullException.ThrowIfNull(message);
         return [new WorkerProtocolError { Code = code, Message = message }];
     }
 
@@ -524,15 +566,18 @@ public sealed class SharpProofWorker : IDisposable
 
     private static long Elapsed(long started)
     {
+#if NET7_0_OR_GREATER
         return (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+#else
+        return (long)((Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency);
+#endif
     }
 
     private LaneCreationResult TryCreateLanes(
         WorkerBudgets budgets,
         int targetCount,
-        out VerificationLane[] lanes, out string? error)
+        out ImmutableArray<VerificationLane> lanes, out string? error)
     {
-        System.ArgumentNullException.ThrowIfNull(budgets);
         lanes = [];
         error = null;
         if (targetCount == 0)
@@ -551,7 +596,7 @@ public sealed class SharpProofWorker : IDisposable
                 _readConsumedResourceCount)];
             return LaneCreationResult.Success;
         }
-        var created = new List<VerificationLane>();
+        var created = ImmutableArray.CreateBuilder<VerificationLane>();
         try
         {
             var backendFactory = _backendFactory ??
@@ -560,7 +605,7 @@ public sealed class SharpProofWorker : IDisposable
             {
                 var backend = backendFactory() ??
                     throw new InvalidOperationException("The backend factory returned null.");
-                if (created.Any(lane => lane is null ? throw new System.ArgumentNullException(nameof(lane)) : (ReferenceEquals(lane.Backend, backend))))
+                if (created.Any(lane => ReferenceEquals(lane.Backend, backend)))
                 {
                     throw new InvalidOperationException("The backend factory returned the same backend for multiple lanes.");
                 }
@@ -568,18 +613,18 @@ public sealed class SharpProofWorker : IDisposable
                 created.Add(new VerificationLane(backend,
                     backend as IDisposable, _backendFactory));
             }
-            lanes = [.. created];
+            lanes = created.ToImmutable();
             return LaneCreationResult.Success;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and
-            not StackOverflowException and not OperationCanceledException and not AggregateException)
+            not OperationCanceledException and not AggregateException)
         {
             foreach (var lane in created)
             {
                 lane.DisposeOwnedBackend();
             }
 
-            error = exception.GetBaseException().Message;
+            error = WorkerHost.SingleLineMessage(exception);
             return WorkerHost.IsBackendUnavailable(exception)
                 ? LaneCreationResult.BackendUnavailable
                 : LaneCreationResult.InfrastructureFailure;
@@ -591,6 +636,29 @@ public sealed class SharpProofWorker : IDisposable
     {
         System.ArgumentNullException.ThrowIfNull(targets);
         return targets.Count(CanVerifyTarget);
+    }
+
+    // A callable selected only for its calls runs after every declared claim,
+    // so claims nobody wrote cannot spend the project budget first. Within each
+    // tier, schedule heavier callables first to minimize parallel tail latency.
+    internal static ImmutableArray<int> VerificationOrder(ImmutableArray<CompilerCallablePreparation> targets)
+    {
+        RepositoryParameterGuard.RequireInitialized(targets.IsDefault, nameof(targets), "Array must be initialized.");
+        return [.. Enumerable.Range(0, targets.Length)
+            .OrderBy(index => targets[index].Entry.SelectionReasons is [WorkerSelectionReason.DiscoveredCallPrecondition])
+            .ThenByDescending(index => EstimateVerificationWork(targets[index]))
+            .ThenBy(index => index)];
+    }
+
+    private static int EstimateVerificationWork(CompilerCallablePreparation target)
+    {
+        if (target.Total is not { } total)
+        { return 0; }
+        var blocks = total.Program.Blocks;
+        var instructions = 0;
+        for (var index = 0; index < blocks.Length; index++)
+        { instructions += blocks[index].Instructions.Length; }
+        return instructions;
     }
 
     private static bool CanVerifyTarget(CompilerCallablePreparation target)
@@ -619,35 +687,33 @@ public sealed class SharpProofWorker : IDisposable
         return (malformed, false);
     }
 
-    internal static (WorkerCallableResult[] Callables, WorkerClaimResult[] Claims)
+    internal static (ImmutableArray<WorkerCallableResult> Callables, ImmutableArray<WorkerClaimResult> Claims)
         ProjectMalformedResults(ImmutableArray<CompilerCallablePreparation> targets)
     {
 
         RepositoryParameterGuard.RequireInitialized(targets.IsDefault, nameof(targets), "Array must be initialized.");
-        var malformed = targets.Select(target => target is null ? throw new System.ArgumentNullException(nameof(target)) : (Unknown(target, WorkerClaimReason.InfrastructureFailure,
-            WorkerCallableCoverageReason.MissingClaimResult))).ToArray();
+        var malformed = targets.Select(target => Unknown(target, WorkerClaimReason.InfrastructureFailure,
+            WorkerCallableCoverageReason.MissingClaimResult)).ToImmutableArray();
         return ProjectResults(malformed);
     }
 
-    private static (WorkerCallableResult[] Callables, WorkerClaimResult[] Claims)
-        ProjectResults(CallableVerificationResult[] results)
+    private static (ImmutableArray<WorkerCallableResult> Callables, ImmutableArray<WorkerClaimResult> Claims)
+        ProjectResults(ImmutableArray<CallableVerificationResult> results)
     {
-        System.ArgumentNullException.ThrowIfNull(results, nameof(results));
-        var callables = new WorkerCallableResult[results.Length];
-        var claims = new List<WorkerClaimResult>();
-        for (var index = 0; index < results.Length; index++)
+        RepositoryParameterGuard.RequireInitialized(results.IsDefault, nameof(results), "Array must be initialized.");
+        var callables = ImmutableArray.CreateBuilder<WorkerCallableResult>(results.Length);
+        var claims = ImmutableArray.CreateBuilder<WorkerClaimResult>();
+        foreach (var result in results)
         {
-            var result = results[index];
-            callables[index] = result.Callable;
+            callables.Add(result.Callable);
             claims.AddRange(result.Claims);
         }
 
-        return (callables, [.. claims]);
+        return (callables.ToImmutable(), claims.ToImmutable());
     }
 
     private static Func<long>? ReadResources(ISmtBackend backend)
     {
-        System.ArgumentNullException.ThrowIfNull(backend);
         return backend switch
         {
             NativeCallableBackend native => () => native.ConsumedResourceCount,
@@ -665,14 +731,16 @@ public sealed class SharpProofWorker : IDisposable
             _backend = ProjectBackend((backend ?? throw new System.ArgumentNullException(nameof(backend))), resourceReader);
         internal ISmtBackend Backend => _backend.Backend;
         internal Func<long>? ReadConsumedResourceCount => _backend.ResourceReader;
-        internal LaneRenewalResult Renew(VerificationLane[] lanes)
+        internal LaneRenewalResult Renew(ImmutableArray<VerificationLane> lanes, object renewalGate)
         {
+            ArgumentNullException.ThrowIfNull(renewalGate);
+            RepositoryParameterGuard.RequireInitialized(lanes.IsDefault, nameof(lanes), "Array must be initialized.");
             if (_backendFactory == null)
             {
                 return LaneRenewalResult.Unsupported;
             }
 
-            lock (lanes)
+            lock (renewalGate)
             {
                 var prior = Backend;
                 IDisposable? replacementOwner = null;
@@ -681,8 +749,8 @@ public sealed class SharpProofWorker : IDisposable
                     var replacement = _backendFactory() ??
                         throw new InvalidOperationException("The backend factory returned null.");
                     if (ReferenceEquals(replacement, prior) ||
-                        lanes.Any(lane => lane is null ? throw new System.ArgumentNullException(nameof(lane)) : (!ReferenceEquals(lane, this) &&
-                            ReferenceEquals(lane.Backend, replacement))))
+                        lanes.Any(lane => !ReferenceEquals(lane, this) &&
+                            ReferenceEquals(lane.Backend, replacement)))
                     {
                         return LaneRenewalResult.BackendUnavailable;
                     }
@@ -701,7 +769,7 @@ public sealed class SharpProofWorker : IDisposable
                     return LaneRenewalResult.Success;
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException and
-                    not StackOverflowException and not OperationCanceledException and not AggregateException)
+                    not OperationCanceledException and not AggregateException)
                 {
                     return WorkerHost.IsBackendUnavailable(exception)
                         ? LaneRenewalResult.BackendUnavailable
@@ -717,7 +785,6 @@ public sealed class SharpProofWorker : IDisposable
             ISmtBackend backend,
             Func<long>? resourceReader = null)
         {
-            System.ArgumentNullException.ThrowIfNull(backend);
             return (backend, resourceReader ?? ReadResources(backend));
         }
         internal void DisposeOwnedBackend()
@@ -739,7 +806,7 @@ public sealed class SharpProofWorker : IDisposable
                 ownedBackend.Dispose();
             }
             catch (Exception exception) when (exception is not OutOfMemoryException and
-                not StackOverflowException and not OperationCanceledException and not AggregateException)
+                not OperationCanceledException and not AggregateException)
             {
                 // Backend cleanup is best-effort and cannot replace a
                 // completed response or interrupt cleanup of later lanes.

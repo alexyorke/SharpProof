@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
@@ -22,7 +22,7 @@ public sealed class NativeSynchronizationProjectionTests
     {
         System.ArgumentNullException.ThrowIfNull(shape);
         Install();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock("entry");
         var site = factory.CreateOperation("original-lock");
@@ -73,7 +73,7 @@ public sealed class NativeSynchronizationProjectionTests
         var result = await NativeEffectSiteVerifier.VerifySynchronizationShadowAsync(preparation, claim.ClaimId, WorkerEffectCapabilitySet.None, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         Check(result, "Refuted");
         GoldenTest.Compare(fixture, "Refuted");
-        Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrLockInstruction>().Any(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Operation == result.LockWitness)), Is.True);
+        Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrLockInstruction>().Any(instruction => instruction.Operation == result.LockWitness), Is.True);
         Assert.That(preparation.Total.Program.Factory.GetOperationInfo(result.LockWitness!.Value).SourceSpan, Is.Not.Null);
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation)!;
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, failure.ToString());
@@ -111,13 +111,22 @@ public sealed class NativeSynchronizationProjectionTests
                 preparation = preparation with { Total = preparation.Total! with { ValidEffectClaimIds = [] } };
                 break;
             case "wrong-contract":
-                claim.ContractKind = WorkerEffectContractKind.ZeroAllocations;
+                {
+                    claim = claim with { ContractKind = WorkerEffectContractKind.ZeroAllocations };
+                    preparation = preparation with { EffectClaims = preparation.EffectClaims.ReplaceReference(preparation.EffectClaims.Single(), claim) };
+                }
                 break;
             case "invalid-constraint":
-                claim.Constraint.AllowedEffects = WorkerEffectSet.Allocates;
+                {
+                    claim = claim with { Constraint = claim.Constraint with { AllowedEffects = WorkerEffectSet.Allocates } };
+                    preparation = preparation with { EffectClaims = preparation.EffectClaims.ReplaceReference(preparation.EffectClaims.Single(), claim) };
+                }
                 break;
             case "changed-mask":
-                claim.Constraint.AllowedCapabilities = WorkerEffectCapabilitySet.Synchronization;
+                {
+                    claim = claim with { Constraint = claim.Constraint with { AllowedCapabilities = WorkerEffectCapabilitySet.Synchronization } };
+                    preparation = preparation with { EffectClaims = preparation.EffectClaims.ReplaceReference(preparation.EffectClaims.Single(), claim) };
+                }
                 CompilerEffectClaimArtifactCodec.Seal(claim);
                 break;
             case "entry-incomplete":
@@ -133,7 +142,7 @@ public sealed class NativeSynchronizationProjectionTests
     public async Task ExpressionDepthPreflightRejectsDeepRequires()
     {
         Install();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(32, true);
         var input = factory.CreateVariable("entry:0", type);
         var current = factory.CreateVariable("current:0", type);

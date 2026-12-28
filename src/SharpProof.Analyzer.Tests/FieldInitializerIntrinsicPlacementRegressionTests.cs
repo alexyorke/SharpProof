@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
@@ -40,7 +41,7 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
             operationRoot = operationRoot.Parent;
         }
         // An auto-property initializer is enclosed by the implicit backing field.
-        var expectedOwnerKind = SymbolKind.Field;
+        const SymbolKind expectedOwnerKind = SymbolKind.Field;
         var expectedRootKind = property ? OperationKind.PropertyInitializer : OperationKind.FieldInitializer;
         using (Assert.EnterMultipleScope())
         {
@@ -54,7 +55,7 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         string runtimeFailure;
         try
         {
-            using var stream = new MemoryStream(image);
+            using var stream = new MemoryStream((image).ToArray(), writable: false);
             var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
             var exception = Assert.Throws<TargetInvocationException>(
                 (Action)(() => Activator.CreateInstance(subject)))!;
@@ -98,8 +99,8 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         var root = await tree.GetRootAsync();
         var model = compilation.GetSemanticModel(tree);
         var intrinsicCalls = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Where(invocation => invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method &&
-                method.Name is "Result" or "Old")).ToArray();
+            .Where(invocation => model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method &&
+                method.Name is "Result" or "Old").ToImmutableArray();
         Assert.That(intrinsicCalls, Has.Length.EqualTo(2));
         foreach (var invocation in intrinsicCalls)
         {
@@ -112,7 +113,7 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         var runtime = new AssemblyLoadContext("FieldInitializerValidLambda", isCollectible: true);
         try
         {
-            using var stream = new MemoryStream(image);
+            using var stream = new MemoryStream((image).ToArray(), writable: false);
             var subject = runtime.LoadFromStream(stream).GetType("Subject")!;
             var instance = Activator.CreateInstance(subject);
             Assert.That(instance, Is.Not.Null);
@@ -151,6 +152,30 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         Assert.That(DescribeDiagnostics(diagnostics), Is.EqualTo(expected));
     }
 
+    [Test]
+    public async Task ConstantAndEventInitializersMentioningIntrinsicNameProduceNoFalseDiagnostics()
+    {
+        const string source = """
+            using System;
+            using SharpProof.Attributes;
+            public sealed class Subject
+            {
+                private const int Result = 1;
+                private const int Copy = Result;
+                public event Action? Changed = static () => { _ = Result; };
+                public static int Trigger(int x)
+                {
+                    Contract.Requires(x > 0);
+                    return x + Copy;
+                }
+            }
+            """;
+        var compilation = AnalyzerTestHost.CreateCompilation(source, []);
+        AssertNoCompilationErrors(compilation);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+        Assert.That(diagnostics, Is.Empty);
+    }
+
     private static string CreateSource(bool property, string expression, string type = "int")
     {
         System.ArgumentNullException.ThrowIfNull(expression);
@@ -170,14 +195,14 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 
     private static string DescribeDiagnostics(IEnumerable<Diagnostic> diagnostics)
     {
         System.ArgumentNullException.ThrowIfNull(diagnostics);
         return string.Join("\n", diagnostics.Select(diagnostic =>
-            diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : ($"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceSpan}|" +
-            diagnostic.GetMessage(CultureInfo.InvariantCulture))));
+            $"{diagnostic.Id}|{diagnostic.Severity}|{diagnostic.Location.SourceSpan}|" +
+            diagnostic.GetMessage(CultureInfo.InvariantCulture)));
     }
 }

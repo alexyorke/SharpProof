@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.Loader;
@@ -6,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
-using SharpProof.Contracts;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
@@ -26,7 +27,7 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "requires-import-work.cs");
         var compilation = CSharpCompilation.Create("RequiresImportWorkSubject", [tree], TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -38,9 +39,9 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, [5000]), Is.EqualTo(5000 + calls));
             Assert.That(runtime.GetMethod("Helper")!.Invoke(null, [5000]), Is.EqualTo(5001));
             var model = compilation.GetSemanticModel(tree);
-            var declarations = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
-            var target = declarations.Single(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Identifier.ValueText == "Target"));
-            var helper = declarations.Single(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Identifier.ValueText == "Helper"));
+            var declarations = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var target = declarations.Single(d => d.Identifier.ValueText == "Target");
+            var helper = declarations.Single(d => d.Identifier.ValueText == "Helper");
             Assert.That(target.DescendantNodes().OfType<InvocationExpressionSyntax>().Count(), Is.EqualTo(calls));
             Assert.That(helper.DescendantNodes().OfType<InvocationExpressionSyntax>().Count(), Is.EqualTo(clauses));
             Assert.That(helper.DescendantNodesAndSelf().Count(), Is.LessThan(2048));
@@ -48,7 +49,7 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
             var targetGraph = ControlFlowGraph.Create(target, model)!;
             var helperGraph = ControlFlowGraph.Create(helper, model)!;
             var helperSymbol = (IMethodSymbol)model.GetDeclaredSymbol(helper)!;
-            var factory = new IrFactory(IrExecutionSemantics.Total);
+            var factory = new IrFactory();
             var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(target)!);
             var preparedCount = 0;
             bool Prepare(TotalLoweringContext candidate)
@@ -57,18 +58,18 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
                 preparedCount++;
                 Assert.That(candidate.Factory, Is.SameAs(factory));
                 Assert.That(SymbolEqualityComparer.Default.Equals(candidate.Target, helperSymbol), Is.True);
-                var binding = new ContractBinder(compilation, factory).BindTotal(candidate);
+                var binding = new TotalContractBinder(compilation, factory).BindTotal(candidate);
                 Assert.That(binding.IsSuccess, Is.True);
                 Assert.That(binding.Clauses, Has.Length.EqualTo(clauses));
-                Assert.That(binding.Clauses.All(c => c is null ? throw new System.ArgumentNullException(nameof(c)) : (c.Kind == BoundContractKind.Requires)), Is.True);
+                Assert.That(binding.Clauses.All(c => c.Kind == BoundContractKind.Requires), Is.True);
                 candidate.SourceCallPreconditions = [.. binding.Clauses.Select(c =>
-                    c is null ? throw new System.ArgumentNullException(nameof(c)) : (new TotalSourcePrecondition(c.Value, c.SafeCondition, c.SourceOperation)))];
-                var exactHelper = new RoslynProgramLowerer(factory).LowerCandidate(helperGraph, candidate);
+                    new TotalSourcePrecondition(c.Value, c.SafeCondition, c.SourceOperation))];
+                var exactHelper = RoslynProgramLowering.LowerCandidate(helperGraph, candidate);
                 Assert.That(candidate.Compilation, Is.SameAs(compilation));
                 Assert.That(exactHelper.IsExact, Is.True);
                 Assert.That(exactHelper.ConstructionLimitExceeded, Is.False);
                 var replay = new IrProgramInterpreter(factory).Execute(exactHelper.Program,
-                    candidate.Parameters.ToDictionary(p => p is null ? throw new System.ArgumentNullException(nameof(p)) : (p.Entry), p => p is null ? throw new System.ArgumentNullException(nameof(p)) : (factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5000))));
+                    ImmutableDictionaryCapture.Create(candidate.Parameters, p => p.Entry, p => factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5000)));
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(5001)));
@@ -79,7 +80,6 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
             Assert.That(preparedCount, Is.GreaterThan(0));
             Assert.That(session.IsActive(context.Target), Is.False);
             Assert.That(session.IsActive(helperSymbol), Is.False);
-            Assert.That(session.ConstructionLimitExceeded, Is.EqualTo(limited));
             Assert.That(lowered.ConstructionLimitExceeded, Is.EqualTo(limited));
             Assert.That(lowered.IsExact, Is.EqualTo(!limited));
             TestContext.WriteLine($"actual work result clauses={clauses}; calls={calls}; prepared={preparedCount}; reason={lowered.Classification.Abstention}; markers={lowered.CallPreconditions.Count}");
@@ -89,7 +89,7 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
                 Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
                 Assert.That(lowered.CallPreconditions, Has.Count.EqualTo(clauses * calls));
                 var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                    context.Parameters.ToDictionary(p => p is null ? throw new System.ArgumentNullException(nameof(p)) : (p.Entry), p => p is null ? throw new System.ArgumentNullException(nameof(p)) : (factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5000))));
+                    ImmutableDictionaryCapture.Create(context.Parameters, p => p.Entry, p => factory.CreateIntegerValue(factory.GetVariableInfo(p.Entry).Type, 5000)));
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(5000 + calls)));

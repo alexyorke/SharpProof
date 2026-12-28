@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -53,7 +54,7 @@ public sealed class CompilerGraphSemanticModelInvariantTests
         }
         // The public wrapper provides a normal CLR entry point for every body,
         // including local functions and anonymous functions.
-        foreach (var input in new[] { -17, 0, 23 })
+        foreach (var input in ImmutableArray.Create(-17, 0, 23))
         {
             Assert.That(subject.Invoke([input]), Is.EqualTo(input + 7));
         }
@@ -76,7 +77,7 @@ public sealed class CompilerGraphSemanticModelInvariantTests
         var compilation = VisualBasicCompilation.Create("GraphModelVisualBasic", [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On,
                 optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
         var graph = ControlFlowGraph.Create(syntax, model)!;
@@ -97,7 +98,7 @@ public sealed class CompilerGraphSemanticModelInvariantTests
         {
             image.Position = 0;
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
-            foreach (var input in new[] { -17, 0, 23 })
+            foreach (var input in ImmutableArray.Create(-17, 0, 23))
             {
                 Assert.That(method.Invoke(null, [input]), Is.EqualTo(input + 7));
             }
@@ -116,8 +117,8 @@ public sealed class CompilerGraphSemanticModelInvariantTests
     private static IFlowAnonymousFunctionOperation FlowLambda(ControlFlowGraph graph)
     {
         System.ArgumentNullException.ThrowIfNull(graph);
-        return graph.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Operations))
-            .SelectMany(operation => operation is null ? throw new System.ArgumentNullException(nameof(operation)) : (operation.DescendantsAndSelf())).OfType<IFlowAnonymousFunctionOperation>().Single();
+        return graph.Blocks.SelectMany(block => block.Operations)
+            .SelectMany(operation => operation.DescendantsAndSelf()).OfType<IFlowAnonymousFunctionOperation>().Single();
     }
 
     private static void AssertOriginalCompilation(ControlFlowGraph graph, Compilation compilation)
@@ -132,15 +133,15 @@ public sealed class CompilerGraphSemanticModelInvariantTests
     {
         System.ArgumentNullException.ThrowIfNull(target);
         System.ArgumentNullException.ThrowIfNull(graph);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
-        var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context, static _ => true, TestContext.CurrentContext.CancellationToken);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, TestContext.CurrentContext.CancellationToken);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
         var binding = context.Parameters.Single();
         var replay = new IrProgramInterpreter(factory).Execute(lowering.Program,
-            new Dictionary<IrVarId, IrValue> { [binding.Entry] = factory.CreateIntegerValue(factory.GetVariableInfo(binding.Entry).Type, input) });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(binding.Entry, factory.CreateIntegerValue(factory.GetVariableInfo(binding.Entry).Type, input)));
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(expected)));

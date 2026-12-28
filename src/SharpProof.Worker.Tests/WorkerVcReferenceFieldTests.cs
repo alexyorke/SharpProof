@@ -7,7 +7,7 @@ namespace SharpProof.Worker.Test;
 // like scalar ones, and a counterexample's objects carry their decoded entry
 // values, referenced objects included.
 [TestFixture]
-public sealed class WorkerVcReferenceFieldTests
+internal sealed class WorkerVcReferenceFieldTests
 {
     private const string Source =
         """
@@ -19,37 +19,37 @@ public sealed class WorkerVcReferenceFieldTests
             public int[] Items;
         }
         public static class Subject {
-            public static int NextValue([NotNull] Node node) {
+            public static int NextValue([NonNull] Node node) {
                 Contract.Requires(node.Next != null && node.Next.Value > 0);
                 Contract.Ensures(Contract.Result<int>() > 0);
                 return node.Next.Value;
             }
-            public static void Link([NotNull] Node left, [NotNull] Node right) {
+            public static void Link([NonNull] Node left, [NonNull] Node right) {
                 Contract.Ensures(left.Next == right);
                 left.Next = right;
             }
-            public static int ThroughLink([NotNull] Node left, [NotNull] Node right) {
+            public static int ThroughLink([NonNull] Node left, [NonNull] Node right) {
                 Contract.Ensures(Contract.Result<int>() == 5);
                 left.Next = right;
                 right.Value = 5;
                 return left.Next.Value;
             }
-            public static Node StoreNull([NotNull] Node node) {
+            public static Node StoreNull([NonNull] Node node) {
                 Contract.Ensures(Contract.Result<Node>() != null);
                 node.Next = null;
                 return node.Next;
             }
-            public static void Rename([NotNull] Node node) {
+            public static void Rename([NonNull] Node node) {
                 Contract.Ensures(node.Name == "x");
                 node.Name = "x";
             }
-            public static int ArrayField([NotNull] Node node) {
+            public static int ArrayField([NonNull] Node node) {
                 Contract.Requires(node.Items != null && node.Items.Length > 0);
                 Contract.Ensures(Contract.Result<int>() == 3);
                 node.Items[0] = 3;
                 return node.Items[0];
             }
-            public static int UnknownNext([NotNull] Node node) {
+            public static int UnknownNext([NonNull] Node node) {
                 Contract.Requires(node.Next != null);
                 Contract.Ensures(Contract.Result<int>() == 0);
                 return node.Next.Value;
@@ -66,7 +66,7 @@ public sealed class WorkerVcReferenceFieldTests
         var request = project.CreateRequest(cacheEnabled: false);
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(s_response.Errors, Is.Empty, string.Join("; ", s_response.Errors.Select(error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code + ": " + error.Message))));
+        Assert.That(s_response.Errors, Is.Empty, string.Join("; ", s_response.Errors.Select(error => error.Code + ": " + error.Message)));
     }
 
     [TestCase("NextValue", WorkerClaimOutcome.Proven)]
@@ -88,7 +88,7 @@ public sealed class WorkerVcReferenceFieldTests
         System.ArgumentNullException.ThrowIfNull(method);
         var response = s_response!;
         var callable = response.Manifest.Callables.Single(callable =>
-            callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal)));
-        return response.ClaimResults.Single(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (callable.ClaimIds.Contains(result.ClaimId)));
+            callable.CallableId.Contains("." + method + "(", StringComparison.Ordinal));
+        return response.ClaimResults.Single(result => callable.ClaimIds.Contains(result.ClaimId));
     }
 }

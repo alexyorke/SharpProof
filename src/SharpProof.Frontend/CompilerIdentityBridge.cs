@@ -1,6 +1,8 @@
+using System.Runtime.CompilerServices;
+
 namespace SharpProof.Frontend;
 
-public static class CompilerIdentityBridge
+internal static class CompilerIdentityBridge
 {
     internal static bool IsClosedSealedReferenceType(ITypeSymbol type, CancellationToken cancellationToken)
     {
@@ -14,7 +16,7 @@ public static class CompilerIdentityBridge
         if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class, IsStatic: false, SpecialType: SpecialType.None })
         { return false; }
         var remainingWork = 4096;
-        var visited = new Dictionary<ITypeSymbol, bool>(SymbolEqualityComparer.Default);
+        var visited = ImmutableDictionary.CreateBuilder<ITypeSymbol, bool>(SymbolEqualityComparer.Default);
         bool Closed(ITypeSymbol current, int depth)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -27,7 +29,7 @@ public static class CompilerIdentityBridge
             else
             {
                 closed = current is INamedTypeSymbol named && !named.IsUnboundGenericType &&
-                    named.TypeArguments.All(argument => argument is null ? throw new System.ArgumentNullException(nameof(argument)) : (Closed(argument, depth + 1))) &&
+                    named.TypeArguments.All(argument => Closed(argument, depth + 1)) &&
                     (named.ContainingType == null || Closed(named.ContainingType, depth + 1));
             }
             visited[current] = closed;
@@ -43,6 +45,9 @@ public static class CompilerIdentityBridge
         factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
         symbol = ArgumentNullGuard.NotNull(symbol, nameof(symbol));
 
+        if (symbol is ITypeSymbol type)
+        { return InternType(factory, type); }
+
         return factory.InternExternalIdentity<ISymbol>(
             symbol,
             SymbolEqualityComparer.Default);
@@ -54,7 +59,88 @@ public static class CompilerIdentityBridge
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return InternSymbol(factory, type);
+        return factory.InternExternalIdentity<ITypeSymbol>(type, RuntimeTypeComparer.Instance);
+    }
+
+    // Whether type is ancestor, or derives from it, as runtime types: tuple
+    // element names and dynamic erase. Null when a comparison hit its limit.
+    internal static bool? DerivesAtRuntime(ITypeSymbol? type, ITypeSymbol? ancestor)
+    {
+        if (ancestor == null)
+        { return false; }
+        var incomplete = false;
+        for (var current = type; current != null; current = current.BaseType)
+        {
+            if (RuntimeTypeComparer.Compare(current, ancestor, out var limited))
+            { return true; }
+            incomplete |= limited;
+        }
+        return incomplete ? null : false;
+    }
+
+    internal static bool SameRuntimeType(ITypeSymbol left, ITypeSymbol right)
+    {
+        left = ArgumentNullGuard.NotNull(left, nameof(left));
+        right = ArgumentNullGuard.NotNull(right, nameof(right));
+        var same = RuntimeTypeComparer.Compare(left, right, out var incomplete);
+        return same || incomplete;
+    }
+
+    private sealed class RuntimeTypeComparer : IEqualityComparer<ITypeSymbol>
+    {
+        internal static readonly RuntimeTypeComparer Instance = new();
+        public bool Equals(ITypeSymbol? left, ITypeSymbol? right)
+        { return Compare(left, right, out _); }
+
+        internal static bool Compare(ITypeSymbol? left, ITypeSymbol? right, out bool incomplete)
+        {
+            var remaining = 4096;
+            var limited = false;
+            bool Equal(ITypeSymbol? a, ITypeSymbol? b, int depth)
+            {
+                if (SymbolEqualityComparer.Default.Equals(a, b))
+                { return true; }
+                if (a == null || b == null)
+                { return false; }
+                if (depth > 64 || --remaining < 0)
+                { limited = true; return false; }
+                if (a is INamedTypeSymbol { IsTupleType: true, TupleUnderlyingType: { } firstTuple })
+                { a = firstTuple; }
+                if (b is INamedTypeSymbol { IsTupleType: true, TupleUnderlyingType: { } secondTuple })
+                { b = secondTuple; }
+                if (a.TypeKind == TypeKind.Dynamic && b.SpecialType == SpecialType.System_Object ||
+                    b.TypeKind == TypeKind.Dynamic && a.SpecialType == SpecialType.System_Object)
+                { return true; }
+                if (a is IArrayTypeSymbol firstArray && b is IArrayTypeSymbol secondArray)
+                { return firstArray.Rank == secondArray.Rank && firstArray.IsSZArray == secondArray.IsSZArray && Equal(firstArray.ElementType, secondArray.ElementType, depth + 1); }
+                if (a is not INamedTypeSymbol first || b is not INamedTypeSymbol second ||
+                    !SymbolEqualityComparer.Default.Equals(first.OriginalDefinition, second.OriginalDefinition) ||
+                    first.TypeArguments.Length != second.TypeArguments.Length || !Equal(first.ContainingType, second.ContainingType, depth + 1))
+                { return false; }
+                for (var index = 0; index < first.TypeArguments.Length; index++)
+                {
+                    if (!Equal(first.TypeArguments[index], second.TypeArguments[index], depth + 1))
+                    { return false; }
+                }
+                return true;
+            }
+            var result = Equal(left, right, 0);
+            incomplete = limited;
+            return result;
+        }
+
+        public int GetHashCode(ITypeSymbol type)
+        {
+            type = ArgumentNullGuard.NotNull(type, nameof(type));
+            if (type is INamedTypeSymbol { IsTupleType: true, TupleUnderlyingType: { } tuple })
+            { type = tuple; }
+            if (type.TypeKind == TypeKind.Dynamic || type.SpecialType == SpecialType.System_Object)
+            { return (int)SpecialType.System_Object; }
+            // Arguments do not enter the bucket hash: nested tuple names and
+            // dynamic spellings erase at runtime. Equality still checks them.
+            return type is INamedTypeSymbol named ? SymbolEqualityComparer.Default.GetHashCode(named.OriginalDefinition) :
+                type is IArrayTypeSymbol ? (int)TypeKind.Array : SymbolEqualityComparer.Default.GetHashCode(type);
+        }
     }
 
     internal static IrIdentityId InternOperation(
@@ -165,8 +251,6 @@ public static class CompilerIdentityBridge
         IrFactory factory,
         IOperation operation)
     {
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var binary = operation as IBinaryOperation;
         var unary = operation as IUnaryOperation;
         var conversion = operation as IConversionOperation;
@@ -209,23 +293,41 @@ public static class CompilerIdentityBridge
         };
     }
 
+    // Lowering asks for the same symbols' displays in every method that calls
+    // or reads them, so these strings are shared too.
+    private static readonly ConditionalWeakTable<ISymbol, string> s_symbolDisplays = new();
+
     public static string CreateSymbolDisplay(ISymbol? symbol)
     {
         if (symbol == null)
         {
             return "<operation>";
         }
-
-        return AssemblyIdentity(symbol.ContainingAssembly) + "::" +
-            SymbolReference(symbol);
+        if (s_symbolDisplays.TryGetValue(symbol, out var cached))
+        {
+            return cached;
+        }
+        var created = AssemblyIdentity(symbol.ContainingAssembly) + "::" + SymbolReference(symbol);
+        return s_symbolDisplays.GetValue(symbol, _ => created);
     }
+
+    // A symbol fixes its display, and building it formats the assembly identity and the
+    // documentation id. Every method that maps a type asks again, so one string per symbol
+    // is shared.
+    private static readonly ConditionalWeakTable<ITypeSymbol, string> s_typeDisplays = new();
 
     public static string CreateTypeDisplay(ITypeSymbol? type)
     {
-        return type == null
-            ? "<no-type>"
-            : AssemblyIdentity(type.ContainingAssembly) + "::" +
-              TypeReference(type);
+        if (type == null)
+        {
+            return "<no-type>";
+        }
+        if (s_typeDisplays.TryGetValue(type, out var cached))
+        {
+            return cached;
+        }
+        var created = AssemblyIdentity(type.ContainingAssembly) + "::" + TypeReference(type);
+        return s_typeDisplays.GetValue(type, _ => created);
     }
 
     private static string AssemblyIdentity(IAssemblySymbol? assembly)
@@ -235,7 +337,6 @@ public static class CompilerIdentityBridge
 
     private static string SymbolReference(ISymbol symbol)
     {
-        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         return CreateReference(
             symbol,
             DocumentationCommentId.CreateDeclarationId);
@@ -243,7 +344,6 @@ public static class CompilerIdentityBridge
 
     private static string TypeReference(ITypeSymbol type)
     {
-        type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return CreateReference(
             type,
             DocumentationCommentId.CreateReferenceId);
@@ -254,7 +354,6 @@ public static class CompilerIdentityBridge
         Func<T, string?> createId)
         where T : ISymbol
     {
-        createId = RepositoryParameterGuard.NotNull(createId, nameof(createId));
         ArgumentNullGuard.NotNull(symbol, nameof(symbol));
         return createId(symbol) is { Length: > 0 } id
             ? id
@@ -263,7 +362,6 @@ public static class CompilerIdentityBridge
 
     private static string FallbackReference(ISymbol symbol)
     {
-        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var owner = symbol.ContainingSymbol;
         var prefix = owner switch
         {

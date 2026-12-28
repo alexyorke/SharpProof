@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -9,7 +10,7 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class NativeSpecifiedCallTests
+internal sealed partial class NativeSpecifiedCallTests
 {
     [TestCase("ICollection", false)]
     [TestCase("ICollection", true)]
@@ -79,9 +80,9 @@ public sealed partial class NativeSpecifiedCallTests
         var tree = compilation.SyntaxTrees.Single();
         var model = compilation.GetSemanticModel(tree);
         var syntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken)).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context,
             static frame => { ArgumentNullException.ThrowIfNull(frame); return true; }, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true, pinElementReads: true);
         Assert.That(lowered.IsExact, Is.True);
@@ -93,9 +94,9 @@ public sealed partial class NativeSpecifiedCallTests
         try
         {
             var runtime = load.LoadFromStream(emitted).GetType("C")!.GetMethod("Target")!.CreateDelegate<Func<int[]?, int, int, int>>();
-            foreach (var values in new int[]?[] { null, [], [11], [17, 23] })
+            foreach (var values in ImmutableArray.Create<int[]?>(null, [], [11], [17, 23]))
             {
-                foreach (var index in new[] { -1, 0, 1, values?.Length ?? 0 })
+                foreach (var index in ImmutableArray.Create(-1, 0, 1, values?.Length ?? 0))
                 {
                     Exception? fault = null;
                     var expected = 0;
@@ -106,13 +107,8 @@ public sealed partial class NativeSpecifiedCallTests
                     var parameters = context.Parameters;
                     var type = factory.GetVariableInfo(parameters[0].Entry).Type;
                     var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                        new Dictionary<ScopedIrId<IrVariableTag>, IrValue>
-                        {
-                            [parameters[0].Entry] = values == null ? factory.CreateNullValue(type) :
-                                factory.CreateSequenceValue(type, values.Select(value => factory.CreateIntegerValue(value))),
-                            [parameters[1].Entry] = factory.CreateIntegerValue(index),
-                            [parameters[2].Entry] = factory.CreateIntegerValue(29)
-                        }, 100000, new IrProgramReplayOptions(_ => factory.CreateBooleanValue(false)));
+                        ImmutableDictionary<ScopedIrId<IrVariableTag>, IrValue>.Empty.SetItem(parameters[0].Entry, values == null ? factory.CreateNullValue(type) :
+                                factory.CreateSequenceValue(type, values.Select(value => factory.CreateIntegerValue(value)))).SetItem(parameters[1].Entry, factory.CreateIntegerValue(index)).SetItem(parameters[2].Entry, factory.CreateIntegerValue(29)), 100000, new IrProgramReplayOptions(_ => factory.CreateBooleanValue(false)));
                     Assert.That(replay.Status, Is.EqualTo(fault == null ? IrProgramExecutionStatus.Returned : IrProgramExecutionStatus.Exception));
                     if (fault == null)
                     {

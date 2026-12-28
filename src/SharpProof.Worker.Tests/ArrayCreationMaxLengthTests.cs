@@ -7,12 +7,21 @@ namespace SharpProof.Worker.Test;
 // OutOfMemoryException ("Array dimensions exceeded supported range") whatever
 // memory is free, so a nonnegative length alone does not make creation safe.
 [TestFixture]
-public sealed class ArrayCreationMaxLengthTests
+internal sealed class ArrayCreationMaxLengthTests
 {
     [TestCase("public static byte[] Target(int n) { Contract.Requires(n >= 0); return new byte[n]; }")]
     [TestCase("public static int Target(int n) { Contract.Requires(n >= 0); return new long[n].Length; }")]
     [TestCase("public static int Target(int z) { return new byte[int.MaxValue].Length; }")]
     [TestCase("public static int Target(int z) { int n = 2147483600; var a = new int[n]; return a.Length; }")]
+    [TestCase("public static int Target(int n) { var a = new int[65536, 65536]; return n; }")]
+    [TestCase("public static int Target(int n) { var a = new int[int.MaxValue, 0]; return n; }")]
+    [TestCase("public static decimal[,] Target() => new decimal[15000, 10000];")]
+    [TestCase("public static int[,,] Target() => new int[65536, 65536, 0];")]
+    [TestCase("public static int[,,,] Target() => new int[65536, 65536, 65536, 65536];")]
+    [TestCase("public static decimal[,,] Target() => new decimal[1000, 1000, 150];")]
+    [TestCase("public static byte[,,] Target() => new byte[0, 1, int.MaxValue];")]
+    [TestCase("public static double?[,] Target() => new double?[15000, 10000];")]
+    [TestCase("public static decimal?[,] Target() => new decimal?[10000, 10000];")]
     public async Task LengthBeyondTheRuntimeMaximumMayThrow(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
@@ -22,8 +31,28 @@ public sealed class ArrayCreationMaxLengthTests
     [TestCase("public static byte[] Target(int n) { Contract.Requires(n >= 0 && n <= 1000); return new byte[n]; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static int Target(int n) { Contract.Requires(n >= 0 && n <= 2146435071); return new long[n].Length; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static int Target(int z) { return new int[4].Length; }", WorkerClaimOutcome.Proven)]
+    [TestCase("public static int[,] Target() => new[,] { { 1, 2 }, { 3, 4 } };", WorkerClaimOutcome.Proven)]
+    [TestCase("public static double[,] Target() => new double[,] { { 1, 2 }, { 3, 4 } };", WorkerClaimOutcome.Proven)]
+    [TestCase("public static int[,] Target(int n) { Contract.Requires(n == 0); return new[,] { { 1, n }, { 3, 4 / n } }; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static int[,] Target(int n) { Contract.Requires(n == 2); return new[,] { { 1, n }, { 3, 4 / n } }; }", WorkerClaimOutcome.Proven)]
+    [TestCase("public static long Target(int[] a) { Contract.Requires(a != null); return a.LongLength; }", WorkerClaimOutcome.Proven)]
+    [TestCase("public static long Target(int[] a) { Contract.Requires(a == null); return a.LongLength; }", WorkerClaimOutcome.Refuted)]
     [TestCase("public static int Target(int z) { return new int[] { 1, 2 }.Length; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static int Target(int n) { Contract.Requires(n == -1); return new int[n].Length; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static int Target(int n) { Contract.Requires(n >= 0 && n <= 100); var a = new int[n, 2]; return n; }", WorkerClaimOutcome.Proven)]
+    [TestCase("public static int Target(int n) { Contract.Requires(n == -1); var a = new int[2, n]; return n; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static int Target(int n) { Contract.Requires(n == -1); var a = new int[n, n = 2]; return n; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static double[,] Target() => new double[15000, 10000];", WorkerClaimOutcome.Proven)]
+    [TestCase("public static decimal[,] Target() => new decimal[100, 100];", WorkerClaimOutcome.Proven)]
+    [TestCase("public static float[,] Target(int n) { Contract.Requires(n == -1); return new float[n, 2]; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static byte[,,] Target() => new byte[128, 256, 3];", WorkerClaimOutcome.Proven)]
+    [TestCase("public static int[,,,] Target() => new int[2, 3, 4, 5];", WorkerClaimOutcome.Proven)]
+    [TestCase("public static int[,,] Target(int n) { Contract.Requires(n == -1); return new int[2, n, n = 3]; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static int[,,] Target(int n) { Contract.Requires(n == -1); return new int[2, 3, n]; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static void Target(int n) { Contract.Requires(n == 0); try { _ = new int[n - 1, 2, 1 / n]; } catch (System.DivideByZeroException) { } }", WorkerClaimOutcome.Proven)]
+    [TestCase("public static double?[,] Target() => new double?[100, 100];", WorkerClaimOutcome.Proven)]
+    [TestCase("public static int?[,] Target(int n) { Contract.Requires(n == -1); return new int?[n, 2]; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static double?[,,] Target() => new double?[4, 5, 6];", WorkerClaimOutcome.Proven)]
     public async Task BoundedLengthsKeepTheirOutcome(string declaration, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
@@ -33,7 +62,7 @@ public sealed class ArrayCreationMaxLengthTests
     [Test]
     public void RuntimeRejectsLengthsBeyondItsMaximum()
     {
-        var length = int.MaxValue;
+        const int length = int.MaxValue;
         Assert.Throws<OutOfMemoryException>(new Action(() => AllocateBytes(length)));
     }
 

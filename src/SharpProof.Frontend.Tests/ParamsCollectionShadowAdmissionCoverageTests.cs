@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -13,6 +14,67 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ParamsCollectionShadowAdmissionCoverageTests
 {
+    [TestCase("s.Split('/', '\\\\')", 2)]
+    [TestCase("s.Split()", 0)]
+    [TestCase("s.Split('-', ':', '.')", 3)]
+    [TestCase("s.Split(a, b)", 2)]
+    [TestCase("s.Split(a, a = b)", 2)]
+    public void StringSplitWithExpandedSeparatorsLowersAgainstNet10(string expression, int count)
+    {
+        var (invocation, compilation, lowered, factory) = LowerSplit(expression);
+        Assert.That(invocation.Arguments.Single().ArgumentKind, Is.EqualTo(ArgumentKind.ParamCollection));
+        Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation)?.Elements.Length, Is.EqualTo(count));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(call.Arguments.Length, Is.EqualTo(count));
+        Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrThrowInstruction>()
+            .Any(thrown => thrown.ExceptionKind == IrExceptionKind.NullReference), Is.True);
+    }
+
+    [TestCase("((string)((dynamic)s).GetText()).Split(a, b)")]
+    [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator())")]
+    public void StringSplitRequiresLowerableReceiverAndSeparators(string expression)
+    {
+        var (invocation, compilation, lowered, _) = LowerSplit(expression);
+        Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation), Is.Not.Null);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("s.Split(new System.ReadOnlySpan<char>(new[] { a, b }))")]
+    [TestCase("s.Split(new[] { a, b })")]
+    [TestCase("s.Split(a)")]
+    public void StringSplitKeepsOtherOverloadsOutsideTheExpandedSpanRule(string expression)
+    {
+        var (invocation, compilation, _, _) = LowerSplit(expression);
+        Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation), Is.Null);
+    }
+
+    private static (IInvocationOperation Invocation, Compilation Compilation, FrontendProgramLoweringResult Lowered, IrFactory Factory)
+        LowerSplit(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var source = "public static class Subject { public static string[] Target(string s, char a, char b) => " + expression + "; }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "string-split.cs");
+        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*").Order(StringComparer.Ordinal).Last();
+        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
+            .Select(static path => MetadataReference.CreateFromFile(path));
+        var compilation = CSharpCompilation.Create("StringSplitSubject", [tree], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var invocation = (IInvocationOperation)model.GetOperation(method.ExpressionBody!.Expression)!;
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!);
+        var graph = ControlFlowGraph.Create(method, model)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        return (invocation, compilation, lowered, factory);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void GenuineCSharp13ParamsCollectionKeepsExpandedShadowCallOutsideAdmission(bool expanded)
@@ -23,7 +85,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "params-collection.cs");
         var compilation = CSharpCompilation.Create("ParamsCollectionShadowSubject", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -35,9 +97,9 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
             Assert.That(runtime.GetMethod("Target")!.Invoke(null, []), Is.EqualTo(17));
             Assert.That(runtime.GetMethod("Helper")!.Invoke(null, [null]), Is.EqualTo(17));
             var model = compilation.GetSemanticModel(tree);
-            var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
-            var targetSyntax = methods.Single(m => m is null ? throw new System.ArgumentNullException(nameof(m)) : (m.Identifier.ValueText == "Target"));
-            var helperSyntax = methods.Single(m => m is null ? throw new System.ArgumentNullException(nameof(m)) : (m.Identifier.ValueText == "Helper"));
+            var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToImmutableArray();
+            var targetSyntax = methods.Single(m => m.Identifier.ValueText == "Target");
+            var helperSyntax = methods.Single(m => m.Identifier.ValueText == "Helper");
             var invocation = (IInvocationOperation)model.GetOperation(targetSyntax.ExpressionBody!.Expression)!;
             Assert.That(invocation.Instance, Is.Null);
             Assert.That(invocation.Arguments, Has.Length.EqualTo(1));
@@ -52,7 +114,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
             Assert.That(argument.Parameter!.Ordinal, Is.Zero);
             Assert.That(SymbolEqualityComparer.Default.Equals(argument.Parameter.ContainingSymbol, invocation.TargetMethod), Is.True);
             Assert.That(argument.ArgumentKind, Is.EqualTo(expanded ? ArgumentKind.ParamCollection : ArgumentKind.Explicit));
-            var factory = new IrFactory(IrExecutionSemantics.Total);
+            var factory = new IrFactory();
             var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(targetSyntax)!);
             var policyCalls = 0;
             bool PreserveActualHelper(IMethodSymbol method)
@@ -62,7 +124,7 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
                 return SymbolEqualityComparer.Default.Equals(method, invocation.TargetMethod.OriginalDefinition);
             }
             var graph = ControlFlowGraph.Create(targetSyntax, model)!;
-            var shadow = new RoslynProgramLowerer(factory).LowerShadowSourceBody(graph, context, PreserveActualHelper, default);
+            var shadow = RoslynProgramLowering.LowerShadowSourceBody(graph, context, PreserveActualHelper, default);
             Assert.That(shadow.IsShadowCallSkeleton, Is.True);
             Assert.That(shadow.IsExact, Is.False);
             Assert.That(shadow.ConstructionLimitExceeded, Is.False);
@@ -75,11 +137,11 @@ public sealed class ParamsCollectionShadowAdmissionCoverageTests
             }
             var helperContext = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(helperSyntax)!);
             var helperGraph = ControlFlowGraph.Create(helperSyntax, model)!;
-            var direct = new RoslynProgramLowerer(factory).LowerCandidate(helperGraph, helperContext);
+            var direct = RoslynProgramLowering.LowerCandidate(helperGraph, helperContext);
             Assert.That(direct.IsExact, Is.True);
             Assert.That(direct.ConstructionLimitExceeded, Is.False);
             var replay = new IrProgramInterpreter(factory).Execute(direct.Program,
-                helperContext.Parameters.ToDictionary(p => p is null ? throw new System.ArgumentNullException(nameof(p)) : (p.Entry), p => p is null ? throw new System.ArgumentNullException(nameof(p)) : (factory.CreateNullValue(factory.GetVariableInfo(p.Entry).Type))));
+                ImmutableDictionaryCapture.Create(helperContext.Parameters, p => p.Entry, p => factory.CreateNullValue(factory.GetVariableInfo(p.Entry).Type)));
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ConsumedApproximation, Is.False);
             Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(17)));

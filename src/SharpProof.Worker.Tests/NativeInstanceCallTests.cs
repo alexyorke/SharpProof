@@ -1,7 +1,8 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -9,7 +10,7 @@ namespace SharpProof.Worker.Test;
 // Nonvirtual source members inline on a reference receiver, which is checked
 // for null after the arguments. Inside the callee, `this` is never null.
 [TestFixture]
-public sealed class NativeInstanceCallTests
+internal sealed class NativeInstanceCallTests
 {
     private const string Nodes = """
         public class Node<TKey, TValue> {
@@ -50,7 +51,7 @@ public sealed class NativeInstanceCallTests
             Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>(), purity.Reason.ToString());
             // The downcast may fail, allocating its exception, but whether it
             // does is not concrete.
-            foreach (var result in new[] { allocations, exceptions })
+            foreach (var result in ImmutableArray.Create(allocations, exceptions))
             {
                 Assert.That(result.Outcome, Is.Null);
                 Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
@@ -78,9 +79,10 @@ public sealed class NativeInstanceCallTests
         var preparation = Prepare("public static class C { public static int Target(Counter counter, int value) { " +
             "Contract.Requires(counter != null && value > -1000 && value < 1000); " +
             "Contract.Ensures(Contract.Result<int>() == value + value); return counter.Twice(value); } }", effects: false);
-        var results = new List<WorkerClaimResult>();
+        var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
         await TotalCallableVerifier.VerifyAsync(preparation, new WorkerBudgets(),
-            check => { System.ArgumentNullException.ThrowIfNull(check); results.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
+            check => { System.ArgumentNullException.ThrowIfNull(check); resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
+        var results = resultBuilder.ToImmutable();
         Assert.That(results[^1].Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), results[^1].Reason.ToString());
     }
 
@@ -108,9 +110,10 @@ public sealed class NativeInstanceCallTests
         var preparation = Prepare("public static class C { public static int Target(Counter counter, int value) { " +
             "Contract.Requires(counter != null && value > -1000 && value < 1000); " +
             "Contract.Ensures(Contract.Result<int>() == " + result + "); " + body + " } }", effects: false);
-        var results = new List<WorkerClaimResult>();
+        var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
         await TotalCallableVerifier.VerifyAsync(preparation, new WorkerBudgets(),
-            check => { System.ArgumentNullException.ThrowIfNull(check); results.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
+            check => { System.ArgumentNullException.ThrowIfNull(check); resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
+        var results = resultBuilder.ToImmutable();
         Assert.That(results[^1].Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), results[^1].Reason.ToString());
     }
 
@@ -134,12 +137,63 @@ public sealed class NativeInstanceCallTests
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
     }
 
+    [Test]
+    public void LegacyGenericClassificationDoesNotSuppressConstructorArrayTransport()
+    {
+        var preparation = Prepare("public class ArrayNode<T> { public ArrayNode<T>[] Forwards { get; private set; } " +
+            "public ArrayNode(int length) { Forwards = new ArrayNode<T>[length]; } } " +
+            "public static class C { [EnforcePure] public static int Target<T>() { Contract.Ensures(Contract.Result<int>() == 2); var node = new ArrayNode<T>(2); return node.Forwards.Length; } }");
+        Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+        Assert.That(preparation.Total, Is.Not.Null);
+    }
+
+    [Test]
+    public void GenericConstructorSetterKeepsConstructedArrayIdentityInTransport()
+    {
+        var preparation = Prepare("public class ArrayNode<T> { public ArrayNode<T>[] Forwards { get; private set; } " +
+            "public ArrayNode(int length) { Forwards = new ArrayNode<T>[length]; } } " +
+            "public static class C { [EnforcePure] public static int Target<T>(T item) where T : class { Contract.Ensures(Contract.Result<int>() == 2); var node = new ArrayNode<T>(2); return node.Forwards.Length; } }");
+        Assert.That(preparation.FailureReason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+        Assert.That(preparation.Total, Is.Not.Null);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task FieldMutationWitnessMustRetainEveryEntryRequirement(bool requireAlias)
+    {
+        var preparation = Prepare("public class A { } public class B { } public class Holder { public A First; public B Second; public int Value; } " +
+            "public static class C { [EnforcePure] public static void Target(Holder holder) { " +
+            "Contract.Requires(holder != null && holder.First != null && holder.Second != null && holder.Value == 0); " +
+            (requireAlias ? "Contract.Requires(object.ReferenceEquals(holder.First, holder.Second)); " : "") + "holder.Value = 1; } }");
+        var result = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        if (requireAlias)
+        { Assert.That(result.Outcome, Is.TypeOf<UnknownOutcome>()); }
+        else
+        { Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString()); }
+    }
+
+    [TestCase("true", WorkerClaimOutcome.Proven)]
+    [TestCase("false", WorkerClaimOutcome.Refuted)]
+    public async Task ConstructedGenericHelperResultsKeepTheirReferenceIdentity(string expected, WorkerClaimOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        var preparation = Prepare("public class Holder<T> { } public class Box<T> { public Holder<T> Echo(Holder<T> value) { return value; } } " +
+            "public static class C { public static bool Target(Box<int> box, Holder<int> value) { Contract.Requires(box != null && value != null); " +
+            "Contract.Ensures(Contract.Result<bool>() == " + expected + "); return object.ReferenceEquals(box.Echo(value), value); } }", effects: false);
+        Assert.That(preparation.Total, Is.Not.Null, preparation.FailureReason.ToString());
+        var resultBuilder = ImmutableArray.CreateBuilder<WorkerClaimResult>();
+        await TotalCallableVerifier.VerifyAsync(preparation, new WorkerBudgets(),
+            check => { ArgumentNullException.ThrowIfNull(check); resultBuilder.Add(CallableClaimResultAssembler.FromTotal(preparation, check)); }, null, TestContext.CurrentContext.CancellationToken);
+        var results = resultBuilder.ToImmutable();
+        Assert.That(results, Is.Not.Empty);
+        Assert.That(results[^1].Outcome, Is.EqualTo(outcome), results[^1].Reason.ToString());
+    }
     private static CompilerCallablePreparation Prepare(string types, bool effects = true)
     {
         System.ArgumentNullException.ThrowIfNull(types);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("using SharpProof.Attributes; " + Nodes + types);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return preparations.Single(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (effects ? preparation.EffectClaims.Length != 0
-            : preparation.Entry.CallableId.Contains("C.Target", StringComparison.Ordinal)));
+        return preparations.Single(preparation => effects ? preparation.EffectClaims.Length != 0
+            : preparation.Entry.CallableId.Contains("C.Target", StringComparison.Ordinal));
     }
 }

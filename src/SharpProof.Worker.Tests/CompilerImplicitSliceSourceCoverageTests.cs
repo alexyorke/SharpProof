@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -29,7 +30,7 @@ public sealed class CompilerImplicitSliceSourceCoverageTests
             Assert.That(emittedDependency.Success, Is.True, string.Join(Environment.NewLine, emittedDependency.Diagnostics));
             Assert.That(dependencyImage.Length, Is.GreaterThan(0));
             var dependencyPath = Path.Combine(directory, "dependency.dll");
-            File.WriteAllBytes(dependencyPath, dependencyImage.ToArray());
+            File.WriteAllBytes(dependencyPath, dependencyImage.GetBuffer().AsSpan(0, checked((int)dependencyImage.Length)));
             var reference = MetadataReference.CreateFromFile(dependencyPath);
             var source = "#undef SHARPPROOF_CONTRACTS\nusing SharpProof.Attributes; public sealed class Value:ExternalBase { " +
                 (sourceSlice ? "public new Value Slice(int start,int length) => this;" : string.Empty) +
@@ -71,8 +72,8 @@ public sealed class CompilerImplicitSliceSourceCoverageTests
             var claim = artifact.Manifest.Claims.Single();
             var reachable = artifact.ReachableSource!;
             var root = reachable.Roots.Single();
-            var body = reachable.Bodies.Single(candidate => candidate is null ? throw new System.ArgumentNullException(nameof(candidate)) : (candidate.BodyId == root.BodyId));
-            var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(node => node is null ? throw new System.ArgumentNullException(nameof(node)) : (node.Identifier.ValueText == "Root"));
+            var body = reachable.Bodies.Single(candidate => candidate.BodyId == root.BodyId);
+            var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(node => node.Identifier.ValueText == "Root");
             Assert.That(root.CallableId, Is.EqualTo(claim.CallableId));
             Assert.That(body.MethodIdentity, Is.EqualTo(claim.CallableId));
             Assert.That(body.Start, Is.EqualTo(declaration.SpanStart));

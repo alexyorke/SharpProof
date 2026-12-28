@@ -1,20 +1,20 @@
 namespace SharpProof.Ir;
 
-public abstract partial class IrInstruction
+internal abstract partial class IrInstruction
 {
     public bool IsTerminal => Kind is IrInstructionKind.Branch
         or IrInstructionKind.Goto or IrInstructionKind.Return
         or IrInstructionKind.Throw or IrInstructionKind.ExceptionalExit;
 }
 
-public sealed partial class IrBasicBlock
+internal sealed partial class IrBasicBlock
 {
     internal IIrTerminator ControlFlow { get; }
 
     public IrInstruction Terminator => ControlFlow.Instruction;
 }
 
-public sealed partial class IrProgram
+internal sealed partial class IrProgram
 {
     internal IrProgram(
         IrFactory factory, long scope, IrBlockId entry, ImmutableArray<IrBasicBlock> blocks)
@@ -39,5 +39,47 @@ public sealed partial class IrProgram
             id.Value,
             Blocks.Length,
             nameof(id))];
+    }
+
+    // A nested result needs a direct allocation on every value-returning
+    // path. A disconnected CFG exit may contain a void return.
+    internal bool HasFreshArrayResult(IrVarId result)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(result.IsDefault, nameof(result));
+        var found = false;
+        foreach (var block in Blocks)
+        {
+            if (block.Terminator is not IrReturnInstruction { Value: not null } returned)
+            { continue; }
+            var instructions = block.Instructions;
+            if (found || returned.Value is not IrVariableTerm value || value.Variable != result || instructions.Length < 2 ||
+                instructions[instructions.Length - 2] is not IrAssignInstruction { Value: IrVariableTerm source } assign ||
+                assign.Target != result || !IsFreshAllocation(source.Variable, value.Type))
+            { return false; }
+            found = true;
+        }
+        return found;
+    }
+
+    private bool IsFreshAllocation(IrVarId variable, IrTypeId type)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable));
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        // Lowering can copy the allocation into a local and then capture the
+        // value read from that local. No other copy or reassignment is allowed.
+        for (var copy = 0; copy <= 2; copy++)
+        {
+            var definitions = Blocks.SelectMany(block => block.Instructions)
+                .Where(instruction => IrInstructionFacts.WrittenVariables(instruction).Contains(variable))
+                .Take(2).ToArray();
+            if (definitions.Length != 1)
+            { return false; }
+            if (definitions[0] is IrAllocationInstruction allocation)
+            { return allocation.AllocatedType == type && allocation.Length != null && allocation.InitialValues.IsEmpty; }
+            if (definitions[0] is not IrAssignInstruction { Value: IrVariableTerm value })
+            { return false; }
+            variable = value.Variable;
+        }
+        return false;
     }
 }

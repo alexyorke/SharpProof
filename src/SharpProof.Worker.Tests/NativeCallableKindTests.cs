@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
-using SharpProof.Verify;
+using SharpProof.CompilerCollector;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -23,7 +25,7 @@ public sealed class NativeCallableKindTests
         var write = await NativeEffectSiteVerifier.VerifyPurityAsync(setter, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
-            foreach (var result in new[] { purity, allocations, exceptions })
+            foreach (var result in ImmutableArray.Create(purity, allocations, exceptions))
             { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
             Assert.That(write.Outcome, Is.TypeOf<RefutedOutcome>(), write.Reason.ToString());
         }
@@ -100,15 +102,16 @@ public sealed class NativeCallableKindTests
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return preparations.Single(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.EffectClaims.Length != 0));
+        return preparations.Single(preparation => preparation.EffectClaims.Length != 0);
     }
 
-    // A constructor that runs no member initializers or base constructor
-    // other than object's initializes an object no caller observes until
-    // `this` escapes.
+    // A constructor initializes an object no caller observes until `this`
+    // escapes. Its member initializers also contribute their own effects.
     [TestCase("int _x; [EnforcePure, DoesNotThrow, ZeroAllocations] public C(int x) { _x = x; }", "proven")]
     [TestCase("int _x; [ZeroAllocations] public C() { var box = new object(); _x = 1; }", "refuted")]
-    [TestCase("int _x; int _y = 1; [EnforcePure] public C(int x) { _x = x; }", "unknown")]
+    [TestCase("int _x; int _y = 1; [EnforcePure] public C(int x) { _x = x; }", "proven")]
+    [TestCase("object _value = new object(); [ZeroAllocations] public C() { }", "refuted")]
+    [TestCase("int _x = 1; [EnforcePure] public C() { Keep(this); _x = 2; } static void Keep(C c) { }", "unknown")]
     [TestCase("int _x; [EnforcePure] public C(int x) { _x = x; Keep(this); } static void Keep(C c) { }", "unknown")]
     // `new C(...)` allocates, then runs a plain source constructor as written.
     [TestCase("int _x; public C(int x) { _x = x; } [ZeroAllocations] public static int Make(int y) { var c = new C(y); return y; }", "refuted")]
@@ -121,13 +124,14 @@ public sealed class NativeCallableKindTests
         System.ArgumentNullException.ThrowIfNull(expected);
         System.ArgumentNullException.ThrowIfNull(members);
         var preparation = Prepare("public sealed class C { " + members + " }");
-        var outcome = preparation.EffectClaims.Any(static claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ContractKind == WorkerEffectContractKind.EnforcePure))
+        var outcome = preparation.EffectClaims.Any(static claim => claim.ContractKind == WorkerEffectContractKind.EnforcePure)
             ? (await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome
             : (await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)).Outcome;
         if (preparation.EffectClaims.Length > 1)
         {
-            foreach (var result in new[] { await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken),
-                await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken) })
+            foreach (var result in ImmutableArray.Create(
+                await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken),
+                await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken)))
             { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
         }
         Assert.That(outcome switch { ProvenOutcome => "proven", RefutedOutcome => "refuted", _ => "unknown" }, Is.EqualTo(expected));
@@ -168,6 +172,6 @@ public sealed class NativeCallableKindTests
         System.ArgumentNullException.ThrowIfNull(type);
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact("using SharpProof.Attributes; " + type);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return preparations.Single(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.EffectClaims.Length != 0));
+        return preparations.Single(preparation => preparation.EffectClaims.Length != 0);
     }
 }

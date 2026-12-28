@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 namespace SharpProof.Ir;
 
@@ -35,11 +36,10 @@ internal sealed class CanonicalHashWriter : IDisposable
         return AddNumber(ValueKind.Int64, value);
     }
 
-    internal CanonicalHashWriter Add(byte[] bytes)
+    internal CanonicalHashWriter Add(ImmutableArray<byte> bytes)
     {
-        return AddFrame(
-            ValueKind.Bytes,
-            ArgumentNullGuard.NotNull(bytes, nameof(bytes)));
+        RepositoryParameterGuard.ThrowIfMissing(bytes.IsDefault, nameof(bytes));
+        return AddFrame(ValueKind.Bytes, bytes.AsSpan());
     }
 
     internal CanonicalHashWriter Add(Stream stream)
@@ -76,11 +76,10 @@ internal sealed class CanonicalHashWriter : IDisposable
 
     private CanonicalHashWriter Add(Enum value)
     {
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return AddEnum(value.GetType(), value.ToString(), nameof(value));
     }
 
-    private CanonicalHashWriter AddNumber<T>(ValueKind kind, T value /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */)
+    private CanonicalHashWriter AddNumber<T>(ValueKind kind, T value)
         where T : struct, IFormattable
     {
         return AddFrame(
@@ -89,11 +88,11 @@ internal sealed class CanonicalHashWriter : IDisposable
                 value.ToString(null, CultureInfo.InvariantCulture)));
     }
 
-    private CanonicalHashWriter AddFrame(ValueKind kind, byte[] bytes)
+    private CanonicalHashWriter AddFrame(ValueKind kind,
+        ReadOnlySpan<byte> bytes)
     {
-        bytes = RepositoryParameterGuard.NotNull(bytes, nameof(bytes));
         AddFrameHeader(kind, bytes.Length);
-        _hash.AppendData(bytes);
+        _hash.AppendData(bytes.ToArray());
         return this;
     }
 
@@ -120,7 +119,8 @@ internal sealed class CanonicalHashWriter : IDisposable
             int integer => Add(integer),
             uint unsignedInteger => Add(unsignedInteger),
             long integer => Add(integer),
-            byte[] bytes => Add(bytes),
+            byte[] bytes => Add(bytes.ToImmutableArray()),
+            ImmutableArray<byte> bytes => Add(bytes),
             Enum enumeration => Add(enumeration),
             _ => throw new ArgumentException(
                 "Canonical hash values must use a supported exact type.",
@@ -147,8 +147,6 @@ internal sealed class CanonicalHashWriter : IDisposable
         string name,
         string argumentName)
     {
-        argumentName = RepositoryParameterGuard.NotNull(argumentName, nameof(argumentName));
-        type = RepositoryParameterGuard.NotNull(type, nameof(type));
         if (name.Length == 0 || name[0] == '-' || char.IsDigit(name[0]))
         {
             throw new ArgumentOutOfRangeException(

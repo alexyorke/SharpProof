@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SP0060_Title" xml:space="preserve">
+    <value>Статические границы ресурсов</value>
+  </data>
+  <data name="SP0060_MessageFormat" xml:space="preserve">
+    <value>Метод '{0}': {1}</value>
+  </data>
+  <data name="SP0060_Description" xml:space="preserve">
+    <value>Сообщает доказанные верхние границы общего числа входов в тело цикла, совокупных выделений массивов и элементов или явную причину Unknown.</value>
+  </data>
+  <data name="SP0002_Title" xml:space="preserve">
+    <value>Чистота не доказана</value>
+  </data>
+  <data name="SP0002_MessageFormat" xml:space="preserve">
+    <value>Метод '{0}' помечен атрибутом [EnforcePure], но его эффекты не доказывают наблюдаемую чистоту</value>
+  </data>
+  <data name="SP0002_Description" xml:space="preserve">
+    <value>Неизвестные или наблюдаемые эффекты препятствуют успешному вердикту [EnforcePure].</value>
+  </data>
+  <data name="SP0013_Title" xml:space="preserve">
+    <value>Выделение памяти в методе [ZeroAllocations]</value>
+  </data>
+  <data name="SP0013_MessageFormat" xml:space="preserve">
+    <value>Метод '{1}' помечен атрибутом [ZeroAllocations], но операция '{0}' выделяет память</value>
+  </data>
+  <data name="SP0013_Description" xml:space="preserve">
+    <value>Сообщает об известном выделении памяти в методе [ZeroAllocations].</value>
+  </data>
+  <data name="SP0015_Title" xml:space="preserve">
+    <value>Использование запрещённой возможности</value>
+  </data>
+  <data name="SP0015_MessageFormat" xml:space="preserve">
+    <value>Метод '{1}' помечен атрибутом [AllowedCapabilities], но операция '{0}' требует возможности: {2}</value>
+  </data>
+  <data name="SP0015_Description" xml:space="preserve">
+    <value>Сообщает об известных возможностях вне объявленного набора.</value>
+  </data>
+  <data name="SP0016_Title" xml:space="preserve">
+    <value>Контракт возможностей не доказан</value>
+  </data>
+  <data name="SP0016_MessageFormat" xml:space="preserve">
+    <value>Метод '{1}' помечен атрибутом [AllowedCapabilities], но возможности операции '{0}' не удалось проверить: {2}</value>
+  </data>
+  <data name="SP0016_Description" xml:space="preserve">
+    <value>Сообщает о контрактах возможностей, для которых расширенная сводка эффектов остаётся неизвестной.</value>
+  </data>
+  <data name="SP0024_Title" xml:space="preserve">
+    <value>Недопустимый аргумент контракта SharpProof</value>
+  </data>
+  <data name="SP0024_MessageFormat" xml:space="preserve">
+    <value>Контракт SharpProof '{0}' содержит недопустимый аргумент '{1}': {2}</value>
+  </data>
+  <data name="SP0024_Description" xml:space="preserve">
+    <value>Сообщает о некорректно заданных аргументах контракта или управления SharpProof.</value>
+  </data>
+  <data name="SP0025_Title" xml:space="preserve">
+    <value>Недопустимая конфигурация анализатора SharpProof</value>
+  </data>
+  <data name="SP0025_MessageFormat" xml:space="preserve">
+    <value>Параметр анализатора SharpProof '{0}' имеет недопустимое значение '{1}': {2}</value>
+  </data>
+  <data name="SP0025_Description" xml:space="preserve">
+    <value>Сообщает о недопустимых глобальных параметрах компиляции анализатора SharpProof.</value>
+  </data>
+  <data name="SP0027_Title" xml:space="preserve">
+    <value>Нарушено предусловие</value>
+  </data>
+  <data name="SP0027_MessageFormat" xml:space="preserve">
+    <value>Вызов '{0}' нарушает предусловие '{1}'</value>
+  </data>
+  <data name="SP0027_Description" xml:space="preserve">
+    <value>Сообщает только о привязанных компилятором предусловиях, которые конкретно воспроизводятся как false.</value>
+  </data>
+  <data name="SP0030_Title" xml:space="preserve">
+    <value>Нарушен контракт исключений</value>
+  </data>
+  <data name="SP0030_MessageFormat" xml:space="preserve">
+    <value>Метод '{0}' помечен {1}, но операция '{2}' может выбросить запрещённые исключения: {3}</value>
+  </data>
+  <data name="SP0030_Description" xml:space="preserve">
+    <value>Сообщает об известных выходящих исключениях вне объявленного контракта исключений.</value>
+  </data>
+  <data name="SP0045_Title" xml:space="preserve">
+    <value>Контракт отсутствия выделений памяти не доказан</value>
+  </data>
+  <data name="SP0045_MessageFormat" xml:space="preserve">
+    <value>Метод '{0}' помечен атрибутом [ZeroAllocations], но отсутствие выделений памяти не удалось проверить: {1}</value>
+  </data>
+  <data name="SP0045_Description" xml:space="preserve">
+    <value>Сообщает о методах [ZeroAllocations], для которых расширенная сводка эффектов остаётся неизвестной.</value>
+  </data>
+  <data name="SP0046_Title" xml:space="preserve">
+    <value>Контракт исключений не доказан</value>
+  </data>
+  <data name="SP0046_MessageFormat" xml:space="preserve">
+    <value>Метод '{0}' помечен {1}, но его поведение при исключениях не удалось проверить: {2}</value>
+  </data>
+  <data name="SP0046_Description" xml:space="preserve">
+    <value>Сообщает о контрактах исключений, для которых расширенная сводка эффектов остаётся неизвестной.</value>
+  </data>
+  <data name="SP0047_Title" xml:space="preserve">
+    <value>Выбранный анализ неполный</value>
+  </data>
+  <data name="SP0047_MessageFormat" xml:space="preserve">
+    <value>SharpProof не удалось полностью проанализировать выбранный метод '{0}': {1}</value>
+  </data>
+  <data name="SP0047_Description" xml:space="preserve">
+    <value>Сообщает о выбранных методах вне поддерживаемого подмножества анализатора.</value>
+  </data>
+  <data name="SP0049_Title" xml:space="preserve">
+    <value>Не удалось создать манифест компилятора</value>
+  </data>
+  <data name="SP0049_MessageFormat" xml:space="preserve">
+    <value>SharpProof не удалось создать итоговый манифест компилятора: {0}</value>
+  </data>
+  <data name="SP0049_Description" xml:space="preserve">
+    <value>Сообщает о критической ошибке при аттестации итоговой компиляции компилятора.</value>
+  </data>
+  <data name="SP0050_Title" xml:space="preserve">
+    <value>Не удалось проверить API контрактов</value>
+  </data>
+  <data name="SP0050_MessageFormat" xml:space="preserve">
+    <value>SharpProof не удалось проверить указанную сборку SharpProof.Attributes, поэтому анализ контрактов отключён: {0}</value>
+  </data>
+  <data name="SP0050_Description" xml:space="preserve">
+    <value>Сообщает, что не удалось прочитать или аттестовать сборку API контрактов, что незаметно отключает весь анализ контрактов.</value>
+  </data>
+  <data name="SP0052_Title" xml:space="preserve">
+    <value>Контракт эффектов не доказан</value>
+  </data>
+  <data name="SP0052_MessageFormat" xml:space="preserve">
+    <value>Метод '{0}' помечен атрибутом [EffectContract], но контракт эффектов не покрывает полную сводку его тела: {1}</value>
+  </data>
+  <data name="SP0052_Description" xml:space="preserve">
+    <value>Сообщает о полном теле метода, сводка возможных эффектов которого превышает объявленный [EffectContract].</value>
+  </data>
+  <data name="SPCF_DefaultDescription" xml:space="preserve">
+    <value>Проверяет привязанные компилятором объявления компаньонов ContractFor без текстового восстановления сигнатур.</value>
+  </data>
+  <data name="SPCF0001_Title" xml:space="preserve">
+    <value>Недопустимая цель ContractFor</value>
+  </data>
+  <data name="SPCF0001_MessageFormat" xml:space="preserve">
+    <value>Компаньон контракта '{0}' не указывает на один разрешимый именованный целевой тип</value>
+  </data>
+  <data name="SPCF0002_Title" xml:space="preserve">
+    <value>Повторяющийся компаньон ContractFor</value>
+  </data>
+  <data name="SPCF0002_MessageFormat" xml:space="preserve">
+    <value>Целевой тип '{0}' имеет несколько компаньонов ContractFor; требуется ровно один</value>
+  </data>
+  <data name="SPCF0003_Title" xml:space="preserve">
+    <value>Недопустимый тип компаньона ContractFor</value>
+  </data>
+  <data name="SPCF0003_MessageFormat" xml:space="preserve">
+    <value>Компаньон контракта '{0}' должен быть статическим классом, число параметров типа и ограничения которого точно совпадают с целью '{1}'</value>
+  </data>
+  <data name="SPCF0004_Title" xml:space="preserve">
+    <value>Отсутствует член ContractFor</value>
+  </data>
+  <data name="SPCF0004_MessageFormat" xml:space="preserve">
+    <value>Для целевого метода '{0}' нет точно совпадающего обычного члена-компаньона в '{1}'</value>
+  </data>
+  <data name="SPCF0005_Title" xml:space="preserve">
+    <value>Несоответствие сигнатуры члена ContractFor</value>
+  </data>
+  <data name="SPCF0005_MessageFormat" xml:space="preserve">
+    <value>Метод-компаньон '{0}' не совпадает точно с целевой перегрузкой, включая получателя, универсальные ограничения, виды ref, допустимость null и тип возвращаемого значения</value>
+  </data>
+  <data name="SPCF0006_Title" xml:space="preserve">
+    <value>Неоднозначный член ContractFor</value>
+  </data>
+  <data name="SPCF0006_MessageFormat" xml:space="preserve">
+    <value>Сопоставление компаньона для метода '{0}' неоднозначно</value>
+  </data>
+  <data name="SPCF0007_Title" xml:space="preserve">
+    <value>Требуется тело члена ContractFor</value>
+  </data>
+  <data name="SPCF0007_MessageFormat" xml:space="preserve">
+    <value>Метод-компаньон '{0}' должен иметь исходное тело, привязанное компилятором</value>
+  </data>
+  <data name="SPCF0008_Title" xml:space="preserve">
+    <value>Недопустимое размещение предложения ContractFor</value>
+  </data>
+  <data name="SPCF0008_MessageFormat" xml:space="preserve">
+    <value>Contract.{0} в методе-компаньоне '{1}' имеет недопустимое размещение: {2}</value>
+  </data>
+  <data name="SPCF0009_Title" xml:space="preserve">
+    <value>Компаньон ContractFor указывает сам на себя</value>
+  </data>
+  <data name="SPCF0009_MessageFormat" xml:space="preserve">
+    <value>Компаньон контракта '{0}' не может указывать сам на себя</value>
+  </data>
+  <data name="SPCF0009_Description" xml:space="preserve">
+    <value>Отклоняет отношения ContractFor, в которых компаньон и цель являются одним и тем же типом.</value>
+  </data>
+  <data name="SPCF0010_Title" xml:space="preserve">
+    <value>Циклическое отношение ContractFor</value>
+  </data>
+  <data name="SPCF0010_MessageFormat" xml:space="preserve">
+    <value>Компаньон контракта '{0}' указывает на '{1}' в цикле ContractFor</value>
+  </data>
+  <data name="SPCF0010_Description" xml:space="preserve">
+    <value>Отклоняет отношения ContractFor, участвующие в цикле типов-компаньонов и целевых типов.</value>
+  </data>
+  <data name="SPCF0011_Title" xml:space="preserve">
+    <value>Неподдерживаемый атрибут члена ContractFor</value>
+  </data>
+  <data name="SPCF0011_MessageFormat" xml:space="preserve">
+    <value>Метод-компаньон '{0}' объявляет {1}, что член ContractFor не может объявлять для своей цели</value>
+  </data>
+  <data name="SPCF0011_Description" xml:space="preserve">
+    <value>Член-компаньон может объявлять EnforcePure, ZeroAllocations, AllowedCapabilities, DoesNotThrow и AllowedExceptions для своей цели; EffectContract и ResourceUpperBound должны находиться на самой цели.</value>
+  </data>
+  <data name="SP0061_Title" xml:space="preserve">
+    <value>Документированная проверка расходится с кодом</value>
+  </data>
+  <data name="SP0061_MessageFormat" xml:space="preserve">
+    <value>{0} задокументировано как '{1}', но {2}</value>
+  </data>
+  <data name="SP0061_Description" xml:space="preserve">
+    <value>Сообщает об утверждении проверки в XML-документации &lt;param&gt; или &lt;returns&gt;, которое не подтверждается объявлениями и проверками времени выполнения для того же значения или не подкреплено ими. Обработчик HTTP-входа проверяется по его защитам времени выполнения и объявленной валидации платформы, а не по предусловиям вызывающей стороны.</value>
+  </data>
+  <data name="SP0062_Title" xml:space="preserve">
+    <value>Параметр OpenAPI расходится с кодом или документацией</value>
+  </data>
+  <data name="SP0062_Description" xml:space="preserve">
+    <value>Сообщает об ограничении параметра OpenAPI 3 (границы или допустимость null) для маршрута HTTP-входа, расходящемся с проверкой обработчика или XML-документацией параметра обработчика.</value>
+  </data>
+  <data name="SP0063_Title" xml:space="preserve">
+    <value>Проверка времени выполнения не задокументирована</value>
+  </data>
+  <data name="SP0063_MessageFormat" xml:space="preserve">
+    <value>{0} проверяется во время выполнения и допускает {1}, но в XML-документации это не указано</value>
+  </data>
+  <data name="SP0063_Description" xml:space="preserve">
+    <value>Сообщает об ограничении или требовании непустого значения, обеспечиваемом защитой времени выполнения или DataAnnotation для параметра, в XML-документации которого это не указано.</value>
+  </data>
+  <data name="SP0064_Title" xml:space="preserve">
+    <value>Утверждение из документации ожидает проверки</value>
+  </data>
+  <data name="SP0064_Description" xml:space="preserve">
+    <value>Сообщает об утверждении проверки, предложенном локальной моделью на основе документации параметра и ещё не принятом и не отклонённом человеком, либо не распознанном моделью как утверждение. Проверяются только принятые утверждения.</value>
+  </data>
+  <data name="Intrinsic_NestedOld" xml:space="preserve">
+    <value>Contract.{0} нельзя вкладывать внутрь Contract.Old</value>
+  </data>
+  <data name="Intrinsic_InvalidOldSignature" xml:space="preserve">
+    <value>ожидался ровно один аргумент-значение</value>
+  </data>
+  <data name="Intrinsic_InvalidValueAtReturnSignature" xml:space="preserve">
+    <value>ожидался параметр out объемлющего вызываемого элемента</value>
+  </data>
+  <data name="Intrinsic_InvalidResultSignature" xml:space="preserve">
+    <value>ожидался тип результата, совпадающий с возвращаемым типом вызываемого элемента</value>
+  </data>
+  <data name="Intrinsic_InvalidPlacement" xml:space="preserve">
+    <value>ожидалось использование внутри Contract.Ensures</value>
+  </data>
+  <data name="Placement_Conditional" xml:space="preserve">
+    <value>ожидался безусловный оператор пролога</value>
+  </data>
+  <data name="Placement_Unreachable" xml:space="preserve">
+    <value>ожидался достижимый оператор пролога</value>
+  </data>
+  <data name="Placement_Late" xml:space="preserve">
+    <value>предложение должно располагаться перед всеми операторами, не относящимися к контракту</value>
+  </data>
+  <data name="Placement_Direct" xml:space="preserve">
+    <value>ожидался прямой оператор пролога</value>
+  </data>
+</root>

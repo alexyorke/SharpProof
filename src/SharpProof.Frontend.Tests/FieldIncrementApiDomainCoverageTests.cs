@@ -14,7 +14,7 @@ public sealed class FieldIncrementApiDomainCoverageTests
     public void ActualFieldIncrementRetainsScalarAdmission(bool floating)
     {
         const string source = "int Target() { var cell = new Cell(); cell.Value = 4; cell.Value++; return (int)cell.Value; }";
-        var cellSource = floating ? "public sealed class Cell { public float Value; }"
+        var cellSource = floating ? "public sealed class Cell { public decimal Value; }"
             : "public sealed class Cell { public int Value; }";
         using var subject = TypedProgramSubject.Create(source, cellSource);
         Assert.That(subject.Invoke([]), Is.EqualTo(5));
@@ -28,11 +28,13 @@ public sealed class FieldIncrementApiDomainCoverageTests
         Assert.That(increment.Target, Is.AssignableTo<IFieldReferenceOperation>());
         var field = (IFieldReferenceOperation)increment.Target;
         Assert.That(field.Field.Type.SpecialType,
-            Is.EqualTo(floating ? SpecialType.System_Single : SpecialType.System_Int32));
+            Is.EqualTo(floating ? SpecialType.System_Decimal : SpecialType.System_Int32));
         Assert.That(field.Instance, Is.AssignableTo<ILocalReferenceOperation>());
         Assert.That(CSharpOperationSemantics.IsSupportedFieldRead(field.Field), Is.True);
+        // A decimal field can be stored, and its increment lowers to an
+        // unknown value that may overflow.
         Assert.That(CSharpOperationSemantics.IsSupportedFieldWrite(field.Field,
-            subject.Compilation.Assembly), Is.EqualTo(!floating));
+            subject.Compilation.Assembly), Is.True);
         var builder = new IrProgramBuilder(subject.Factory);
         var entry = builder.CreateBlock("entry");
         var exceptionalExit = builder.CreateBlock("exceptional-exit");
@@ -42,9 +44,8 @@ public sealed class FieldIncrementApiDomainCoverageTests
             AllowOpaqueCalls = true
         };
         var lowered = lowerer.LowerBodyValue(increment, entry);
-        Assert.That(lowered.Classification.IsExact, Is.EqualTo(!floating));
-        Assert.That(lowered.Classification.Abstention,
-            Is.EqualTo(floating ? FrontendAbstention.UnsupportedOperationKind : FrontendAbstention.None));
+        Assert.That(lowered.Classification.IsExact, Is.True);
+        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
         if (!floating)
         {
             var program = subject.LowerSourceCalls(false, opaqueCalls: true);

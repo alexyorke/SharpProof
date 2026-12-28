@@ -9,13 +9,12 @@ using SharpProof.Dataflow;
 using SharpProof.Host;
 using SharpProof.Ir;
 using SharpProof.Smt;
-using SharpProof.Verify;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class WorkerTcbEdgeCaseTests
+internal sealed class WorkerTcbEdgeCaseTests
 {
     private const string CacheFileSuffix = VerificationCache.CacheFileSuffix;
 
@@ -53,25 +52,37 @@ public sealed class WorkerTcbEdgeCaseTests
                 }
             }
             """);
-        var instructions = artifact.Callables.Single().Total!.Graph.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).ToArray();
+        var instructions = artifact.Callables.Single().Total!.Graph.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
         switch (kind)
         {
             case MalformedBodyKind.MissingAssignmentSource:
-                instructions.First(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Kind == IrInstructionKind.Assign)).B = -1;
+                { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Graph = artifact.Callables.Single().Total!.Graph.ReplaceRow(instructions.First(instruction => instruction.Kind == IrInstructionKind.Assign), instructions.First(instruction => instruction.Kind == IrInstructionKind.Assign) with { B = -1 }) } }) }; }
                 break;
             case MalformedBodyKind.UnboundCall:
-                var call = instructions.First(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Kind == IrInstructionKind.Return));
-                call.Kind = IrInstructionKind.Call;
-                call.B = int.MaxValue;
+                var call = instructions.First(instruction => instruction.Kind == IrInstructionKind.Return);
+                {
+                    {
+                        var changedFixture = artifact.Callables.Single().Total!.Graph.ChangeRow(call, call with { Kind = IrInstructionKind.Call });
+                        call = changedFixture.Item1;
+                        artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Graph = changedFixture.Item2 } }) };
+                    }
+                }
+                {
+                    {
+                        var changedFixture = artifact.Callables.Single().Total!.Graph.ChangeRow(call, call with { B = int.MaxValue });
+                        call = changedFixture.Item1;
+                        artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Graph = changedFixture.Item2 } }) };
+                    }
+                }
                 break;
             case MalformedBodyKind.MissingBranchCondition:
-                instructions.First(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Kind == IrInstructionKind.Branch)).A = -1;
+                { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Graph = artifact.Callables.Single().Total!.Graph.ReplaceRow(instructions.First(instruction => instruction.Kind == IrInstructionKind.Branch), instructions.First(instruction => instruction.Kind == IrInstructionKind.Branch) with { A = -1 }) } }) }; }
                 break;
             case MalformedBodyKind.MissingReturnValue:
-                instructions.First(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Kind == IrInstructionKind.Return)).A = -1;
+                { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Graph = artifact.Callables.Single().Total!.Graph.ReplaceRow(instructions.First(instruction => instruction.Kind == IrInstructionKind.Return), instructions.First(instruction => instruction.Kind == IrInstructionKind.Return) with { A = -1 }) } }) }; }
                 break;
             case MalformedBodyKind.UnsupportedInstruction:
-                instructions[0].Kind = (IrInstructionKind)int.MaxValue;
+                { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Graph = artifact.Callables.Single().Total!.Graph.ReplaceRow(instructions[0], instructions[0] with { Kind = (IrInstructionKind)int.MaxValue }) } }) }; }
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind));
@@ -82,7 +93,7 @@ public sealed class WorkerTcbEdgeCaseTests
     public void ContractClaimOrderMismatchFailsClosedBeforeBackendInvocation()
     {
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(NativeTrivialSource);
-        artifact.Callables.Single().Total!.Clauses.Single().ClaimId = "foreign-claim";
+        { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Clauses = artifact.Callables.Single().Total!.Clauses.ReplaceReference(artifact.Callables.Single().Total!.Clauses.Single(), artifact.Callables.Single().Total!.Clauses.Single() with { ClaimId = "foreign-claim" }) } }) }; }
         RejectMalformedArtifact(artifact);
     }
     [Test]
@@ -90,7 +101,10 @@ public sealed class WorkerTcbEdgeCaseTests
     {
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(NativeTrivialSource);
         var total = artifact.Callables.Single().Total!;
-        total.Clauses = [total.Clauses.Single(), total.Clauses.Single()];
+        {
+            total = total with { Clauses = [total.Clauses.Single(), total.Clauses.Single()] };
+            artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = total }) };
+        }
         RejectMalformedArtifact(artifact);
     }
     [Test]
@@ -204,7 +218,7 @@ public sealed class WorkerTcbEdgeCaseTests
         var result = await VerifyNativeSourceAsync(project);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(result.Vacuity, Is.EqualTo(WorkerVacuityKind.NoModeledNormalReturn));
-        Assert.That(result.Assumptions.Single(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.UserAssume)).Used, Is.True);
+        Assert.That(result.Assumptions.Single(assumption => assumption.Kind == WorkerAssumptionKind.UserAssume).Used, Is.True);
     }
 
     [TestCase(true, WorkerClaimOutcome.Proven)]
@@ -226,6 +240,64 @@ public sealed class WorkerTcbEdgeCaseTests
         Assert.That(result.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
     }
 
+    private const string AbstractWithTwoPostconditions = """
+        using SharpProof.Attributes;
+        public static class Subject { public static void Target() {
+            Contract.Ensures(true);
+            Contract.Ensures(false);
+            decimal? scale = 1.5m; scale++;
+            throw null!;
+        } }
+        """;
+
+    [Test]
+    public async Task AbstractBodyCannotBypassANormalCompletionTimeout()
+    {
+        using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
+        var backend = new ScriptedBackend([
+            BackendCheckResult.Satisfiable(new BackendModel([])),
+            BackendCheckResult.Unknown(BackendFailureReason.Timeout),
+            BackendCheckResult.Unsatisfiable([]),
+            BackendCheckResult.Unsatisfiable([])]);
+        var results = await VerifyNativeClaimsAsync(project.Snapshot.Callables.Single(), backend, project.Request.Budgets);
+        Assert.That(backend.CallCount, Is.EqualTo(2));
+        Assert.That(results.Select(static result => result.Reason), Is.All.EqualTo(WorkerClaimReason.MethodTimeout));
+    }
+
+    [Test]
+    public async Task InterruptedSolverIsNotReusedForTheNextPostcondition()
+    {
+        using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
+        var backend = new ScriptedBackend([
+            BackendCheckResult.Satisfiable(new BackendModel([])),
+            BackendCheckResult.Unknown(BackendFailureReason.UnsupportedEncoding),
+            BackendCheckResult.Unknown(BackendFailureReason.Timeout),
+            BackendCheckResult.Unsatisfiable([])]);
+        var results = await VerifyNativeClaimsAsync(project.Snapshot.Callables.Single(), backend, project.Request.Budgets);
+        Assert.That(backend.CallCount, Is.EqualTo(3));
+        Assert.That(results.Select(static result => result.Reason), Is.All.EqualTo(WorkerClaimReason.MethodTimeout));
+    }
+
+    [Test]
+    public async Task FatalSiblingClaimCannotHideATimedOutBackendFromRetirement()
+    {
+        using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
+        var backend = new ScriptedBackend([
+            BackendCheckResult.Satisfiable(new BackendModel([])),
+            BackendCheckResult.Unknown(BackendFailureReason.UnsupportedEncoding),
+            BackendCheckResult.Unknown(BackendFailureReason.InfrastructureFailure),
+            BackendCheckResult.Unknown(BackendFailureReason.Timeout),
+            BackendCheckResult.Unsatisfiable([])]);
+        using var worker = new SharpProofWorker(backend);
+        var first = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(first.ClaimResults.Select(static result => result.Reason),
+            Is.EqualTo((ImmutableArray<WorkerClaimReason>)[WorkerClaimReason.InfrastructureFailure, WorkerClaimReason.MethodTimeout]));
+        var second = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(backend.CallCount, Is.EqualTo(4));
+        Assert.That(second.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
+        Assert.That(second.Errors.Single().Code, Is.EqualTo("worker.infrastructure"));
+    }
+
     [Test]
     public async Task UnknownPreconditionSatisfiabilityCannotBecomeVacuousProof()
     {
@@ -239,7 +311,7 @@ public sealed class WorkerTcbEdgeCaseTests
                 }
             }
             """);
-        var backend = new ScriptedBackend(BackendCheckResult.Unknown(BackendFailureReason.InfrastructureFailure));
+        var backend = new ScriptedBackend([BackendCheckResult.Unknown(BackendFailureReason.InfrastructureFailure)]);
         var results = await VerifyNativeClaimsAsync(project.Snapshot.Callables.Single(), backend, project.Request.Budgets);
         Assert.That(backend.CallCount, Is.EqualTo(1));
         Assert.That(results.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
@@ -299,7 +371,7 @@ public sealed class WorkerTcbEdgeCaseTests
     public void UnknownCompilerClauseKindIsRejectedExhaustively()
     {
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(NativeTrivialSource);
-        artifact.Callables.Single().Total!.Clauses.Single().Kind = (CompilerContractKind)int.MaxValue;
+        { artifact = artifact with { Callables = artifact.Callables.ReplaceReference(artifact.Callables.Single(), artifact.Callables.Single() with { Total = artifact.Callables.Single().Total! with { Clauses = artifact.Callables.Single().Total!.Clauses.ReplaceReference(artifact.Callables.Single().Total!.Clauses.Single(), artifact.Callables.Single().Total!.Clauses.Single() with { Kind = (CompilerContractKind)int.MaxValue }) } }) }; }
         RejectMalformedArtifact(artifact);
     }
 
@@ -334,8 +406,8 @@ public sealed class WorkerTcbEdgeCaseTests
             0,
             WorkerClaimReason.UnsupportedExpression);
 
-        first.Assumptions[0].Id = "mutated";
-        first.Assumptions[0].Used = true;
+        { first = first with { Assumptions = first.Assumptions.ReplaceAt(0, first.Assumptions[0] with { Id = "mutated" }) }; }
+        { first = first with { Assumptions = first.Assumptions.ReplaceAt(0, first.Assumptions[0] with { Used = true }) }; }
 
         using (Assert.EnterMultipleScope())
         {
@@ -367,7 +439,7 @@ public sealed class WorkerTcbEdgeCaseTests
             directory,
             inputHash,
             differentManifest ? new string('c', 64) : manifest.Hash,
-            differentManifest ? [] : null,
+            differentManifest ? ImmutableArray<WorkerCallableResult>.Empty : null,
             []);
         var cache = new VerificationCache(directory, 1024 * 1024);
 
@@ -418,11 +490,7 @@ public sealed class WorkerTcbEdgeCaseTests
                 ProofCore = [new string('x', WorkerProtocolJson.MaximumJsonBytes)]
             }]
         };
-        foreach (var maximumBytes in new[]
-        {
-            1L,
-            (long)WorkerProtocolJson.MaximumJsonBytes * 2
-        })
+        foreach (var maximumBytes in ImmutableArray.Create(1L, (long)WorkerProtocolJson.MaximumJsonBytes * 2))
         {
             using var temporaryDirectory = new TempDirectory(
                 "worker-cache-write-size-");
@@ -447,10 +515,11 @@ public sealed class WorkerTcbEdgeCaseTests
         string directory,
         string inputHash,
         string manifestHash,
-        WorkerCallableResult[]? callableResults,
-        WorkerClaimResult[] claimResults)
+        ImmutableArray<WorkerCallableResult>? callableResults,
+        ImmutableArray<WorkerClaimResult> claimResults)
     {
-        System.ArgumentNullException.ThrowIfNull(claimResults, nameof(claimResults));
+        if (claimResults.IsDefault)
+        { throw new ArgumentNullException(nameof(claimResults)); }
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(inputHash);
         System.ArgumentNullException.ThrowIfNull(manifestHash);
@@ -548,9 +617,9 @@ public sealed class WorkerTcbEdgeCaseTests
     }
 
     private sealed class ScriptedBackend(
-        params BackendCheckResult[] results) : ISmtBackend
+        ImmutableArray<BackendCheckResult> results) : ISmtBackend
     {
-        private readonly Queue<BackendCheckResult> _results = new((results ?? throw new System.ArgumentNullException(nameof(results))));
+        private ImmutableQueue<BackendCheckResult> _results = ImmutableQueue.CreateRange(results.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(results)) : results);
         private int _callCount;
 
         internal int CallCount => Volatile.Read(ref _callCount);
@@ -562,7 +631,8 @@ public sealed class WorkerTcbEdgeCaseTests
             System.ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
             Interlocked.Increment(ref _callCount);
-            return Task.FromResult(_results.Dequeue());
+            _results = _results.Dequeue(out var result);
+            return Task.FromResult(result);
         }
     }
 

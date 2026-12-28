@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.Analyzer;
 using SharpProof.Attributes;
-using SharpProof.Contracts;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Frontend;
 using SharpProof.Ir;
 
@@ -16,7 +16,10 @@ namespace SharpProof.Worker.Test;
 public sealed class RecursiveRequiresDefaultWorkContractTests
 {
     [TestCase(1, false)]
-    [TestCase(400, true)]
+    // 400 clauses ran out of the default work and lower with the enlarged work of the retry; a block of
+    // more than 4096 instructions is past the limit that stays.
+    [TestCase(400, false)]
+    [TestCase(4200, true)]
     public void ActiveRecursiveRequiresRetainTheDefaultWorkBoundary(int clauses, bool limited)
     {
         var requirements = string.Join(" ", Enumerable.Repeat("Contract.Requires(true);", clauses));
@@ -30,7 +33,7 @@ public sealed class RecursiveRequiresDefaultWorkContractTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release));
         Assert.That(compilation.GetDiagnostics().Where(
-            diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -58,7 +61,7 @@ public sealed class RecursiveRequiresDefaultWorkContractTests
         Assert.That(graph.Root.Kind, Is.EqualTo(ControlFlowRegionKind.Root));
         Assert.That(graph.Root.NestedRegions, Is.Empty);
         Assert.That(graph.Root.Locals, Is.Empty);
-        Assert.That(graph.Blocks.All(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (ReferenceEquals(block.EnclosingRegion, graph.Root))), Is.True);
+        Assert.That(graph.Blocks.All(block => ReferenceEquals(block.EnclosingRegion, graph.Root)), Is.True);
         Assert.That(graph.Blocks.All(block => block.IsReachable &&
             block.ConditionKind == ControlFlowConditionKind.None && block.ConditionalSuccessor == null), Is.True);
         var body = graph.Blocks[1];
@@ -70,14 +73,14 @@ public sealed class RecursiveRequiresDefaultWorkContractTests
         Assert.That(recursive.Instance, Is.Null);
         Assert.That(recursive.Arguments, Is.Empty);
 
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
-        var binding = new ContractBinder(compilation, factory).BindTotal(context);
+        var binding = new TotalContractBinder(compilation, factory).BindTotal(context);
         Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
         Assert.That(binding.Clauses, Has.Length.EqualTo(clauses));
-        Assert.That(binding.Clauses.All(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind == BoundContractKind.Requires &&
+        Assert.That(binding.Clauses.All(clause => clause.Kind == BoundContractKind.Requires &&
             clause.Value is IrBooleanTerm { Value: true } &&
-            clause.SafeCondition is IrBooleanTerm { Value: true })), Is.True);
+            clause.SafeCondition is IrBooleanTerm { Value: true }), Is.True);
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
         Assert.That(context.HasScalarSignature, Is.True);
@@ -97,9 +100,9 @@ public sealed class RecursiveRequiresDefaultWorkContractTests
             Assert.That(requires.Arguments[0].Value.ConstantValue.HasValue, Is.True);
             Assert.That(requires.Arguments[0].Value.ConstantValue.Value, Is.True);
             Assert.That(requires.TargetMethod.GetAttributes().Any(attribute =>
-                attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.ConditionalAttribute" &&
+                attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.ConditionalAttribute" &&
                 attribute.ConstructorArguments.Length == 1 &&
-                Equals(attribute.ConstructorArguments[0].Value, Contract.ConditionalSymbol))), Is.True);
+                Equals(attribute.ConstructorArguments[0].Value, Contract.ConditionalSymbol)), Is.True);
             Assert.That(context.IsExcludedSpecificationCall(requires), Is.True);
             Assert.That(emission.IsElided(requires), Is.True);
         }
@@ -122,14 +125,13 @@ public sealed class RecursiveRequiresDefaultWorkContractTests
         else
         {
             Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
-            Assert.That(lowered.CallPreconditions, Has.Count.EqualTo(1));
-            var precondition = lowered.CallPreconditions.Values.Single().Value;
-            Assert.That(precondition, Is.InstanceOf<IrBooleanTerm>());
-            Assert.That(((IrBooleanTerm)precondition).Value, Is.True);
-            Assert.That(lowered.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
+            Assert.That(lowered.CallPreconditions, Has.Count.EqualTo(clauses));
+            Assert.That(lowered.CallPreconditions.Values.Select(value => value.Value),
+                Has.All.InstanceOf<IrBooleanTerm>().And.All.Matches<IrTerm>(term => ((IrBooleanTerm)term).Value));
+            Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions)
                 .OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
-            Assert.That(lowered.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-                .OfType<IrHavocInstruction>().Any(havoc => havoc is null ? throw new System.ArgumentNullException(nameof(havoc)) : (havoc.Origin == IrHavocOrigin.Approximation)), Is.True);
+            Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions)
+                .OfType<IrHavocInstruction>().Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.True);
         }
         // The source compiles, but the recursive CLR method and opaque IR are
         // deliberately not executed: neither has a completion guarantee.

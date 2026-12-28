@@ -1,157 +1,149 @@
 # Release process
 
-[package-consumers.yml](../../.github/workflows/package-consumers.yml) owns packing, consumer qualification, and tag publication.
+[release.yml](../../.github/workflows/release.yml) publishes a release from a `v*` tag.
 
-1. The package job runs `tooling pack -Configuration Release` in the canonical Linux amd64 container and uploads the packed three-package graph.
-2. Linux container and native Windows, macOS, and glibc Linux x64/ARM64 verifier consumers download those artifacts and run real proof and payload-integrity checks.
-3. Branches, pull requests, and tags run portable consumers on Linux, Windows, macOS ARM64, and macOS Intel against the exact packed artifacts. Tags additionally run exact-SHA security.
-4. A `v*` tag must exactly match `SharpProofPackageVersion` in [eng/Versions.props](../../eng/Versions.props).
-5. Publication depends on all required tag jobs and runs only in the canonical repository. It downloads the qualified package artifacts and signed evidence, verifies them before requesting feed credentials, and applies the destination feed's duplicate policy.
+1. Update `PreReleaseVersionIteration` (or `PreReleaseVersionLabel`) in [eng/Versions.props](../../eng/Versions.props).
+   The workflow rejects a tag that does not match it.
+2. Review [the changelog](../../CHANGELOG.md), [upgrade guidance](../../docs/upgrading.md),
+   and the [support matrix](../../docs/preview-support.md). Describe changes to Unknown
+   reasons, selection, assumptions, proof outcomes, and evidence formats even if
+   application APIs are unchanged. Then rename the changelog's `## Unreleased`
+   heading to `## <version>` (for example `## 1.0.0-preview.2`) and start a new
+   empty `## Unreleased` above it: the workflow publishes that section as the
+   GitHub release notes and rejects a tag without it. Move the entries in each
+   `PublicAPI.Unshipped.txt` and `AnalyzerReleases.Unshipped.md` to their
+   `Shipped` files.
+3. Before the first release, set the `NUGET_USER` repository variable and the
+   nuget.org trusted-publishing policy for this repository, `release.yml` and the
+   `nuget.org` environment. The package job fails at once when the variable is
+   missing. Run the workflow by manual dispatch on `master` and fix what it
+   finds: release tags are immutable, so a tag that fails cannot be moved.
+4. Tag a `master` commit whose latest `ci.yml` push run succeeded.
+   The release preflight enforces workflow identity, exact SHA and master ancestry.
+5. The package job builds the consumer image (`./ci.sh consumer-image`): the
+   Dockerfile's `consumer` stage on top of the exact tooling image the job packs
+   with. It exports an OCI archive and pins its manifest digest without pushing
+   anything. The existing `ghcr.io/alexyorke/sharpproof-preview` package must be public
+   for public consumers. The job then runs `tooling pack` and
+   `tooling pack-tool` in the canonical Linux amd64 container (`SharpProof.Templates`
+   pins the consumer image by that digest) and runs the package tests against that
+   exact feed. The uploaded artifact includes `consumer-image/reference.txt`.
+6. Native smoke jobs on `windows-latest` and `macos-latest` download those archives,
+   install the packed `SharpProof` and `SharpProof.Tool` packages, and require one
+   Proven postcondition and its Refuted broken counterpart through both `dotnet build`
+   and `sharpproof verify`. These jobs use the runner's architecture and Core MSBuild;
+   they do not qualify every packaged architecture or full-framework MSBuild.exe.
+7. The package job generates Syft and SPDX SBOMs for the staged image and all
+   packed packages, then scans both. Fixed high/critical vulnerabilities block
+   publication; complete reports also retain unfixed findings for triage.
+8. The publish job (canonical repository only, `nuget.org` environment) requires
+   preflight, packaging/scanning and both native smoke jobs. After approval it
+   rechecks release eligibility, copies the OCI archive without changing its digest,
+   and attests the image, `.nupkg`, `.snupkg`, SBOM and vulnerability-report files.
+   It pushes every
+   `.nupkg` with its `.snupkg` through NuGet OIDC and creates the GitHub release with
+   the same archives and evidence, uploading assets to a draft before publishing
+   the immutable release. NuGet and GitHub publication are separate operations: a GitHub
+   release failure after the NuGet push does not roll back published packages.
+   After a failure, use "Re-run failed jobs": it reuses the packages the first
+   attempt built. A full re-run builds new packages and a new consumer image,
+   which no longer match anything already pushed.
+9. Once the packages are on nuget.org, remove the two notes that say they are
+   not: the **Status** line at the top of the root `README.md`, and the "Until
+   `1.0.0-preview.2` is on nuget.org" clause in step 1 of
+   `docs/getting-started.md`. They are the only places that say so.
 
-`v1.0.0-preview.1` selects the private-preview environment/feed. Other matching release tags select nuget.org and NuGet OIDC login. Feed credentials stay in the configured secret/environment mechanism.
+Manual dispatch on a branch exercises packaging and native smoke tests without
+publishing. Its image is retained as a seven-day workflow artifact and the template
+digest refers to that unpublished archive. `./ci.sh release-packages` runs the same
+dry run locally. Dispatch against a `v*` tag is also a dry run. A passing workflow definition or source version is not
+evidence that the corresponding packages have reached NuGet.org.
 
-Branch package checks do not run tag-only security or publication dependencies and do not publish. Do not report branch success as release qualification or public feed availability.
+For a published package, verify the original `.nupkg` against its GitHub build
+provenance and inspect the attested source and workflow identity:
 
-Package artifacts are named `nuget-packages-<run-id>-<sha>-<attempt>`. All consumers, provenance, and publication download the immutable artifact ID emitted by the package job into `nupkgs`. Artifacts are never overwritten; partial retries retain the package job's bound artifact identity. Consumer jobs do not repack product source. Preserve the artifact's run and SHA when reviewing qualification. Public-feed publication checks existing and newly published packages against qualified content while validating any NuGet repository-signature envelope separately from pre-upload archive hashes. Mismatched duplicate versions fail publication.
+```sh
+gh attestation verify <package.nupkg> --repo alexyorke/SharpProof \
+  --signer-workflow alexyorke/SharpProof/.github/workflows/release.yml \
+  --source-ref refs/tags/v<VERSION> --source-digest <COMMIT-SHA> --deny-self-hosted-runners
+gh attestation verify oci://ghcr.io/alexyorke/sharpproof-preview@sha256:<DIGEST> \
+  --repo alexyorke/SharpProof \
+  --signer-workflow alexyorke/SharpProof/.github/workflows/release.yml \
+  --source-ref refs/tags/v<VERSION> --source-digest <COMMIT-SHA> --deny-self-hosted-runners
+```
 
-The package job records packed nuspec IDs/versions and pre-upload SHA-512 hashes in `packages.tsv` and a release-only `packages.lock.json`. This lock-shaped identity inventory describes qualified release archives, not a consumer restore graph or the reviewed third-party component inventory. Preserve both the immutable artifact identity and its content evidence; artifact names or successful workflow definitions alone do not establish a qualified release.
+Use GitHub CLI 2.102 or newer; older versions have workflow/ref identity matching
+bugs. Verify downloaded symbol packages and SBOM files with the same file command.
+These are build-provenance attestations over the SBOM bytes, not SPDX predicate
+attestations. NuGet repository signatures cover a different verification boundary; a public
+assembly strong name is not publisher authentication.
 
-[third-party-components.json](third-party-components.json) records package components summarized in [THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt). [Native SMT packaging](../../docs/native-smt-packaging.md) describes layout and pinned payload checks.
+Public CI uses distinct `0.0.0-ci.<run>.<attempt>` versions through
+`SHARPPROOF_CI_PACKAGE_VERSION`; those binaries are never release artifacts.
 
-The three-package graph is internal to restore and publication: `SharpProof -> SharpProof.Verifier -> SharpProof.Attributes`. The standard consumer entrypoint is one `SharpProof` reference without activation properties or `PrivateAssets="all"`; strict full verification and exact-version API/analyzer dependencies are automatic. Verifier remains a compatibility entrypoint. Release qualification must exercise the minimal main-package consumer and a packed library's downstream consumer so runtime contract dependencies remain intact. Retain explicit portable-only advisory configurations and minimum compiler-host checks separately.
+## Packages
 
-Release qualification includes all six native OS/architecture combinations: Windows, macOS, and glibc Linux on x64/ARM64. Windows payloads link their C++ runtime statically and require no separate Visual C++ redistributable. Require the exact-artifact native ABI matrix to pass; compilation, import audits, and payload presence alone are insufficient. Native consumer builds require SDK 10.0.100+ and the .NET 10 runtime, with the host/filesystem and native runtime prerequisites in the [support matrix](../../docs/preview-support.md). Repository build/test/pack remains canonical-container-only. musl and other OS/CPU combinations are unsupported.
+The three-package graph is `SharpProof -> SharpProof.Verifier -> SharpProof.Attributes`.
+The standard consumer entrypoint is one `SharpProof` reference without activation
+properties or `PrivateAssets="all"`. The optional `SharpProof.Tool`,
+`SharpProof.CodeFixes`, and `SharpProof.Templates` packages are packed separately by
+`tooling pack-tool`; the main package graph does not depend on them.
+
+[third-party-components.json](third-party-components.json) records package components
+summarized in [THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt).
+[Native SMT packaging](../../docs/native-smt-packaging.md) describes layout and pinned
+payload checks.
 
 ## Debugging packages and packing
 
 All first-party assemblies use deterministic builds and portable PDBs with
-commit-specific Source Link. The two `.snupkg` files contain matching PDBs
-for every shipped SharpProof assembly. Every PDB also embeds its source files,
-including linked and generated source, so source inspection works offline once
-the symbols are available. Package qualification rejects missing embedded source.
+commit-specific Source Link. The two core `.snupkg` files contain matching PDBs
+for core-package assemblies; optional Tool/editor payloads embed their PDBs.
+Every PDB also embeds its source files, including linked and generated source.
 Release optimization remains enabled; optimized locals and stepping can differ
 from a Debug build.
 
-Publish the `.snupkg` files alongside the `.nupkg` files. In Visual Studio, enable
-Source Link support and the NuGet.org symbol server, and disable Just My Code to
-step into package code. For private feeds without a symbol server, extract the
-matching `.snupkg` and configure that directory as a local symbol source.
+In Visual Studio, enable Source Link support and the NuGet.org symbol server, and
+disable Just My Code to step into package code.
 
 `tooling pack` writes `build.binlog` and `pack.binlog` under
-`artifacts/pack-diagnostics`, separate from the package feed. These logs remain
-local. Binary logs exclude project import contents but can still contain paths
-and evaluated properties; review them before sharing.
+`artifacts/pack-diagnostics`, separate from the package feed. Binary logs exclude
+project import contents but can still contain paths and evaluated properties;
+review them before sharing.
 
-See the official [Source Link guidance](https://github.com/dotnet/sourcelink),
-[NuGet debugging guidance](https://learn.microsoft.com/en-us/dotnet/standard/library-guidance/nuget#symbol-packages),
-and [symbol package publishing instructions](https://learn.microsoft.com/en-us/nuget/create-packages/symbol-packages-snupkg).
+## Post-v0.1 validation baseline and publisher signing
 
-## Security qualification
+### Package validation baseline
 
-See the [repository security runbook](../security/README.md) for exact-master test/coverage/image gates, immutable release tags, explicit publication approval, package SBOM/provenance verification, and image servicing. Tag only after all three exact-commit master push workflows have succeeded.
+Once the first public release (`1.0.0-preview.2` or `0.1.0`) is published on
+nuget.org, pin `SharpProofPackageValidationBaselineVersion` in
+[eng/Versions.props](../../eng/Versions.props) to the latest published compatible
+version. [eng/Packaging.props](../../eng/Packaging.props) forwards that property to
+the SDK's `PackageValidationBaselineVersion` check so `dotnet pack` verifies API
+and target-framework compatibility against the actual published `.nupkg` in addition
+to the Git-commit `apicompat` gate. See [upgrading.md](../../docs/upgrading.md) for
+baseline review rules.
 
-## Prepare release notes and upgrades
+### Windows Authenticode and NuGet author signing checklist
 
-Before tagging, review [the changelog](../../CHANGELOG.md), [upgrade guidance](../../docs/upgrading.md), and [support matrix](../../docs/preview-support.md). Record the source SHA, exact package version, consumer qualification run, and significant diagnostic/configuration/semantic changes. Describe changes to Unknown reasons, selection, assumptions, proof outcomes, and evidence formats even if application APIs are unchanged. Do not claim publication until the destination feed confirms it.
+`eng/signing/SharpProof.Attributes.snk` provides strong-name identity only; it is
+not publisher authentication. See [eng/signing/README.md](../signing/README.md).
+When adding publisher signing (for example through `SignPath` Foundation or Azure
+Trusted Signing) before a general-availability release, complete every step below:
 
-Preview the rendered package README and check its relative links on the destination feed. Validate that each package's identity, dependency graph, XML documentation, symbols/source information, and platform payloads match the release artifacts. Keep release-only security and publication dependencies intact.
-
-Run the [project template smoke check](../../templates/README.md#maintainer-validation) against the exact packed feed before publication. Templates obtain the version from release props rather than maintaining their own release number.
-
-## Release SBOM and signed evidence
-
-Public tag publication authenticates the existing three main packages and two
-symbol packages, then generates `sbom.spdx.json`, `release-manifest.json`, and
-`SHA256SUMS` with [New-SharpProofReleaseEvidence.ps1](../../eng/scripts/New-SharpProofReleaseEvidence.ps1).
-The SPDX 2.3 document describes the shipped payload: all reviewed inventory
-components (currently 18), every distinct third-party binary and its archive
-entry hash, static runtime relationships, and the five complete archive hashes.
-The manifest binds those bytes to the source commit and inventory digest. This
-scope excludes SDKs, build tools and dependencies not redistributed in the
-packages; it is not a complete source/build dependency SBOM or vulnerability scan.
-Custom license references include the distributed notice bundle rather than an
-invented SPDX license classification.
-
-[Test-SharpProofReleaseEvidence.ps1](../../eng/scripts/Test-SharpProofReleaseEvidence.ps1)
-regenerates the evidence from the actual archives and reviewed inventory and
-rejects any changed bytes or missing component. Synthetic regression fixtures
-exercise altered archives, omitted SBOM components, provenance mismatch and
-missing symbol packages. These checks run in the canonical Linux amd64 container.
-
-After consumer and security qualification, the separate least-privilege provenance job uses the SHA-pinned, official
-[actions/attest](https://github.com/actions/attest) action twice for the core subjects: release workflow
-provenance for the packages/SBOM/manifest, and an SPDX SBOM attestation for the
-same five packages. The optional tool receives its own workflow provenance. The job retains the signed bundles and evidence as an immutable artifact; the publisher downloads that exact artifact without recreating attestations. Before requesting NuGet credentials,
-[Test-SharpProofReleaseAttestations.sh](../../eng/scripts/Test-SharpProofReleaseAttestations.sh)
-uses `gh attestation verify` to check each subject against its signed bundle,
-the canonical repository, exact signer workflow, source commit, predicate type
-and hosted-runner policy. Its fixture tests policy propagation and rejection of
-CLI verification failures; it does not fabricate a successful signature check.
-The real keyless signature/service exchange is exercised only by an authorized
-public tag run. See [GitHub's verification reference](https://cli.github.com/manual/gh_attestation_verify).
-
-After successful NuGet push, the job creates a draft GitHub release, uploads the
-same unmodified `.nupkg`/`.snupkg` files plus SBOM, manifest, checksums and both
-Sigstore bundles, then publishes the release. Existing releases/assets are not
-overwritten on reruns; inspect and reconcile a partial prior run explicitly.
-NuGet and GitHub publication are separate operations: a GitHub release failure
-after NuGet upload does not roll back already published packages.
-
-The optional `SharpProof.Tool` has its own pack/manifest-restore qualification
-job, exact-run/source artifact and separate NuGet push. Its single archive is
-kept outside the main three-package/two-symbol feed. Public releases include
-its independent `TOOL-SHA256SUMS` and workflow provenance bundle; the core SBOM
-does not claim to describe the tool's dependency closure. A separate reviewed
-tool dependency inventory/SBOM remains future work. Its original archive is
-verified against the same signer/source policy before public publication.
-
-The private-preview tag `v1.0.0-preview.1` still uses its private feed credentials.
-It generates/checks local evidence but skips public attestations and GitHub
-release assets. No private-preview package is newly exposed by these steps.
-The qualified optional tool is also pushed only to that private feed for this
-tag, using the existing private credentials.
-
-Consumers can download the public GitHub release assets into one directory,
-run `sha256sum -c SHA256SUMS`, and verify a package's workflow provenance:
-
-```sh
-gh attestation verify SharpProof.<version>.nupkg \
-  --bundle provenance.sigstore.json --repo alexyorke/SharpProof \
-  --signer-workflow alexyorke/SharpProof/.github/workflows/package-consumers.yml \
-  --source-digest <release-commit> --deny-self-hosted-runners
-```
-
-Use `sbom.sigstore.json` and `--predicate-type https://spdx.dev/Document/v2.3` to
-verify the SBOM attestation. These attestations identify this release workflow's
-claims about qualified artifact bytes. They do not establish an isolated trusted
-builder, a SLSA level, or a NuGet author signature. NuGet OIDC authenticates the
-publisher; it does not author-sign packages.
-
-NuGet.org [automatically repository-signs uploaded packages](https://learn.microsoft.com/en-us/nuget/reference/signed-packages-reference).
-Adding that signature can change the archive bytes, so a NuGet.org download may
-have a different whole-file digest than the original GitHub release asset and
-its attestation. Verify the downloaded NuGet package using `dotnet nuget verify
---all`, and use the original release assets for these pre-upload digest checks.
-Do not remove `.signature.p7s`, rewrite ZIPs, or treat a stripped archive hash as
-an equivalent signed-package verification. Duplicate-skipping upload still does
-not prove an existing feed package has the intended bytes.
-
-This release workflow requires unsigned original package archives; manifest generation rejects any `.signature.p7s` entry. Public-feed verification accepts only NuGet.org repository-primary signatures, uses SDK 10 signature verification with explicit SHA-256 certificate fingerprints obtained from the official repository, checks the repository service index, and compares NuGet content hashes. Wrong certificate pins, changed content, author-signed archives and repository-countersigned archives fail closed. A `trustedSigners` configuration alone does not enforce this policy; the explicit certificate pins do. Attributes assembly strong-name signing is a separate identity mechanism.
-
-## Required account setup
-
-The provenance job needs `attestations: write` and `id-token: write`; the publisher needs `attestations: read`, `contents: write` and `id-token: write`. Account and environment policy must allow the
-pinned official action. Registry storage records are disabled, so
-`artifact-metadata: write` is not required. GitHub attestations are available for
-public repositories on current plans; private/internal repositories require
-Enterprise Cloud and GitHub Enterprise Server is unsupported by this action.
-See the [official action requirements](https://github.com/actions/attest#usage).
-
-Maintainers must configure the NuGet trusted publisher for this repository,
-workflow and `nuget.org` environment, including permission/ownership for the new
-`SharpProof.Tool` package ID, set `NUGET_USER`, and maintain the private
-preview environment's existing feed URL/key. Tag protection, environment
-reviewers, organization action allowlists and release immutability are account
-settings; changing this workflow does not configure or verify those settings.
-No publication, trusted-publisher registration or signing credential setup is
-performed during ordinary branch/PR validation.
+1. Provision an isolated signing policy or code-signing profile scoped to tagged
+   release workflows on `alexyorke/SharpProof` with manual reviewer approval
+   (matching the `nuget.org` environment gate).
+2. Sign first-party PE binaries (`SharpProof.*.dll`, native Windows `libz3.dll` if
+   re-signed under policy) with SHA-256 Authenticode and an RFC 3161 timestamp
+   authority (`signtool sign /fd SHA256 /tr <tsa-url> /td SHA256`), without mutating
+   deterministic metadata or Source Link records outside the Authenticode directory.
+3. Author-sign every `.nupkg` and `.snupkg` after packing (`dotnet nuget sign` with
+   `--timestamper <tsa-url>`) and register the author certificate fingerprint in the
+   nuget.org package-owner account.
+4. Verify signed outputs in the release pipeline before publication using
+   `dotnet nuget verify --all` (confirming both author and repository signatures once
+   published) and `signtool verify /pa` on Windows.
+5. Generate GitHub build-provenance attestations (`actions/attest-build-provenance`)
+   and SBOMs over the exact final signed bytes that are pushed to nuget.org and the
+   GitHub release.

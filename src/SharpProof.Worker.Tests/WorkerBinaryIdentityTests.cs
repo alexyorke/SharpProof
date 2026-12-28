@@ -9,6 +9,61 @@ namespace SharpProof.Worker.Test;
 public sealed class WorkerBinaryIdentityTests
 {
     [Test]
+    public void WorkerIdentityChangesWhenTheLifetimeInterpreterModuleChanges()
+    {
+        using var workspace = new TempDirectory("SharpProof.InterpreterIdentity.");
+        var worker = Path.Combine(workspace.FullName, "SharpProof.Worker.dll");
+        var interpreter = Path.Combine(workspace.FullName, "SharpProof.Ir.dll");
+        File.WriteAllBytes(worker, [1, 2, 3]);
+        File.WriteAllBytes(interpreter, [4, 5, 6]);
+        var original = WorkerBinaryIdentity.ComputeSha256(worker);
+        File.WriteAllBytes(Path.Combine(workspace.FullName, "Unrelated.dll"), [7]);
+        Assert.That(WorkerBinaryIdentity.ComputeSha256(worker), Is.EqualTo(original));
+        File.WriteAllBytes(interpreter, [4, 5, 7]);
+        Assert.That(WorkerBinaryIdentity.ComputeSha256(worker), Is.Not.EqualTo(original));
+    }
+
+    [Test]
+    public void WorkerIdentityMatchesBetweenFlatAndDeduplicatedPackageLayouts()
+    {
+        using var flatRoot = new TempDirectory("SharpProof.FlatIdentity.");
+        using var dedupRoot = new TempDirectory("SharpProof.DedupIdentity.");
+
+        var flatNet10 = Path.Combine(flatRoot.FullName, "tools", "net10");
+        var dedupNet10 = Path.Combine(dedupRoot.FullName, "tools", "net10");
+        var dedupSharedWorker = Path.Combine(dedupRoot.FullName, "tools", "shared", "worker");
+        var dedupSharedNetStandard = Path.Combine(dedupRoot.FullName, "tools", "shared", "netstandard2.0");
+        Directory.CreateDirectory(flatNet10);
+        Directory.CreateDirectory(dedupNet10);
+        Directory.CreateDirectory(dedupSharedWorker);
+        Directory.CreateDirectory(dedupSharedNetStandard);
+
+        var assemblies = new (string Name, byte[] Bytes, string DedupDir)[]
+        {
+            ("SharpProof.Worker.dll", [1, 2, 3], dedupNet10),
+            ("SharpProof.Host.dll", [4, 5, 6], dedupNet10),
+            ("SharpProof.BuildTasks.dll", [7, 8, 9], dedupNet10),
+            ("Microsoft.Z3.dll", [10, 11, 12], dedupSharedWorker),
+            ("SharpProof.Smt.dll", [13, 14, 15], dedupSharedWorker),
+            ("SharpProof.CompilerArtifact.dll", [16, 17, 18], dedupSharedNetStandard),
+            ("SharpProof.Ir.dll", [19, 20, 21], dedupSharedNetStandard),
+            ("SharpProof.Specs.dll", [22, 23, 24], dedupSharedNetStandard),
+            ("SharpProof.Worker.Protocol.dll", [25, 26, 27], dedupSharedNetStandard)
+        };
+        foreach (var (name, bytes, dedupDir) in assemblies)
+        {
+            File.WriteAllBytes(Path.Combine(flatNet10, name), bytes);
+            File.WriteAllBytes(Path.Combine(dedupDir, name), bytes);
+        }
+        // Analyzer-only assemblies in tools/shared/netstandard2.0 must not alter worker identity.
+        File.WriteAllBytes(Path.Combine(dedupSharedNetStandard, "SharpProof.Frontend.dll"), [99, 98, 97]);
+
+        var flatDigest = WorkerBinaryIdentity.ComputeSha256(Path.Combine(flatNet10, "SharpProof.Worker.dll"), "z3-sha");
+        var dedupDigest = WorkerBinaryIdentity.ComputeSha256(Path.Combine(dedupNet10, "SharpProof.Worker.dll"), "z3-sha");
+        Assert.That(dedupDigest, Is.EqualTo(flatDigest));
+    }
+
+    [Test]
     public void WorkerIdentityIncludesThePinnedNativeLibraryDigest()
     {
         var worker = typeof(SharpProofWorker).Assembly.Location;
@@ -34,7 +89,7 @@ public sealed class WorkerBinaryIdentityTests
         var wrongExtension = Path.Combine(temporaryWorkspace.FullName, "worker.exe");
         File.WriteAllBytes(wrongExtension, [1, 2, 3]);
 
-        foreach (var path in new[] { missing, wrongExtension })
+        foreach (var path in ImmutableArray.Create(missing, wrongExtension))
         {
             var failure = Assert.Throws<FileNotFoundException>((Action)(() =>
                 WorkerBinaryIdentity.ComputeSha256(path)));
@@ -66,7 +121,7 @@ public sealed class WorkerBinaryIdentityTests
         using (var exact = File.OpenRead(path))
         {
             Assert.That(CompilerManifestArtifactFile.ReadExact(
-                exact, 3, changedMessage, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.EqualTo(new byte[] { 1, 2, 3 }));
+                exact, 3, changedMessage, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.EqualTo(ImmutableArray.Create<byte>(1, 2, 3)));
         }
         using (var shortened = File.OpenRead(path))
         {
@@ -115,7 +170,20 @@ public sealed class WorkerBinaryIdentityTests
         observed.Refresh();
 
         Assert.That(CompilerManifestArtifactFile.ReadAllBytes(observed, CompilerManifestArtifactFile.MaximumBytes, TestContext.CurrentContext.CancellationToken),
-            Is.EqualTo(new byte[] { 1, 2, 3 }));
+            Is.EqualTo(ImmutableArray.Create<byte>(1, 2, 3)));
     }
 
+    [Test]
+    public void ExactZeroLengthReadReturnsInitializedEmptyBytes()
+    {
+        using var temporaryWorkspace = new TempDirectory("SharpProof.ManifestEmpty.");
+        var path = Path.Combine(temporaryWorkspace.FullName, "manifest.json");
+        File.WriteAllBytes(path, []);
+        using var stream = File.OpenRead(path);
+        var bytes = CompilerManifestArtifactFile.ReadExact(stream, 0, "changed",
+            TestContext.CurrentContext.CancellationToken);
+        Assert.That(bytes.IsDefault, Is.False);
+        Assert.That(bytes.IsEmpty, Is.True);
+        Assert.That(stream.Position, Is.Zero);
+    }
 }

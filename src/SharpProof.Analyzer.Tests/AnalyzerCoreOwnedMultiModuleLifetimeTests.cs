@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 
@@ -19,7 +20,7 @@ public sealed class AnalyzerCoreOwnedMultiModuleLifetimeTests
             .WithAssemblyName("OwnedAdditionalModule");
         moduleCompilation = moduleCompilation.WithOptions(moduleCompilation.Options
             .WithOutputKind(OutputKind.NetModule).WithModuleName(moduleName));
-        Assert.That(moduleCompilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(moduleCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var moduleImage = AnalyzerTestHost.EmitImage(moduleCompilation);
         Assert.That(moduleImage, Is.Not.Empty);
         var directory = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "SharpProofCore052-" + Guid.NewGuid().ToString("N")));
@@ -30,17 +31,17 @@ public sealed class AnalyzerCoreOwnedMultiModuleLifetimeTests
         Assert.That(assemblyPath.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.Ordinal), Is.True);
         try
         {
-            File.WriteAllBytes(modulePath, moduleImage);
+            File.WriteAllBytes(modulePath, (moduleImage).ToArray());
             Assert.That(File.ReadAllBytes(modulePath), Is.EqualTo(moduleImage));
             var moduleReference = MetadataReference.CreateFromFile(modulePath, MetadataReferenceProperties.Module);
             Assert.That(moduleReference.Properties.Kind, Is.EqualTo(MetadataImageKind.Module));
             var assemblyCompilation = AnalyzerTestHost.CreateCompilation(
                 "public static class Container { public static int Target() => Api.Value(1); }", [])
                 .WithAssemblyName("OwnedMultiModuleAssembly").AddReferences(moduleReference);
-            Assert.That(assemblyCompilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+            Assert.That(assemblyCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
             var assemblyImage = AnalyzerTestHost.EmitImage(assemblyCompilation);
             Assert.That(assemblyImage, Is.Not.Empty);
-            File.WriteAllBytes(assemblyPath, assemblyImage);
+            File.WriteAllBytes(assemblyPath, (assemblyImage).ToArray());
             Assert.That(File.ReadAllBytes(assemblyPath), Is.EqualTo(assemblyImage));
             var reference = MetadataReference.CreateFromFile(assemblyPath);
             Assert.That(reference.FilePath, Is.EqualTo(assemblyPath));

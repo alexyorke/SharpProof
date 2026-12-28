@@ -1,17 +1,17 @@
 using NUnit.Framework;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class WorkerTests
+internal sealed partial class WorkerTests
 {
     [Test]
     public async Task InvalidCachePathPreservesNativeRefutation()
     {
         using var project = TestProject.Create(RefutationSource);
         var request = project.CreateRequest(cacheEnabled: true);
-        request.Cache.Directory += "\0";
+        { request = request with { Cache = request.Cache with { Directory = request.Cache.Directory + ("\0") } }; }
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -26,7 +26,7 @@ public sealed partial class WorkerTests
     {
         using var project = TestProject.Create(TautologySource);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.CompilerManifest.Path += "\0";
+        { request = request with { CompilerManifest = request.CompilerManifest with { Path = request.CompilerManifest.Path + ("\0") } }; }
         using var worker = SharpProofWorker.Create(request.Budgets);
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
@@ -108,7 +108,7 @@ public sealed partial class WorkerTests
 
     private sealed class QueryExceptionBackend(Exception failure) : ISmtBackend
     {
-        private Exception _guarded_failure = failure ?? throw new System.ArgumentNullException(nameof(failure));
+        private readonly Exception _guarded_failure = failure ?? throw new System.ArgumentNullException(nameof(failure));
         public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
             System.ArgumentNullException.ThrowIfNull(query);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -38,7 +39,7 @@ public sealed class ConditionalElisionReceiverContinuationTests
             additionalSource: elided ? conditionalSink : ordinarySink);
         Assert.That(subject.Context.OwnsBody(subject.Graph.OriginalOperation), Is.True);
         Assert.That(subject.Graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(subject.Compilation));
-        var inputs = new string?[] { null, "word", "" };
+        var inputs = ImmutableArray.Create<string?>(null, "word", "");
         foreach (var input in inputs)
         {
             var native = subject.Invoke([input!]);
@@ -52,20 +53,20 @@ public sealed class ConditionalElisionReceiverContinuationTests
         var access = (IConditionalAccessOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(accessSyntax)!;
         Assert.That(access.Operation, Is.InstanceOf<IConditionalOperation>());
         var emission = new CSharpInvocationEmissionPolicy(subject.Compilation);
-        var reachable = subject.Graph.Blocks.Where(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.IsReachable)).ToArray();
-        var thrown = reachable.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Throw));
+        var reachable = subject.Graph.Blocks.Where(block => block.IsReachable).ToImmutableArray();
+        var thrown = reachable.Single(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Throw);
         Assert.That(emission.IsElided(thrown.BranchValue!), Is.EqualTo(elided));
-        var callBlock = reachable.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Operations.Any(operation =>
+        var callBlock = reachable.Single(block => block.Operations.Any(operation =>
             operation is null ? throw new System.ArgumentNullException(nameof(operation)) : ((operation is IExpressionStatementOperation statement ? statement.Operation : operation)
-                is IInvocationOperation invocation && invocation.TargetMethod.Name == "Log"))));
+                is IInvocationOperation invocation && invocation.TargetMethod.Name == "Log")));
         var call = callBlock.Operations.Select(operation =>
-                operation is null ? throw new System.ArgumentNullException(nameof(operation)) : (operation is IExpressionStatementOperation statement ? statement.Operation : operation))
-            .OfType<IInvocationOperation>().Single(invocation => invocation is null ? throw new System.ArgumentNullException(nameof(invocation)) : (invocation.TargetMethod.Name == "Log"));
+                operation is IExpressionStatementOperation statement ? statement.Operation : operation)
+            .OfType<IInvocationOperation>().Single(invocation => invocation.TargetMethod.Name == "Log");
         Assert.That(call.TargetMethod.ContainingType.Name, Is.EqualTo("Sink"));
         Assert.That(emission.IsElided(call, requireOwningInvocation: true), Is.EqualTo(elided));
-        var returned = reachable.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return));
+        var returned = reachable.Single(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return);
         Assert.That(callBlock, Is.Not.SameAs(returned));
-        var nullTest = reachable.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.BranchValue is IIsNullOperation));
+        var nullTest = reachable.Single(block => block.BranchValue is IIsNullOperation);
         Assert.That(nullTest.ConditionalSuccessor!.Destination, Is.SameAs(returned));
         Assert.That(emission.IsElided(nullTest.BranchValue!), Is.EqualTo(elided));
         var lowered = elided ? subject.Lower() : subject.LowerSourceCalls();
@@ -78,7 +79,7 @@ public sealed class ConditionalElisionReceiverContinuationTests
         {
             var value = input == null ? subject.Factory.CreateNullValue(type) : subject.Factory.CreateStringValue(input);
             var replay = new IrProgramInterpreter(subject.Factory).Execute(lowered.Program,
-                new Dictionary<IrVarId, IrValue> { [binding] = value });
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(binding, value), maximumSteps: 10000, replayOptions: ExceptionConstructorNormalReplay.Options(subject.Factory));
             if (!elided && input == null)
             {
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
@@ -89,8 +90,7 @@ public sealed class ConditionalElisionReceiverContinuationTests
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(7)));
             }
-            Assert.That(replay.ConsumedApproximation, Is.False);
-            Assert.That(replay.ApproximationVariables, Is.Empty);
+            ExceptionConstructorNormalReplay.AssertApproximation(replay, !elided && input == null);
         }
     }
 }

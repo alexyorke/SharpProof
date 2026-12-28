@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -5,7 +6,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
-using SharpProof.Contracts;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
@@ -13,7 +14,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class OwnedVoidReturnRecoveryCoverageTests
 {
-    private static readonly string[] RecoveryErrorIds = ["CS0127"];
+    private static readonly ImmutableArray<string> RecoveryErrorIds = ["CS0127"];
 
     [TestCase("invalid-value", "return 1;", true)]
     [TestCase("bare-return", "return;", false)]
@@ -26,8 +27,8 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "owned-void-return.cs");
         var compilation = CSharpCompilation.Create("OwnedVoidReturn_" + shape, [tree], TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error))
-            .Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)).ToArray();
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => diagnostic.Id).ToImmutableArray();
         if (compilerError)
         {
             Assert.That(errors, Is.EqualTo(RecoveryErrorIds));
@@ -40,8 +41,8 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.EqualTo(!compilerError));
-        var emitErrors = emitted.Diagnostics.Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error))
-            .Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)).ToArray();
+        var emitErrors = emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => diagnostic.Id).ToImmutableArray();
         if (compilerError)
         {
             Assert.That(emitErrors, Is.EqualTo(RecoveryErrorIds));
@@ -58,8 +59,8 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
         Assert.That(target.ReturnType.SpecialType, Is.EqualTo(SpecialType.System_Void));
         var graph = ControlFlowGraph.Create(syntax, model)!;
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
-        var returns = graph.Blocks.Where(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return))
-            .ToArray();
+        var returns = graph.Blocks.Where(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return)
+            .ToImmutableArray();
         if (compilerError)
         {
             var returnSyntax = syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single();
@@ -77,10 +78,10 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
         else
         {
             Assert.That(returns, Is.Empty);
-            Assert.That(graph.Blocks.Select(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.BranchValue)).Where(value => value != null), Is.Empty);
+            Assert.That(graph.Blocks.Select(block => block.BranchValue).Where(value => value != null), Is.Empty);
         }
 
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.Factory, Is.SameAs(factory));
         Assert.That(SymbolEqualityComparer.Default.Equals(context.Target, target), Is.True);
@@ -88,17 +89,17 @@ public sealed class OwnedVoidReturnRecoveryCoverageTests
         Assert.That(context.Result, Is.Null);
         Assert.That(context.Parameters, Is.Empty);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
-        var binding = new ContractBinder(compilation, factory).BindTotal(context);
+        var binding = new TotalContractBinder(compilation, factory).BindTotal(context);
         Assert.That(binding.IsSuccess, Is.True);
         Assert.That(binding.Clauses, Is.Empty);
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(context.Compilation, Is.SameAs(compilation));
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
-        var irReturns = lowered.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrReturnInstruction>().ToArray();
+        var irReturns = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrReturnInstruction>().ToImmutableArray();
         Assert.That(irReturns, Is.Not.Empty);
         Assert.That(irReturns.All(instruction => instruction.Value == null), Is.True);
-        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, new Dictionary<IrVarId, IrValue>());
+        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty);
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ReturnValue, Is.Null);

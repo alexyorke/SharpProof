@@ -5,22 +5,23 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class FieldCompoundChildAdmissionCoverageTests
+internal sealed class FieldCompoundChildAdmissionCoverageTests
 {
-    [TestCase(false, FrontendAbstention.ConversionMayChangeValue)]
+    private static readonly int[][] s_compoundInput = [[2]];
+    [TestCase(false, FrontendAbstention.UnsupportedType)]
     [TestCase(true, FrontendAbstention.None)]
     public void ActualFieldCompoundRetainsChildAdmissionAndTypedReplay(bool division, FrontendAbstention reason)
     {
         var members = division
             ? "int Target(int next) { var cell = new Cell(); cell.Value = 4; cell.Value /= next; return cell.Value; }"
-            : "int Target(object next) { var cell = new Cell(); cell.Value = 1; cell.Value += (int)next; return cell.Value; }";
+            : "int Target(object next) { var cell = new Cell(); cell.Value = 1; cell.Value += ((int[][])next)[0][0]; return cell.Value; }";
         const string cell = "public sealed class Cell { public int Value; }";
         using var subject = TypedProgramSubject.Create(members, cell);
         var expected = division ? 2 : 3;
-        Assert.That(subject.Invoke([2]), Is.EqualTo(expected));
+        Assert.That(subject.Invoke([division ? (object)2 : s_compoundInput]), Is.EqualTo(expected));
         var tree = subject.Compilation.SyntaxTrees.Single();
         var assignment = tree.GetRoot().DescendantNodes().OfType<AssignmentExpressionSyntax>()
-            .Single(node => node is null ? throw new System.ArgumentNullException(nameof(node)) : (node.OperatorToken.ValueText is "+=" or "/="));
+            .Single(node => node.OperatorToken.ValueText is "+=" or "/=");
         var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(assignment)!;
         var builder = new IrProgramBuilder(subject.Factory);
         var entry = builder.CreateBlock("entry");

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -16,15 +17,15 @@ public sealed class ControlFlowRetypeCompileRegressionTests
         var random = new Random(seed);
         Assert.That(random.Next(9), Is.EqualTo(4), "seed must select dnt-bool");
         var generator = typeof(ControlFlowLongFuzzTests);
-        var generated = Invoke(generator, "Body", seed, random)!;
+        var generated = Invoke(generator, "Body", [seed, random])!;
         var body = (string)generated.GetType().GetProperty("Body")!.GetValue(generated)!;
         Assert.That(body, Does.Contain("int L1()"));
 
         var original = CompileForType(body + " Out: return x;", "int");
-        Assert.That(original, Is.Empty, $"seed {seed} must compile before retyping: {string.Join(" | ", original.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString())))}");
+        Assert.That(original, Is.Empty, $"seed {seed} must compile before retyping: {string.Join(" | ", original.Select(diagnostic => diagnostic.ToString()))}");
 
         var errors = CompileForType(body + " Out: return x;", "bool");
-        Assert.That(errors, Is.Empty, $"seed {seed}: {string.Join(" | ", errors.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString())))}");
+        Assert.That(errors, Is.Empty, $"seed {seed}: {string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString()))}");
     }
 
     [TestCase(251270, "bool", 4)]
@@ -37,29 +38,29 @@ public sealed class ControlFlowRetypeCompileRegressionTests
         var random = new Random(seed);
         Assert.That(random.Next(9), Is.EqualTo(modeIndex), "seed must select its pinned mode");
         var generator = typeof(ControlFlowLongFuzzTests);
-        var generated = Invoke(generator, "Body", seed, random)!;
+        var generated = Invoke(generator, "Body", [seed, random])!;
         var body = (string)generated.GetType().GetProperty("Body")!.GetValue(generated)!;
         Assert.That(body, Does.Contain("int L1()"));
 
         var original = CompileForType(body + " Out: return x;", "int");
-        Assert.That(original, Is.Empty, $"seed {seed} must compile before retyping: {string.Join(" | ", original.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString())))}");
+        Assert.That(original, Is.Empty, $"seed {seed} must compile before retyping: {string.Join(" | ", original.Select(diagnostic => diagnostic.ToString()))}");
 
         var errors = CompileForType(body + " Out: return x;", type);
-        Assert.That(errors, Is.Empty, $"seed {seed}: {string.Join(" | ", errors.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString())))}");
+        Assert.That(errors, Is.Empty, $"seed {seed}: {string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString()))}");
     }
 
     [Test]
     public void NearbyTopLevelBoolReturnStillCompiles()
     {
         var errors = CompileForType("x++; Out: return x;", "bool");
-        Assert.That(errors, Is.Empty, string.Join(" | ", errors.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))));
+        Assert.That(errors, Is.Empty, string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString())));
     }
 
     [Test]
     public void NearbyTopLevelVoidReturnStillCompiles()
     {
         var errors = CompileForType("if (x == 0) return x++; Out: return x;", "void");
-        Assert.That(errors, Is.Empty, string.Join(" | ", errors.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))));
+        Assert.That(errors, Is.Empty, string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString())));
     }
 
     [Test]
@@ -94,17 +95,17 @@ public sealed class ControlFlowRetypeCompileRegressionTests
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(type);
         var generator = typeof(ControlFlowLongFuzzTests);
-        var retyped = (string)Invoke(generator, "Retype", body, type)!;
+        var retyped = (string)Invoke(generator, "Retype", [body, type])!;
         var source = $"public static class C {{ public static int State; public static {type} Target(int x) {{ {retyped} }} }}";
-        var compilation = (CSharpCompilation)Invoke(generator, "Compile", source)!;
+        var compilation = (CSharpCompilation)Invoke(generator, "Compile", [source])!;
         var errors = compilation.GetDiagnostics()
-            .Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)).ToArray();
-        Assert.That(errors, Is.Empty, string.Join(" | ", errors.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))));
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        Assert.That(errors, Is.Empty, string.Join(" | ", errors.Select(diagnostic => diagnostic.ToString())));
 
         using var stream = new MemoryStream();
         var emission = compilation.Emit(stream);
         Assert.That(emission.Success, Is.True,
-            string.Join(" | ", emission.Diagnostics.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))));
+            string.Join(" | ", emission.Diagnostics.Select(diagnostic => diagnostic.ToString())));
         stream.Position = 0;
         var context = new AssemblyLoadContext("retype-regression", isCollectible: true);
         try
@@ -119,26 +120,27 @@ public sealed class ControlFlowRetypeCompileRegressionTests
         }
     }
 
-    private static Diagnostic[] CompileForType(string body, string type)
+    private static ImmutableArray<Diagnostic> CompileForType(string body, string type)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         System.ArgumentNullException.ThrowIfNull(type);
         var generator = typeof(ControlFlowLongFuzzTests);
-        var retyped = (string)Invoke(generator, "Retype", body, type)!;
-        var runtime = (string)Invoke(generator, "Runtime", retyped)!;
+        var retyped = (string)Invoke(generator, "Retype", [body, type])!;
+        var runtime = (string)Invoke(generator, "Runtime", [retyped])!;
         var runtimeState = (string)generator.GetField("RuntimeState", BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue()!;
-        var source = (string)Invoke(generator, "Source", runtimeState,
-            $"public static {type} Target(int x) {{ ", runtime)!;
-        var compilation = (CSharpCompilation)Invoke(generator, "Compile", source)!;
+        var source = (string)Invoke(generator, "Source", [runtimeState,
+            $"public static {type} Target(int x) {{ ", runtime])!;
+        var compilation = (CSharpCompilation)Invoke(generator, "Compile", [source])!;
         return compilation.GetDiagnostics()
-            .Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)).ToArray();
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
     }
 
-    private static object? Invoke(Type type, string name, params object[] arguments)
+    private static object? Invoke(Type type, string name, ImmutableArray<object?> arguments)
     {
-        System.ArgumentNullException.ThrowIfNull(arguments, nameof(arguments));
+        if (arguments.IsDefault)
+        { throw new ArgumentNullException(nameof(arguments)); }
         System.ArgumentNullException.ThrowIfNull(name);
         System.ArgumentNullException.ThrowIfNull(type);
-        return type.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, arguments);
+        return type.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, arguments.ToArray());
     }
 }

@@ -4,7 +4,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
-using SharpProof.Contracts;
+using SharpProof.CompilerCollector;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Frontend;
 using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
@@ -35,8 +36,8 @@ public sealed class ContractIntrinsicInterceptionContextTests
     {
         var compilation = CreateCompilation(featureEnabled, companion);
         var method = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Identity").OfType<IMethodSymbol>().Single();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
-        var binder = new ContractBinder(compilation, factory);
+        var factory = new IrFactory();
+        var binder = new TotalContractBinder(compilation, factory);
         var binding = binder.BindTotal(new TotalLoweringContext(factory, method));
         Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
         Assert.That(binding.Clauses, Has.Length.EqualTo(2));
@@ -88,7 +89,7 @@ public sealed class ContractIntrinsicInterceptionContextTests
         Assert.That(compilation.GetSemanticModel(tree).GetInterceptorMethod(syntax)?.Name, Is.EqualTo("Replacement"));
         var response = await VerifyAsync(compilation);
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(response.ClaimResults.Single().Reason, Is.EqualTo(WorkerClaimReason.UnsupportedExpression));
+        Assert.That(response.ClaimResults.Single().Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
         Assert.That(response.CallableResults.Single().Coverage, Is.EqualTo(WorkerCallableCoverage.Incomplete));
     }
 
@@ -125,6 +126,7 @@ public sealed class ContractIntrinsicInterceptionContextTests
             WorkerFeatureSet.All, new ClaimManifestBuilder(compilation).Build(),
             WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
         using var project = new ShadowTestProject(artifact, cacheEnabled: false);
+        artifact = project.Artifact;
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         return await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
     }

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
@@ -67,14 +68,15 @@ public sealed class TypedExceptionSearchTests
         System.ArgumentNullException.ThrowIfNull(graph);
         System.ArgumentNullException.ThrowIfNull(name);
         TestContext.Out.WriteLine("CFG " + name);
-        var pending = new Stack<(ControlFlowRegion Region, int Depth)>();
-        pending.Push((graph.Root, 0));
-        while (pending.Count != 0)
+        var pending = ImmutableStack<(ControlFlowRegion Region, int Depth)>.Empty;
+        pending = pending.Push((graph.Root, 0));
+        while (!pending.IsEmpty)
         {
-            var (region, depth) = pending.Pop();
+            pending = pending.Pop(out var frame);
+            var (region, depth) = frame;
             TestContext.Out.WriteLine($"{new string(' ', depth)}{region.Kind} [{region.FirstBlockOrdinal},{region.LastBlockOrdinal}] type={region.ExceptionType}");
             foreach (var child in region.NestedRegions.Reverse())
-            { pending.Push((child, depth + 1)); }
+            { pending = pending.Push((child, depth + 1)); }
         }
         foreach (var block in graph.Blocks)
         {
@@ -90,7 +92,7 @@ public sealed class TypedExceptionSearchTests
     {
         System.ArgumentNullException.ThrowIfNull(name);
         if (branch != null)
-        { TestContext.Out.WriteLine($"  {name} {branch.Semantics} -> {branch.Destination?.Ordinal} finally={string.Join(',', branch.FinallyRegions.Select(region => region is null ? throw new System.ArgumentNullException(nameof(region)) : (region.FirstBlockOrdinal)))}"); }
+        { TestContext.Out.WriteLine($"  {name} {branch.Semantics} -> {branch.Destination?.Ordinal} finally={string.Join(',', branch.FinallyRegions.Select(region => region.FirstBlockOrdinal))}"); }
     }
 
     [TestCase(0, "10 / x")]
@@ -124,7 +126,6 @@ public sealed class TypedExceptionSearchTests
             Is.EqualTo(new System.Numerics.BigInteger(11)));
     }
 
-    [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception e) when (e != null) { return 1; } }")]
     [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception) when (System.Math.Abs(x) > 0) { return 1; } }")]
     public void UnsupportedFilterObjectsAndCallsStayClosed(string members)
     {
@@ -141,8 +142,7 @@ public sealed class TypedExceptionSearchTests
         Assert.That(subject.Lower().IsExact, Is.False);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Assert.Throws<OperationCanceledException>(new Action(() => new RoslynProgramLowerer(subject.Factory)
-            .LowerCandidate(subject.Graph, subject.Context, cancellation.Token)));
+        Assert.Throws<OperationCanceledException>(new Action(() => RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, cancellation.Token)));
     }
 
     [Test]

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -24,24 +25,24 @@ public sealed class BulkFrontendRegionsRecoveryTests
             new CSharpParseOptions(LanguageVersion.CSharp12), "region-recovery.cs");
         var compilation = CSharpCompilation.Create("RegionRecovery", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)).ToArray();
-        Assert.That(errors.Select(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Id)), Does.Contain(diagnosticId));
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        Assert.That(errors.Select(diagnostic => diagnostic.Id), Does.Contain(diagnosticId));
         using var stream = new MemoryStream();
         Assert.That(compilation.Emit(stream).Success, Is.False);
         var model = compilation.GetSemanticModel(tree);
         var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(declaration => declaration is null ? throw new System.ArgumentNullException(nameof(declaration)) : (declaration.Identifier.ValueText == "Target"));
+            .Single(declaration => declaration.Identifier.ValueText == "Target");
         var graph = ControlFlowGraph.Create(method, model)!;
-        var terminal = graph.Blocks.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.IsReachable &&
-            (block.FallThroughSuccessor?.Semantics == semantics || block.ConditionalSuccessor?.Semantics == semantics)));
+        var terminal = graph.Blocks.Single(block => block.IsReachable &&
+            (block.FallThroughSuccessor?.Semantics == semantics || block.ConditionalSuccessor?.Semantics == semantics));
         for (var region = terminal.EnclosingRegion; region != null; region = region.EnclosingRegion)
         {
             Assert.That(region.Kind, Is.Not.EqualTo(ControlFlowRegionKind.Catch));
         }
         Assert.That(terminal.EnclosingRegion.Kind, Is.EqualTo(ControlFlowRegionKind.Try));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!);
-        var lowering = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(lowering.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);

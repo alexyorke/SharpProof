@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -14,7 +15,7 @@ public sealed class VisualBasicUnusedLocalAdmissionCensus
     [Test]
     public void InspectPreviouslyAdmittedUnusedLocalStorage()
     {
-        (string Name, string Body)[] cases =
+        ImmutableArray<(string Name, string Body)> cases =
         [
             ("unused-decimal", "Dim unused As Decimal\nReturn 7"),
             ("unused-static", "Static unused As Integer\nReturn 7"),
@@ -26,7 +27,7 @@ public sealed class VisualBasicUnusedLocalAdmissionCensus
             var tree = VisualBasicSyntaxTree.ParseText(source, path: item.Name + ".vb");
             var compilation = VisualBasicCompilation.Create("UnusedLocal_" + item.Name, [tree], TestMetadataReferences.Platform,
                 new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On, optimizationLevel: OptimizationLevel.Release));
-            Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty, item.Name);
+            Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, item.Name);
             using var image = new MemoryStream();
             Assert.That(compilation.Emit(image).Success, Is.True, item.Name);
             var runtime = new System.Runtime.Loader.AssemblyLoadContext(item.Name, isCollectible: true);
@@ -37,10 +38,10 @@ public sealed class VisualBasicUnusedLocalAdmissionCensus
                 Assert.That(actual, Is.EqualTo(7), item.Name);
                 var graph = ControlFlowGraph.Create(tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single(), compilation.GetSemanticModel(tree))!;
                 var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-                var factory = new IrFactory(IrExecutionSemantics.Total);
+                var factory = new IrFactory();
                 var context = new TotalLoweringContext(factory, target);
                 Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True, item.Name);
-                var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+                var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
                 var replay = new IrProgramInterpreter(factory).Execute(lowered.Program);
                 Assert.That(lowered.IsExact, Is.True, item.Name);
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), item.Name);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using NUnit.Framework;
 using SharpProof.Host;
@@ -10,6 +11,7 @@ public sealed class WindowsHostPolicyTests
 {
     [TestCase(Architecture.X64, "win-x64")]
     [TestCase(Architecture.Arm64, "win-arm64")]
+    [TestCase(Architecture.X86, "win-x86")]
     public void NativeHostUsesRuntimeArchitectureAndEmbeddedContract(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
@@ -20,7 +22,7 @@ public sealed class WindowsHostPolicyTests
 
     [TestCase(Architecture.Arm64, Architecture.X64)]
     [TestCase(Architecture.X64, Architecture.Arm64)]
-    [TestCase(Architecture.X86, Architecture.X86)]
+    [TestCase(Architecture.Arm, Architecture.Arm)]
     public void WindowsRejectsTranslatedOrUnsupportedHosts(Architecture host, Architecture process)
     {
         Assert.Throws<PlatformNotSupportedException>((Action)(() =>
@@ -29,6 +31,7 @@ public sealed class WindowsHostPolicyTests
 
     [TestCase(Architecture.X64, "win-x64")]
     [TestCase(Architecture.Arm64, "win-arm64")]
+    [TestCase(Architecture.X86, "win-x86")]
     public void WindowsDllPathBelongsToPackageAndIgnoresNativeRoot(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
@@ -75,7 +78,7 @@ public sealed class WindowsHostPolicyTests
     [TestCase("C")]
     [TestCase(@"C:/result.json")]
     [TestCase(@"C:\folder\result.json:stream")]
-    [TestCase(@"C:\folder\ALIAS~1.json")]
+    [TestCase(@"C:\folder\ALIAS~1.JSO")]
     [TestCase(@"C:\folder\trailing.")]
     [TestCase("C:\\folder\\trailing ")]
     [TestCase(@"C:\folder\CON.json")]
@@ -84,11 +87,119 @@ public sealed class WindowsHostPolicyTests
     [TestCase(@"C:\folder\NUL.json")]
     [TestCase(@"C:\folder\COM1.json")]
     [TestCase(@"C:\folder\LPT9.json")]
+    [TestCase("C:\\folder\\COM\u00b9.json")]
+    [TestCase("C:\\folder\\COM\u00b2.json")]
+    [TestCase("C:\\folder\\COM\u00b3.json")]
+    [TestCase("C:\\folder\\LPT\u00b9.json")]
+    [TestCase("C:\\folder\\LPT\u00b2.json")]
+    [TestCase("C:\\folder\\LPT\u00b3.json")]
+    [TestCase("C:\\COM\u00b9\\result.json")]
+    [TestCase("C:\\folder\\lpt\u00b2.txt")]
     public void WindowsPathAliasesAndDevicesAreRejected(string path)
     {
         System.ArgumentNullException.ThrowIfNull(path);
         Assert.Throws<ArgumentException>((Action)(() =>
             PublicationLease.ValidateWindowsMember(path, _ => true, _ => false)));
+    }
+
+    [TestCase(@"C:\PROGRA~1\result.json")]
+    [TestCase(@"C:\folder\RESULT~1.JSO")]
+    [TestCase(@"C:\folder\A~12")]
+    [TestCase(@"C:\folder\MYB3F2~1.TXT")]
+    public void WindowsShortNameAliasesAreRejected(string path)
+    {
+        System.ArgumentNullException.ThrowIfNull(path);
+        Assert.Throws<ArgumentException>((Action)(() =>
+            PublicationLease.ValidateWindowsMember(path, _ => true, _ => false)));
+    }
+
+    // A tilde in an ordinary long name is not an 8.3 alias.
+    [TestCase(@"C:\Users\me\~work\result.json")]
+    [TestCase(@"C:\folder\backup~\result.json")]
+    [TestCase(@"C:\folder\my~project~files\result.json")]
+    [TestCase(@"C:\folder\report~1.final.json")]
+    [TestCase(@"C:\folder\averylongname~1\result.json")]
+    [TestCase(@"C:\folder\name~x1\result.json")]
+    public void WindowsLongNamesMayContainATilde(string path)
+    {
+        System.ArgumentNullException.ThrowIfNull(path);
+        Assert.DoesNotThrow((Action)(() =>
+            PublicationLease.ValidateWindowsMember(path, _ => true, _ => false)));
+    }
+
+    [Test]
+    public void WindowsVolumeRejectionNamesTheVolume()
+    {
+        var rejection = Assert.Throws<ArgumentException>((Action)(() =>
+            PublicationLease.ValidateWindowsMember(@"Q:\folder\result.json", _ => false, _ => false)));
+        Assert.That(rejection!.Message, Does.Contain("fixed local NTFS or ReFS volume").And.Contain(@"Q:\"));
+    }
+
+    [TestCase("NTFS", true)]
+    [TestCase("ntfs", true)]
+    [TestCase("ReFS", true)]
+    [TestCase("refs", true)]
+    [TestCase("FAT32", false)]
+    [TestCase("exFAT", false)]
+    [TestCase("", false)]
+    [TestCase(null, false)]
+    public void WindowsDriveFormatAcceptsNtfsAndRefsDevDrivesOnly(string? format, bool expected)
+    {
+        Assert.That(PublicationLease.IsSupportedWindowsDriveFormat(format), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void NativeStagingDirectoryHonorsAllowlistedCacheRootAndRejectsRelativePaths()
+    {
+        using var temporary = new TempDirectory("SharpProof.NativeCache.");
+        var nested = Path.Combine(temporary.FullName, "approved", "stage");
+        var staged = NativeStagingDirectory.CreateSubdirectory(nested);
+        try
+        {
+            Assert.That(staged.Exists, Is.True);
+            Assert.That(staged.Parent!.FullName, Is.EqualTo(Path.GetFullPath(nested)));
+        }
+        finally
+        {
+            if (staged.Exists)
+            {
+                staged.Delete(recursive: true);
+            }
+        }
+
+        var defaultStaged = NativeStagingDirectory.CreateSubdirectory(string.Empty);
+        try
+        {
+            Assert.That(defaultStaged.Exists, Is.True);
+        }
+        finally
+        {
+            if (defaultStaged.Exists)
+            {
+                defaultStaged.Delete(recursive: true);
+            }
+        }
+
+        Assert.Throws<ArgumentNullException>((Action)(() => NativeStagingDirectory.ValidateRootPath(null!)));
+        Assert.Throws<ArgumentException>((Action)(() => NativeStagingDirectory.ValidateRootPath("relative/cache")));
+        Assert.Throws<ArgumentException>((Action)(() => NativeStagingDirectory.ValidateRootPath("   ")));
+
+        var startInfo = new System.Diagnostics.ProcessStartInfo();
+        TrustedChildEnvironment.Apply(startInfo, validatedDotNetHostPath: null, name =>
+            name == HostEnvironmentVariables.NativeCacheDir ? nested : null);
+        Assert.That(startInfo.Environment[HostEnvironmentVariables.NativeCacheDir], Is.EqualTo(nested));
+    }
+
+    [TestCase("/", "/", true)]
+    [TestCase("/tmp/result.json", "/", true)]
+    [TestCase("/tmp/result.json", "/tmp", true)]
+    [TestCase("/tmp/result.json", "/tmp/", true)]
+    [TestCase("/tmp-other/result.json", "/tmp", false)]
+    public void PublicationContainmentPreservesFilesystemRoots(string path, string directory, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(directory);
+        Assert.That(PublicationPaths.IsWithin(path, directory, PublicationPaths.Comparison), Is.EqualTo(expected));
     }
 
     [Test]
@@ -99,15 +210,15 @@ public sealed class WindowsHostPolicyTests
             PublicationLease.ValidateWindowsMember(path, _ => false, _ => false)));
         Assert.Throws<ArgumentException>((Action)(() =>
             PublicationLease.ValidateWindowsMember(path, _ => true, _ => true)));
-        var visited = new List<string>();
+        var visited = ImmutableArray.CreateBuilder<string>();
         Assert.DoesNotThrow((Action)(() => PublicationLease.ValidateWindowsMember(path,
-            root => root is null ? throw new System.ArgumentNullException(nameof(root)) : (root == @"C:\"), member =>
+            root => (root == @"C:\"), member =>
             {
                 System.ArgumentNullException.ThrowIfNull(member);
                 visited.Add(member);
                 return false;
             })));
-        Assert.That(visited, Is.EqualTo(new[] { @"C:\folder with spaces", path }));
+        Assert.That(visited.ToImmutable(), Is.EqualTo(ImmutableArray.Create(@"C:\folder with spaces", path)));
         Assert.That(PublicationLease.IsLocalNtfs("/"), Is.False);
     }
 

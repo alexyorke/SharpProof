@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.VisualBasic;
 using Microsoft.CodeAnalysis.VisualBasic.Syntax;
 using NUnit.Framework;
@@ -10,8 +12,8 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ValueTypeValidationBoundaryTests
 {
-    private static readonly string[] CSharpError = ["CS0246"];
-    private static readonly string[] VisualBasicError = ["BC30002"];
+    private static readonly ImmutableArray<string> CSharpError = ["CS0246"];
+    private static readonly ImmutableArray<string> VisualBasicError = ["BC30002"];
     [Test]
     public void StructParameterConstantRejectsActualIntSpecialization()
     {
@@ -49,7 +51,7 @@ public sealed class ValueTypeValidationBoundaryTests
     public void ErrorSourceConstantRejects()
     {
         var compilation = CompileCSharp("public class Subject { public Missing Value; }");
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)).Select(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Id)),
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id),
             Is.EqualTo(CSharpError));
         var error = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Value").OfType<IFieldSymbol>().Single().Type;
         Assert.That(error.TypeKind, Is.EqualTo(TypeKind.Error));
@@ -74,15 +76,41 @@ public sealed class ValueTypeValidationBoundaryTests
     public void InvalidLocalStorageRejects()
     {
         var compilation = CompileVisualBasic("Module Subject\n Sub F()\n Dim broken As Missing\n End Sub\nEnd Module");
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)).Select(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Id)),
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id),
             Is.EqualTo(VisualBasicError));
         var local = Local(compilation, "broken");
         Assert.That(local.Type.TypeKind, Is.EqualTo(TypeKind.Error));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var variable = factory.CreateVariable("broken", factory.ObjectType);
         var rejection = Assert.Throws<FrontendLoweringRejectionException>((Action)(() =>
             RoslynValueTypeValidation.LocalStorageDefault(factory, local.Type, variable)));
         Assert.That(rejection!.Reason, Is.EqualTo(FrontendAbstention.UnsupportedType));
+    }
+
+    [Test]
+    public void ProgramLoweringRetainsTypeRefusalForBoundErrorLocalStorage()
+    {
+        var compilation = CompileVisualBasic("Module Subject\n Sub F()\n Dim broken As Missing\n System.GC.KeepAlive(broken)\n End Sub\nEnd Module");
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.Id), Is.EqualTo(VisualBasicError));
+        var tree = compilation.SyntaxTrees.Single();
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodBlockSyntax>().Single();
+        var graph = ControlFlowGraph.Create(method, model)!;
+        var target = (IMethodSymbol)model.GetDeclaredSymbol(method.SubOrFunctionStatement)!;
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, target);
+        var local = Local(compilation, "broken");
+        Assert.That(local.Type.TypeKind, Is.EqualTo(TypeKind.Error));
+        // Retain an authentic compiler local already bound in the lowering
+        // context, so the whole-program route must refuse its default storage.
+        context.Variable(local);
+
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
+
+        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
+        Assert.That(lowered.ConstructionLimitExceeded, Is.False);
     }
 
     [Test]
@@ -92,7 +120,7 @@ public sealed class ValueTypeValidationBoundaryTests
         AssertNoErrors(compilation);
         var local = Local(compilation, "integerValue");
         Assert.That(local.Type.SpecialType, Is.EqualTo(SpecialType.System_Int32));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = new RoslynTypeMapper(factory).GetTypeId(local.Type);
         var variable = factory.CreateVariable(local.Name, type);
         var value = RoslynValueTypeValidation.LocalStorageDefault(factory, local.Type, variable);
@@ -113,7 +141,7 @@ public sealed class ValueTypeValidationBoundaryTests
         Assert.That(local.Type.TypeKind, Is.Not.EqualTo(TypeKind.Error));
         Assert.That(CSharpOperationSemantics.IsValueDomain(local.Type), Is.True);
         Assert.That(CSharpOperationSemantics.IsOpaqueDomain(local.Type), Is.EqualTo(name == "opaqueValue"));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = new RoslynTypeMapper(factory).GetTypeId(local.Type);
         var variable = factory.CreateVariable(name, type);
         var value = RoslynValueTypeValidation.LocalStorageDefault(factory, local.Type, variable);
@@ -151,7 +179,7 @@ public sealed class ValueTypeValidationBoundaryTests
     private static void AssertNoErrors(Compilation compilation)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 
     private static ILocalSymbol Local(VisualBasicCompilation compilation, string name)
@@ -160,7 +188,7 @@ public sealed class ValueTypeValidationBoundaryTests
         System.ArgumentNullException.ThrowIfNull(compilation);
         var tree = compilation.SyntaxTrees.Single();
         var syntax = tree.GetRoot().DescendantNodes().OfType<ModifiedIdentifierSyntax>()
-            .Single(identifier => identifier is null ? throw new System.ArgumentNullException(nameof(identifier)) : (identifier.Identifier.ValueText == name));
+            .Single(identifier => identifier.Identifier.ValueText == name);
         return (ILocalSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(syntax)!;
     }
 }

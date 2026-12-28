@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -13,7 +14,7 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class VisualBasicPrintStatementRecoveryApiTests
 {
-    private static readonly string[] ExpectedDiagnosticIds = ["BC31003"];
+    private static readonly ImmutableArray<string> ExpectedDiagnosticIds = ["BC31003"];
 
     [TestCase(1)]
     [TestCase(2)]
@@ -29,8 +30,8 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
                 optimizationLevel: OptimizationLevel.Release));
         Assert.That(tree.GetRoot().DescendantNodes().OfType<PrintStatementSyntax>().Count(), Is.EqualTo(1));
         Assert.That(tree.GetRoot().DescendantNodes().OfType<ParenthesizedExpressionSyntax>().Count(), Is.EqualTo(depth));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error))
-            .Select(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Id)), Is.EqualTo(ExpectedDiagnosticIds));
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.Id), Is.EqualTo(ExpectedDiagnosticIds));
         using var rejectedImage = new MemoryStream();
         Assert.That(compilation.Emit(rejectedImage).Success, Is.False);
 
@@ -40,7 +41,7 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         Assert.That(target.ContainingAssembly, Is.SameAs(compilation.Assembly));
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
-        var statement = graph.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Operations)).OfType<IExpressionStatementOperation>().Single();
+        var statement = graph.Blocks.SelectMany(block => block.Operations).OfType<IExpressionStatementOperation>().Single();
         IOperation operand = statement.Operation;
         var wrappers = 0;
         while (operand is IParenthesizedOperation parenthesized)
@@ -57,15 +58,15 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         Assert.That(graph.OriginalOperation.Descendants().OfType<IFieldReferenceOperation>(), Is.Empty);
         Assert.That(graph.OriginalOperation.Descendants().OfType<IIncrementOrDecrementOperation>(), Is.Empty);
 
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
         Assert.That(lowered.IsExact, Is.True);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
-        Assert.That(lowered.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrWriteInstruction>(), Is.Empty);
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>(), Is.Empty);
         // Exact describes this lowering API's supported operation subset. The
         // diagnostic-bearing recovery source failed Emit and is never executed.
         AssertEmittedReturnControl();
@@ -85,8 +86,8 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
                 optimizationLevel: OptimizationLevel.Release));
         Assert.That(tree.GetRoot().DescendantNodes().OfType<PrintStatementSyntax>().Count(), Is.EqualTo(1));
         Assert.That(tree.GetRoot().DescendantNodes().OfType<ParenthesizedExpressionSyntax>().Count(), Is.EqualTo(depth));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error))
-            .Select(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Id)), Is.EqualTo(ExpectedDiagnosticIds));
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.Id), Is.EqualTo(ExpectedDiagnosticIds));
         using var rejectedImage = new MemoryStream();
         Assert.That(compilation.Emit(rejectedImage).Success, Is.False);
 
@@ -96,7 +97,7 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         Assert.That(target.ContainingAssembly, Is.SameAs(compilation.Assembly));
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
-        var statement = graph.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Operations)).OfType<IExpressionStatementOperation>().Single();
+        var statement = graph.Blocks.SelectMany(block => block.Operations).OfType<IExpressionStatementOperation>().Single();
         IOperation operand = statement.Operation;
         var wrappers = 0;
         while (operand is IParenthesizedOperation parenthesized)
@@ -113,31 +114,31 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         Assert.That(graph.OriginalOperation.Descendants().OfType<IFieldReferenceOperation>(), Is.Empty);
         Assert.That(graph.OriginalOperation.Descendants().OfType<IIncrementOrDecrementOperation>(), Is.Empty);
 
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
         // Require the same small ordinary carrier before interpreting the
         // lowerer's fixed expression bound; no enlarged construction budget.
         Assert.That(graph.Blocks.Length, Is.LessThanOrEqualTo(8));
-        Assert.That(graph.Blocks.Sum(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Operations.Length)), Is.LessThanOrEqualTo(8));
-        Assert.That(graph.Blocks.All(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.ConditionKind == ControlFlowConditionKind.None)), Is.True);
-        Assert.That(graph.Blocks.All(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.ConditionalSuccessor == null)), Is.True);
-        Assert.That(graph.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Operations)).OfType<IFlowCaptureOperation>(), Is.Empty);
-        Assert.That(graph.Root.NestedRegions.All(region => region is null ? throw new System.ArgumentNullException(nameof(region)) : (region.Kind == ControlFlowRegionKind.LocalLifetime &&
-            region.NestedRegions.IsEmpty)), Is.True);
+        Assert.That(graph.Blocks.Sum(block => block.Operations.Length), Is.LessThanOrEqualTo(8));
+        Assert.That(graph.Blocks.All(block => block.ConditionKind == ControlFlowConditionKind.None), Is.True);
+        Assert.That(graph.Blocks.All(block => block.ConditionalSuccessor == null), Is.True);
+        Assert.That(graph.Blocks.SelectMany(block => block.Operations).OfType<IFlowCaptureOperation>(), Is.Empty);
+        Assert.That(graph.Root.NestedRegions.All(region => region.Kind == ControlFlowRegionKind.LocalLifetime &&
+            region.NestedRegions.IsEmpty), Is.True);
         Assert.That(graph.Root.NestedRegions.Length, Is.LessThanOrEqualTo(1));
-        Assert.That(graph.Root.Locals.Length + graph.Root.NestedRegions.Sum(region => region is null ? throw new System.ArgumentNullException(nameof(region)) : (region.Locals.Length)),
+        Assert.That(graph.Root.Locals.Length + graph.Root.NestedRegions.Sum(region => region.Locals.Length),
             Is.LessThanOrEqualTo(2));
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
         Assert.That(lowered.IsExact, Is.EqualTo(depth == 255));
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(depth == 255
             ? FrontendAbstention.None : FrontendAbstention.ExpressionDepthLimit));
-        var instructions = lowered.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).ToArray();
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
         Assert.That(instructions.Length, Is.LessThanOrEqualTo(64));
         Assert.That(instructions.OfType<IrWriteInstruction>(), Is.Empty);
-        var havoc = instructions.OfType<IrHavocInstruction>().ToArray();
+        var havoc = instructions.OfType<IrHavocInstruction>().ToImmutableArray();
         Assert.That(havoc, Has.Length.EqualTo(depth == 255 ? 0 : 1));
         if (depth == 256)
         {
@@ -157,7 +158,7 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         var compilation = VisualBasicCompilation.Create("ReturnControl", [tree], TestMetadataReferences.Platform,
             new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.On,
                 optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -166,11 +167,11 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         var graph = ControlFlowGraph.Create(declaration, model)!;
         var target = compilation.GetTypeByMetadataName("Subject")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowered.IsExact, Is.True);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
@@ -179,12 +180,12 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         {
             image.Position = 0;
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
-            foreach (var input in new[] { -3, 0, 7 })
+            foreach (var input in ImmutableArray.Create(-3, 0, 7))
             {
                 Assert.That(method.Invoke(null, [input]), Is.EqualTo(input));
                 var entry = context.Parameters.Single().Entry;
                 var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-                    new Dictionary<IrVarId, IrValue> { [entry] = factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, input) });
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, input)));
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(input)));
                 Assert.That(replay.ConsumedApproximation, Is.False);

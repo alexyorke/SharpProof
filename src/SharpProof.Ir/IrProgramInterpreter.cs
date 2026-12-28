@@ -1,6 +1,6 @@
 namespace SharpProof.Ir;
 
-public sealed partial class IrProgramExecutionResult
+internal sealed partial class IrProgramExecutionResult
 {
     public IrValue? GetCurrentValue(IrVarId variable)
     {
@@ -9,14 +9,14 @@ public sealed partial class IrProgramExecutionResult
     }
 }
 
-public sealed class IrProgramInterpreter(IrFactory factory)
+internal sealed class IrProgramInterpreter(IrFactory factory)
 {
     internal readonly IrFactory _factory =
         ArgumentNullGuard.NotNull(factory, nameof(factory));
     private readonly IrInterpreter _terms =
         new(factory);
     public IrProgramExecutionResult Execute(
-        IrProgram program, IReadOnlyDictionary<IrVarId, IrValue>? initialValues = null, int maximumSteps = 10000)
+        IrProgram program, ImmutableDictionary<IrVarId, IrValue>? initialValues = null, int maximumSteps = 10000)
     {
         program = RepositoryParameterGuard.NotNull(program, nameof(program));
         program = RepositoryParameterGuard.NotNull(program, nameof(program));
@@ -25,7 +25,7 @@ public sealed class IrProgramInterpreter(IrFactory factory)
     }
 
     public IrProgramExecutionResult Execute(
-        IrProgram program, IReadOnlyDictionary<IrVarId, IrValue>? initialValues, int maximumSteps,
+        IrProgram program, ImmutableDictionary<IrVarId, IrValue>? initialValues, int maximumSteps,
         CancellationToken cancellationToken)
     {
         program = RepositoryParameterGuard.NotNull(program, nameof(program));
@@ -35,7 +35,7 @@ public sealed class IrProgramInterpreter(IrFactory factory)
     }
 
     internal IrProgramExecutionResult Execute(
-        IrProgram program, IReadOnlyDictionary<IrVarId, IrValue>? initialValues,
+        IrProgram program, ImmutableDictionary<IrVarId, IrValue>? initialValues,
         int maximumSteps,
         Func<IrCallInstruction, IrValue?, ImmutableArray<IrValue>, IrValue?>? callHost,
         CancellationToken cancellationToken)
@@ -45,7 +45,7 @@ public sealed class IrProgramInterpreter(IrFactory factory)
     }
 
     public IrProgramExecutionResult Execute(
-        IrProgram program, IReadOnlyDictionary<IrVarId, IrValue>? initialValues,
+        IrProgram program, ImmutableDictionary<IrVarId, IrValue>? initialValues,
         int maximumSteps, IrProgramReplayOptions replayOptions)
     {
         replayOptions = RepositoryParameterGuard.NotNull(replayOptions, nameof(replayOptions));
@@ -57,7 +57,7 @@ public sealed class IrProgramInterpreter(IrFactory factory)
     }
 
     public IrProgramExecutionResult Execute(
-        IrProgram program, IReadOnlyDictionary<IrVarId, IrValue>? initialValues,
+        IrProgram program, ImmutableDictionary<IrVarId, IrValue>? initialValues,
         int maximumSteps, IrProgramReplayOptions replayOptions,
         CancellationToken cancellationToken)
     {
@@ -67,7 +67,7 @@ public sealed class IrProgramInterpreter(IrFactory factory)
     }
 
     internal IrProgramExecutionResult Execute(
-        IrProgram program, IReadOnlyDictionary<IrVarId, IrValue>? initialValues,
+        IrProgram program, ImmutableDictionary<IrVarId, IrValue>? initialValues,
         int maximumSteps,
         Func<IrCallInstruction, IrValue?, ImmutableArray<IrValue>, IrValue?>? callHost,
         IrProgramReplayOptions? replayOptions, CancellationToken cancellationToken)
@@ -83,17 +83,13 @@ public sealed class IrProgramInterpreter(IrFactory factory)
         maximumSteps = ArgumentNullGuard.RequirePositive(
             maximumSteps, nameof(maximumSteps));
 
-        if (replayOptions != null && _factory.Semantics != IrExecutionSemantics.Total)
-        {
-            throw new ArgumentException("Modeled havoc requires total program semantics.", nameof(replayOptions));
-        }
         var snapshots = replayOptions?.SnapshotVariables ?? ImmutableHashSet<IrVarId>.Empty;
         foreach (var snapshot in snapshots)
         {
             cancellationToken.ThrowIfCancellationRequested();
             _factory.GetVariableInfo(snapshot);
         }
-        var values = new ReplayValues(snapshots);
+        var values = new ReplayValues(snapshots) { ConcreteOpaqueValueProvider = replayOptions?.ConcreteOpaqueValueProvider };
         if (initialValues != null)
         {
             foreach (var pair in initialValues)
@@ -108,7 +104,7 @@ public sealed class IrProgramInterpreter(IrFactory factory)
             }
         }
         var entry = program.Entry;
-        var occurrences = new Dictionary<IrInstructionId, int>();
+        var occurrences = ImmutableDictionary.CreateBuilder<IrInstructionId, int>();
         var state = new ExecutionState
         {
             Interpreter = this,
@@ -137,7 +133,22 @@ public sealed class IrProgramInterpreter(IrFactory factory)
                 steps++;
 
                 state.Transfer = false;
+                state.CompletedValue = null;
                 var result = instruction.Execute(ref state);
+                if (replayOptions?.CompletedInstructionObserver is { } completed &&
+                    (result == null || result.Status == IrProgramExecutionStatus.Returned))
+                {
+                    IrValue? produced = result?.ReturnValue ?? state.CompletedValue;
+                    var target = instruction switch
+                    {
+                        IrAssignInstruction assigned => (IrVarId?)assigned.Target,
+                        IrAllocationInstruction allocated => allocated.Target,
+                        _ => null
+                    };
+                    if (target is { } written)
+                    { state.Values.Current.TryGetValue(written, out produced); }
+                    completed(instruction, produced, state.Values.ConsumedApproximation);
+                }
                 if (result != null)
                 {
                     return result;
@@ -160,11 +171,12 @@ public sealed class IrProgramInterpreter(IrFactory factory)
         internal CancellationToken CancellationToken;
         internal Func<IrCallInstruction, IrValue?, ImmutableArray<IrValue>, IrValue?>? CallHost;
         internal IrProgramReplayOptions? ReplayOptions;
-        internal Dictionary<IrInstructionId, int> Occurrences;
+        internal ImmutableDictionary<IrInstructionId, int>.Builder Occurrences;
         internal IrBlockId Current;
         internal int Steps;
         internal IrThrowInstruction? PendingException;
         internal bool Transfer;
+        internal IrValue? CompletedValue;
     }
 
     // Original cases 4
@@ -223,8 +235,6 @@ public sealed class IrProgramInterpreter(IrFactory factory)
         ReplayValues values,
         CancellationToken cancellationToken)
     {
-        location = RepositoryParameterGuard.NotNull(location, nameof(location));
-        values = RepositoryParameterGuard.NotNull(values, nameof(values));
         return location.Accept(LocationOperandVisitor.Instance, (this, storedValue, values, cancellationToken));
     }
 
@@ -264,11 +274,12 @@ public sealed class IrProgramInterpreter(IrFactory factory)
         }
     }
     internal IrEvaluationResult? EvaluateCallOperands(
-        IrTerm? receiver, IReadOnlyList<IrTerm> arguments, IrTerm? storedValue,
+        IrTerm? receiver, ImmutableArray<IrTerm> arguments, IrTerm? storedValue,
         ReplayValues values, string nullReceiverDetail,
         CancellationToken cancellationToken)
     {
-        arguments = RepositoryParameterGuard.NotNull(arguments, nameof(arguments));
+        if (arguments.IsDefault)
+        { throw new ArgumentNullException(nameof(arguments)); }
         nullReceiverDetail = RepositoryParameterGuard.NotNull(nullReceiverDetail, nameof(nullReceiverDetail));
         IrValue? receiverValue = null;
         if (receiver != null)
@@ -304,7 +315,6 @@ public sealed class IrProgramInterpreter(IrFactory factory)
         ReplayValues values,
         CancellationToken cancellationToken)
     {
-        values = RepositoryParameterGuard.NotNull(values, nameof(values));
         if (storedValue == null)
         {
             return null;
@@ -377,19 +387,20 @@ public sealed class IrProgramInterpreter(IrFactory factory)
         term = RepositoryParameterGuard.NotNull(term, nameof(term));
         values = RepositoryParameterGuard.NotNull(values, nameof(values));
         return _terms.Evaluate(term, values.Current, values.ObserveRead, values.Heap,
-            cancellationToken, values.Snapshots);
+            cancellationToken, values.Snapshots, values.ConcreteOpaqueValueProvider);
     }
 
     internal sealed class ReplayValues(ImmutableHashSet<IrVarId> snapshots)
     {
         private readonly ImmutableDictionary<IrVarId, IrValue>.Builder _values = ImmutableDictionary.CreateBuilder<IrVarId, IrValue>();
-        private readonly HashSet<IrVarId> _approximations = [];
+        private readonly ImmutableHashSet<IrVarId>.Builder _approximations = ImmutableHashSet.CreateBuilder<IrVarId>();
         private bool _consumedApproximation;
         internal bool ConsumedApproximation => _consumedApproximation || Heap.ConsumedApproximation;
-        internal ImmutableHashSet<IrVarId> ApproximationVariables => _approximations.ToImmutableHashSet();
+        internal ImmutableHashSet<IrVarId> ApproximationVariables => _approximations.ToImmutable();
         internal IrHeap Heap { get; } = new();
+        internal Func<IrOpaqueTerm, IrValue?>? ConcreteOpaqueValueProvider { get; init; }
         internal ImmutableHashSet<IrVarId> Snapshots { get; } = (snapshots ?? throw new System.ArgumentNullException(nameof(snapshots)));
-        internal IReadOnlyDictionary<IrVarId, IrValue> Current => _values;
+        internal ImmutableDictionary<IrVarId, IrValue> Current => _values.ToImmutable();
         internal IrValue this[IrVarId key]
         {
             set
@@ -435,12 +446,12 @@ public sealed class IrProgramInterpreter(IrFactory factory)
     }
 }
 
-public abstract partial class IrInstruction
+internal abstract partial class IrInstruction
 {
     internal abstract IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state);
 }
 
-public sealed partial class IrAllocationInstruction
+internal sealed partial class IrAllocationInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -451,13 +462,25 @@ public sealed partial class IrAllocationInstruction
             { return IrProgramInterpreter.FromEvaluation(size, this, state.Values, state.Steps); }
             // Compare as BigInteger: a narrowing cast would wrap or throw on huge lengths.
             var requestedLength = size.Value!.IntegerNumericValue;
+            var isString = state.Interpreter._factory.GetTypeInfo(this.AllocatedType).Kind == IrTypeKind.String;
             if (requestedLength < 0)
-            { return IrProgramInterpreter.FromEvaluation(IrEvaluationResult.FromException(IrExceptionKind.Overflow, "An array length was negative."), this, state.Values, state.Steps); }
+            { return IrProgramInterpreter.FromEvaluation(IrEvaluationResult.FromException(isString ? IrExceptionKind.ArgumentOutOfRange : IrExceptionKind.Overflow, "An allocation length was negative."), this, state.Values, state.Steps); }
             // This bounds concrete replay work, never the symbolic input domain.
             if (requestedLength > state.MaximumSteps - state.Steps)
             { return IrProgramInterpreter.Result(IrProgramExecutionStatus.StepLimit, null, state.Values, state.Steps); }
             var count = (int)requestedLength;
             state.Steps += count;
+            if (isString)
+            {
+                var fill = (IrIntegerTerm)this.InitialValues[0];
+                state.Values[this.Target!.Value] = state.Interpreter._factory.CreateStringValue(new string((char)(int)fill.Value, count));
+                if (count == 0)
+                { return null; }
+                state.ReplayOptions?.StringAllocationPrefixObserver?.Invoke(this, count, state.Values.ConsumedApproximation);
+                state.ReplayOptions?.AllocationObserver?.Invoke(this);
+                state.ReplayOptions?.AllocationPrefixObserver?.Invoke(this, state.Values.ConsumedApproximation);
+                return null;
+            }
             var element = state.Interpreter._factory.GetTypeInfo(this.AllocatedType).ElementType
                 ?? throw new InvalidOperationException("An allocation of a non-array type was replayed.");
             var info = state.Interpreter._factory.GetTypeInfo(element);
@@ -465,23 +488,28 @@ public sealed partial class IrAllocationInstruction
             var elements = Enumerable.Repeat(initial, count);
             if (!this.InitialValues.IsEmpty)
             {
-                var evaluatedElements = new IrValue[this.InitialValues.Length];
-                for (var initialIndex = 0; initialIndex < evaluatedElements.Length; initialIndex++)
+                var evaluatedElements = ImmutableArray.CreateBuilder<IrValue>();
+                foreach (var initialValueTerm in this.InitialValues)
                 {
-                    var initialValue = state.Interpreter.Evaluate(this.InitialValues[initialIndex], state.Values, state.CancellationToken);
-                    evaluatedElements[initialIndex] = initialValue.Value!;
+                    var initialValue = state.Interpreter.Evaluate(initialValueTerm, state.Values, state.CancellationToken);
+                    evaluatedElements.Add(initialValue.Value!);
                 }
-                elements = evaluatedElements;
+                elements = evaluatedElements.ToImmutable();
             }
             var createdArray = state.Interpreter._factory.CreateSequenceValue(this.AllocatedType, elements);
             state.Values[this.Target!.Value] = createdArray;
             state.Values.Heap.RegisterFreshArray(createdArray);
+            if (state.Interpreter._factory.TryGetAllocationRuntimeType(this.Operation, out var arrayRuntime))
+            { state.Values.Heap.RecordRuntimeType(createdArray, arrayRuntime); }
+            state.ReplayOptions?.ArrayAllocationPrefixObserver?.Invoke(this, count, state.Values.ConsumedApproximation);
         }
         else if (this.Target is { } allocatedTarget)
         {
             var created = state.Interpreter._factory.CreateReferenceValue(this.AllocatedType, new object());
             state.Values[allocatedTarget] = created;
             state.Values.Heap.RegisterFreshObject(created);
+            if (state.Interpreter._factory.TryGetAllocationRuntimeType(this.Operation, out var objectRuntime))
+            { state.Values.Heap.RecordRuntimeType(created, objectRuntime); }
         }
         state.ReplayOptions?.AllocationObserver?.Invoke(this);
         state.ReplayOptions?.AllocationPrefixObserver?.Invoke(this, state.Values.ConsumedApproximation);
@@ -489,7 +517,7 @@ public sealed partial class IrAllocationInstruction
     }
 }
 
-public sealed partial class IrLockInstruction
+internal sealed partial class IrLockInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -498,14 +526,19 @@ public sealed partial class IrLockInstruction
         var receiver = state.Interpreter.Evaluate(this.Receiver, state.Values, state.CancellationToken);
         if (receiver.Status != IrEvaluationStatus.Value)
         { return IrProgramInterpreter.FromEvaluation(receiver, this, state.Values, state.Steps); }
+        var completed = state.ReplayOptions?.ConcreteLockCompletionProvider?.Invoke(this, receiver.Value!);
+        if (completed == false)
+        { return IrProgramInterpreter.Unsupported(this, state.Values, state.Steps, "Framework synchronization was not observed."); }
         state.ReplayOptions?.LockObserver?.Invoke(this);
         state.ReplayOptions?.LockPrefixObserver?.Invoke(this, state.Values.ConsumedApproximation);
+        if (completed == true)
+        { return null; }
         return IrProgramInterpreter.Unsupported(this, state.Values, state.Steps,
             "Concrete execution stopped at a synchronization attempt.");
     }
 }
 
-public sealed partial class IrWriteInstruction
+internal sealed partial class IrWriteInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -528,14 +561,32 @@ public sealed partial class IrWriteInstruction
             var element = state.Interpreter.Evaluate(storedElement, state.Values, state.CancellationToken);
             if (element.Status != IrEvaluationStatus.Value)
             { return IrProgramInterpreter.FromEvaluation(element, this, state.Values, state.Steps); }
+            state.CompletedValue = element.Value;
             // The lowering guards the store, so an invalid one is not C#.
             if (this.Field is { } keyedField && position != null && target.Value!.Kind == IrValueKind.Reference)
             { state.Values.Heap.StoreKeyedField(target.Value, keyedField, position.Value!, element.Value!); }
             else if (position != null)
             {
-                if (IrInterpreter.ValidateSequenceAccess(target.Value!, position.Value!) != null)
-                { return IrProgramInterpreter.Unsupported(this, state.Values, state.Steps, "An element store was not in bounds."); }
-                state.Values.Heap.StoreElement(target.Value!, (int)position.Value!.Integer, element.Value!);
+                if (this.Length is { } rangeLength)
+                {
+                    var length = state.Interpreter.Evaluate(rangeLength, state.Values, state.CancellationToken);
+                    if (length.Status != IrEvaluationStatus.Value)
+                    { return IrProgramInterpreter.FromEvaluation(length, this, state.Values, state.Steps); }
+                    if (target.Value!.Kind != IrValueKind.Sequence || position.Value!.Integer < 0 || length.Value!.Integer < 0 ||
+                        position.Value.Integer > target.Value.Elements.Length || length.Value.Integer > target.Value.Elements.Length - position.Value.Integer)
+                    { return IrProgramInterpreter.Unsupported(this, state.Values, state.Steps, "A range store was not in bounds."); }
+                    for (var offset = 0; offset < length.Value.Integer; offset++)
+                    {
+                        state.CancellationToken.ThrowIfCancellationRequested();
+                        state.Values.Heap.StoreElement(target.Value, (int)position.Value.Integer + offset, element.Value!);
+                    }
+                }
+                else
+                {
+                    if (IrInterpreter.ValidateSequenceAccess(target.Value!, position.Value!) != null)
+                    { return IrProgramInterpreter.Unsupported(this, state.Values, state.Steps, "An element store was not in bounds."); }
+                    state.Values.Heap.StoreElement(target.Value!, (int)position.Value!.Integer, element.Value!);
+                }
             }
             else if (this.Field is { } field && target.Value!.Kind == IrValueKind.Reference)
             { state.Values.Heap.Fields[(target.Value.Reference, field)] = element.Value!; }
@@ -543,7 +594,19 @@ public sealed partial class IrWriteInstruction
             { return IrProgramInterpreter.Unsupported(this, state.Values, state.Steps, "A field store needs an object receiver."); }
         }
         else if (this.Region is IrWriteRegion.Field or IrWriteRegion.Element or IrWriteRegion.Parameter or IrWriteRegion.Unknown)
-        { state.Values.Heap.Invalidate(); }
+        {
+            if (this.Target is { } named)
+            {
+                var target = state.Interpreter.Evaluate(named, state.Values, state.CancellationToken);
+                if (target.Status != IrEvaluationStatus.Value)
+                { return IrProgramInterpreter.FromEvaluation(target, this, state.Values, state.Steps); }
+                freshWriteReceiver = state.Values.Heap.IsFreshReceiver(target.Value!);
+            }
+            if (freshWriteReceiver)
+            { state.Values.Heap.InvalidateUnpublished(); }
+            else
+            { state.Values.Heap.Invalidate(); }
+        }
         state.ReplayOptions?.WriteObserver?.Invoke(this);
         state.ReplayOptions?.WritePrefixObserver?.Invoke(this, state.Values.ConsumedApproximation);
         if (!freshWriteReceiver)
@@ -552,7 +615,7 @@ public sealed partial class IrWriteInstruction
     }
 }
 
-public sealed partial class IrAssignInstruction
+internal sealed partial class IrAssignInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -570,7 +633,7 @@ public sealed partial class IrAssignInstruction
     }
 }
 
-public sealed partial class IrLoadInstruction
+internal sealed partial class IrLoadInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -580,7 +643,7 @@ public sealed partial class IrLoadInstruction
     }
 }
 
-public sealed partial class IrStoreInstruction
+internal sealed partial class IrStoreInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -590,7 +653,7 @@ public sealed partial class IrStoreInstruction
     }
 }
 
-public sealed partial class IrCallInstruction
+internal sealed partial class IrCallInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -599,8 +662,7 @@ public sealed partial class IrCallInstruction
         var cancellationToken = state.CancellationToken;
         var call = this;
         if (this is IrCallInstruction { Target: null } opaqueCall &&
-            state.CallHost == null && state.ReplayOptions != null &&
-            state.Interpreter._factory.Semantics == IrExecutionSemantics.Total)
+            state.CallHost == null && state.ReplayOptions != null)
         {
             // Results and exceptions have separate approximation
             // havocs. Operands still run, and a writer forgets current
@@ -614,7 +676,7 @@ public sealed partial class IrCallInstruction
         }
         {
             var callResult = IrProgramCallHostExecution.Execute(
-                state.Interpreter._factory, call, term => term is null ? throw new System.ArgumentNullException(nameof(term)) : (interpreter.Evaluate(term, values, cancellationToken)), state.CallHost);
+                state.Interpreter._factory, call, term => interpreter.Evaluate(term, values, cancellationToken), state.CallHost);
             if (callResult.Status != IrEvaluationStatus.Value)
             {
                 return IrProgramInterpreter.FromEvaluation(callResult, call, values, state.Steps);
@@ -626,7 +688,7 @@ public sealed partial class IrCallInstruction
     }
 }
 
-public sealed partial class IrAssumeInstruction
+internal sealed partial class IrAssumeInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -636,7 +698,7 @@ public sealed partial class IrAssumeInstruction
     }
 }
 
-public sealed partial class IrAssertInstruction
+internal sealed partial class IrAssertInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -646,7 +708,7 @@ public sealed partial class IrAssertInstruction
     }
 }
 
-public sealed partial class IrHavocInstruction
+internal sealed partial class IrHavocInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -671,6 +733,14 @@ public sealed partial class IrHavocInstruction
             }
             return null;
         }
+        // As for an unknown call that writes: forget current contents until an
+        // exact store supplies a demanded cell.
+        if (state.ReplayOptions != null && this.HavocKind == IrHavocKind.Memory &&
+            this.Origin == IrHavocOrigin.Approximation)
+        {
+            state.Values.Heap.Invalidate();
+            return null;
+        }
         if (this.HavocKind is IrHavocKind.Variables or IrHavocKind.VariablesAndMemory)
         {
             foreach (var variable in this.Variables)
@@ -683,7 +753,7 @@ public sealed partial class IrHavocInstruction
     }
 }
 
-public sealed partial class IrThrowInstruction
+internal sealed partial class IrThrowInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -696,7 +766,7 @@ public sealed partial class IrThrowInstruction
     }
 }
 
-public sealed partial class IrExceptionalExitInstruction
+internal sealed partial class IrExceptionalExitInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -711,7 +781,7 @@ public sealed partial class IrExceptionalExitInstruction
     }
 }
 
-public sealed partial class IrBranchInstruction
+internal sealed partial class IrBranchInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -727,13 +797,17 @@ public sealed partial class IrBranchInstruction
             return IrProgramInterpreter.FromEvaluation(condition, this, state.Values, state.Steps);
         }
 
+        if (conditionValue && state.ReplayOptions?.SourceLoopEntryObserver is { } observe &&
+            IrSourceLoopEntry.IsGuard(state.Interpreter._factory, this.Operation))
+        { observe(this, state.Values.ConsumedApproximation); }
+        state.CompletedValue = condition.Value;
         state.Current = conditionValue ? this.WhenTrue : this.WhenFalse;
         state.Transfer = true;
         return null;
     }
 }
 
-public sealed partial class IrGotoInstruction
+internal sealed partial class IrGotoInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {
@@ -745,7 +819,7 @@ public sealed partial class IrGotoInstruction
     }
 }
 
-public sealed partial class IrReturnInstruction
+internal sealed partial class IrReturnInstruction
 {
     internal override IrProgramExecutionResult? Execute(ref IrProgramInterpreter.ExecutionState state)
     {

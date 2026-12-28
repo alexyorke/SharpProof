@@ -1,0 +1,73 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net9.0": {
+      "CSharpIsNullAnalyzer": {
+        "type": "Direct",
+        "requested": "[0.1.593, )",
+        "resolved": "0.1.593",
+        "contentHash": "iNPmcgZy7dPCtbKET2/aCq47NECBZG2brIXTW1AleFysxHufmRE3Xy30AlJtfbKzMrRU4MO8cu04c7MfGeUDjg=="
+      },
+      "Microsoft.DotNet.ILCompiler": {
+        "type": "Direct",
+        "requested": "[9.0.16, )",
+        "resolved": "9.0.16",
+        "contentHash": "gnotcG8+hrKBRsrphcux0clXksJmwE5IaPRXd8syG/56GX3iSxdcKnl1Cx23jB7bcxaoxHWyJevtJBAIBqdCCg=="
+      },
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[9.0.16, )",
+        "resolved": "9.0.16",
+        "contentHash": "ccPBYGLPJt8DeJTUzQ0JzOh/iuUAgnjayU63PokVywAhUOx+dzDKSPTL7AG94U/VpvNXflTT2AjsFAIF1+bXBw=="
+      },
+      "PolySharp": {
+        "type": "Direct",
+        "requested": "[1.15.0, )",
+        "resolved": "1.15.0",
+        "contentHash": "FbU0El+EEjdpuIX4iDbeS7ki1uzpJPx8vbqOzEtqnl1GZeAGJfq+jCbxeJL2y0EPnUNk8dRnnqR2xnYXg9Tf+g=="
+      },
+      "StyleCop.Analyzers.Unstable": {
+        "type": "Direct",
+        "requested": "[1.2.0.556, )",
+        "resolved": "1.2.0.556",
+        "contentHash": "zvn9Mqs/ox/83cpYPignI8hJEM2A93s2HkHs8HYMOAQW0PkampyoErAiIyKxgTLqbbad29HX/shv/6LGSjPJNQ=="
+      },
+      "messagepack": {
+        "type": "Project",
+        "dependencies": {
+          "MessagePack.Annotations": "[1.0.0, )",
+          "MessagePackAnalyzer": "[1.0.0, )",
+          "Microsoft.NET.StringTools": "[17.11.4, )"
+        }
+      },
+      "messagepack.annotations": {
+        "type": "Project"
+      },
+      "MessagePackAnalyzer": {
+        "type": "Project"
+      },
+      "Microsoft.NET.StringTools": {
+        "type": "CentralTransitive",
+        "requested": "[17.11.4, )",
+        "resolved": "17.11.4",
+        "contentHash": "mudqUHhNpeqIdJoUx2YDWZO/I9uEDYVowan89R6wsomfnUJQk6HteoQTlNjZDixhT2B4IXMkMtgZtoceIjLRmA=="
+      }
+    },
+    "net9.0/linux-x64": {
+      "Microsoft.DotNet.ILCompiler": {
+        "type": "Direct",
+        "requested": "[9.0.16, )",
+        "resolved": "9.0.16",
+        "contentHash": "gnotcG8+hrKBRsrphcux0clXksJmwE5IaPRXd8syG/56GX3iSxdcKnl1Cx23jB7bcxaoxHWyJevtJBAIBqdCCg==",
+        "dependencies": {
+          "runtime.linux-x64.Microsoft.DotNet.ILCompiler": "9.0.16"
+        }
+      },
+      "runtime.linux-x64.Microsoft.DotNet.ILCompiler": {
+        "type": "Transitive",
+        "resolved": "9.0.16",
+        "contentHash": "bWPpslqwddHyEB8I6salp8u+SzMdJ0br//rxtBAwRVKWLYbwkqo/P9iAHxYSqrkfBEGIDguh2Sr9Ws9a0fzqOQ=="
+      }
+    }
+  }
+}

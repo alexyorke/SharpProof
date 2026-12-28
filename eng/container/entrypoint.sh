@@ -12,19 +12,24 @@ if [[ "$(id -u)" = "0" ]] && id sharpproof > /dev/null 2>&1; then
     /home/sharpproof/.nuget \
     /home/sharpproof/.nuget/NuGet \
     /home/sharpproof/.nuget/packages \
+    /home/sharpproof/.nuget/packages/.scratch \
     /home/sharpproof/.dotnet \
+    /run/sharpproof-leases \
     "${repo_root}"
-  if [[ "${command_name}" != "dev" && "${command_name}" != "doctor" ]]; then
+  if [[ "${command_name}" != "dev" && "${command_name}" != "doctor" ]] ||
+    [[ -n "${SHARPPROOF_HYBRID_ARTIFACTS_ROOT:-}" ]]; then
     install -d -o sharpproof -g sharpproof "${repo_root}/artifacts"
   fi
-  if [[ "${command_name}" = "coverage-gate" ]]; then
-    # Downloads create this directory as the runner user. Only the gate's
-    # output directory needs to be writable after dropping privileges;
-    # downloaded shard evidence is consumed without modifying its ownership.
+  if [[ "${command_name}" = "coverage-merge" ]]; then
     install -d -o sharpproof -g sharpproof "${repo_root}/artifacts/coverage"
-  elif [[ "${command_name}" = "canonical-cohort-gate" ]]; then
-    # Normalize only the receipt output directory; downloaded evidence stays unchanged.
-    install -d -o sharpproof -g sharpproof "${repo_root}/artifacts/canonical-cohorts"
+    rm -f -- "${repo_root}/artifacts/coverage/summary.md" "${repo_root}/artifacts/coverage/uncovered-lines.txt"
+  elif [[ "${command_name}" = "scan-image" ]]; then
+    rm -f -- "${repo_root}/artifacts/toolchain-vulnerabilities.json"
+  fi
+  if [[ "${SHARPPROOF_LONGFUZZ_OUTPUT:-}" = /workspace/LongFuzzOutput ]]; then
+    # CI supplies a fresh dedicated bind mount so progress is visible before
+    # the private task workspace exports its other evidence.
+    install -d -o sharpproof -g sharpproof /workspace/LongFuzzOutput
   fi
   export HOME=/home/sharpproof
   exec runuser --user sharpproof --preserve-environment -- \
@@ -51,14 +56,57 @@ if git_directory="$(git -c safe.directory="${repo_root}" -C "${repo_root}" \
 fi
 
 unset SHARPPROOF_GOLDEN_SOURCE_ROOT
-if [[ "${command_name}" = "dev" ]]; then
-  exec /bin/bash "$@"
-fi
 if [[ "${command_name}" = "doctor" ]]; then
   # Inspect the selected consumer and its existing imports/assets in place.
   # A disposable task clone intentionally omits ignored restore outputs.
   cd "${repo_root}"
   exec pwsh -NoLogo -NoProfile -File ./eng/scripts/Invoke-SharpProofDoctor.ps1 "$@"
+fi
+
+warn_if_tooling_stale() {
+  local workspace_container="${repo_root}/eng/container"
+  if [[ ! -f "${workspace_container}/toolchain.json" || ! -f /opt/sharpproof/toolchain.json ]]; then
+    return 0
+  fi
+  local drifted=() pair image_file workspace_rel workspace_file image_hash workspace_hash
+  for pair in \
+    "/opt/sharpproof/toolchain.json:eng/container/toolchain.json" \
+    "/opt/sharpproof/Dockerfile:eng/container/Dockerfile" \
+    "/usr/local/bin/sharpproof-container:eng/container/entrypoint.sh" \
+    "/opt/sharpproof/lint/package.json:eng/lint/package.json" \
+    "/opt/sharpproof/lint/package-lock.json:eng/lint/package-lock.json"; do
+    image_file="${pair%%:*}"
+    workspace_rel="${pair#*:}"
+    workspace_file="${repo_root}/${workspace_rel}"
+    if [[ -f "${image_file}" && -f "${workspace_file}" ]]; then
+      image_hash="$(tr -d '\r' < "${image_file}" | sha256sum | awk '{print $1}')"
+      workspace_hash="$(tr -d '\r' < "${workspace_file}" | sha256sum | awk '{print $1}')"
+      if [[ "${image_hash}" != "${workspace_hash}" ]]; then
+        drifted+=("${workspace_rel}")
+      fi
+    fi
+  done
+  export SHARPPROOF_ENTRYPOINT_FRESHNESS_CHECKED=1
+  if ((${#drifted[@]} > 0)); then
+    echo "WARNING: Running tooling image is stale relative to workspace (${drifted[*]}). Run './ci.sh doctor' for details, or refresh with 'SHARPPROOF_IMAGE_REGISTRY=ghcr.io/alexyorke/sharpproof-tooling ./ci.sh image-pull' or './ci.sh image'." >&2
+    if [[ "${SHARPPROOF_REQUIRE_FRESH_IMAGE:-}" == 1 ]]; then
+      exit 2
+    fi
+  fi
+}
+
+warn_if_tooling_stale
+
+if [[ "${command_name}" = "dev" ]]; then
+  exec /bin/bash "$@"
+fi
+
+if [[ "${command_name}" = "scan-image" || "${command_name}" = "coverage-merge" ]]; then
+  # Inspect the running container rootfs or merge bind-mounted coverage shards
+  # directly in place without cloning the repository into /tmp.
+  cd "${repo_root}"
+  exec pwsh -NoLogo -NoProfile -File ./eng/scripts/Invoke-SharpProofContainer.ps1 \
+    -Command "${command_name}" "$@"
 fi
 
 case "${command_name}" in
@@ -92,7 +140,7 @@ requires_git_source() {
     return 0
   fi
   case "$1" in
-    layout | lint | quick | pr | security | pr-gates | test-changed | package-consumers | coverage | coverage-shard | coverage-gate)
+    layout | lint | quick | pr | security | pr-gates | test-changed | coverage)
       return 0
       ;;
     *)
@@ -102,9 +150,12 @@ requires_git_source() {
 }
 
 assert_clean_exact_commit_source() {
-  if ! git -C "${repo_root}" diff --quiet --ignore-submodules=none -- ||
+  # "dirty" still reports a submodule whose commit differs from the superproject's pinned commit,
+  # but it does not inspect a submodule's working tree, so it needs no submodule git metadata for
+  # that part. Working-tree edits inside a submodule are therefore not checked by this guard.
+  if ! git -C "${repo_root}" diff --quiet --ignore-submodules=dirty -- ||
     ! git -C "${repo_root}" diff --cached --quiet \
-      --ignore-submodules=none HEAD --; then
+      --ignore-submodules=dirty "${source_commit}" --; then
     echo "SharpProof ${command_name} requires clean exact-commit source; tracked index or working-tree changes were found." >&2
     exit 2
   fi
@@ -113,7 +164,7 @@ assert_clean_exact_commit_source() {
   while IFS= read -r -d '' untracked_path; do
     case "${untracked_path}" in
       nupkgs/*)
-        # Release commands receive the exact package-job artifacts here.
+        # Package jobs receive the exact package archives; other source remains forbidden.
         ;;
       *)
         echo "SharpProof ${command_name} requires clean exact-commit source; an untracked source path was found." >&2
@@ -130,6 +181,10 @@ if requires_git_source "${command_name}" &&
   exit 2
 fi
 
+if [[ "${source_has_git}" = "true" ]]; then
+  # Pin the tree once for the cleanliness check, checkout and edit comparison.
+  source_commit="$(git -C "${repo_root}" rev-parse HEAD)"
+fi
 if requires_clean_exact_commit_source "${command_name}"; then
   assert_clean_exact_commit_source
 fi
@@ -143,36 +198,65 @@ if [[ "${source_has_git}" = "true" ]]; then
   if [[ -n "${source_origin}" ]]; then
     git -C "${task_root}" remote set-url origin "${source_origin}"
   fi
-  git -C "${task_root}" checkout --quiet --detach \
-    "$(git -C "${repo_root}" rev-parse HEAD)"
+  git -C "${task_root}" checkout --quiet --detach "${source_commit}"
   # Docker Desktop bind mounts do not preserve meaningful Git executable
   # bits. Ignore their synthetic working-tree modes in the disposable clone;
   # real mode changes committed between Git trees remain part of comparisons.
   git -C "${task_root}" config core.filemode false
-  if ! git -C "${repo_root}" diff --quiet HEAD --; then
-    git -C "${repo_root}" diff \
-      --binary --full-index --no-ext-diff HEAD -- . |
-      git -C "${task_root}" apply \
-        --binary --whitespace=nowarn -
+  # The Windows wrapper checked tracked edits, untracked files and ignored
+  # nupkgs on the host for this invocation. Only reuse that result for the
+  # same checkout, and only for impacted preflight commands.
+  host_checked=false
+  case "${command_name}" in
+    layout | docs | format-check | lint | security | coverage-changed | test | corpus | samples)
+      if [[ "${GITHUB_ACTIONS:-}" != true && "${SHARPPROOF_PREFLIGHT_CLEAN_HEAD:-}" == "${source_commit}" ]]; then
+        host_checked=true
+      fi
+      ;;
+  esac
+  if [[ "${host_checked}" = false ]]; then
+    # The disposable clone never initializes submodules, so the parent tree is the
+    # whole source. --ignore-submodules=all keeps the comparison away from each
+    # submodule's git directory; that directory is unreachable from inside the
+    # container when the checkout is a Git worktree, and a submodule with
+    # CRLF-normalized files would otherwise look dirty.
+    # The host wrote the index, and a bind mount does not reproduce the host's
+    # inode, owner or change time, so git would read every file to compare them:
+    # about a minute on Docker Desktop for Windows. Size and modification time
+    # find the edits to copy. An edit that keeps both is missed. The checks for
+    # certifying commands above still compare contents.
+    source_diff=(git -C "${repo_root}" -c core.checkStat=minimal -c core.trustctime=false diff)
+    # Certifying tasks must keep the checked-out tree even if new edits or a
+    # commit appear on the host after the clean-source check.
+    if ! requires_clean_exact_commit_source "${command_name}" &&
+      ! "${source_diff[@]}" --quiet --ignore-submodules=all "${source_commit}" --; then
+      "${source_diff[@]}" \
+        --binary --full-index --no-ext-diff --ignore-submodules=all "${source_commit}" -- . |
+        git -C "${task_root}" apply \
+          --binary --whitespace=nowarn -
+    fi
+    while IFS= read -r -d '' untracked_path; do
+      if requires_clean_exact_commit_source "${command_name}" && [[ "${untracked_path}" != nupkgs/* ]]; then
+        continue
+      fi
+      mkdir -p -- "${task_root}/$(dirname -- "${untracked_path}")"
+      cp -a -- \
+        "${repo_root}/${untracked_path}" \
+        "${task_root}/${untracked_path}"
+    done < <(git -C "${repo_root}" ls-files \
+      --others --exclude-standard -z --)
+    # Package jobs download immutable archives under nupkgs/. Those file
+    # extensions are intentionally ignored by Git, so the general untracked
+    # copy above cannot see them. Preserve only ignored package-job inputs;
+    # do not broaden the snapshot to other ignored build output.
+    while IFS= read -r -d '' package_path; do
+      mkdir -p -- "${task_root}/$(dirname -- "${package_path}")"
+      cp -a -- \
+        "${repo_root}/${package_path}" \
+        "${task_root}/${package_path}"
+    done < <(git -C "${repo_root}" ls-files \
+      --others --ignored --exclude-standard -z -- nupkgs/)
   fi
-  while IFS= read -r -d '' untracked_path; do
-    mkdir -p -- "${task_root}/$(dirname -- "${untracked_path}")"
-    cp -a -- \
-      "${repo_root}/${untracked_path}" \
-      "${task_root}/${untracked_path}"
-  done < <(git -C "${repo_root}" ls-files \
-    --others --exclude-standard -z --)
-  # Package jobs download nupkg/snupkg inputs under nupkgs/. Those file
-  # extensions are intentionally ignored by Git, so the general untracked
-  # copy above cannot see them. Preserve only ignored package-job inputs;
-  # do not broaden the snapshot to other ignored build output.
-  while IFS= read -r -d '' package_path; do
-    mkdir -p -- "${task_root}/$(dirname -- "${package_path}")"
-    cp -a -- \
-      "${repo_root}/${package_path}" \
-      "${task_root}/${package_path}"
-  done < <(git -C "${repo_root}" ls-files \
-    --others --ignored --exclude-standard -z -- nupkgs/)
 else
   tar \
     --exclude='./artifacts' \
@@ -188,47 +272,6 @@ else
     -C "${repo_root}" -cf - . | tar -C "${task_root}" -xf -
 fi
 mkdir -p "${task_root}/artifacts"
-# The optional tool feed is an explicit input to its following qualification
-# task. Copy only its release archives and known identity sidecars; keep all
-# other ignored artifact output outside the private workspace snapshot.
-if [[ "${command_name}" == tool-consumer ]]; then
-  package_source=""
-  previous_argument=""
-  for argument in "$@"; do
-    if [[ "${previous_argument,,}" == -packagesource ]]; then
-      package_source="${argument}"
-      break
-    fi
-    previous_argument="${argument}"
-  done
-  case "${package_source}" in
-    artifacts/tool-packages | artifacts/tool-packages/ | ./artifacts/tool-packages | ./artifacts/tool-packages/)
-      mkdir -p "${task_root}/artifacts/tool-packages"
-      for package_input in "${repo_root}"/artifacts/tool-packages/*.nupkg \
-        "${repo_root}"/artifacts/tool-packages/packages.tsv \
-        "${repo_root}"/artifacts/tool-packages/packages.lock.json \
-        "${repo_root}"/artifacts/tool-packages/Test-SharpProofPublishedPackages.sh; do
-        if [[ -f "${package_input}" && ! -L "${package_input}" ]]; then
-          cp -a -- "${package_input}" "${task_root}/artifacts/tool-packages/"
-        fi
-      done
-      ;;
-  esac
-fi
-# Build outputs are centralized by Arcade. Keep bin/obj/toolset private to
-# this task instead of writing them through a shared host artifacts symlink.
-case "${command_name}" in
-  coverage-gate)
-    if [[ -d "${repo_root}/artifacts/coverage" ]]; then
-      cp -a "${repo_root}/artifacts/coverage" "${task_root}/artifacts/"
-    fi
-    ;;
-  canonical-cohort-gate)
-    if [[ -d "${repo_root}/artifacts/canonical-cohorts" ]]; then
-      cp -a "${repo_root}/artifacts/canonical-cohorts" "${task_root}/artifacts/"
-    fi
-    ;;
-esac
 if [[ "${source_has_git}" = "true" ]] &&
   [[ -d "${task_root}/.git" ]]; then
   # Keep generated task artifacts outside tracked-file discovery.
@@ -239,41 +282,28 @@ if [[ "${source_has_git}" = "true" ]] &&
   git -C "${task_root}" add --intent-to-add --all -- .
 fi
 export SHARPPROOF_REPO_ROOT="${task_root}"
+if [[ "${command_name}" == oss-audit ]]; then
+  # The audit reads the oss-corpus outputs from the bind-mounted checkout; the
+  # disposable task clone never contains ignored artifacts.
+  export SHARPPROOF_OSS_AUDIT_INPUT_ROOT="${repo_root}/artifacts/oss-audit"
+fi
 cd "${task_root}"
 set +e
+lease_prefix=()
+if [[ "${GITHUB_ACTIONS:-}" != "true" && "${SHARPPROOF_CONCURRENCY_LEASE:-1}" != "0" && -x /usr/local/bin/sharpproof-lease-exec ]]; then
+  lease_prefix=(/usr/local/bin/sharpproof-lease-exec --kind job --)
+fi
 if [[ "${command_name}" == arcade ]]; then
-  bash ./eng/build.sh "$@"
+  "${lease_prefix[@]}" bash ./eng/build.sh "$@"
 else
-  pwsh -NoLogo -NoProfile -File ./eng/scripts/Invoke-SharpProofContainer.ps1 \
+  "${lease_prefix[@]}" pwsh -NoLogo -NoProfile -File ./eng/scripts/Invoke-SharpProofContainer.ps1 \
     -Command "${command_name}" "$@"
 fi
 task_status=$?
 set -e
 # Export evidence and packages on success or failure. Compiler intermediates,
 # tool restore output and temporary build roots stay in the disposable task.
-# Aggregate gates consume downloaded evidence owned by the runner. Export only
-# their new results, preserving the authenticated inputs and their ownership.
-case "${command_name}" in
-  canonical-cohort-gate)
-    result_paths=(canonical-cohorts/canonical-cohort-validation.json)
-    ;;
-  coverage-gate)
-    result_paths=(coverage/coverage-authority.json coverage/SharpProof.coverage.json)
-    ;;
-  *)
-    result_paths=(.)
-    ;;
-esac
-export_paths=()
-for result_path in "${result_paths[@]}"; do
-  if [[ -e "${task_root}/artifacts/${result_path}" ]]; then
-    export_paths+=("${result_path}")
-  fi
-done
-if [[ ${#export_paths[@]} -eq 0 ]]; then
-  exit "${task_status}"
-fi
 tar -C "${task_root}/artifacts" \
   --exclude='./bin' --exclude='./obj' --exclude='./toolset' --exclude='./tmp' \
-  -cf - "${export_paths[@]}" | tar -C "${repo_root}/artifacts" -xf -
+  -cf - . | tar -C "${repo_root}/artifacts" --no-overwrite-dir -xf -
 exit "${task_status}"

@@ -5,6 +5,7 @@ namespace SharpProof.Worker;
 // count, so method meters can use one monotonic reader across the lane.
 internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
 {
+    private static int s_nativeProbed;
     private readonly IrSmtBackendOptions _options;
     private CallableSolverSession? _session;
     private IrFactory? _factory;
@@ -14,8 +15,12 @@ internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
     internal NativeCallableBackend(IrSmtBackendOptions options)
     {
         _options = ArgumentNullGuard.NotNull(options, nameof(options));
-        // Match the existing worker's eager native-library availability check.
-        using var probe = new Microsoft.Z3.Context();
+        // Match the existing worker's eager native-library availability check once per process.
+        if (Volatile.Read(ref s_nativeProbed) == 0)
+        {
+            using var probe = new Microsoft.Z3.Context();
+            Volatile.Write(ref s_nativeProbed, 1);
+        }
     }
 
     internal long ConsumedResourceCount => _completedResourceCount + (_session?.ConsumedResourceCount ?? 0);
@@ -23,15 +28,24 @@ internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
     public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullGuard.NotNull(query, nameof(query));
+#if NET8_0_OR_GREATER
         ObjectDisposedException.ThrowIf(_disposed, this);
+#else
+        if (_disposed)
+        {
+            throw new ObjectDisposedException(GetType().FullName);
+        }
+#endif
         cancellationToken.ThrowIfCancellationRequested();
-        if (query.Factory.Semantics != IrExecutionSemantics.Total)
-        { return Task.FromResult(BackendCheckResult.Unknown(BackendFailureReason.UnsupportedEncoding)); }
         if (!ReferenceEquals(query.Factory, _factory))
         {
             RetireSession();
-            _session = new CallableSolverSession(query.Factory, _options);
-            _factory = query.Factory;
+            var factory = query.Factory;
+            _session = new CallableSolverSession(factory, _options)
+            {
+                ConcreteOpaqueValueProvider = term => PassiveCallableVcPlan.ObserveDefaultComparerValue(factory, term, PassiveCallableVcPlan.ReadDefaultComparer)
+            };
+            _factory = factory;
         }
         var session = _session ?? throw new InvalidOperationException("No callable solver session is bound to the query factory.");
         return session.CheckAsync(query, cancellationToken);

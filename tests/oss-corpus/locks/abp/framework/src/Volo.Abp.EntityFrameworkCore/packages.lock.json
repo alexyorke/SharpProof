@@ -1,0 +1,506 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "Microsoft.EntityFrameworkCore": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "1zGKYhZMHG9gIfC89cC2QKM6DpNotDglm+UzYEV9dAWyLwJI8kLx+yfjAQVpC83iUzvr9y+1HJ0HZ8cOaosBXA==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore.Abstractions": "[11.0.0, 12.0.0-a)",
+          "Microsoft.EntityFrameworkCore.Analyzers": "[11.0.0, 12.0.0-a)",
+          "Microsoft.Extensions.Caching.Memory": "11.0.0",
+          "Microsoft.Extensions.Logging": "11.0.0"
+        }
+      },
+      "Microsoft.EntityFrameworkCore.Relational": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "yGS+J269mYUl8V17rHWaeFDySoUnGdiugIzszlNZr0F2+JirFatQyw2s2He92wyYIuy/Y3Yv3QLdq/HdTSj7cA==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore": "[11.0.0, 12.0.0-a)",
+          "Microsoft.Extensions.Caching.Memory": "11.0.0",
+          "Microsoft.Extensions.Logging": "11.0.0"
+        }
+      },
+      "Microsoft.SourceLink.GitHub": {
+        "type": "Direct",
+        "requested": "[8.0.0, )",
+        "resolved": "8.0.0",
+        "contentHash": "G5q7OqtwIyGTkeIOAc3u2ZuV/kicQaec5EaRnc0pIeSnh9LUjj+PYQrJYBURvDt7twGl2PKA7nSN0kz1Zw5bnQ==",
+        "dependencies": {
+          "Microsoft.Build.Tasks.Git": "8.0.0",
+          "Microsoft.SourceLink.Common": "8.0.0"
+        }
+      },
+      "Microsoft.Build.Tasks.Git": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "bZKfSIKJRXLTuSzLudMFte/8CempWjVamNUR5eHJizsy+iuOuO/k2gnh7W0dHJmYY0tBf+gUErfluCv5mySAOQ=="
+      },
+      "Microsoft.EntityFrameworkCore.Abstractions": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "iL0D3Dohk6bNYIHSM3VhvDXrJ+WXs7yMBVv+4L1ozxbsDmohG0T3ogd0mLgWBofu49BHGOgfFKgSGLsOirsjoQ=="
+      },
+      "Microsoft.EntityFrameworkCore.Analyzers": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "R7QxcmtQLP5np732En6eyzv2DjKevbrRxUUY9jPRQwuLzOSbyDowE5l0KyqdEEySvdHbrdRILg99FlaJTwcPbQ=="
+      },
+      "Microsoft.Extensions.Configuration": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "VQS/GkFU9oLQmXZv0AR/zluF0YAbEAoUQ5aYMqcRc2TWeKa6m2AjInAOnDhCcoWI5a6LQUCzTcl8B3DZZaPZLg=="
+      },
+      "Microsoft.Extensions.Configuration.FileExtensions": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "ViBZDt2Y7TfVIxiWG5HKfP1KHTzsxn7a31ikZSg/1mdOfGyGAPj278v63NOU+n4UqvaOR43t9MOCUfadSohjQA==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "11.0.0",
+          "Microsoft.Extensions.FileProviders.Physical": "11.0.0"
+        }
+      },
+      "Microsoft.Extensions.Configuration.Json": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "WsNcEnVlq43lXBHAXtQg1b7job819SUf9BPtJrq44vhthL9Ijl2mkRBx5L3hIU1p2AN+wiRg47yhYj+vQxEgeQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "11.0.0",
+          "Microsoft.Extensions.Configuration.FileExtensions": "11.0.0"
+        }
+      },
+      "Microsoft.Extensions.Localization.Abstractions": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "sz8QmmJO4W/oo5ydej7LDbfD8p0HS+5oAATWQf7C9HEctoCmKDk3a/Prnz6MaRDOQ9V2wDNYq2fr4sE2gLDNIw=="
+      },
+      "Microsoft.SourceLink.Common": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "dk9JPxTCIevS75HyEQ0E4OVAFhB2N+V9ShCXf8Q6FkUQZDkgLI12y679Nym1YqsiSysuQskT7Z+6nUf3yab6Vw=="
+      },
+      "Nito.AsyncEx.Tasks": {
+        "type": "Transitive",
+        "resolved": "5.1.2",
+        "contentHash": "jEkCfR2/M26OK/U4G7SEN063EU/F4LiVA06TtpZILMdX/quIHCg+wn31Zerl2LC+u1cyFancjTY3cNAr2/89PA==",
+        "dependencies": {
+          "Nito.Disposables": "2.2.1"
+        }
+      },
+      "Nito.Disposables": {
+        "type": "Transitive",
+        "resolved": "2.2.1",
+        "contentHash": "6sZ5uynQeAE9dPWBQGKebNmxbY4xsvcc5VplB5WkYEESUS7oy4AwnFp0FhqxTSKm/PaFrFqLrYr696CYN8cugg=="
+      },
+      "System.CodeDom": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "jhvI5UbF+HuOQ5k8lyNQN+pM6fn7OSWmVK99qK+EvepjY6Ec+lg3039rvgpvXw+cT135xtzfoPpLbqppois5XA=="
+      },
+      "volo.abp.auditing": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Auditing.Contracts": "[11.1.0-preview, )",
+          "Volo.Abp.Data": "[11.1.0-preview, )",
+          "Volo.Abp.Json": "[11.1.0-preview, )",
+          "Volo.Abp.MultiTenancy": "[11.1.0-preview, )",
+          "Volo.Abp.Security": "[11.1.0-preview, )",
+          "Volo.Abp.Threading": "[11.1.0-preview, )",
+          "Volo.Abp.Timing": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.auditing.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.backgroundworkers": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Data": "[11.1.0-preview, )",
+          "Volo.Abp.Threading": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.caching": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.Caching.Hybrid": "[10.7.0, )",
+          "Microsoft.Extensions.Caching.Memory": "[11.0.0, )",
+          "Volo.Abp.Json": "[11.1.0-preview, )",
+          "Volo.Abp.MultiTenancy": "[11.1.0-preview, )",
+          "Volo.Abp.Serialization": "[11.1.0-preview, )",
+          "Volo.Abp.Threading": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.core": {
+        "type": "Project",
+        "dependencies": {
+          "JetBrains.Annotations": "[2025.2.2, )",
+          "Microsoft.Extensions.Configuration.CommandLine": "[11.0.0, )",
+          "Microsoft.Extensions.Configuration.EnvironmentVariables": "[11.0.0, )",
+          "Microsoft.Extensions.Configuration.UserSecrets": "[11.0.0, )",
+          "Microsoft.Extensions.DependencyInjection": "[11.0.0, )",
+          "Microsoft.Extensions.Localization": "[11.0.0, )",
+          "Microsoft.Extensions.Logging": "[11.0.0, )",
+          "Microsoft.Extensions.Options.ConfigurationExtensions": "[11.0.0, )",
+          "Nito.AsyncEx.Context": "[5.1.2, )",
+          "System.Linq.Dynamic.Core": "[1.6.7, )",
+          "System.Management": "[11.0.0, )"
+        }
+      },
+      "volo.abp.data": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.EventBus.Abstractions": "[11.1.0-preview, )",
+          "Volo.Abp.ObjectExtending": "[11.1.0-preview, )",
+          "Volo.Abp.Uow": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.ddd.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Auditing": "[11.1.0-preview, )",
+          "Volo.Abp.Caching": "[11.1.0-preview, )",
+          "Volo.Abp.Data": "[11.1.0-preview, )",
+          "Volo.Abp.Ddd.Domain.Shared": "[11.1.0-preview, )",
+          "Volo.Abp.EventBus": "[11.1.0-preview, )",
+          "Volo.Abp.ExceptionHandling": "[11.1.0-preview, )",
+          "Volo.Abp.Guids": "[11.1.0-preview, )",
+          "Volo.Abp.ObjectMapping": "[11.1.0-preview, )",
+          "Volo.Abp.Specifications": "[11.1.0-preview, )",
+          "Volo.Abp.Timing": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.ddd.domain.shared": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.EventBus.Abstractions": "[11.1.0-preview, )",
+          "Volo.Abp.MultiTenancy.Abstractions": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.distributedlocking.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Bcl.AsyncInterfaces": "[11.0.0, )",
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.eventbus": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.BackgroundWorkers": "[11.1.0-preview, )",
+          "Volo.Abp.DistributedLocking.Abstractions": "[11.1.0-preview, )",
+          "Volo.Abp.EventBus.Abstractions": "[11.1.0-preview, )",
+          "Volo.Abp.Guids": "[11.1.0-preview, )",
+          "Volo.Abp.Json": "[11.1.0-preview, )",
+          "Volo.Abp.MultiTenancy": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.eventbus.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.ObjectExtending": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.exceptionhandling": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.FileProviders.Embedded": "[11.0.0, )",
+          "Volo.Abp.Data": "[11.1.0-preview, )",
+          "Volo.Abp.Localization": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.guids": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.json": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Json.SystemTextJson": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.json.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.json.systemtextjson": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Data": "[11.1.0-preview, )",
+          "Volo.Abp.Json.Abstractions": "[11.1.0-preview, )",
+          "Volo.Abp.Timing": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.localization": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Localization.Abstractions": "[11.1.0-preview, )",
+          "Volo.Abp.Settings": "[11.1.0-preview, )",
+          "Volo.Abp.Threading": "[11.1.0-preview, )",
+          "Volo.Abp.VirtualFileSystem": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.localization.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.multitenancy": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Data": "[11.1.0-preview, )",
+          "Volo.Abp.EventBus.Abstractions": "[11.1.0-preview, )",
+          "Volo.Abp.MultiTenancy.Abstractions": "[11.1.0-preview, )",
+          "Volo.Abp.Security": "[11.1.0-preview, )",
+          "Volo.Abp.Settings": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.multitenancy.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Localization": "[11.1.0-preview, )",
+          "Volo.Abp.VirtualFileSystem": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.objectextending": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Localization.Abstractions": "[11.1.0-preview, )",
+          "Volo.Abp.Validation.Abstractions": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.objectmapping": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.security": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.serialization": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.settings": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Data": "[11.1.0-preview, )",
+          "Volo.Abp.Localization.Abstractions": "[11.1.0-preview, )",
+          "Volo.Abp.Security": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.specifications": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.threading": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.timing": {
+        "type": "Project",
+        "dependencies": {
+          "TimeZoneConverter": "[7.2.0, )",
+          "Volo.Abp.Localization": "[11.1.0-preview, )",
+          "Volo.Abp.Settings": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.uow": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.validation.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "volo.abp.virtualfilesystem": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.FileProviders.Composite": "[11.0.0, )",
+          "Microsoft.Extensions.FileProviders.Embedded": "[11.0.0, )",
+          "Microsoft.Extensions.FileProviders.Physical": "[11.0.0, )",
+          "Volo.Abp.Core": "[11.1.0-preview, )"
+        }
+      },
+      "JetBrains.Annotations": {
+        "type": "CentralTransitive",
+        "requested": "[2025.2.2, )",
+        "resolved": "2025.2.2",
+        "contentHash": "0X56ZRizuHdrnPpgXjWV7f2tQO1FlQg5O1967OGKnI/4ZRNOK642J8L7brM1nYvrxTTU5TP1yRyXLRLaXLPQ8A=="
+      },
+      "Microsoft.Bcl.AsyncInterfaces": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "Uw3pD0oeX6kNS+pa8U9VaqUh3tcdQeY/cUILF89zDLeYgvfat0pzIi9kjK1nkA9u+3R7ZtAY9GsU1cgqVS+u4A=="
+      },
+      "Microsoft.Extensions.Caching.Hybrid": {
+        "type": "CentralTransitive",
+        "requested": "[10.7.0, )",
+        "resolved": "10.7.0",
+        "contentHash": "DWdLkc6SCZhlQPXFuOjMee1wotUcsdLHzOrN2GN9JsWVscYrGXR91SjH1g7bhUrF6f8ayZD31KxoXAoXxVpCvA==",
+        "dependencies": {
+          "Microsoft.Extensions.Caching.Memory": "10.0.9"
+        }
+      },
+      "Microsoft.Extensions.Caching.Memory": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "w0nn5qRLxZC2T3sSmXj5PhrBFpGFCSFxg7E/zBi4lne0wZcZPY8of3qQDowqGobMZ3PW5qJnM1Q8fmGjL2B6Iw=="
+      },
+      "Microsoft.Extensions.Configuration.Binder": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "3eoaKF4Stat1PSN+KFwqmy04sM9DwGuHM1o1lHwuNFM/TqwQ+PCIvaQHS4lcT3kJl5rwvDK4w/rIlR0wc024eQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "11.0.0"
+        }
+      },
+      "Microsoft.Extensions.Configuration.CommandLine": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "CQiIl05oA1jGjuPTWzJ8TDydEUJHk0L6FmiWfCDfsAul3N3F2esPqh2ukwkdGCwkh7i+3st3HfpHQoGxbd8bJQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "11.0.0"
+        }
+      },
+      "Microsoft.Extensions.Configuration.EnvironmentVariables": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "Cctea20Fzc9Rc1zx6QYhvu9NJJHv8mUGUmWEtKkA0Tz4JQKReSKugVYi/sHuxXG1IndFSybG6cWC06DvGgs+mA==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "11.0.0"
+        }
+      },
+      "Microsoft.Extensions.Configuration.UserSecrets": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "O+nOpNgplvFmnaHrehoyRkL0x/IuXLDjo1kzp2hmU4Vbxl2MEunOx2mYY5k1CH9wYVQAz0F466P756IBtHzEcQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration.Json": "11.0.0",
+          "Microsoft.Extensions.FileProviders.Physical": "11.0.0"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "KygQMITBDDPXw7+AAgdwQvVAaTXuDsc1iCAuvhO73ERxKX+d92cdbgZmpoYF7DIUq2hfs/yO2KD87uIreRy3MA=="
+      },
+      "Microsoft.Extensions.FileProviders.Composite": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "uSDuhsoL4cjMtWiSiOwqvgVLk+ZQ6DWZDH+O1gaLIG+E/oyMVzOxANDJlbWrhoJHAJncmhDO4QGsumbF5rRavw=="
+      },
+      "Microsoft.Extensions.FileProviders.Embedded": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "oEAGGta0lOG28Puez9be7pcsf+138MrEqN7UNlC/S/HKVj7L0iZtUyfS1hpAKnFmqwmAUgAzyU0CU7cXrlyAiQ=="
+      },
+      "Microsoft.Extensions.FileProviders.Physical": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "lHezhjI8zoTpltXwNy6QMr4/6lIhbXsAYZnCrgRDNNzMHCKvh+x95mkBVXLMzs8axrw7J5Cy21K8lM5YHCfgAw==",
+        "dependencies": {
+          "Microsoft.Extensions.FileSystemGlobbing": "11.0.0"
+        }
+      },
+      "Microsoft.Extensions.FileSystemGlobbing": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "Ycwu/y22NK/ZyJpaFRJc4FB88mjOnsttk2AVHaKgEeShq0vodXZ4FJErpMM2Jju3r3t/2VYWrcHuIxj3ZT/aow=="
+      },
+      "Microsoft.Extensions.Localization": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "MX+smARJdqr/vYuVPLnZi7n9jD2liSqh8rf1nFzeCiqhZaOM3Z5K7zpUueY2Xdmu0bQ3I1M9z1hQuyUVq+ByTw==",
+        "dependencies": {
+          "Microsoft.Extensions.Localization.Abstractions": "11.0.0"
+        }
+      },
+      "Microsoft.Extensions.Logging": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "zsse8MOgo0bj2KAEsSkg9WtNAfZbHbTlGeqfhy5PGozomM3zQM0XzumSQzQ0451IWNSJWLqYaSIQEpCi2j1sCA==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection": "11.0.0"
+        }
+      },
+      "Microsoft.Extensions.Options.ConfigurationExtensions": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "s4JrxDPwxk8pE6LFVj+M5TrDHxOVIoCnQBy5lexs5uAYeggPYwAc/pSDNgVuZN14pCmZGCInygI/2ylCdLYShw==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration.Binder": "11.0.0"
+        }
+      },
+      "Nito.AsyncEx.Context": {
+        "type": "CentralTransitive",
+        "requested": "[5.1.2, )",
+        "resolved": "5.1.2",
+        "contentHash": "rMwL7Nj3oNyvFu/jxUzQ/YBobEkM2RQHe+5mpCDRyq6mfD7vCj7Z3rjB6XgpM6Mqcx1CA2xGv0ascU/2Xk8IIg==",
+        "dependencies": {
+          "Nito.AsyncEx.Tasks": "5.1.2"
+        }
+      },
+      "System.Linq.Dynamic.Core": {
+        "type": "CentralTransitive",
+        "requested": "[1.6.7, )",
+        "resolved": "1.6.7",
+        "contentHash": "lH+YgtovXbxD6JImHl2VXUtXRUvN8BMEZB2ReZNvS+J5GnGGZV9ivxslQ2nJWmKlBjFTReAKsevnQKE4yLP2pA=="
+      },
+      "System.Management": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "8x+8Jt/ASauIThRh7yT+kwiR7xmWbPMtTJ3p36EalBuOQZsq6NCqVejO3tlXaYQGb337zOATzrBqAzLgLa86Cg==",
+        "dependencies": {
+          "System.CodeDom": "11.0.0"
+        }
+      },
+      "TimeZoneConverter": {
+        "type": "CentralTransitive",
+        "requested": "[7.2.0, )",
+        "resolved": "7.2.0",
+        "contentHash": "4Poqu79dTmacVETqUJ53g3x4U21V/cmWPSlehdsVE4Q00akavvlRq+SRjcg/CmfO9ibOCjRl6TeUV7hkC5RC4w=="
+      }
+    }
+  }
+}

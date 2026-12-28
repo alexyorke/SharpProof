@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -10,7 +11,7 @@ public sealed class IrSnapshotEvaluationDepthBoundaryTests
     [TestCase(true, 3)]
     public void CachedOwnerSnapshotSelectionRespectsTheFixedEvaluationDepth(bool chooseOld, int expected)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var current = factory.CreateVariable("current", factory.ObjectType);
         var old = factory.CreateVariable("old", factory.ObjectType);
         var flag = factory.CreateVariable("choose-old", factory.BooleanType);
@@ -19,13 +20,7 @@ public sealed class IrSnapshotEvaluationDepthBoundaryTests
             "field:Value", factory.IntegerType, false);
         var identity = new IrObjectState().WithField(field, factory.CreateIntegerValue(3));
         var value = factory.CreateReferenceValue(factory.ObjectType, identity);
-        var variables = new Dictionary<IrVarId, IrValue>
-        {
-            [current] = value,
-            [old] = value,
-            [flag] = factory.CreateBooleanValue(chooseOld),
-            [descend] = factory.CreateBooleanValue(true)
-        };
+        var variables = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(current, value).SetItem(old, value).SetItem(flag, factory.CreateBooleanValue(chooseOld)).SetItem(descend, factory.CreateBooleanValue(true));
         var heap = new IrHeap();
         heap.Fields.Add((identity, field), factory.CreateIntegerValue(7));
         var owner = factory.Conditional(factory.Variable(flag), factory.Variable(old), factory.Variable(current));
@@ -40,7 +35,7 @@ public sealed class IrSnapshotEvaluationDepthBoundaryTests
             return factory.Conditional(warmOwner, read, factory.Integer(-1));
         }
         var interpreter = new IrInterpreter(factory);
-        var snapshots = new[] { old };
+        var snapshots = ImmutableHashSet.Create(old);
         var nearby = interpreter.Evaluate(CreateRead(252), variables, null, heap, default, snapshots);
         var boundaryTerm = CreateRead(253);
         var currentOnly = interpreter.Evaluate(boundaryTerm, variables, null, heap, default);

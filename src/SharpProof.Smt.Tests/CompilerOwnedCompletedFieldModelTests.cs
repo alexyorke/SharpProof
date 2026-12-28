@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -6,7 +7,7 @@ using Microsoft.Z3;
 using SharpProof.Frontend;
 using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 using IrTypeId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrTypeTag>;
-using Goal = SharpProof.Verify.Goal;
+using Goal = SharpProof.Smt.Goal;
 
 namespace SharpProof.Smt.Test;
 
@@ -94,7 +95,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         var compilation = CSharpCompilation.Create("CompilerOwnedCompletedField", [tree],
             [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var emittedAssembly = new MemoryStream();
         var emitted = compilation.Emit(emittedAssembly);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -105,7 +106,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         var fieldSyntax = syntaxRoot.DescendantNodes().OfType<VariableDeclaratorSyntax>().Single();
         var actualField = (IFieldSymbol)semanticModel.GetDeclaredSymbol(fieldSyntax)!;
         Assert.That(SymbolEqualityComparer.Default.Equals(actualField.Type, actualMethod.ReturnType), Is.True);
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var lowering = new TotalLoweringContext(factory, actualMethod);
         Assert.That(lowering.Result, Is.Not.Null);
         // The maintained compiler mapper registers the method's actual return type.
@@ -132,13 +133,13 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         }
         var graph = ControlFlowGraph.Create(syntax, semanticModel);
         Assert.That(graph, Is.Not.Null);
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph!, lowering);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, lowering);
         Assert.That(lowered.IsExact, Is.True);
-        var assignments = lowered.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-            .OfType<IrAssignInstruction>().ToArray();
-        var actualRead = assignments.Select(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Value))
-            .OfType<IrOpaqueTerm>().Single(term => term is null ? throw new System.ArgumentNullException(nameof(term)) : (factory.GetString(factory.GetMemberInfo(term.Member).Name)
-                .StartsWith("field:", StringComparison.Ordinal)));
+        var assignments = lowered.Program.Blocks.SelectMany(block => block.Instructions)
+            .OfType<IrAssignInstruction>().ToImmutableArray();
+        var actualRead = assignments.Select(instruction => instruction.Value)
+            .OfType<IrOpaqueTerm>().Single(term => factory.GetString(factory.GetMemberInfo(term.Member).Name)
+                .StartsWith("field:", StringComparison.Ordinal));
         Assert.That(actualRead.Type, Is.EqualTo(declaredType));
         Assert.That(factory.GetMemberInfo(actualRead.Member).ReturnType, Is.EqualTo(declaredType));
         Assert.That(actualRead.Receiver, Is.TypeOf<IrCastTerm>());
@@ -148,11 +149,11 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         var actualReceiver = (IrVariableTerm)receiverCast.Operand;
         Assert.That(actualReceiver.Type, Is.EqualTo(factory.GetVariableInfo(lowering.Parameters.Single().Entry).Type));
         var cursor = actualReceiver.Variable;
-        var visited = new HashSet<IrVarId>();
+        var visited = ImmutableHashSet.CreateBuilder<IrVarId>();
         while (cursor != lowering.Parameters.Single().Entry)
         {
             Assert.That(visited.Add(cursor), Is.True, "Compiler receiver copy chain must terminate at the source input.");
-            var copies = assignments.Where(instruction => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : (instruction.Target == cursor)).ToArray();
+            var copies = assignments.Where(instruction => instruction.Target == cursor).ToImmutableArray();
             Assert.That(copies.Length, Is.EqualTo(1));
             Assert.That(copies[0].Value, Is.TypeOf<IrVariableTerm>());
             cursor = ((IrVariableTerm)copies[0].Value).Variable;
@@ -161,10 +162,11 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         return (factory, actualReceiver.Variable, actualRead, declaredType);
     }
 
-    private static void WithNativeModel(IrFactory factory, IrVarId variable, IrTerm[] predicates,
-        Action<BvEncoder, Model, SmtQueryResourceMeter, Dictionary<IrVarId, IrValue>> inspect, bool decode = true)
+    private static void WithNativeModel(IrFactory factory, IrVarId variable, ImmutableArray<IrTerm> predicates,
+        Action<BvEncoder, Model, SmtQueryResourceMeter, ImmutableDictionary<IrVarId, IrValue>> inspect, bool decode = true)
     {
-        System.ArgumentNullException.ThrowIfNull(predicates, nameof(predicates));
+        if (predicates.IsDefault)
+        { throw new ArgumentNullException(nameof(predicates)); }
         if (variable.IsDefault)
         {
             throw new System.ArgumentOutOfRangeException(nameof(variable));
@@ -172,7 +174,7 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         System.ArgumentNullException.ThrowIfNull(factory);
         System.ArgumentNullException.ThrowIfNull(inspect);
         var query = new VerificationQuery(factory,
-            predicates.Select(predicate => predicate is null ? throw new System.ArgumentNullException(nameof(predicate)) : (new Assumption(factory, predicate, new LoweredJustification(factory.CreateOperation())))),
+            predicates.Select(predicate => new Assumption(factory, predicate, new LoweredJustification(factory.CreateOperation()))),
             new Goal(factory, factory.Boolean(false), ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [variable]);
         using var context = new Context();
         using var solver = context.MkSolver();
@@ -195,9 +197,9 @@ public sealed class CompilerOwnedCompletedFieldModelTests
             Assert.That(SmtNativeCheck.Run(solver, [goalSelector], meter), Is.EqualTo(Status.SATISFIABLE));
             using var model = solver.Model;
             Assert.That(model, Is.Not.Null);
-            var values = decode ? encoder.DecodeModel(query, model, meter)! : new Dictionary<IrVarId, IrValue>();
+            var values = decode ? encoder.DecodeModel(query, model, meter)! : ImmutableDictionary<IrVarId, IrValue>.Empty;
             if (decode)
-            { Assert.That(values.Keys, Is.EquivalentTo(new[] { variable })); }
+            { Assert.That(values.Keys, Is.EquivalentTo(ImmutableArray.Create(variable))); }
             inspect(encoder, model, meter, values);
         }
         finally

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -11,25 +12,72 @@ namespace SharpProof.Frontend.Test;
 
 public sealed class ListStateDomainBoundaryTests
 {
+    [TestCase("void Target(System.Collections.Generic.List<Item> data, Item value) { data[^1] = value; } public sealed class Item { }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<Item> data, Item value) { data[^1] = value; } public struct Item { public int Value; }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<System.Numerics.Vector3> points, System.Numerics.Vector3 value) { points[^1] = value; }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<object> data, object value) { data[^2] = value; }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<int> data, int n) { data[^1] = n; }", true)]
+    [TestCase("void Target(System.Collections.Generic.List<Item> data, Item value) { data[^1] = value; } public interface Item { }", false)]
+    [TestCase("void Target(System.Collections.Generic.IList<object> data, object value) { data[^1] = value; }", false)]
+    [TestCase("void Target(System.Collections.Generic.List<object> data, object value, int n) { data[^n] = value; }", false)]
+    public void FromEndStoreRequiresModeledListStorage(string member, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.EqualTo(exact));
+    }
+
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => data[^1]++;", true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => --data[^1];", true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => checked(++data[^1]);", true)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => data[^2]++;", false)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data, int n) => data[^n]++;", false)]
+    [TestCase("int Target(System.Collections.Generic.IList<int> data) => data[^1]++;", false)]
+    [TestCase("long Target(System.Collections.Generic.List<long> data) => data[^1]++;", false)]
+    [TestCase("int Target(System.Collections.Generic.List<int> data) => ((System.Collections.Generic.List<int>)((dynamic)data).GetList())[^1]++;", false)]
+    public void LastItemIncrementRequiresAConcreteIntList(string member, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.EqualTo(exact));
+    }
+
     [TestCase("var alias = data;", true)]
     [TestCase("var alias = data; alias = data = new System.Collections.Generic.List<int>();", true)]
     [TestCase("System.Collections.Generic.IList<int> alias = data;", true)]
     [TestCase("System.Collections.Generic.ICollection<int> alias = data;", true)]
     [TestCase("var alias = choose ? data : new System.Collections.Generic.List<int>();", true)]
     [TestCase("var alias = choose ? data : incoming;", false)]
-    [TestCase("var alias = data; publish(alias);", false)]
+    [TestCase("var alias = data; publish(alias);", true)]
     [TestCase("var alias = data; System.Action callback = () => publish(alias);", false)]
     [TestCase("var alias = data; ref var byref = ref alias;", false)]
     [TestCase("var alias = data; alias = alias;", false)]
-    [TestCase("var alias = data; publish(data);", false)]
-    public void OnlyFreshUnpublishedListAliasesEstablishInterfaceImplementation(string declarations, bool expected)
+    [TestCase("var alias = data; publish(data);", true)]
+    public void ExactListAliasesRequireProvenDefinitions(string declarations, bool expected)
     {
         ArgumentNullException.ThrowIfNull(declarations);
         var (model, syntax, graph, context) = Prepare("bool choose, System.Collections.Generic.IList<int> incoming, System.Action<System.Collections.Generic.IList<int>> publish",
             "var data = new System.Collections.Generic.List<int>(); " + declarations + " return alias.Count;");
         context.TrackFreshLists(graph);
         var property = (IPropertyReferenceOperation)model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
-        Assert.That(context.IsFreshList(property.Instance!), Is.EqualTo(expected));
+        Assert.That(context.IsExactList(property.Instance!), Is.EqualTo(expected));
+    }
+
+    [TestCase("var alias = data; publish(alias);", true)]
+    [TestCase("System.Collections.Generic.IList<int> alias = data; publish(data);", true)]
+    [TestCase("var alias = choose ? data : new System.Collections.Generic.List<int>();", true)]
+    [TestCase("var alias = choose ? data : incoming;", false)]
+    [TestCase("var alias = data; ref var storage = ref alias;", false)]
+    [TestCase("System.Collections.Generic.IList<int> alias = data; System.Action change = () => alias = incoming;", false)]
+    [TestCase("var alias = data; alias = alias;", false)]
+    public void ExactListIdentitySurvivesPublicationButNotUnprovenBindings(string declarations, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(declarations);
+        var (model, syntax, graph, context) = Prepare("bool choose, System.Collections.Generic.IList<int> incoming, System.Action<System.Collections.Generic.IList<int>> publish",
+            "var data = new System.Collections.Generic.List<int>(); " + declarations + " return alias.Count;");
+        context.TrackFreshLists(graph);
+        var property = (IPropertyReferenceOperation)model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
+        Assert.That(context.IsExactList(property.Instance!), Is.EqualTo(expected));
     }
 
     [TestCase("new System.Collections.Generic.List<int>()", true)]
@@ -41,7 +89,7 @@ public sealed class ListStateDomainBoundaryTests
             "System.Collections.Generic.IList<int> alias = null; return (alias = " + value + ").Count;");
         context.TrackFreshLists(graph);
         var property = (IPropertyReferenceOperation)model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
-        Assert.That(context.IsFreshList(property.Instance!), Is.EqualTo(expected));
+        Assert.That(context.IsExactList(property.Instance!), Is.EqualTo(expected));
     }
 
     [TestCase("int", true)]
@@ -49,15 +97,15 @@ public sealed class ListStateDomainBoundaryTests
     [TestCase("object", true)]
     [TestCase("string", true)]
     [TestCase("int[]", true)]
-    [TestCase("decimal", false)]
-    [TestCase("System.Guid", false)]
-    public void ElementContentsRequireAnInterpretedValueDomain(string element, bool contents)
+    [TestCase("decimal", true)]
+    [TestCase("System.Guid", true)]
+    public void ElementStorageAdmitsInterpretedAndOpaqueValueDomains(string element, bool contents)
     {
         ArgumentNullException.ThrowIfNull(element);
         var (model, syntax, _, _) = Prepare("System.Collections.Generic.List<" + element + "> data",
             "data.Add(default(" + element + ")); var item = data[0]; return data.Count;");
         var invocation = (IInvocationOperation)model.GetOperation(syntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Single())!;
-        var properties = syntax.DescendantNodes().OfType<ElementAccessExpressionSyntax>().Select(node => node is null ? throw new ArgumentNullException(nameof(node)) : (IPropertyReferenceOperation)model.GetOperation(node)!).ToArray();
+        var properties = syntax.DescendantNodes().OfType<ElementAccessExpressionSyntax>().Select(node => (IPropertyReferenceOperation)model.GetOperation(node)!).ToImmutableArray();
         Assert.That(CSharpOperationSemantics.IsListStateMember(invocation.TargetMethod), Is.EqualTo(contents));
         Assert.That(CSharpOperationSemantics.IsConcreteListStateMember(invocation.TargetMethod), Is.EqualTo(contents));
         Assert.That(CSharpOperationSemantics.IsListStateMember(properties.Single().Property.GetMethod!), Is.EqualTo(contents));
@@ -109,36 +157,37 @@ public sealed class ListStateDomainBoundaryTests
         var lowered = new RoslynTotalExpressionLowerer(context, builder, exceptional).LowerBodyValue(model.GetOperation(expression)!, entry, depth);
         Assert.That(lowered.Classification.IsExact, Is.False);
         builder.Return(lowered.Continuation, site, context.Factory.Integer(0));
-        Assert.That(builder.Build().Blocks.SelectMany(block => block is null ? throw new ArgumentNullException(nameof(block)) : block.Instructions)
-            .OfType<IrWriteInstruction>().Where(write => write is null ? throw new ArgumentNullException(nameof(write)) : write.IsStore), Is.Empty);
+        Assert.That(builder.Build().Blocks.SelectMany(block => block.Instructions)
+            .OfType<IrWriteInstruction>().Where(write => write.IsStore), Is.Empty);
     }
 
     [Test]
-    public void PublishedAssignmentExpressionsDoNotEstablishOwnedReceivers()
+    public void PublishedAssignmentResultRetainsItsAllocatedImplementation()
     {
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static System.Collections.Generic.List<int> Published; public static int Target() { return (Published = new System.Collections.Generic.List<int>()).Count; } }");
         var compilation = CSharpCompilation.Create("ListPublication", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
-        var context = new TotalLoweringContext(new IrFactory(IrExecutionSemantics.Total), model.GetDeclaredSymbol(syntax)!);
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         context.TrackFreshLists(ControlFlowGraph.Create(syntax, model)!);
         var property = (IPropertyReferenceOperation)model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
-        Assert.That(context.IsFreshList(property.Instance!), Is.False);
+        Assert.That(context.IsExactList(property.Instance!), Is.True);
     }
 
     [TestCase("data.Count", 255)]
     [TestCase("Get().Count", 0)]
     [TestCase("data[Index()]", 0)]
+    [TestCase("Static", 0)]
     public void ListClausesDeclineUnsupportedReceiversIndexesAndDepth(string expression, int depth)
     {
         ArgumentNullException.ThrowIfNull(expression);
-        var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target(System.Collections.Generic.List<int> data) { return " + expression + "; } static System.Collections.Generic.List<int> Get() => null; static int Index() => 0; }");
+        var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target(System.Collections.Generic.List<int> data) { return " + expression + "; } static System.Collections.Generic.List<int> Get() => null; static int Index() => 0; static int Static => 0; }");
         var compilation = CSharpCompilation.Create("ListClauseBoundary", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().First();
-        var context = new TotalLoweringContext(new IrFactory(IrExecutionSemantics.Total), model.GetDeclaredSymbol(syntax)!);
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         var operation = model.GetOperation(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
         var lowered = new RoslynTotalExpressionLowerer(context).LowerClause(operation, depth: depth);
         Assert.That(lowered.Classification.IsExact, Is.False);
@@ -151,10 +200,10 @@ public sealed class ListStateDomainBoundaryTests
         var tree = CSharpSyntaxTree.ParseText("public static class Probe { public static int Target(" + parameters + ") { " + body + " } }");
         var compilation = CSharpCompilation.Create("ListDomainBoundary", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new ArgumentNullException(nameof(diagnostic)) : diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
-        var context = new TotalLoweringContext(new IrFactory(IrExecutionSemantics.Total), model.GetDeclaredSymbol(syntax)!);
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
         return (model, syntax, ControlFlowGraph.Create(syntax, model)!, context);
     }
 }

@@ -9,7 +9,8 @@ internal static partial class ApiSpecTermValidator
         private ValidatedSpecTerm(
             SpecTermDeclaration declaration,
             object? payload,
-            ImmutableArray<SpecTermDeclaration> children)
+            ImmutableArray<SpecTermDeclaration> children,
+            long? arithmeticValue = null)
         {
 
             RepositoryParameterGuard.RequireInitialized(children.IsDefault, nameof(children), "Array must be initialized.");
@@ -17,17 +18,19 @@ internal static partial class ApiSpecTermValidator
             Declaration = declaration;
             Payload = payload;
             Children = children;
+            ArithmeticValue = arithmeticValue;
         }
 
         internal SpecTermDeclaration Declaration { get; }
         internal object? Payload { get; }
         internal ImmutableArray<SpecTermDeclaration> Children { get; }
+        internal long? ArithmeticValue { get; }
 
         internal static TermFacts ValidateAndCompile(
             SpecTermDeclaration declaration,
-            IReadOnlyDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> variables,
+            ImmutableDictionary<(SpecVariableRole Role, int Ordinal), SpecVariableInfo> variables,
             ApiSpecFacets facets,
-            IDictionary<SpecTermDeclaration, ValidatedSpecTerm> validatedTerms,
+            ImmutableDictionary<SpecTermDeclaration, ValidatedSpecTerm>.Builder validatedTerms,
             bool allowResult)
         {
             facets = RepositoryParameterGuard.NotNull(facets, nameof(facets));

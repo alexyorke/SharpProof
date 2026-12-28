@@ -1,6 +1,7 @@
+using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -8,7 +9,8 @@ namespace SharpProof.Worker.Test;
 // An API specification narrows an opaque call to its declared facets; a call
 // without one, or a dispatched call, may do anything.
 [TestFixture]
-public sealed partial class NativeSpecifiedCallTests
+[Parallelizable(ParallelScope.Children)]
+internal sealed partial class NativeSpecifiedCallTests
 {
     [Test]
     public async Task SpecifiedPureCallsProveEveryEffectClaim()
@@ -21,7 +23,7 @@ public sealed partial class NativeSpecifiedCallTests
         var capabilities = await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
-            foreach (var result in new[] { exceptions, allocations, purity, capabilities })
+            foreach (var result in ImmutableArray.Create(exceptions, allocations, purity, capabilities))
             { Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString()); }
         }
     }
@@ -55,6 +57,6 @@ public sealed partial class NativeSpecifiedCallTests
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(
             "using SharpProof.Attributes; public static class C { " + method + " }");
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        return preparations.Single(preparation => preparation is null ? throw new System.ArgumentNullException(nameof(preparation)) : (preparation.EffectClaims.Length != 0));
+        return preparations.Single(preparation => preparation.EffectClaims.Length != 0);
     }
 }

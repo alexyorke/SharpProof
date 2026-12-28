@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "Zomp.SyncMethodGenerator": {
+        "type": "Direct",
+        "requested": "[1.6.17, )",
+        "resolved": "1.6.17",
+        "contentHash": "I38Uoi8+SIvy3h7dOMtFmUZXFRudSqgbH7l56jIiaF0uvJ7k655qgmkAXCW4pK5R2jUvp0AVmyOe7qPl6ki1Sw==",
+        "dependencies": {
+          "N.SourceGenerators.UnionTypes": "0.28.0"
+        }
+      },
+      "N.SourceGenerators.UnionTypes": {
+        "type": "Transitive",
+        "resolved": "0.28.0",
+        "contentHash": "Qa4tk66kOzVnsvVlw++HMP4yndR/u5QWDF1Hy8ijujBd3qYp/0jMa6m6p5nBgBgv0PHxJi09rSnjO3Tsd8vhfQ=="
+      }
+    }
+  }
+}

@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Analyzer;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Frontend;
 using SharpProof.Ir;
 
@@ -14,7 +15,7 @@ namespace SharpProof.Worker.Test;
 public sealed class BulkFrontendIlWorkBoundaryTests
 {
     [TestCase(8, true)]
-    [TestCase(256, false)]
+    [TestCase(256, true)]
     public void RealEmittedSumRespectsTheDefaultConstructionWork(int termCount, bool exact)
     {
         var library = "public static class Library { public static int Target(int value) => " +
@@ -47,7 +48,7 @@ public sealed class BulkFrontendIlWorkBoundaryTests
         var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var target = (IMethodSymbol)model.GetDeclaredSymbol(declaration)!;
         var graph = ControlFlowGraph.Create(declaration, model)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
         Assert.That(context.HasScalarSignature, Is.True);
@@ -65,9 +66,9 @@ public sealed class BulkFrontendIlWorkBoundaryTests
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
         var entry = context.Parameters.Single().Entry;
         var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
-            new Dictionary<IrVarId, IrValue> { [entry] = factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, 1) });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, 1)));
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(8)));
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(termCount)));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ApproximationVariables, Is.Empty);
     }

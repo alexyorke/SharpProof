@@ -31,7 +31,7 @@ public sealed class SourceSessionArgumentBoundaryCoverageTests
                 invocation.TargetMethod), Is.True);
         }
         var helperSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Helper"));
+            .Single(method => method.Identifier.ValueText == "Helper");
         var helperGraph = ControlFlowGraph.Create(helperSyntax, subject.Compilation.GetSemanticModel(tree))!;
         bool PrepareCallee(TotalLoweringContext candidate)
         {
@@ -41,7 +41,7 @@ public sealed class SourceSessionArgumentBoundaryCoverageTests
                 subject.Compilation.Assembly), Is.True);
             Assert.That(candidate.Factory, Is.SameAs(subject.Factory));
             Assert.That(helperGraph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(subject.Compilation));
-            var prepared = new RoslynProgramLowerer(subject.Factory).LowerCandidate(helperGraph, candidate);
+            var prepared = RoslynProgramLowering.LowerCandidate(helperGraph, candidate);
             Assert.That(prepared.IsExact, Is.True);
             Assert.That(candidate.Compilation, Is.SameAs(subject.Compilation));
             return prepared.IsExact;

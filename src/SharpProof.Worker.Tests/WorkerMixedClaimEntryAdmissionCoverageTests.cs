@@ -4,7 +4,7 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed partial class WorkerTests
+internal sealed partial class WorkerTests
 {
     [TestCase(false)]
     [TestCase(true)]
@@ -33,7 +33,7 @@ public sealed partial class WorkerTests
             Assert.That(preparation.TotalEntry == null, Is.EqualTo(decimalEntry));
             Assert.That(preparation.IsSuccess, Is.EqualTo(!decimalEntry));
             Assert.That(preparation.FailureReason, Is.EqualTo(decimalEntry
-                ? WorkerClaimReason.UnsupportedExpression : WorkerClaimReason.None));
+                ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
         }
 
         using var project = TestProject.Create(source);
@@ -46,10 +46,10 @@ public sealed partial class WorkerTests
             Assert.That(response.Errors, Is.Empty);
             Assert.That(response.Manifest.Claims, Has.Length.EqualTo(2));
             Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
-            Assert.That(response.ClaimResults.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Outcome)), Is.All.EqualTo(decimalEntry
+            Assert.That(response.ClaimResults.Select(result => result.Outcome), Is.All.EqualTo(decimalEntry
                 ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Proven), WorkerProtocolJson.SerializeResponse(response));
-            Assert.That(response.ClaimResults.Select(result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Reason)), Is.All.EqualTo(decimalEntry
-                ? WorkerClaimReason.UnsupportedExpression : WorkerClaimReason.None));
+            Assert.That(response.ClaimResults.Select(result => result.Reason), Is.All.EqualTo(decimalEntry
+                ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
         }
     }

@@ -7,7 +7,7 @@ using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 namespace SharpProof.Analyzer.Test;
 
 [TestFixture]
-public sealed class AnalyzerCoreInterpreterCoverageTests
+internal sealed class AnalyzerCoreInterpreterCoverageTests
 {
     [TestCase(IrBinaryOperator.NotEqual, 1, 4)]
     [TestCase(IrBinaryOperator.NotEqual, 4, 1)]
@@ -20,7 +20,7 @@ public sealed class AnalyzerCoreInterpreterCoverageTests
     [TestCase(IrBinaryOperator.GreaterThanOrEqual, 1, 2)]
     public void ComparisonIntervalsContainEveryConcreteResult(IrBinaryOperator operation, int left, int right)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var first = factory.CreateVariable("first", factory.IntegerType);
         var second = factory.CreateVariable("second", factory.IntegerType);
         var output = factory.CreateVariable("output", factory.BooleanType);
@@ -43,11 +43,7 @@ public sealed class AnalyzerCoreInterpreterCoverageTests
             for (var secondValue = right; secondValue <= right + 1; secondValue++)
             {
                 var concrete = new IrProgramInterpreter(factory).Execute(program,
-                    new Dictionary<IrVarId, IrValue>
-                    {
-                        [first] = factory.CreateIntegerValue(firstValue),
-                        [second] = factory.CreateIntegerValue(secondValue)
-                    });
+                    global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(first, factory.CreateIntegerValue(firstValue)).SetItem(second, factory.CreateIntegerValue(secondValue)));
                 var concreteValue = concrete.ReturnValue!.Boolean ? 1 : 0;
                 Assert.That(interval.Contains(concreteValue), Is.True);
                 Assert.That(marker.Contains(concreteValue), Is.True);
@@ -62,7 +58,7 @@ public sealed class AnalyzerCoreInterpreterCoverageTests
     [TestCase("first", "second")]
     public void StringEqualityNullnessContainsTheConcreteResult(string? left, string? right)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var first = factory.CreateVariable("first", factory.StringType);
         var second = factory.CreateVariable("second", factory.StringType);
         var output = factory.CreateVariable("output", factory.BooleanType);

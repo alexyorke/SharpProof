@@ -1,9 +1,9 @@
-using SharpProof.Logging;
+using SharpProof.Worker;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using SharpProof.CompilerArtifact;
 using SharpProof.Ir;
@@ -22,9 +22,16 @@ internal static class Program
     private const string RefutedContractDiagnosticCode =
         VerifierDiagnosticCodes.RefutedContract;
 
+    [ModuleInitializer]
+    internal static void InitializeAssemblyResolver()
+    {
+        PackageAssemblyResolver.EnsureRegistered(typeof(Program).Assembly);
+    }
+
     internal static async Task<int> Main(string[] args)
     {
         System.ArgumentNullException.ThrowIfNull(args, nameof(args));
+        PackageAssemblyResolver.EnsureRegistered(typeof(Program).Assembly);
         if (TrustedChildEnvironment.FindUnsafeRuntimeVariable() is { } variable)
         {
             Log.Error(
@@ -33,18 +40,32 @@ internal static class Program
             return 125;
         }
         using var cancellation = new ConsoleCancellationScope();
-        return await RunMain(args, verify: null, validatePreflight: null,
-            cancellation.Token).ConfigureAwait(false);
+        cancellation.Token.ThrowIfCancellationRequested();
+        return await RunMainEntry(args, cancellation.Token).ConfigureAwait(false);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Task<int> RunMainEntry(string[] args, CancellationToken cancellationToken)
+    {
+        return RunMain(args.ToImmutableArray(), verify: null, validatePreflight: null, cancellationToken);
     }
 
     internal static async Task<int> RunMain(
-        string[] args,
+        ImmutableArray<string> args,
         Func<WorkerVerifyRequest, CancellationToken, Task<WorkerVerifyResponse>>? verify,
         Action<LauncherArguments>? validatePreflight,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        args = ArgumentNullGuard.NotNull(args, nameof(args));
+        RepositoryParameterGuard.ThrowIfMissing(args.IsDefault, nameof(args));
+        if (args.Length == 4 && string.Equals(args[0], "--msbuild-task", StringComparison.Ordinal))
+        {
+            var tasksPath = Path.Combine(AppContext.BaseDirectory, "SharpProof.BuildTasks.dll");
+            var tasksAssembly = System.Reflection.Assembly.LoadFrom(tasksPath);
+            var bridgeType = tasksAssembly.GetType("SharpProof.BuildTasks.OutOfProcessTaskBridge", throwOnError: true)!;
+            var runMethod = bridgeType.GetMethod("Run", [typeof(string), typeof(string), typeof(string)])!;
+            return (int)runMethod.Invoke(null, [args[1], args[2], args[3]])!;
+        }
         if (!LauncherArguments.TryParse(args, out var arguments))
         {
             Log.Error(
@@ -60,7 +81,7 @@ internal static class Program
         WorkerVerifyRequest request;
         var operationStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         CompilerManifestArtifact artifact;
-        byte[] artifactBytes;
+        ImmutableArray<byte> artifactBytes;
         WorkerInputSnapshot preparedInput;
         string expectedInputHash;
         WorkerVersionSummary expectedVersions;
@@ -98,21 +119,15 @@ internal static class Program
             return 2;
         }
 
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using var terminate = PosixSignalRegistration.Create(
-            PosixSignal.SIGTERM,
-            context =>
-            {
-                System.ArgumentNullException.ThrowIfNull(context);
-                context.Cancel = true;
-                cancellation.Cancel();
-            });
+        using var cancellation = new ConsoleCancellationScope(handleTermination: true, cancellationToken);
         try
         {
+#pragma warning disable SPINT003 // ConsoleCancellationScope links the caller token with owned console/SIGTERM cancellation.
             var response = await (verify != null
                     ? verify(request, cancellation.Token)
                     : WorkerHost.VerifyAsync(request, cancellation.Token, preparedInput, operationStarted))
                 .ConfigureAwait(false);
+#pragma warning restore SPINT003
             // The response may itself report cancellation; publish it after the
             // run token is canceled so the caller receives the typed result.
             using var resultPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
@@ -128,8 +143,7 @@ internal static class Program
             throw;
         }
         catch (Exception exception) when (
-            exception is not OutOfMemoryException and not StackOverflowException and
-                not OperationCanceledException)
+            exception is not OutOfMemoryException and not OperationCanceledException)
         {
             var failure = ClassifyLauncherFailure(exception);
             Log.Error(failure.ConsoleMessage);
@@ -171,8 +185,10 @@ internal static class Program
         {
             try
             {
+#pragma warning disable SPINT003 // The owned console scope token remains linked to caller cancellation during publication.
                 await PublishOutputsAsync(arguments, request, artifact, artifactBytes, expectedInputHash,
                     expectedVersions, validatedResponse!, cancellation.Token).ConfigureAwait(false);
+#pragma warning restore SPINT003
             }
             catch (Exception exception) when (
                 exception is IOException or InvalidDataException or
@@ -189,7 +205,6 @@ internal static class Program
 
     private static LauncherFailure ClassifyLauncherFailure(Exception exception)
     {
-        System.ArgumentNullException.ThrowIfNull(exception);
         return exception switch
         {
             OverflowException => new(3, WorkerRunStatus.Failed, WorkerRunFailureReason.InvalidRequest,
@@ -228,9 +243,9 @@ internal static class Program
 
     internal static string ComputeExpectedInputHash(
         WorkerVerifyRequest request,
-        byte[] artifactBytes)
+        ImmutableArray<byte> artifactBytes)
     {
-        System.ArgumentNullException.ThrowIfNull(artifactBytes, nameof(artifactBytes));
+        RepositoryParameterGuard.ThrowIfMissing(artifactBytes.IsDefault, nameof(artifactBytes));
         System.ArgumentNullException.ThrowIfNull(request);
         var identity = WorkerCacheIdentity.Current;
         return CompilerArtifactInputHash.Compute(
@@ -299,16 +314,18 @@ internal static class Program
         validatedResponse = response;
         WriteErrors(response.Errors, "SharpProof ");
         var hasProjectTimeoutCoverage = response.CallableResults.Any(
-            static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Coverage == WorkerCallableCoverage.Incomplete &&
-                result.Reason == WorkerCallableCoverageReason.ProjectTimeout));
+            static result => result.Coverage == WorkerCallableCoverage.Incomplete &&
+                result.Reason == WorkerCallableCoverageReason.ProjectTimeout);
         var hasMethodTimeoutCoverage = response.CallableResults.Any(
-            static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Coverage == WorkerCallableCoverage.Incomplete &&
-                result.Reason == WorkerCallableCoverageReason.MethodTimeout));
+            static result => result.Coverage == WorkerCallableCoverage.Incomplete &&
+                result.Reason == WorkerCallableCoverageReason.MethodTimeout);
         var projectTimedOut = hasProjectTimeoutCoverage ||
             response.CallableResults.Length == 0 &&
                 response.RunStatus == WorkerRunStatus.TimedOut &&
                 response.FailureReason == WorkerRunFailureReason.None;
-        var timeoutAttributedToCoverage = projectTimedOut || hasMethodTimeoutCoverage;
+        var timeoutAttributedToCoverage = response.RunStatus == WorkerRunStatus.TimedOut &&
+            (projectTimedOut || hasMethodTimeoutCoverage);
+        var timingOnly = WorkerCallPreconditionCoverage.TimingOnlyCallables(response);
 
         var refuted = false;
         for (var index = 0; index < response.ClaimResults.Length; index++)
@@ -328,15 +345,19 @@ internal static class Program
             if (result.Outcome == WorkerClaimOutcome.Unknown)
             {
                 Log.Info(LauncherPresentation.SourcePrefix(claim.Location) + ": Unknown " +
-                    result.ClaimId + " (" + result.Reason + "). " +
+                    result.ClaimId + " (" + result.Reason + ")." +
+                    LauncherPresentation.CallPreconditionDetail(claim) + " " +
                     LauncherPresentation.UnknownGuidance(result.Reason));
             }
             refuted |= result.Outcome == WorkerClaimOutcome.Refuted;
         }
         var incompleteCount = response.CallableResults.Count(
-            static result => result is null ? throw new System.ArgumentNullException(nameof(result)) : (result.Coverage == WorkerCallableCoverage.Incomplete));
-        var callablesById = response.Manifest.Callables.ToDictionary(
-            static callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId), StringComparer.Ordinal);
+            static result => result.Coverage == WorkerCallableCoverage.Incomplete);
+        var callablesById = ImmutableDictionaryCapture.Create(
+            response.Manifest.Callables,
+            static callable => callable.CallableId,
+            static callable => callable ?? throw new System.ArgumentNullException(nameof(callable)),
+            StringComparer.Ordinal);
         foreach (var result in response.CallableResults)
         {
             if (result.Coverage != WorkerCallableCoverage.Incomplete)
@@ -345,15 +366,17 @@ internal static class Program
             }
 
             var callable = callablesById[result.CallableId];
+            var timedOutCalls = timingOnly.Contains(result.CallableId);
             ReportDiagnostic(
                 callable.Location,
-                LauncherPresentation.Level(request.VerifyPolicy, "info"),
+                LauncherPresentation.Level(timedOutCalls ? LauncherPresentation.TimingOnlyPolicy(request.VerifyPolicy) : request.VerifyPolicy, "info"),
                 VerifierDiagnosticCodes.IncompleteSelectedCallable,
                 (result.Reason == WorkerCallableCoverageReason.ProjectTimeout
                     ? FormattableString.Invariant(
                         $"Project analysis timed out for {result.CallableId} ({result.Reason}).")
                     : FormattableString.Invariant(
-                        $"Selected analysis is incomplete for {result.CallableId} ({result.Reason}).")) + " " + LauncherPresentation.IncompleteGuidance(result.Reason));
+                        $"Selected analysis is incomplete for {result.CallableId} ({result.Reason}).")) + " " + LauncherPresentation.IncompleteGuidance(result.Reason) +
+                    (timedOutCalls ? LauncherPresentation.TimingOnlyNote : string.Empty));
         }
         if (incompleteCount == 0 && projectTimedOut)
         {
@@ -364,7 +387,8 @@ internal static class Program
                 "Project analysis timed out before selected callable coverage was published.");
         }
 
-        var incompleteError = (incompleteCount != 0 || projectTimedOut) &&
+        // Once coverage is published, every gap is an incomplete callable.
+        var incompleteError = (incompleteCount - timingOnly.Count != 0 || projectTimedOut && response.CallableResults.Length == 0) &&
             request.VerifyPolicy == WorkerVerifyPolicy.RequireProven;
         var assumptionError = ReportAssumptions(request.AssumptionPolicy, response);
         Log.Info(LauncherPresentation.HumanSummary(response));
@@ -391,15 +415,17 @@ internal static class Program
     private static void ReportRefutedClaim(
         WorkerClaimManifestEntry claim, WorkerClaimResult result)
     {
-        System.ArgumentNullException.ThrowIfNull(claim);
-        System.ArgumentNullException.ThrowIfNull(result);
-        var message = "Refuted " + LauncherPresentation.ClaimKind(claim) +
-            " claim " + result.ClaimId + " for " + claim.CallableId + "." +
+        // Lead with what failed and where, in source terms. The claim ID comes
+        // last: it is only needed to look the claim up in the stored result.
+        var message = "Refuted " + LauncherPresentation.RefutedSubject(claim, result) + "." +
+            LauncherPresentation.CallPreconditionDetail(claim) +
             (result.Model is { Length: > 0 }
                 ? " Counterexample: " + string.Join(
-                    ", ", result.Model.Select(static value =>
-                        value is null ? throw new System.ArgumentNullException(nameof(value)) : (value.Variable + " = " + value.Value))) + "."
-                : string.Empty);
+                    ", ", result.Model.Select(value =>
+                        LauncherPresentation.VariableName(result, value.Variable) + " = " +
+                        LauncherPresentation.FormatModelValue(value))) + "."
+                : string.Empty) +
+            " Claim " + result.ClaimId + ".";
 
         // Keep this diagnostic on stderr so RunVerifier consumes it through
         // the structured diagnostic channel. The shared transport validator
@@ -427,17 +453,19 @@ internal static class Program
     private static bool ReportAssumptions(
         WorkerAssumptionPolicy policy, WorkerVerifyResponse response)
     {
-        System.ArgumentNullException.ThrowIfNull(response);
-        var callablesById = response.Manifest.Callables.ToDictionary(
-            static callable => callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable.CallableId), StringComparer.Ordinal);
+        var callablesById = ImmutableDictionaryCapture.Create(
+            response.Manifest.Callables,
+            static callable => callable.CallableId,
+            static callable => callable ?? throw new System.ArgumentNullException(nameof(callable)),
+            StringComparer.Ordinal);
         var reported = false;
         foreach (var result in response.CallableResults)
         {
             var assumptions = result.Assumptions
                 .Where(static assumption =>
-                    assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind is WorkerAssumptionKind.UserAssume or
-                        WorkerAssumptionKind.TrustedBoundary))
-                .ToArray();
+                    assumption.Kind is WorkerAssumptionKind.UserAssume or
+                        WorkerAssumptionKind.TrustedBoundary)
+                .ToImmutableArray();
             if (assumptions.Length == 0)
             {
                 continue;
@@ -457,9 +485,6 @@ internal static class Program
     private static void ReportDiagnostic(
         WorkerSourceLocation location, string severity, string id, string message)
     {
-        System.ArgumentNullException.ThrowIfNull(id);
-        System.ArgumentNullException.ThrowIfNull(location);
-        System.ArgumentNullException.ThrowIfNull(message);
         var prefix = string.IsNullOrWhiteSpace(location.Path)
             ? "SharpProof"
             : location.Path + FormattableString.Invariant(
@@ -487,31 +512,29 @@ internal static class Program
     // leases through invocation validation.
     internal static async Task PublishOutputsAsync(
         LauncherArguments arguments, WorkerVerifyRequest request,
-        CompilerManifestArtifact artifact, byte[] artifactBytes, string expectedInputHash,
+        CompilerManifestArtifact artifact, ImmutableArray<byte> artifactBytes, string expectedInputHash,
         WorkerVersionSummary expectedVersions,
         WorkerVerifyResponse response, CancellationToken cancellationToken)
     {
-        System.ArgumentNullException.ThrowIfNull(artifactBytes, nameof(artifactBytes));
+        RepositoryParameterGuard.ThrowIfMissing(artifactBytes.IsDefault, nameof(artifactBytes));
         if (arguments.PublishRequestPath == null)
         {
             return;
         }
         var members = PublicationLease.ValidateMembers(
-            new[] { arguments.PublishRequestPath, arguments.PublishResultPath!, arguments.PublishCompilerManifestPath!, arguments.PublishSarifPath }
+            ImmutableArray.Create(arguments.PublishRequestPath, arguments.PublishResultPath!, arguments.PublishCompilerManifestPath!, arguments.PublishSarifPath)
                 .Where(path => path != null)!);
-        if (members.Intersect(new[] { arguments.RequestPath, arguments.ResultPath, arguments.CompilerManifestPath }
-            .Select(PublicationLease.CanonicalMember), PublicationPaths.Comparer).Any())
-        {
-            throw new ArgumentException("Stable publication members must not alias private inputs.", nameof(arguments));
-        }
+        _ = !members.Intersect(ImmutableArray.Create(arguments.RequestPath, arguments.ResultPath, arguments.CompilerManifestPath)
+            .Select(PublicationLease.CanonicalMember), PublicationPaths.Comparer).Any()
+            ? true : throw new ArgumentException("Stable publication members must not alias private inputs.", nameof(arguments));
         using var publicationDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         publicationDeadline.CancelAfter(GetPublicationTimeout(
             request.Budgets.ProjectWallTimeMilliseconds,
             arguments.TerminationGraceMilliseconds));
         using var lease = await PublicationLease.AcquireAsync(members, publicationDeadline.Token).ConfigureAwait(false);
 
-        request.CompilerManifest.Path = arguments.PublishCompilerManifestPath!;
-        response.RequestHash = WorkerProtocolJson.ComputeRequestHash(request);
+        request = request with { CompilerManifest = request.CompilerManifest with { Path = arguments.PublishCompilerManifestPath! } };
+        response = response with { RequestHash = WorkerProtocolJson.ComputeRequestHash(request) };
         if (!WorkerProtocolJson.ValidateForRequest(
                 response, response.RequestHash, expectedInputHash,
                 artifact.Manifest, request,
@@ -559,19 +582,14 @@ internal static class Program
         WorkerRunStatus status,
         WorkerRunFailureReason reason, string code, string message, CancellationToken publicationToken)
     {
-        System.ArgumentNullException.ThrowIfNull(artifact);
-        System.ArgumentNullException.ThrowIfNull(code);
-        System.ArgumentNullException.ThrowIfNull(expectedInputHash);
-        System.ArgumentNullException.ThrowIfNull(expectedVersions);
-        System.ArgumentNullException.ThrowIfNull(message);
-        System.ArgumentNullException.ThrowIfNull(path);
-        System.ArgumentNullException.ThrowIfNull(request);
         var timeout = status == WorkerRunStatus.TimedOut;
         var response = WorkerResultAssembler.CreateIncomplete(
             expectedInputHash,
             WorkerProtocolJson.ComputeRequestHash(request),
             artifact.Manifest, request.Budgets, status, reason,
-            timeout ? WorkerCallableCoverageReason.ProjectTimeout : WorkerCallableCoverageReason.InfrastructureFailure,
+            timeout ? WorkerCallableCoverageReason.ProjectTimeout :
+                reason == WorkerRunFailureReason.MalformedResult ? WorkerCallableCoverageReason.MissingClaimResult :
+                WorkerCallableCoverageReason.InfrastructureFailure,
             timeout ? WorkerClaimReason.ProjectTimeout : WorkerClaimReason.InfrastructureFailure,
             [new WorkerProtocolError { Code = code, Message = message }],
             expectedVersions);
@@ -604,7 +622,7 @@ internal static class Program
             return;
         }
 
-        if (response is not
+        if (response is null || response.CallableResults.IsDefault || response.ClaimResults.IsDefault || response.Errors.IsDefault || response is not
             {
                 RunStatus: WorkerRunStatus.TimedOut,
                 FailureReason: WorkerRunFailureReason.None,
@@ -612,7 +630,7 @@ internal static class Program
                 ClaimResults.Length: 0,
                 Errors.Length: 1
             } ||
-            response.Errors[0].Code != WorkerProtocolErrorCodes.WorkerTimeout)
+            response.Errors[0] is not { Code: WorkerProtocolErrorCodes.WorkerTimeout })
         {
             return;
         }
@@ -660,8 +678,6 @@ internal static class Program
     private static void WriteErrors(
         IEnumerable<WorkerProtocolError> errors, string prefix)
     {
-        System.ArgumentNullException.ThrowIfNull(errors);
-        System.ArgumentNullException.ThrowIfNull(prefix);
         foreach (var error in errors)
         {
             Log.Error(prefix + error.Code + ": " + error.Message);
@@ -674,18 +690,18 @@ internal sealed partial class LauncherArguments
     internal const int MaximumCompilerManifestBytes =
         CompilerManifestArtifactFile.MaximumBytes;
 
-    private readonly IReadOnlyDictionary<string, string> _values;
+    private readonly ImmutableDictionary<string, string> _values;
 
-    private LauncherArguments(IReadOnlyDictionary<string, string> values)
+    private LauncherArguments(ImmutableDictionary<string, string> values)
     {
         System.ArgumentNullException.ThrowIfNull(values);
         _values = values;
     }
 
-    internal static bool TryParse(string[] args, out LauncherArguments arguments)
+    internal static bool TryParse(ImmutableArray<string> args, out LauncherArguments arguments)
     {
         arguments = null!;
-        args = ArgumentNullGuard.NotNull(args, nameof(args));
+        RepositoryParameterGuard.ThrowIfMissing(args.IsDefault, nameof(args));
         if (args.Length < 3 ||
             !string.Equals(
                 args[0],
@@ -696,7 +712,7 @@ internal sealed partial class LauncherArguments
             return false;
         }
 
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var values = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
         for (var index = 1; index < args.Length; index += 2)
         {
             var key = args[index];
@@ -711,12 +727,12 @@ internal sealed partial class LauncherArguments
                 return false;
             }
         }
-        if (s_required.Any(key => key is null ? throw new System.ArgumentNullException(nameof(key)) : (!values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))))
+        if (s_required.Any(key => !values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value)))
         {
             return false;
         }
 
-        var publicationCount = s_publication.Count(key => key is null ? throw new System.ArgumentNullException(nameof(key)) : (values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)));
+        var publicationCount = s_publication.Count(key => values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value));
         if (publicationCount is not (0 or 3) ||
             values.TryGetValue("publish-sarif", out var sarif) &&
             (string.IsNullOrWhiteSpace(sarif) || publicationCount != 3))
@@ -724,18 +740,18 @@ internal sealed partial class LauncherArguments
             return false;
         }
 
-        arguments = new LauncherArguments(values);
+        arguments = new LauncherArguments(values.ToImmutable());
         return true;
     }
 
     internal WorkerVerifyRequest CreateRequest(
-        out CompilerManifestArtifact artifact, out byte[] artifactBytes, CancellationToken cancellationToken)
+        out CompilerManifestArtifact artifact, out ImmutableArray<byte> artifactBytes, CancellationToken cancellationToken)
     {
         return CreateRequest(out artifact, out artifactBytes, out _, cancellationToken);
     }
 
     internal WorkerVerifyRequest CreateRequest(
-        out CompilerManifestArtifact artifact, out byte[] artifactBytes,
+        out CompilerManifestArtifact artifact, out ImmutableArray<byte> artifactBytes,
         out WorkerInputSnapshot preparedInput, CancellationToken cancellationToken)
     {
         ValidateDistinctPaths(
@@ -757,10 +773,11 @@ internal sealed partial class LauncherArguments
 
     internal void ValidateDistinctPaths(string? cacheDirectory = null)
     {
-        var outputs = new string?[]
-        {
+        ImmutableArray<string?> outputCandidates =
+        [
             RequestPath, ResultPath, PublishRequestPath, PublishResultPath, PublishCompilerManifestPath, PublishSarifPath
-        }.OfType<string>().ToArray();
+        ];
+        var outputs = outputCandidates.OfType<string>().ToImmutableArray();
         PublicationPaths.ValidateWorkerRuntime(outputs, typeof(Program).Assembly.Location);
         PublicationPaths.ValidateWorkerRuntime(outputs, OptionalFullPath("worker"));
         if (Directory.Exists(ResultPath))
@@ -769,19 +786,26 @@ internal sealed partial class LauncherArguments
                 "The SharpProof result path must name a file.");
         }
 
-        string?[] candidates = [
+        ImmutableArray<string?> candidates = [
             cacheDirectory, RequestPath, ResultPath, CompilerManifestPath,
             PublishRequestPath, PublishResultPath, PublishCompilerManifestPath,
             PublishSarifPath
         ];
-        // Linux reports canonical publication aliases through its structured
-        // failure path; Windows rejects filesystem aliases during admission.
         var paths = candidates.OfType<string>().Select(static path =>
-            path is null ? throw new System.ArgumentNullException(nameof(path)) : (OperatingSystem.IsWindows() ? PublicationLease.CanonicalMember(path) : path)).ToArray();
+            PublicationLease.CanonicalMember(path)).ToImmutableArray();
         if (paths.Distinct(PublicationPaths.Comparer).Count() != paths.Length)
         {
             throw new ArgumentException(
                 "SharpProof I/O paths must be distinct.");
+        }
+        if (cacheDirectory is not null)
+        {
+            var cache = Path.GetDirectoryName(PublicationLease.CanonicalMember(
+                Path.Combine(cacheDirectory, ".sharpproof-cache-identity")))!;
+            if (paths.Skip(1).Any(path => PublicationPaths.IsWithin(path, cache, PublicationPaths.Comparison) || PublicationPaths.IsWithin(cache, path, PublicationPaths.Comparison)))
+            {
+                throw new ArgumentException("SharpProof cache paths must not contain input or output paths.");
+            }
         }
     }
 
@@ -789,16 +813,23 @@ internal sealed partial class LauncherArguments
     {
         ContainerContract.ValidateRequired();
         var graceMilliseconds = TerminationGraceMilliseconds;
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfLessThan(
             graceMilliseconds, 1, "termination-grace-ms");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             graceMilliseconds,
             WorkerLauncherDefaults.MaximumTerminationGraceMilliseconds,
             "termination-grace-ms");
+#else
+        if (graceMilliseconds < 1 || graceMilliseconds > WorkerLauncherDefaults.MaximumTerminationGraceMilliseconds)
+        {
+            throw new ArgumentOutOfRangeException("termination-grace-ms");
+        }
+#endif
     }
 
     private WorkerFileReference CreateCompilerManifestReference(
-        out ValidatedArtifact artifact, out byte[] bytes, CancellationToken cancellationToken)
+        out ValidatedArtifact artifact, out ImmutableArray<byte> bytes, CancellationToken cancellationToken)
     {
         var path = FullPath("compiler-manifest");
         bytes = ReadCompilerManifest(path, cancellationToken);
@@ -806,7 +837,7 @@ internal sealed partial class LauncherArguments
         return new WorkerFileReference { Path = path, Sha256 = artifact.Digest };
     }
 
-    internal static byte[] ReadCompilerManifest(string path, CancellationToken cancellationToken)
+    internal static ImmutableArray<byte> ReadCompilerManifest(string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
         return CompilerManifestArtifactFile.ReadAllBytes(path, CompilerManifestArtifactFile.MaximumBytes, cancellationToken);
@@ -819,7 +850,6 @@ internal sealed partial class LauncherArguments
 
     private string? OptionalFullPath(string key)
     {
-        System.ArgumentNullException.ThrowIfNull(key);
         return Optional(key) is { } value
             ? Program.NormalizeAbsolutePath(value)
             : null;
@@ -833,15 +863,23 @@ internal sealed partial class LauncherArguments
 
     private string? Optional(string key)
     {
-        System.ArgumentNullException.ThrowIfNull(key);
         return _values.TryGetValue(key, out var value) &&
         !string.IsNullOrWhiteSpace(value) ? value : null;
     }
 
-    private T Number<T>(string key, T fallback /* SPINT001: all values valid - generic values are forwarded or serialized, including null when the type permits it */) where T : struct, INumberBase<T>
+    private int Number(string key, int fallback)
     {
-        System.ArgumentNullException.ThrowIfNull(key);
-        return _values.TryGetValue(key, out var value) ? T.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
+        return _values.TryGetValue(key, out var value) ? int.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
+    }
+
+    private uint Number(string key, uint fallback)
+    {
+        return _values.TryGetValue(key, out var value) ? uint.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
+    }
+
+    private long Number(string key, long fallback)
+    {
+        return _values.TryGetValue(key, out var value) ? long.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
     }
 
     private bool Boolean(string key, bool? fallback = null)

@@ -4,7 +4,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class Wave8ProtocolInvalidEffectContractTests
+internal sealed class Wave8ProtocolInvalidEffectContractTests
 {
     [TestCase(WorkerEffectContractKind.Unspecified)]
     [TestCase((WorkerEffectContractKind)int.MaxValue)]
@@ -21,13 +21,13 @@ public sealed class Wave8ProtocolInvalidEffectContractTests
         Assert.That(claim.EffectWitness!.Effects, Is.EqualTo(WorkerEffectSet.Throws));
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
 
-        response.Manifest.Claims.Single().EffectContractKind = kind;
+        { response = response with { Manifest = response.Manifest with { Claims = response.Manifest.Claims.ReplaceReference(response.Manifest.Claims.Single(), response.Manifest.Claims.Single() with { EffectContractKind = kind }) } }; }
         var validation = WorkerProtocolJson.Validate(response);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(validation.IsValid, Is.False);
-            Assert.That(validation.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)), Contains.Item("manifest.claim_shape"));
-            Assert.That(validation.Errors.Select(static error => error is null ? throw new System.ArgumentNullException(nameof(error)) : (error.Code)), Contains.Item("response.effect_witness"));
+            Assert.That(validation.Errors.Select(static error => error.Code), Contains.Item("manifest.claim_shape"));
+            Assert.That(validation.Errors.Select(static error => error.Code), Contains.Item("response.effect_witness"));
         }
     }
 }

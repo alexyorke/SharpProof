@@ -28,7 +28,6 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
             var root = Path.GetFullPath(string.IsNullOrWhiteSpace(ProjectDirectory) ? Environment.CurrentDirectory : ProjectDirectory);
             string Resolve(string path)
             {
-                System.ArgumentNullException.ThrowIfNull(path);
                 return CancelableBuildTask.ResolveProjectRelativePathFromRoot(root, path);
             }
             ValidateFiles(Resolve(RequestPath), Resolve(ResultPath), Resolve(ManifestPath),
@@ -38,25 +37,31 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or
             ArgumentException or InvalidOperationException or JsonException)
         {
-            Log.LogError("SharpProof verification did not publish a valid current result: {0}", exception.Message);
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Validate_InvalidResult)), exception.Message);
         }
         return !Log.HasLoggedErrors;
     }
 
-    internal static void ValidateFiles(string requestPath, string resultPath, string manifestPath,
+    // The validated objects are returned so callers act on exactly what was checked.
+    internal sealed record ValidatedFiles(
+        WorkerVerifyRequest Request, WorkerVerifyResponse Response, WorkerVerifyResponse? InvocationResponse)
+    {
+        public WorkerVerifyRequest Request { get; init; } = Request ?? throw new System.ArgumentNullException(nameof(Request));
+        public WorkerVerifyResponse Response { get; init; } = Response ?? throw new System.ArgumentNullException(nameof(Response));
+    }
+
+    internal static ValidatedFiles ValidateFiles(string requestPath, string resultPath, string manifestPath,
         string? sarifPath, string? invocationResultPath, string? projectRoot = null)
     {
         System.ArgumentNullException.ThrowIfNull(requestPath);
         System.ArgumentNullException.ThrowIfNull(resultPath);
         static bool IsPublishableResponse(WorkerVerifyResponse response)
         {
-            System.ArgumentNullException.ThrowIfNull(response);
             return response.RunStatus == WorkerRunStatus.Complete ||
                 response.RunStatus == WorkerRunStatus.TimedOut && response.FailureReason == WorkerRunFailureReason.None;
         }
         string ResolvePath(string path)
         {
-            System.ArgumentNullException.ThrowIfNull(path);
             return CancelableBuildTask.ResolveProjectRelativePathFromRoot(projectRoot ?? Environment.CurrentDirectory, path);
         }
         WorkerVerifyResponse? invocationResponse = null;
@@ -98,7 +103,7 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
                 "the published result does not satisfy the worker protocol");
         }
 
-        var manifestHash = WorkerProtocolJson.ComputeFileSha256(
+        var manifestHash = WorkerProtocolJson.ComputeCompilerManifestSha256(
             manifestPath);
         if (!string.Equals(
                 ResolvePath(request.CompilerManifest.Path),
@@ -118,11 +123,8 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
         }
         if (invocationResponse != null)
         {
-            var invocationRequestHash = invocationResponse.RequestHash;
-            invocationResponse.RequestHash = response.RequestHash;
             var invocationJson = WorkerProtocolJson.SerializeResponse(
-                invocationResponse);
-            invocationResponse.RequestHash = invocationRequestHash;
+                invocationResponse with { RequestHash = response.RequestHash });
             if (!string.Equals(
                     invocationJson,
                     WorkerProtocolJson.SerializeResponse(response),
@@ -148,5 +150,6 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
                     "the published SARIF does not satisfy SARIF 2.1.0");
             }
         }
+        return new(request, response, invocationResponse);
     }
 }

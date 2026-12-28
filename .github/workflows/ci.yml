@@ -1,9 +1,17 @@
-name: Canonical container PR gates
+name: CI
+
+# Every check lives in ./ci.sh; this file only fans its lanes out to runners.
+# Run `./ci.sh` (or `./ci.sh <lane>`) to get the same results locally.
 
 on:
   push:
     branches: [master]
   pull_request:
+  # The merge queue builds each queued group with this same workflow, so its
+  # required build-and-test check reports for the group before it merges.
+  merge_group:
+  # Weekly: compile the Windows Z3 payload from source (in the build lane,
+  # which skips its cache) and pick up new advisories and broken links.
   schedule:
     - cron: "41 7 * * 3"
   workflow_dispatch:
@@ -16,263 +24,193 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  SHARPPROOF_CI_PACKAGE_VERSION: ${{ format('0.0.0-ci.{0}.{1}', github.run_id, github.run_attempt) }}
   COMPOSE_PROJECT_NAME: sharpproof-ci-${{ github.run_id }}-${{ github.run_attempt }}
   SHARPPROOF_CONTAINER_CPU_LIMIT: 4
 
 jobs:
-  repository-quality:
-    uses: ./.github/workflows/quality.yml
-
-  canonical-main:
-    if: github.event_name != 'schedule'
+  plan:
     runs-on: ubuntu-latest
+    outputs:
+      review: ${{ steps.review.outcome }}
+      matrix: ${{ steps.matrix.outcome }}
     steps:
+      # Both checks need only contents:read. Review the PR before running
+      # checkout code, and still validate the matrix if the review fails.
+      - name: Review PR dependencies
+        id: review
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          deny-licenses: GPL-2.0-only, GPL-3.0-only, AGPL-1.0-only, AGPL-3.0-only
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        if: ${{ !cancelled() }}
         with:
           persist-credentials: false
-          fetch-depth: 0
-
-      - uses: ./.github/actions/prepare-qualified-packages
-        with:
-          download-packages: "false"
-
-      # The package phase runs in canonical-package, in parallel.
-      - name: Run the single-build non-Gates semantic PR phases
-        run: >-
-          docker compose run --rm -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA tooling pr
-          -SemanticCohort Remaining -TestResultsDirectory artifacts/canonical-remaining -SkipPackageTests
-
-      - name: Upload container gate evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: canonical-main-evidence-${{ github.sha }}-${{ github.run_attempt }}
-          path: artifacts
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Report runner telemetry
-        if: always() && hashFiles('.github/actions/runner-telemetry/action.yml') != ''
-        uses: ./.github/actions/runner-telemetry
-        with:
-          mode: report
-
-  canonical-package:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - uses: ./.github/actions/prepare-qualified-packages
-        with:
-          download-packages: "false"
-
-      # The package phase of pr, with the same Release configuration and
-      # canonical filter. -Fast skips analyzers in this build only;
-      # canonical-main's full solution build enforces them.
-      - name: Run the PR package phase
-        run: >-
-          docker compose run --rm tooling package-tests
-          -Configuration Release -Fast
-          -TestFilter 'TestCategory!=Performance&TestCategory!=Coverage&TestCategory!=Corpus'
-
-      - name: Upload package phase timing evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: canonical-package-evidence-${{ github.sha }}-${{ github.run_attempt }}
-          path: artifacts/timings
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Report runner telemetry
-        if: always() && hashFiles('.github/actions/runner-telemetry/action.yml') != ''
-        uses: ./.github/actions/runner-telemetry
-        with:
-          mode: report
-
-  canonical-gates:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - uses: ./.github/actions/prepare-qualified-packages
-        with:
-          download-packages: "false"
-
-      # -Fast skips analyzers in this build only; canonical-main's full
-      # solution build, required through build-and-test, enforces them.
-      - name: Run the complete canonical Gates cohort
-        run: >-
-          docker compose run --rm -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA tooling semantic-tests
-          -Configuration Release -Fast -SemanticCohort Gates -TestResultsDirectory artifacts/canonical-gates
-          -TestFilter 'TestCategory!=Performance&TestCategory!=Coverage&TestCategory!=Corpus'
-
-      # Repository formatting runs here rather than on its own runner, saving
-      # a runner slot and a tooling image build; build-and-test requires
-      # this job, so the formatting gate is unchanged.
-      - name: Require C#, PowerShell, and shell linting and formatting
-        if: ${{ !cancelled() }}
-        run: docker compose run --rm tooling format-check
-
-      - name: Upload Gates cohort and timing evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: canonical-gates-evidence-${{ github.sha }}-${{ github.run_attempt }}
-          path: artifacts
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Report runner telemetry
-        if: always() && hashFiles('.github/actions/runner-telemetry/action.yml') != ''
-        uses: ./.github/actions/runner-telemetry
-        with:
-          mode: report
-
-  self-application:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - uses: ./.github/actions/prepare-qualified-packages
-        with:
-          download-packages: "false"
-
-      - name: Apply SharpProof to every tracked project
-        run: docker compose run --rm tooling self-apply -Configuration Release
-
-      # The API inventory runs here rather than on its own runner: it adds
-      # about two minutes to a job well inside the canonical-main critical
-      # path, and saves a runner slot and a tooling image build per run.
-      - name: Check pinned .NET API inventory and support evidence
-        if: ${{ !cancelled() }}
-        run: >-
-          docker compose run --rm tooling test
-          -Target src/SharpProof.Effects.Tests/SharpProof.Effects.Tests.csproj
-          -TestFilter FullyQualifiedName~DotnetApiInventoryTests
-      - name: Require executed test evidence for every modeled catalog facet
-        if: ${{ !cancelled() }}
-        run: >-
-          docker compose run --rm tooling test
-          -Target src/SharpProof.Specs.Tests/SharpProof.Specs.Tests.csproj
-          -TestFilter FullyQualifiedName~ApiSpecRuntimeOracleTests
-      - name: Rank API gaps in original corpus targets and samples
-        if: ${{ !cancelled() }}
-        run: >-
-          docker compose run --rm tooling test
-          -Target src/SharpProof.Gates.Tests/SharpProof.Gates.Tests.csproj
-          -TestFilter FullyQualifiedName~ApiUsageRankingTests
-      - name: Require executed evidence and usage reports
-        if: ${{ !cancelled() }}
+      - name: Check the matrix against local CI
+        id: matrix
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
         run: |
-          test -s artifacts/api-coverage/catalog-test-evidence.json
-          test -s artifacts/api-coverage/intrinsic-test-evidence.json
-          test -s artifacts/api-coverage/usage-ranking.json
-      - name: Publish API coverage summary
-        if: always()
-        run: |
-          if [[ -f artifacts/api-coverage/report.md ]]; then
-            cat artifacts/api-coverage/report.md >> "$GITHUB_STEP_SUMMARY"
-          fi
-          for report in catalog-test-evidence intrinsic-test-evidence usage-ranking; do
-            if [[ -f "artifacts/api-coverage/$report.md" ]]; then
-              cat "artifacts/api-coverage/$report.md" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
-      - name: Upload complete API inventory and delta
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dotnet-api-inventory-${{ github.sha }}-${{ github.run_attempt }}
-          path: artifacts/api-coverage
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Report runner telemetry
-        if: always() && hashFiles('.github/actions/runner-telemetry/action.yml') != ''
-        uses: ./.github/actions/runner-telemetry
-        with:
-          mode: report
-
-  build-and-test:
-    if: always() && github.event_name != 'schedule'
-    needs: [canonical-main, canonical-package, canonical-gates, self-application, repository-quality]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require successful canonical cohorts and self-application
-        env:
-          SHARPPROOF_MAIN_RESULT: ${{ needs.canonical-main.result }}
-          SHARPPROOF_PACKAGE_RESULT: ${{ needs.canonical-package.result }}
-          SHARPPROOF_GATES_RESULT: ${{ needs.canonical-gates.result }}
-          SHARPPROOF_SELF_APPLICATION_RESULT: ${{ needs.self-application.result }}
-          SHARPPROOF_QUALITY_RESULT: ${{ needs.repository-quality.result }}
-        run: |
-          if [[ "$SHARPPROOF_QUALITY_RESULT" != success ]]; then
-            echo "Repository quality failed: $SHARPPROOF_QUALITY_RESULT" >&2
-            exit 1
-          fi
-          if [[ "$SHARPPROOF_MAIN_RESULT" != success || "$SHARPPROOF_PACKAGE_RESULT" != success || "$SHARPPROOF_GATES_RESULT" != success || "$SHARPPROOF_SELF_APPLICATION_RESULT" != success ]]; then
-            echo "Canonical jobs (Gates includes formatting), or self-application and API inventory, failed: $SHARPPROOF_MAIN_RESULT, $SHARPPROOF_PACKAGE_RESULT, $SHARPPROOF_GATES_RESULT, $SHARPPROOF_SELF_APPLICATION_RESULT" >&2
+          expected=$(./ci.sh --list)
+          actual=$(sed -n 's/^        lane: //p' .github/workflows/ci.yml)
+          if [[ "$actual" != "$expected" ]]; then
+            echo "Expected the workflow matrix to match ./ci.sh --list: $expected" >&2
             exit 1
           fi
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - uses: ./.github/actions/prepare-qualified-packages
-        with:
-          download-packages: "false"
-
-      - name: Download non-Gates cohort evidence
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: canonical-main-evidence-${{ github.sha }}-${{ github.run_attempt }}
-          path: artifacts/canonical-cohorts/remaining-evidence
-
-      - name: Download Gates cohort evidence
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: canonical-gates-evidence-${{ github.sha }}-${{ github.run_attempt }}
-          path: artifacts/canonical-cohorts/gates-evidence
-
-      - name: Reconcile actual discovery and TRX identities
-        run: |
-          mv artifacts/canonical-cohorts/remaining-evidence/canonical-remaining artifacts/canonical-cohorts/remaining
-          mv artifacts/canonical-cohorts/gates-evidence/canonical-gates artifacts/canonical-cohorts/gates
-          docker compose run --rm -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA tooling canonical-cohort-gate
-
-      - name: Upload combined canonical cohort evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: canonical-cohort-validation-${{ github.sha }}-${{ github.run_attempt }}
-          path: artifacts/canonical-cohorts
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Report runner telemetry
-        if: always() && hashFiles('.github/actions/runner-telemetry/action.yml') != ''
-        uses: ./.github/actions/runner-telemetry
-        with:
-          mode: report
-
-  exact-sha-security:
-    uses: ./.github/workflows/security-reusable.yml
-    with:
-      run-dependency-review: ${{ github.event_name == 'pull_request' }}
+  # Only master's own code may publish. Test lanes can start in parallel:
+  # they already verify the cached digest or build from pinned sources.
+  image:
+    name: Publish tooling image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
       contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-tooling
+        id: tooling
+        with:
+          publish: "true"
+      - name: Attest the tooling image before consumers can use it
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.tooling.outputs.image-name }}
+          subject-digest: ${{ steps.tooling.outputs.image-digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+  lanes:
+    name: ${{ matrix.lane }}
+    # setup-tooling pulls the tooling image from GHCR. Pull requests run their
+    # own code here, so these jobs can read packages but never publish them.
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep this JSON array on one line. The plan check verifies it in parallel.
+        lane: ["build","worker-a4","worker-b","projects","gates-corpus-b","gates-shards","package-0","package-1","package-2","self-apply","repository"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Full history cost 10-50 seconds. The repository lane needs two commits of
+      # it: the API baseline for the package compatibility check, and a pull
+      # request's base to see whether the image scan has anything new to look at.
+      - name: Fetch the commits to compare with
+        if: matrix.lane == 'repository'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "+$(cat eng/lint/api-baseline.txt):refs/tags/api-baseline"
+          if [[ -n "$BASE_SHA" ]]; then git fetch --no-tags --depth=1 origin "$BASE_SHA"; fi
+      - uses: ./.github/actions/setup-tooling
+        with:
+          # One weekly lane proves the Windows Z3 payload still builds from source.
+          from-source: ${{ github.event_name == 'schedule' && matrix.lane == 'build' }}
+      # Reuse verified Brotli-11 Z3 payloads across package and self-apply lanes;
+      # Compress-SharpProofNativePayloads.ps1 still checks source and decompressed
+      # SHA-256 on every file. Scheduled and tagged runs always compress fresh.
+      - name: Restore the native Z3 Brotli cache
+        id: native-br-cache
+        if: (startsWith(matrix.lane, 'package-') || matrix.lane == 'self-apply') && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/sharpproof-native-br
+          key: sharpproof-native-br-v1-${{ hashFiles('eng/container/toolchain.json', 'eng/scripts/Compress-SharpProofNativePayloads.ps1') }}
+      - name: Prepare the native Z3 Brotli cache directory
+        if: (startsWith(matrix.lane, 'package-') || matrix.lane == 'self-apply') && steps.native-br-cache.outputs.cache-hit != 'true' && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
+        run: install -d -m 1777 .cache/sharpproof-native-br
+      - name: ./ci.sh ${{ matrix.lane }}
+        id: lane
+        env:
+          LANE: ${{ matrix.lane }}
+          GITHUB_TOKEN: ${{ github.token }}
+          # Empty except on pull requests, so every master push scans the image.
+          SHARPPROOF_IMAGE_SCAN_BASE: ${{ github.event.pull_request.base.sha }}
+        run: ./ci.sh "$LANE"
+      - name: Save the native Z3 Brotli cache
+        if: (startsWith(matrix.lane, 'package-') || matrix.lane == 'self-apply') && steps.lane.outcome == 'success' && steps.native-br-cache.outputs.cache-hit != 'true' && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/sharpproof-native-br
+          key: sharpproof-native-br-v1-${{ hashFiles('eng/container/toolchain.json', 'eng/scripts/Compress-SharpProofNativePayloads.ps1') }}
+      - name: Upload coverage line hits
+        if: hashFiles('artifacts/coverage/*/lines.tsv') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lines-${{ matrix.lane }}
+          path: artifacts/coverage/*/lines.tsv
+          retention-days: 14
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lane-${{ matrix.lane }}-${{ github.run_attempt }}
+          path: artifacts
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Report the required check on the runner that merges coverage. Check all
+  # prerequisites before setting up tooling, including on failure or skip.
+  build-and-test:
+    if: always()
+    needs: [plan, image, lanes]
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check required jobs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+          REVIEW: ${{ github.event_name == 'pull_request' }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e '(.plan.outputs.matrix == "success")
+            and (.plan.outputs.review == (if env.REVIEW == "true" then "success" else "skipped" end))
+            and (to_entries | all(.value.result == "success"
+              or (.key == "image" and env.PUBLISH == "false" and .value.result == "skipped")))' <<< "$NEEDS" > /dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-tooling
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-lines-*
+          path: artifacts/coverage
+      - name: Profile completed jobs
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            python3 eng/ci/timings.py | tee artifacts/coverage/timings.md >> "$GITHUB_STEP_SUMMARY"
+      - name: ./ci.sh coverage
+        run: |
+          ./ci.sh coverage
+          cat artifacts/coverage/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/coverage
+          retention-days: 14

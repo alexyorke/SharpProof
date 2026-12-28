@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -27,7 +28,7 @@ public sealed class DiscardedStaticConversionDepthApiTests
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
         var compilation = CSharpCompilation.Create("StaticConversionDepth_" + conversionCount, [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(d => d is null ? throw new System.ArgumentNullException(nameof(d)) : (d.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -36,7 +37,7 @@ public sealed class DiscardedStaticConversionDepthApiTests
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         Assert.That(target.ContainingType.StaticConstructors, Is.Empty);
         var graph = ControlFlowGraph.Create(syntax, model)!;
-        var statement = graph.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Operations)).OfType<IExpressionStatementOperation>().Single();
+        var statement = graph.Blocks.SelectMany(block => block.Operations).OfType<IExpressionStatementOperation>().Single();
         Assert.That(statement.Operation, Is.InstanceOf<ISimpleAssignmentOperation>());
         var assignment = (ISimpleAssignmentOperation)statement.Operation;
         Assert.That(assignment.IsRef, Is.False);
@@ -81,11 +82,11 @@ public sealed class DiscardedStaticConversionDepthApiTests
         {
             runtime.Unload();
         }
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
         Assert.That(context.HasScalarSignature, Is.True);
-        var lowered = new RoslynProgramLowerer(factory).LowerCandidate(graph, context);
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
         Assert.That(lowered.IsExact, Is.EqualTo(exact));
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
         if (!exact)
@@ -94,7 +95,7 @@ public sealed class DiscardedStaticConversionDepthApiTests
             return;
         }
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
-        var writes = lowered.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions)).OfType<IrWriteInstruction>().ToArray();
+        var writes = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>().ToImmutableArray();
         Assert.That(writes, Has.Length.EqualTo(1));
         Assert.That(writes[0].Region, Is.EqualTo(IrWriteRegion.Static));
         var replay = new IrProgramInterpreter(factory).Execute(lowered.Program);

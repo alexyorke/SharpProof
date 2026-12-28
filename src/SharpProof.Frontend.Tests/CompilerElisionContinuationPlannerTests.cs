@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -33,8 +34,8 @@ public sealed class CompilerElisionContinuationPlannerTests
     {
         var subject = Create("{ Runtime(); Log(" + Terminal + "); return 7; }");
         var source = ElidedBranch(subject);
-        var runtime = subject.Graph.Blocks.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Operations.Any(operation =>
-            operation is null ? throw new System.ArgumentNullException(nameof(operation)) : (operation.Syntax.ToString().Contains("Runtime()", StringComparison.Ordinal)))));
+        var runtime = subject.Graph.Blocks.Single(block => block.Operations.Any(operation =>
+            operation is null ? throw new System.ArgumentNullException(nameof(operation)) : (operation.Syntax.ToString().Contains("Runtime()", StringComparison.Ordinal))));
         Assert.That(runtime.Operations, Is.Not.Empty);
         Assert.That(subject.Emission.IsElided(runtime.Operations[0]), Is.False);
         Assert.That(subject.Planner.TryRecoverCompilerElidedOwner(source, [runtime], out _), Is.False);
@@ -46,7 +47,7 @@ public sealed class CompilerElisionContinuationPlannerTests
     {
         var subject = Create("{ if (other) { Runtime(); } Log(" + Terminal + "); return 7; }");
         var source = ElidedBranch(subject);
-        var runtime = subject.Graph.Blocks.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.BranchValue?.Syntax.ToString() == "other"));
+        var runtime = subject.Graph.Blocks.Single(block => block.BranchValue?.Syntax.ToString() == "other");
         Assert.That(runtime.Operations, Is.Empty);
         Assert.That(runtime.BranchValue, Is.Not.Null);
         Assert.That(subject.Emission.IsElided(runtime.BranchValue!), Is.False);
@@ -60,7 +61,7 @@ public sealed class CompilerElisionContinuationPlannerTests
         var subject = Create("{ Log(" + Terminal + "); return 7; }",
             "public static int Other(bool flag, bool other) { Log(" + Terminal + "); return 8; }");
         var syntax = subject.Compilation.SyntaxTrees.Single().GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Other"));
+            .Single(method => method.Identifier.ValueText == "Other");
         var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
         var graph = ControlFlowGraph.Create(syntax, model)!;
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(subject.Compilation));
@@ -78,7 +79,7 @@ public sealed class CompilerElisionContinuationPlannerTests
     public void UnreachableCompilerBranchCannotSelectLiveEmissionEdge()
     {
         var subject = Create("{ if (false) { if (other) { Runtime(); } Runtime(); } return 7; }");
-        var source = subject.Graph.Blocks.Single(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.BranchValue?.Syntax.ToString() == "other"));
+        var source = subject.Graph.Blocks.Single(block => block.BranchValue?.Syntax.ToString() == "other");
         Assert.That(source.IsReachable, Is.False);
         Assert.That(source.ConditionKind, Is.Not.EqualTo(ControlFlowConditionKind.None));
         Assert.That(source.FallThroughSuccessor!.Destination, Is.Not.Null);
@@ -95,7 +96,7 @@ public sealed class CompilerElisionContinuationPlannerTests
     {
         var subject = Create("{ return 7; }");
         var source = subject.Graph.Blocks.Single(block =>
-            block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return));
+            block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Return);
         Assert.That(source.BranchValue, Is.InstanceOf<ILiteralOperation>());
         Assert.That(source.ConditionalSuccessor, Is.Null);
         Assert.That(subject.Planner.TryElidedSpecificationContinuation(source, out _, out var work), Is.False);
@@ -108,14 +109,15 @@ public sealed class CompilerElisionContinuationPlannerTests
     {
         var subject = Create("{ if (other) { Log(flag && other); } else { Log(flag || other); } return 7; }");
         var children = subject.Graph.Blocks.Where(block => block.ConditionKind != ControlFlowConditionKind.None &&
-            block.BranchValue != null && subject.Emission.IsElided(block.BranchValue)).ToArray();
+            block.BranchValue != null && subject.Emission.IsElided(block.BranchValue)).ToImmutableArray();
         Assert.That(children, Has.Length.EqualTo(2));
-        var targets = new HashSet<BasicBlock>();
+        var targetBuilder = ImmutableHashSet.CreateBuilder<BasicBlock>();
         foreach (var child in children)
         {
             Assert.That(subject.Planner.TryElidedSpecificationContinuation(child, out var continuation, compilerMode: true), Is.True);
-            targets.Add(continuation);
+            targetBuilder.Add(continuation);
         }
+        var targets = targetBuilder.ToImmutable();
         Assert.That(targets, Has.Count.EqualTo(2));
         var source = subject.Graph.Blocks.Single(block => block.ConditionKind != ControlFlowConditionKind.None &&
             block.BranchValue != null && !subject.Emission.IsElided(block.BranchValue));
@@ -178,6 +180,25 @@ public sealed class CompilerElisionContinuationPlannerTests
         }
     }
 
+    [Test]
+    public void ReusedStopSlotsRetainContinuationRepairPriority()
+    {
+        var subject = Create("{ if (flag) return 1; if (other) return 2; return 3; }");
+        var blocks = subject.Graph.Blocks;
+        Assert.That(blocks.Length, Is.GreaterThanOrEqualTo(5));
+        var stops = new CompilerElisionContinuationPlanner.OrderedStops();
+        Assert.That(stops.Add(blocks[0]), Is.True);
+        Assert.That(stops.Add(blocks[1]), Is.True);
+        Assert.That(stops.Add(blocks[2]), Is.True);
+        Assert.That(stops.Add(blocks[2]), Is.False);
+        Assert.That(stops.Remove(blocks[1]), Is.True);
+        Assert.That(stops.Remove(blocks[0]), Is.True);
+        Assert.That(stops.Remove(blocks[1]), Is.False);
+        Assert.That(stops.Add(blocks[3]), Is.True);
+        Assert.That(stops.Add(blocks[4]), Is.True);
+        Assert.That(stops.Count, Is.EqualTo(3));
+        Assert.That(stops, Is.EqualTo(System.Collections.Immutable.ImmutableArray.Create(blocks[3], blocks[4], blocks[2])));
+    }
     private static BasicBlock ElidedBranch(Subject subject)
     {
         System.ArgumentNullException.ThrowIfNull(subject);
@@ -198,16 +219,16 @@ public sealed class CompilerElisionContinuationPlannerTests
             path: "compiler-continuation-protocol.cs");
         var compilation = CSharpCompilation.Create("CompilerContinuationProtocol", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
-        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error)), Is.Empty);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
         Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(method => method is null ? throw new System.ArgumentNullException(nameof(method)) : (method.Identifier.ValueText == "Target"));
+            .Single(method => method.Identifier.ValueText == "Target");
         var target = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
         var graph = ControlFlowGraph.Create(syntax, model)!;
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, target);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
         Assert.That(graph.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(compilation));

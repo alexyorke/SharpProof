@@ -2,7 +2,8 @@ using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
-using SharpProof.Verify;
+using SharpProof.CompilerCollector;
+using SharpProof.Smt;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -23,7 +24,7 @@ public sealed class UnusedDelegateEmissionAuditTests
             "System.Runtime.CompilerServices.MethodImplOptions.NoInlining | " +
             "System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)] " +
             "public static object Target(int value) { " + body + " } }";
-        var compilation = TestCompilation.Create("UnusedDelegateOracle", ("Subject.cs", source));
+        var compilation = TestCompilation.CreateExact("UnusedDelegateOracle", [("Subject.cs", source)]);
         compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(
             release ? OptimizationLevel.Release : OptimizationLevel.Debug));
         using var image = new MemoryStream();

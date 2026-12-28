@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using NUnit.Framework;
 using SharpProof.Worker.Protocol;
@@ -6,11 +7,11 @@ using LauncherProgram = SharpProof.Worker.Launcher.Program;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class Wave8ProtocolEffectWitnessContractMatrixTests
+internal sealed class Wave8ProtocolEffectWitnessContractMatrixTests
 {
     private static IEnumerable<TestCaseData> ContractCases()
     {
-        (WorkerEffectContractKind Contract, WorkerEffectSet Effects, WorkerEffectCapabilitySet Capabilities, bool Valid)[] cases = [
+        ImmutableArray<(WorkerEffectContractKind Contract, WorkerEffectSet Effects, WorkerEffectCapabilitySet Capabilities, bool Valid)> cases = [
             (WorkerEffectContractKind.EnforcePure, WorkerEffectSet.Allocates, WorkerEffectCapabilitySet.None, false),
             (WorkerEffectContractKind.EnforcePure, WorkerEffectSet.Throws, WorkerEffectCapabilitySet.None, false),
             (WorkerEffectContractKind.EnforcePure, WorkerEffectSet.ReadsReceiverState, WorkerEffectCapabilitySet.None, false),
@@ -35,7 +36,7 @@ public sealed class Wave8ProtocolEffectWitnessContractMatrixTests
         ];
         foreach (var row in cases)
         {
-            foreach (var boundary in new[] { "validation", "launcher" })
+            foreach (var boundary in ImmutableArray.Create("validation", "launcher"))
             {
                 yield return new TestCaseData(row.Contract, row.Effects, row.Capabilities, row.Valid, boundary);
             }
@@ -55,7 +56,7 @@ public sealed class Wave8ProtocolEffectWitnessContractMatrixTests
         };
         var response = CreateResponse(request, contract, effects, capabilities);
         var json = WorkerProtocolJson.SerializeResponse(response);
-        await TestContext.Out.WriteLineAsync($"contract={contract} effects={effects} capabilities={capabilities} boundary={boundary} bytes={Encoding.UTF8.GetByteCount(json)} sha256={WorkerProtocolJson.ComputeSha256(Encoding.UTF8.GetBytes(json))}");
+        await TestContext.Out.WriteLineAsync($"contract={contract} effects={effects} capabilities={capabilities} boundary={boundary} bytes={Encoding.UTF8.GetByteCount(json)} sha256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(json)).ToImmutableArray())}");
         if (boundary == "validation")
         {
             var decoded = WorkerProtocolJson.DeserializeResponse(json)!;
@@ -93,12 +94,12 @@ public sealed class Wave8ProtocolEffectWitnessContractMatrixTests
         {
             "purity-write" => "[EnforcePure] public static void Target() { State = 1; } public static int State;",
             "exceptions-throw" => "[AllowedExceptions(typeof(System.ArgumentException))] public static void Target() { throw new System.InvalidOperationException(); }",
-            "capabilities-lock" => "[AllowedCapabilities(SharpProofCapability.None)] public static void Target([NotNull] object gate) { lock (gate) { } }",
+            "capabilities-lock" => "[AllowedCapabilities(SharpProofCapability.None)] public static void Target([NonNull] object gate) { lock (gate) { } }",
             "effect-allocation" => "[EffectContract(SharpProofEffect.None)] public static object Target() { return new object(); }",
             "purity-allocation" => "[EnforcePure] public static void Target() { new object(); }",
             "purity-ambient-read" => "[EnforcePure] public static int Target() { return State; } public static int State;",
             "capabilities-opaque-call" => "[AllowedCapabilities(SharpProofCapability.None)] public static void Target() { System.Console.WriteLine(1); }",
-            "effect-argument-read" => "[EffectContract(SharpProofEffect.None)] public static int Target([NotNull] int[] values) { return values.Length; }",
+            "effect-argument-read" => "[EffectContract(SharpProofEffect.None)] public static int Target([NonNull] int[] values) { return values.Length; }",
             _ => throw new AssertionException("Unknown frozen native control.")
         };
         using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " + member + " }");

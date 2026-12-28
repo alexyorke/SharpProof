@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
@@ -14,7 +15,7 @@ public sealed class CompoundShiftStorageAlgebraCoverageTests
     [TestCase(0, false)]
     public void OwnedStorageRuleRetainsRejectedCountDomain(int countWidth, bool isSigned)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var countType = countWidth == 0 ? factory.BooleanType : factory.GetOrCreateIntegerType(countWidth, isSigned);
         var value = factory.CreateVariable("value", factory.IntegerType);
         var count = factory.CreateVariable("count", countType);
@@ -30,7 +31,7 @@ public sealed class CompoundShiftStorageAlgebraCoverageTests
     [TestCase(true)]
     public void OwnedNarrowStorageRequiresKnownCheckedContext(bool invalidCount)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var valueType = factory.GetOrCreateIntegerType(8, true);
         var countType = invalidCount ? factory.BooleanType : factory.IntegerType;
         var value = factory.CreateVariable("value", valueType);
@@ -48,7 +49,7 @@ public sealed class CompoundShiftStorageAlgebraCoverageTests
     [TestCase(true, 17, 34, false)]
     public void OwnedNarrowStoragePreservesValueAndOverflowFault(bool isChecked, int input, int expected, bool overflow)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var type = factory.GetOrCreateIntegerType(8, true);
         var value = factory.CreateVariable("value", type);
         var count = factory.CreateVariable("count", factory.IntegerType);
@@ -56,11 +57,7 @@ public sealed class CompoundShiftStorageAlgebraCoverageTests
             factory.Variable(value), factory.Variable(count), isChecked);
         Assert.That(rule.Classification.IsExact, Is.True);
         Assert.That(rule.Value.Type, Is.EqualTo(type));
-        var environment = new Dictionary<IrVarId, IrValue>
-        {
-            [value] = factory.CreateIntegerValue(type, input),
-            [count] = factory.CreateIntegerValue(factory.IntegerType, 1)
-        };
+        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(value, factory.CreateIntegerValue(type, input)).SetItem(count, factory.CreateIntegerValue(factory.IntegerType, 1));
         var interpreter = new IrInterpreter(factory);
         Assert.That(interpreter.Evaluate(rule.Value, environment).Value!.IntegerNumericValue,
             Is.EqualTo(new BigInteger(expected)));
@@ -86,7 +83,7 @@ public sealed class CompoundShiftStorageAlgebraCoverageTests
     {
         System.ArgumentNullException.ThrowIfNull(source);
         using var subject = TypedProgramSubject.Create(source);
-        object[] inputs = [input, 1];
+        ImmutableArray<object> inputs = [input, 1];
         var native = subject.Invoke(inputs);
         if (overflow)
         {

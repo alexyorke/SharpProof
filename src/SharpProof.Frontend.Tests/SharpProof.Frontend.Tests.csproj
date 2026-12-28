@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <AssemblyName>SharpProof.Frontend.Test</AssemblyName>
     <RootNamespace>SharpProof.Frontend.Test</RootNamespace>
     <TargetFramework>net8.0</TargetFramework>
   </PropertyGroup>
@@ -21,6 +20,19 @@
   <ItemGroup>
     <ProjectReference Include="..\SharpProof.Attributes\SharpProof.Attributes.csproj" />
     <ProjectReference Include="..\SharpProof.Frontend\SharpProof.Frontend.csproj" />
-    <ProjectReference Include="..\SharpProof.Contracts\SharpProof.Contracts.csproj" />
+    <ProjectReference Include="..\SharpProof.Compiler.Semantics\SharpProof.Compiler.Semantics.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\tests\SharpProof.Fuzz\FrontendTotalLowering.cs" Link="Shared\FrontendTotalLowering.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shared test helpers from eng/testing. -->
+    <Compile Include="../../eng/testing/GoldenTest.cs" Link="GoldenTest.cs" />
+    <Compile Include="../../eng/testing/ExtensionsValueTaskStub.cs" Link="ExtensionsValueTaskStub.cs" />
+    <Compile Include="../../eng/testing/ProcessRunner.cs" Link="ProcessRunner.cs" />
+    <Compile Include="../../eng/testing/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
+    <Compile Include="../../eng/testing/TempDirectory.cs" Link="TempDirectory.cs" />
+    <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
+    <Compile Include="../../eng/testing/TestRepository.cs" Link="TestRepository.cs" />
   </ItemGroup>
 </Project>

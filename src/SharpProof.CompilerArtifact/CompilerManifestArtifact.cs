@@ -63,41 +63,6 @@ internal static class CompilerArtifactInputHash
     }
 }
 
-// Cache identity of the worker runtime: the SharpProof and Z3 managed
-// assemblies shipped beside the worker plus the native Z3 library digest.
-internal static class WorkerBinaryIdentity
-{
-    internal static string ComputeSha256(
-        string workerPath,
-        string? z3LibrarySha256 = null)
-    {
-        workerPath = RepositoryParameterGuard.NotNull(workerPath, nameof(workerPath));
-        var path = Path.GetFullPath(workerPath);
-        if (!path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
-        {
-            throw new FileNotFoundException(
-                "The managed worker binary must be an existing .dll.",
-                path);
-        }
-
-        var directory = Path.GetDirectoryName(path) ??
-            throw new ArgumentException(
-                "The managed worker binary path must include a directory.",
-                nameof(workerPath));
-        var files = Directory.EnumerateFiles(directory, "SharpProof.*.dll")
-            .Append(Path.Combine(directory, "Microsoft.Z3.dll"))
-            .Where(File.Exists)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(static file => file is null ? throw new System.ArgumentNullException(nameof(file)) : (Path.GetFileName(file)), StringComparer.Ordinal);
-        using var hash = new CanonicalHashWriter();
-        foreach (var file in files)
-        {
-            hash.Add(Path.GetFileName(file)).Add(File.ReadAllBytes(file));
-        }
-        return hash.Add("z3.native").Add(z3LibrarySha256 ?? string.Empty).Finish();
-    }
-}
-
 internal static class CompilerManifestArtifactJson
 {
     internal static string Serialize(
@@ -137,7 +102,7 @@ internal static class CompilerManifestArtifactJson
 
         // Reject malformed containers before canonicalization dereferences them.
         if (validate && (artifact.Manifest == null ||
-            artifact.Callables == null ||
+            artifact.Callables.IsDefault ||
             artifact.Callables.Any(static item => item == null)))
         {
             throw new JsonException("The compiler manifest artifact is invalid.");
@@ -150,20 +115,29 @@ internal static class CompilerManifestArtifactJson
 
         if (canonicalize)
         {
+            // Canonicalization replaces collections on the manifest and callable
+            // entries. Copy those owners before sorting producer-owned data.
+            artifact = artifact with
+            {
+                Manifest = artifact.Manifest with
+                {
+                    Callables = artifact.Manifest.Callables.IsDefault ? default : artifact.Manifest.Callables.Select(static (WorkerCallableManifestEntry /* SPINT001: all values valid - null entries are validated after canonicalization */ callable) =>
+                        callable is null ? null! : callable with { }).ToImmutableArray()
+                }
+            };
             try
             { WorkerProtocolJson.Canonicalize(artifact.Manifest); }
             catch (ArgumentOutOfRangeException exception) when (exception.ActualValue is Enum)
             {
                 throw new JsonException("The compiler manifest contains an unknown enum value.", exception);
             }
-            artifact.CompilerDiagnostics =
-                CompilerDiagnosticArtifactOrdering.Canonicalize(
-                    artifact.CompilerDiagnostics);
-            artifact.Callables = [
-                .. artifact.Callables.OrderBy(
-                    static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.CallableId),
-                    StringComparer.Ordinal)
-            ];
+            artifact = artifact with
+            {
+                CompilerDiagnostics = CompilerDiagnosticArtifactOrdering.Canonicalize(artifact.CompilerDiagnostics),
+                Callables = [.. artifact.Callables.OrderBy(
+                    static item => item.CallableId,
+                    StringComparer.Ordinal)]
+            };
         }
         cancellationToken.ThrowIfCancellationRequested();
         if (validate)
@@ -186,11 +160,19 @@ internal static class CompilerManifestArtifactJson
 
     private static void EnsureWithinByteLimit(string json)
     {
-        if (Encoding.UTF8.GetByteCount(json) >
-            CompilerManifestArtifactFile.MaximumBytes)
+        EnsureWithinByteLimit(Encoding.UTF8.GetByteCount(json));
+    }
+
+    private static void EnsureWithinByteLimit(int length)
+    {
+        if (length > CompilerManifestArtifactFile.MaximumBytes)
         {
-            throw new JsonException(
-                "The compiler manifest exceeds the worker input byte limit.");
+            throw new JsonException(string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "The compiler manifest is {0} bytes, which exceeds the {1} byte limit " +
+                "(see docs/analysis-limits.md). Split the project to verify it.",
+                length,
+                CompilerManifestArtifactFile.MaximumBytes));
         }
     }
 
@@ -210,19 +192,27 @@ internal static class CompilerManifestArtifactJson
         json = ArgumentNullGuard.NotNull(json, nameof(json));
         cancellationToken.ThrowIfCancellationRequested();
         EnsureWithinByteLimit(json);
-        using var document = JsonDocument.Parse(
-            json,
-            new JsonDocumentOptions { MaxDepth = WorkerProtocolJson.MaximumJsonDepth });
-        RequireCompatibilityProperties(document.RootElement, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
+        return DeserializePrepared(
+            Encoding.UTF8.GetBytes(json).AsSpan(),
+            out callables,
+            cancellationToken);
+    }
 
+    internal static CompilerManifestArtifact DeserializePrepared(
+        ReadOnlySpan<byte> utf8Json,
+        out ImmutableArray<CompilerCallablePreparation> callables,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureWithinByteLimit(utf8Json.Length);
         var artifact = JsonSerializer.Deserialize<CompilerManifestArtifact>(
-            document.RootElement, WorkerProtocolJson.SharedOptions) ??
+            utf8Json, WorkerProtocolJson.SharedOptions) ??
             throw new JsonException("A compiler manifest artifact is required.");
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            callables = DecodeCallables(artifact, cancellationToken);
+            callables = DecodeCallables(artifact, out var compilation, cancellationToken);
+            artifact = artifact with { Compilation = compilation };
         }
         catch (InvalidDataException exception)
         {
@@ -236,17 +226,29 @@ internal static class CompilerManifestArtifactJson
         CompilerManifestArtifact artifact,
         CancellationToken cancellationToken)
     {
+        artifact = ArgumentNullGuard.NotNull(artifact, nameof(artifact));
+        return DecodeCallables(artifact, out _, cancellationToken);
+    }
+
+    private static ImmutableArray<CompilerCallablePreparation> DecodeCallables(
+        CompilerManifestArtifact artifact,
+        out CompilerCompilationSnapshot compilation,
+        CancellationToken cancellationToken)
+    {
         Validate(
             artifact,
             validateDecodability: false,
             cancellationToken);
-        artifact.Compilation.SpecificationPackIds = artifact.SpecificationPackIds;
-        artifact.Compilation.SpecificationPackCatalogVersion = artifact.SpecificationPackCatalogVersion;
-        artifact.Compilation.SpecificationPackCatalogSha256 = artifact.SpecificationPackCatalogSha256;
+        compilation = artifact.Compilation with
+        {
+            SpecificationPackIds = artifact.SpecificationPackIds,
+            SpecificationPackCatalogVersion = artifact.SpecificationPackCatalogVersion,
+            SpecificationPackCatalogSha256 = artifact.SpecificationPackCatalogSha256
+        };
         return CompilerLoweredArtifact.Decode(
             artifact.Callables,
             artifact.Manifest,
-            artifact.Compilation,
+            compilation,
             cancellationToken);
     }
 
@@ -302,7 +304,6 @@ internal static class CompilerManifestArtifactJson
         CompilerManifestArtifact value,
         CancellationToken cancellationToken)
     {
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         try
         {
             _ = CompilerLoweredArtifact.Decode(
@@ -336,44 +337,10 @@ internal static class CompilerManifestArtifactJson
         WorkerProtocolJson.ValidateManifest(value.Manifest).IsValid;
     }
 
-    private static void RequireCompatibilityProperties(
-        JsonElement root,
-        CancellationToken cancellationToken)
-    {
-        RequireProperty(root, "specificationPackIds");
-        RequireProperty(root, "specificationPackCatalogVersion");
-        RequireProperty(root, "specificationPackCatalogSha256");
-        RequireProperty(root, "compilation");
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!root.TryGetProperty("compilerDiagnostics", out var diagnostics) ||
-            diagnostics.ValueKind != JsonValueKind.Array)
-        {
-            return;
-        }
-
-        foreach (var diagnostic in diagnostics.EnumerateArray())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            RequireProperty(diagnostic, "isSource");
-        }
-    }
-
-    private static JsonElement RequireProperty(JsonElement element, string name)
-    {
-        if (element.ValueKind != JsonValueKind.Object ||
-            !element.TryGetProperty(name, out var value))
-        {
-            throw new JsonException(
-                "The compiler manifest is missing '" + name + "'.");
-        }
-
-        return value;
-    }
-
     private static bool HasValidDiagnosticShapes(
-        CompilerDiagnosticArtifact[]? diagnostics)
+        ImmutableArray<CompilerDiagnosticArtifact> diagnostics)
     {
-        return diagnostics?.All(HasValidDiagnosticShape) == true;
+        return !diagnostics.IsDefault && diagnostics.All(HasValidDiagnosticShape);
     }
 
     private static bool HasValidDiagnosticShape(
@@ -390,40 +357,46 @@ internal static class CompilerManifestArtifactJson
     }
 
     private static bool HasMatchingCallables(
-        CompilerCallableArtifact[]? callables,
+        ImmutableArray<CompilerCallableArtifact> callables,
         WorkerClaimManifest manifest)
     {
-        manifest = RepositoryParameterGuard.NotNull(manifest, nameof(manifest));
-        return callables?.Length == manifest.Callables.Length &&
-        callables.Select(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item?.CallableId)).SequenceEqual(
-            manifest.Callables.Select(static item => item is null ? throw new System.ArgumentNullException(nameof(item)) : (item.CallableId)),
+        return !callables.IsDefault && callables.Length == manifest.Callables.Length &&
+        callables.All(static item => item != null) &&
+        callables.Select(static item => item?.CallableId).SequenceEqual(
+            manifest.Callables.Select(static item => item.CallableId),
             StringComparer.Ordinal);
     }
 
     private static bool HasValidCallableStates(
-        CompilerCallableArtifact[]? callables,
+        ImmutableArray<CompilerCallableArtifact> callables,
         bool hasCompilerDiagnostics)
     {
-        return callables?.All(callable =>
-            callable is null ? throw new System.ArgumentNullException(nameof(callable)) : (callable != null &&
+        return !callables.IsDefault && callables.All(callable =>
+            callable != null &&
             (!hasCompilerDiagnostics ||
              (callable.FailureReason ==
                 CompilerCallableArtifactReasonCatalog.DiagnosticFailureReason && callable.Total == null)) &&
             (callable.FailureReason ==
                 CompilerCallableArtifactReasonCatalog.SuccessReason ||
              CompilerCallableArtifactReasonCatalog.IsFailureReason(
-                 callable.FailureReason)))) == true;
+                 callable.FailureReason))) == true;
     }
 
 }
 
 internal static class CompilerManifestArtifactFile
 {
-    // Compiler manifests contain lowered evidence for every annotated method,
-    // so they need a larger bounded envelope than ordinary worker JSON files.
-    internal const int MaximumBytes = 32 * 1024 * 1024;
+    // Compiler manifests contain a line map for every source line and lowered
+    // evidence for every annotated method, so they need a larger bounded
+    // envelope than ordinary worker JSON files. The build task that validates
+    // a publication shares this bound through the protocol assembly.
+    internal const int MaximumBytes = WorkerProtocolJson.MaximumCompilerManifestBytes;
 
-    internal static byte[] ReadAllBytes(
+    // Callers selected only for their calls stop being added past this size,
+    // which leaves headroom under MaximumBytes for everything else.
+    internal const int CallerSelectionBytes = MaximumBytes / 4 * 3;
+
+    internal static ImmutableArray<byte> ReadAllBytes(
         string path,
         int maximumBytes,
         CancellationToken cancellationToken)
@@ -435,7 +408,7 @@ internal static class CompilerManifestArtifactFile
 
     // A directory entry may already have an observed length. Keep that snapshot
     // through admission so opening a replaced or resized file fails closed.
-    internal static byte[] ReadAllBytes(
+    internal static ImmutableArray<byte> ReadAllBytes(
         FileInfo file,
         int maximumBytes,
         CancellationToken cancellationToken)
@@ -451,7 +424,7 @@ internal static class CompilerManifestArtifactFile
             cancellationToken);
     }
 
-    internal static byte[] ReadExact(
+    internal static ImmutableArray<byte> ReadExact(
         FileStream stream,
         int length,
         string changedMessage,
@@ -479,7 +452,7 @@ internal static class CompilerManifestArtifactFile
         cancellationToken.ThrowIfCancellationRequested();
         EnsureEndOfFile(stream.ReadByte());
         cancellationToken.ThrowIfCancellationRequested();
-        return bytes;
+        return bytes.ToImmutableArray();
     }
 
     private static FileStream Open(
@@ -500,7 +473,7 @@ internal static class CompilerManifestArtifactFile
         if (fileLength > maximumBytes)
         {
             throw new InvalidDataException(
-                "The compiler manifest exceeds the byte limit.");
+                WorkerProtocolJson.ExceedsLimitMessage("compiler manifest", file.FullName, fileLength, maximumBytes));
         }
 
         var stream = new FileStream(

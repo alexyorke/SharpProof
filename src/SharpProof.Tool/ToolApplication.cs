@@ -1,246 +1,74 @@
-using System.ComponentModel;
-using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Text.Json;
-using SharpProof.Worker.Protocol;
+using System.Collections.Immutable;
 
 namespace SharpProof.Tool;
 
 internal static class ToolApplication
 {
-    internal const string Scope = "Stored evidence only: current source, request authority, and proof freshness are not established.";
-    internal const string Help = """
-        SharpProof optional diagnostics tool
-        Usage:
-          dotnet sharpproof doctor [--json]
-          dotnet sharpproof explain <result.json> [--file <exact recorded path>] [--line <positive line>] [--json]
-          dotnet sharpproof --help
-        doctor discovers SDK/runtime information; it does not restore, build, evaluate projects, or load the solver.
-        explain validates the stored worker protocol and explains recorded outcomes. It does not verify current source.
-        File matching is ordinal against the exact recorded path; --line matches the recorded claim/callable start line.
-        Install this tool optionally. A normal SharpProof PackageReference already enables build verification.
-        """;
+    internal static string Help => ToolResources.GetString(nameof(ToolResources.Help_Overview));
+
+    internal static string GetCommandHelp(string command)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(command);
+        return command switch
+        {
+            "init" => ToolResources.GetString(nameof(ToolResources.Help_Init)),
+            "doctor" => ToolResources.GetString(nameof(ToolResources.Help_Doctor)),
+            "explain" => ToolResources.GetString(nameof(ToolResources.Help_Explain)),
+            "verify" => """
+                Usage:
+                  dotnet sharpproof verify --project <csproj> [--configuration Debug|Release] [--framework <tfm>] [--verify-policy <policy>] [--assumption-policy <policy>] [--no-restore] [--version <version>] [--sarif <path>] [--baseline <path> | --write-baseline <path>] [--format text|json|markdown]
+                Options:
+                  -p, --project <csproj>           Target C# project to verify (required).
+                  --sarif <path>                   Publish verification results as SARIF 2.1.0 JSON.
+                  --write-baseline <path>          Snapshot current Unknown and Proven claims to a baseline JSON file.
+                  --baseline <path>                Enforce a baseline ratchet (fails on Refuted, new Unknown, or Proven->Unknown regressions).
+                Example:
+                  dotnet sharpproof verify -p MyLibrary.csproj --sarif sharpproof.sarif --baseline sharpproof-baseline.json
+                """,
+            "baseline" => """
+                Usage:
+                  dotnet sharpproof baseline [--result <result.json>] (--write <baseline.json> | --check <baseline.json>) [--sarif <path>] [--format text|json|markdown]
+                Options:
+                  -r, --result <json>              Path to result.json (auto-discovered if unique in current directory).
+                  --write <path>                   Write a new baseline JSON from stored verification evidence.
+                  --check <path>                   Evaluate stored evidence against an existing baseline (exit 1 on regressions).
+                  --sarif <path>                   Also export stored evidence as SARIF 2.1.0 JSON.
+                Example:
+                  dotnet sharpproof baseline -r obj/Release/net8.0/SharpProof/result.json --check sharpproof-baseline.json
+                """,
+            "compare" => ToolResources.GetString(nameof(ToolResources.Help_Compare)),
+            "export-test" => ToolResources.GetString(nameof(ToolResources.Help_ExportTest)),
+            "conformance" => ToolResources.GetString(nameof(ToolResources.Help_Conformance)),
+            _ => Help
+        };
+    }
 
     internal static async Task<int> RunAsync(
-        string[] args, TextWriter output, TextWriter error, Func<CancellationToken, Task<string>> discoverSdk,
+        ImmutableArray<string> args, TextWriter output, TextWriter error, Func<CancellationToken, Task<string>> discoverSdk,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(args);
+        RepositoryParameterGuard.ThrowIfMissing(args.IsDefault, nameof(args));
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(discoverSdk);
         cancellationToken.ThrowIfCancellationRequested();
-        try
+        if (args.Length == 0 || args is ["--help" or "-h"])
         {
-            if (args.Length == 0 || args is ["--help"])
-            {
-                await WriteLineAsync(output, Help, cancellationToken).ConfigureAwait(false);
-                return 0;
-            }
-            if (args[0] == "doctor")
-            {
-                if (args.Length > 2 || args.Length == 2 && args[1] != "--json")
-                {
-                    throw new ArgumentException("doctor accepts only --json.");
-                }
-                var sdk = await discoverSdk(cancellationToken).ConfigureAwait(false);
-                var report = new
-                {
-                    scope = "SDK discovery only; no project evaluation, restore, build, or solver execution.",
-                    sdk = sdk.Trim(),
-                    runtime = Environment.Version.ToString(),
-                    rid = RuntimeInformation.RuntimeIdentifier,
-                    osArchitecture = RuntimeInformation.OSArchitecture.ToString(),
-                    processArchitecture = RuntimeInformation.ProcessArchitecture.ToString(),
-                    next = "Build your consumer with SharpProof to check its actual configuration and native solver."
-                };
-                await WriteLineAsync(output, args.Length == 2 ? JsonSerializer.Serialize(report) :
-                    $"SharpProof doctor: SDK={report.sdk}; runtime={report.runtime}; RID={report.rid}; " +
-                    $"OS={report.osArchitecture}; process={report.processArchitecture}.\n{report.scope}\n{report.next}", cancellationToken).ConfigureAwait(false);
-                return 0;
-            }
-            if (args[0] != "explain" || args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal))
-            {
-                throw new ArgumentException("Expected doctor or explain <result.json>. Use --help for syntax.");
-            }
-            return await ExplainAsync(args, output, cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync(Help.AsMemory(), cancellationToken).ConfigureAwait(false);
+            return 0;
         }
-        catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or
-            JsonException or InvalidDataException or InvalidOperationException or Win32Exception or TimeoutException)
+        if (args is [var command, "--help" or "-h"])
         {
-            await WriteLineAsync(error, "SharpProof: " + exception.Message, cancellationToken).ConfigureAwait(false);
-            return 2;
+            await output.WriteLineAsync(GetCommandHelp(command).AsMemory(), cancellationToken).ConfigureAwait(false);
+            return 0;
         }
-    }
-
-    private static async Task<int> ExplainAsync(string[] args, TextWriter output, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(args);
-        ArgumentNullException.ThrowIfNull(output);
-        string? file = null;
-        int? line = null;
-        var json = false;
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (var index = 2; index < args.Length; index++)
+        if (args is ["--version"])
         {
-            var option = args[index];
-            if (!seen.Add(option))
-            {
-                throw new ArgumentException("Duplicate option: " + option);
-            }
-            if (option == "--json")
-            {
-                json = true;
-            }
-            else if ((option == "--file" || option == "--line") && ++index < args.Length)
-            {
-                if (option == "--file")
-                {
-                    file = args[index];
-                }
-                else if (int.TryParse(args[index], NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
-                {
-                    line = parsed;
-                }
-                else
-                {
-                    throw new ArgumentException("--line requires a positive integer.");
-                }
-            }
-            else
-            {
-                throw new ArgumentException("Unknown or incomplete option: " + option);
-            }
+            var version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(
+                typeof(ToolApplication).Assembly)?.InformationalVersion;
+            await output.WriteLineAsync((version ?? "unknown").AsMemory(), cancellationToken).ConfigureAwait(false);
+            return 0;
         }
-        var response = WorkerProtocolJson.DeserializeResponse(
-            await WorkerProtocolJson.ReadUtf8FileAsync(args[1], cancellationToken).ConfigureAwait(false));
-        var validation = WorkerProtocolJson.Validate(response);
-        if (!validation.IsValid)
-        {
-            throw new InvalidDataException("The stored result does not satisfy the SharpProof worker protocol.");
-        }
-        ArgumentNullException.ThrowIfNull(response);
-        var entries = new List<ExplanationEntry>();
-        var claims = new Dictionary<string, WorkerClaimManifestEntry>(StringComparer.Ordinal);
-        foreach (var claim in response.Manifest.Claims)
-        {
-            ArgumentNullException.ThrowIfNull(claim);
-            claims.Add(claim.ClaimId, claim);
-        }
-        var callables = new Dictionary<string, WorkerCallableManifestEntry>(StringComparer.Ordinal);
-        foreach (var callable in response.Manifest.Callables)
-        {
-            ArgumentNullException.ThrowIfNull(callable);
-            callables.Add(callable.CallableId, callable);
-        }
-        foreach (var result in response.ClaimResults)
-        {
-            ArgumentNullException.ThrowIfNull(result);
-            var claim = claims[result.ClaimId];
-            Add(entries, claim.Location, file, line, "claim", result.ClaimId,
-                result.Outcome.ToString(), result.Reason.ToString(), result.Vacuity.ToString(), result.Assumptions.Length);
-        }
-        foreach (var result in response.CallableResults)
-        {
-            ArgumentNullException.ThrowIfNull(result);
-            var callable = callables[result.CallableId];
-            Add(entries, callable.Location, file, line, "callable", result.CallableId,
-                result.Coverage.ToString(), result.Reason.ToString(), "NotApplicable", result.Assumptions.Length);
-        }
-        if (json)
-        {
-            await WriteLineAsync(output, JsonSerializer.Serialize(new
-            {
-                scope = Scope,
-                resultPath = Path.GetFullPath(args[1]),
-                runStatus = response.RunStatus.ToString(),
-                failureReason = response.FailureReason.ToString(),
-                selectedCallables = response.Manifest.Callables.Length,
-                selectedClaims = response.Manifest.Claims.Length,
-                elapsedMilliseconds = response.Summary.ElapsedMilliseconds,
-                cache = response.Summary.CacheStatus.ToString(),
-                errors = response.Errors,
-                entries,
-                help = "https://github.com/alexyorke/SharpProof/blob/master/docs/unknown-reasons.md"
-            }), cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            await WriteLineAsync(output, Scope, cancellationToken).ConfigureAwait(false);
-            await WriteLineAsync(output,
-                FormattableString.Invariant($"Run={response.RunStatus} ({response.FailureReason}); ") +
-                FormattableString.Invariant($"selected callables={response.Manifest.Callables.Length}, claims={response.Manifest.Claims.Length}; ") +
-                FormattableString.Invariant($"elapsed={response.Summary.ElapsedMilliseconds} ms; cache={response.Summary.CacheStatus}."), cancellationToken).ConfigureAwait(false);
-            foreach (var entry in entries)
-            {
-                await WriteLineAsync(output,
-                    FormattableString.Invariant($"{entry.Path}({entry.Line},{entry.Column}): {entry.Kind} {entry.Id}: ") +
-                    FormattableString.Invariant($"{entry.Outcome} ({entry.Reason}); vacuity={entry.Vacuity}; recorded assumptions={entry.Assumptions}."), cancellationToken).ConfigureAwait(false);
-            }
-            foreach (var failure in response.Errors)
-            {
-                ArgumentNullException.ThrowIfNull(failure);
-                await WriteLineAsync(output, failure.Code + ": " + failure.Message, cancellationToken).ConfigureAwait(false);
-            }
-            await WriteLineAsync(output, "Matching entries: " + entries.Count.ToString(CultureInfo.InvariantCulture) +
-                ". Reason guidance: https://github.com/alexyorke/SharpProof/blob/master/docs/unknown-reasons.md", cancellationToken).ConfigureAwait(false);
-        }
-        return 0;
-    }
-
-    private static async Task WriteLineAsync(TextWriter writer, string text, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(writer);
-        ArgumentNullException.ThrowIfNull(text);
-        await writer.WriteLineAsync(text.AsMemory(), cancellationToken).ConfigureAwait(false);
-    }
-
-    private static void Add(List<ExplanationEntry> entries, WorkerSourceLocation location, string? file, int? line,
-        string kind, string id, string outcome, string reason, string vacuity, int assumptions)
-    {
-        ArgumentNullException.ThrowIfNull(entries);
-        ArgumentNullException.ThrowIfNull(location);
-        ArgumentNullException.ThrowIfNull(kind);
-        ArgumentNullException.ThrowIfNull(id);
-        ArgumentNullException.ThrowIfNull(outcome);
-        ArgumentNullException.ThrowIfNull(reason);
-        ArgumentNullException.ThrowIfNull(vacuity);
-        if ((file is null || string.Equals(file, location.Path, StringComparison.Ordinal)) && (line is null || line == location.Line))
-        {
-            entries.Add(new(location.Path, location.Line, location.Column, kind, id, outcome, reason, vacuity, assumptions));
-        }
-    }
-
-    private sealed class ExplanationEntry
-    {
-        internal ExplanationEntry(string path, int line, int column, string kind, string id,
-            string outcome, string reason, string vacuity, int assumptions)
-        {
-            ArgumentNullException.ThrowIfNull(path);
-            ArgumentNullException.ThrowIfNull(kind);
-            ArgumentNullException.ThrowIfNull(id);
-            ArgumentNullException.ThrowIfNull(outcome);
-            ArgumentNullException.ThrowIfNull(reason);
-            ArgumentNullException.ThrowIfNull(vacuity);
-            Path = path;
-            Line = line;
-            Column = column;
-            Kind = kind;
-            Id = id;
-            Outcome = outcome;
-            Reason = reason;
-            Vacuity = vacuity;
-            Assumptions = assumptions;
-        }
-
-        public string Path { get; }
-        public int Line { get; }
-        public int Column { get; }
-        public string Kind { get; }
-        public string Id { get; }
-        public string Outcome { get; }
-        public string Reason { get; }
-        public string Vacuity { get; }
-        public int Assumptions { get; }
+        return await DeveloperCommands.RunAsync([.. args], output, error, discoverSdk, cancellationToken).ConfigureAwait(false);
     }
 }

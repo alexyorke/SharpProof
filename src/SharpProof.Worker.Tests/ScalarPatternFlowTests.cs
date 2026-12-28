@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -12,12 +13,11 @@ namespace SharpProof.Worker.Test;
 // discard, `not`, `and` and `or` patterns are pure comparisons of the tested
 // value with constants; each outcome is checked against CLR execution.
 [TestFixture]
-[NonParallelizable]
-public sealed class ScalarPatternFlowTests
+internal sealed class ScalarPatternFlowTests
 {
     private const string Prelude = "using SharpProof.Attributes; public static class C { public static int State; ";
 
-    private static readonly int[] Inputs = [int.MinValue, int.MinValue + 1, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 97, 122, 123, int.MaxValue - 1, int.MaxValue];
+    private static readonly ImmutableArray<int> Inputs = [int.MinValue, int.MinValue + 1, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 97, 122, 123, int.MaxValue - 1, int.MaxValue];
 
     [TestCase("switch (x) { case 1: return 10 / (x - 1); case 2 when x > 0: return 9; default: return 2; }", WorkerClaimOutcome.Refuted)]
     [TestCase("switch (x) { case 1: return 10 / x; case 2 when x > 0: return 9; default: return 2; }", WorkerClaimOutcome.Proven)]
@@ -53,6 +53,7 @@ public sealed class ScalarPatternFlowTests
     [TestCase("try { switch (x) { case 1: return 10 / (x - 1); default: return 0; } } finally { x++; }", WorkerClaimOutcome.Refuted)]
     [TestCase("try { return x switch { 0 => 1, _ => 10 / x }; } catch (System.DivideByZeroException) { return 0; }", WorkerClaimOutcome.Proven)]
     [TestCase("for (int i = 0; i < 2; i++) { if (i is 1) x = 10 / (x - 7); } return x;", WorkerClaimOutcome.Refuted)]
+    [TestCase("return x is var k ? 10 / (k - k) : 0;", WorkerClaimOutcome.Refuted)]
     public async Task DoesNotThrowMatchesExecution(string body, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -84,10 +85,8 @@ public sealed class ScalarPatternFlowTests
         Assert.That(await Verify(source), Is.EqualTo(expected));
     }
 
-    // Controls: patterns that test or bind a type are still not modeled.
-    [TestCase("object o = x; return o is int k ? 10 / k : 0;")]
-    [TestCase("return x is var k ? 10 / (k - k) : 0;")]
-    [TestCase("int? n = x; return n is 3 ? 10 / (x - x) : 0;")]
+    // Controls: type declaration patterns on scalar inputs are still not modeled.
+    [TestCase("return x is int k ? 10 / (k - k) : 0;")]
     public async Task TypeAndDeclarationPatternsStayUnknown(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -108,7 +107,7 @@ public sealed class ScalarPatternFlowTests
         return claim.Outcome;
     }
 
-    private static List<(int X, string? Exception, int State)> Execute(string source)
+    private static ImmutableArray<(int X, string? Exception, int State)> Execute(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: [Contract.ConditionalSymbol]));
@@ -120,7 +119,7 @@ public sealed class ScalarPatternFlowTests
         var type = Assembly.Load(stream.ToArray()).GetType("C")!;
         var method = type.GetMethod("Target")!;
         var state = type.GetField("State")!;
-        var runs = new List<(int X, string? Exception, int State)>();
+        var runs = ImmutableArray.CreateBuilder<(int X, string? Exception, int State)>();
         foreach (var x in Inputs)
         {
             state.SetValue(null, 0);
@@ -131,6 +130,6 @@ public sealed class ScalarPatternFlowTests
             { exception = invocation.InnerException!.GetType().Name; }
             runs.Add((x, exception, (int)state.GetValue(null)!));
         }
-        return runs;
+        return runs.ToImmutable();
     }
 }

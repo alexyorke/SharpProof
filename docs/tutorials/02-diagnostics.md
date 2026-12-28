@@ -1,6 +1,6 @@
 # 2. Catch mistakes while compiling
 
-This lesson deliberately violates a precondition, allocates under a zero-allocation claim, and introduces an unsupported delegate call. The portable analyzer can report these problems without loading Z3.
+This lesson deliberately violates a precondition, allocates under a zero-allocation claim, and introduces an unsupported lambda. The portable analyzer can report these problems without loading Z3.
 
 ## Introduce three problems
 
@@ -19,8 +19,10 @@ public static class Diagnostics
     [ZeroAllocations]
     public static int DelegateCall()
     {
-        System.Func<int> value = () => 1;
-        return value();
+        int count = 0;
+        System.Action add = () => count++;
+        add();
+        return count;
     }
 }
 ```
@@ -29,7 +31,7 @@ public static class Diagnostics
 
 `Allocates` creates an object under `[ZeroAllocations]`. Portable SP0045 says allocation freedom was not established. It is not the native worker's independently replayed allocation-witness result.
 
-`DelegateCall` selects an allocation claim over a body containing a delegate invocation. Its incomplete analysis is visible as SP0047. An unsupported unannotated method may remain quiet; explicit selection makes accountability important.
+`DelegateCall` selects an allocation claim over a body with a lambda that changes a captured variable, which is [not modeled](../../SEMANTICS.md). Its incomplete analysis is visible as SP0047. An unsupported unannotated method may remain quiet; explicit selection makes accountability important.
 
 ## Make informational diagnostics visible in builds
 

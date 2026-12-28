@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
@@ -29,8 +30,8 @@ internal sealed class DocumentationSnippetTests
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         var errors = compilation.GetDiagnostics()
             .Where(static diagnostic =>
-                diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error))
-            .ToArray();
+                diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToImmutableArray();
 
         Assert.That(
             errors,
@@ -38,13 +39,13 @@ internal sealed class DocumentationSnippetTests
             relativePath + " C# fence " + ordinal + " did not compile:" +
             Environment.NewLine +
             string.Join(Environment.NewLine, errors.Select(
-                static diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.ToString()))));
+                static diagnostic => diagnostic.ToString())));
     }
 
     private static IEnumerable<TestCaseData> GetCSharpSnippets()
     {
         var root = TestRepository.FindRoot();
-        var paths = new[] { Path.Combine(root, "README.md") }
+        var paths = ImmutableArray.Create(Path.Combine(root, "README.md"))
             .Concat(Directory.EnumerateFiles(
                 Path.Combine(root, "docs"),
                 "*.md",
@@ -52,7 +53,7 @@ internal sealed class DocumentationSnippetTests
             .Concat([
                 Path.Combine(root, "src/samples", "README.md")
             ])
-            .OrderBy(static path => path is null ? throw new System.ArgumentNullException(nameof(path)) : (path), StringComparer.Ordinal);
+            .OrderBy(static path => path, StringComparer.Ordinal);
         foreach (var path in paths)
         {
             var content = File.ReadAllText(path).Replace(

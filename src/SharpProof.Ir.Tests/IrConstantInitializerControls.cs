@@ -3,7 +3,7 @@ using NUnit.Framework;
 namespace SharpProof.Ir.Test;
 
 [TestFixture]
-public sealed class IrConstantInitializerControls
+internal sealed class IrConstantInitializerControls
 {
     [TestCase(IrTypeKind.Boolean)]
     [TestCase(IrTypeKind.Integer)]
@@ -11,7 +11,7 @@ public sealed class IrConstantInitializerControls
     [TestCase(IrTypeKind.Reference)]
     public void RegisteredConstantInitializersReturnTheirExactValue(IrTypeKind kind)
     {
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         IrTerm literal = kind switch
         {
             IrTypeKind.Boolean => factory.Boolean(true),

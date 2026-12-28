@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 
 namespace SharpProof.Worker.Test;
 
@@ -21,7 +23,7 @@ public sealed class CompilerOrdinaryParameterAttributeSelectionTests
         var operation = (IInvocationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(invocation)!;
         var method = operation.TargetMethod;
         Assert.That(method.Parameters.Single().GetAttributes().Any(attribute =>
-            attribute is null ? throw new System.ArgumentNullException(nameof(attribute)) : (attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.AllowNullAttribute")), Is.True);
+            attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.AllowNullAttribute"), Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, subject.Compilation.Assembly), Is.False);
         var references = CompilerCompilationCapture.CaptureReferences(subject.Compilation.References,
             CompilerCompilationCapture.ReferenceCaptureLimits.Default, TestContext.CurrentContext.CancellationToken);
@@ -33,7 +35,7 @@ public sealed class CompilerOrdinaryParameterAttributeSelectionTests
         Assert.That(SymbolEqualityComparer.Default.Equals(decoded!.Method, method), Is.True);
         Assert.That(decoded.ParameterAttributes, Is.Empty);
         Assert.That(decoded.Instructions.Last().Code, Is.EqualTo(nameof(System.Reflection.Metadata.ILOpCode.Ret)));
-        foreach (var value in new[] { -2, 0, 7 })
+        foreach (var value in ImmutableArray.Create(-2, 0, 7))
         {
             Assert.That(subject.Method.Invoke(null, [value]), Is.EqualTo(value));
             Assert.That(subject.RootMethod.Invoke(null, [value]), Is.EqualTo(value));

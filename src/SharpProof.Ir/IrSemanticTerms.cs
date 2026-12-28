@@ -4,7 +4,7 @@ namespace SharpProof.Ir;
 /// Canonical Boolean constructions used by callable verification.
 /// Each input belongs to the same factory and has Boolean type.
 /// </summary>
-public static class IrSemanticTerms
+internal static class IrSemanticTerms
 {
     public static IrTerm Guard(
         IrFactory factory,
@@ -22,35 +22,36 @@ public static class IrSemanticTerms
 
     public static IrTerm Conjoin(
         IrFactory factory,
-        IReadOnlyList<IrTerm> terms)
+        ImmutableArray<IrTerm> terms)
     {
         ArgumentNullGuard.NotNull(factory, nameof(factory));
-        ArgumentNullGuard.NotNull(terms, nameof(terms));
+        if (terms.IsDefault)
+        { throw new ArgumentNullException(nameof(terms)); }
         return Combine(factory, terms, IrBinaryOperator.AndAlso, identity: true);
     }
 
     public static IrTerm Disjoin(
         IrFactory factory,
-        IReadOnlyList<IrTerm> terms)
+        ImmutableArray<IrTerm> terms)
     {
         ArgumentNullGuard.NotNull(factory, nameof(factory));
-        ArgumentNullGuard.NotNull(terms, nameof(terms));
+        if (terms.IsDefault)
+        { throw new ArgumentNullException(nameof(terms)); }
         return Combine(factory, terms, IrBinaryOperator.OrElse, identity: false);
     }
 
     private static IrTerm Combine(
         IrFactory factory,
-        IReadOnlyList<IrTerm> terms,
+        ImmutableArray<IrTerm> terms,
         IrBinaryOperator @operator,
         bool identity)
     {
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-        if (terms.Count == 0)
+        if (terms.Length == 0)
         {
             return factory.Boolean(identity);
         }
 
-        return Visit(0, terms.Count);
+        return Visit(0, terms.Length);
 
         IrTerm Visit(int start, int count)
         {
@@ -73,7 +74,7 @@ public static class IrSemanticTerms
 
 }
 
-public static class IrTermAnalysis
+internal static class IrTermAnalysis
 {
     public static ImmutableHashSet<IrVarId> CollectVariables(IrTerm root)
     {
@@ -88,31 +89,54 @@ public static class IrTermAnalysis
     public static int GetDepth(IrTerm root)
     {
         ArgumentNullGuard.NotNull(root, nameof(root));
-        var memo = new Dictionary<IrId, int>();
-        return GetDepth(root, memo);
+        return GetDepth(root, []);
     }
 
-    internal static int GetDepth(
-        IrTerm root,
-        Dictionary<IrId, int> memo)
+    internal static int GetDepth(IrTerm root, Dictionary<IrId, int> memo)
     {
         ArgumentNullGuard.NotNull(root, nameof(root));
         ArgumentNullGuard.NotNull(memo, nameof(memo));
-        return IrTraversal.FoldBottomUp(
-            root,
-            memo,
-            static (term, children, depths) =>
+        if (memo.TryGetValue(root.Id, out var existing))
+        {
+            return existing;
+        }
+        if (root is IrBooleanTerm or IrIntegerTerm or IrStringTerm or IrNullTerm or IrEmptyArrayTerm or IrVariableTerm)
+        {
+            memo[root.Id] = 1;
+            return 1;
+        }
+        var pending = new Stack<(IrTerm Term, bool Ready)>();
+        var children = new Stack<IrTerm>();
+        pending.Push((root, false));
+        while (pending.Count != 0)
+        {
+            var (term, ready) = pending.Pop();
+            if (memo.ContainsKey(term.Id))
             {
-                RepositoryParameterGuard.RequireInitialized(children.IsDefault, nameof(children), "Children must be initialized.");
-
-                depths = RepositoryParameterGuard.NotNull(depths, nameof(depths));
-                term = RepositoryParameterGuard.NotNull(term, nameof(term));
-                var depth = 1;
-                foreach (var child in children)
+                continue;
+            }
+            children.Clear();
+            IrTraversal.PushChildren(term, children);
+            if (!ready && children.Count != 0)
+            {
+                pending.Push((term, true));
+                while (children.Count != 0)
                 {
-                    depth = Math.Max(depth, 1 + depths[child.Id]);
+                    var child = children.Pop();
+                    if (!memo.ContainsKey(child.Id))
+                    {
+                        pending.Push((child, false));
+                    }
                 }
-                return depth;
-            });
+                continue;
+            }
+            var depth = 1;
+            while (children.Count != 0)
+            {
+                depth = Math.Max(depth, 1 + memo[children.Pop().Id]);
+            }
+            memo[term.Id] = depth;
+        }
+        return memo[root.Id];
     }
 }

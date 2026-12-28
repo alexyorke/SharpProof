@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -10,7 +11,76 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ExceptionKindBoundaryCoverageTests
 {
-    private static readonly IrExceptionKind[] OverflowKinds = [IrExceptionKind.Overflow];
+    private static readonly ImmutableArray<IrExceptionKind> OverflowKinds = [IrExceptionKind.Overflow];
+
+    [TestCase("new System.Exception((string)null)", -1)]
+    [TestCase("new System.ArgumentException((string)null)", -1)]
+    [TestCase("new System.InvalidOperationException(\"message\")", 0)]
+    [TestCase("new System.Collections.Generic.KeyNotFoundException(\"message\")", 0)]
+    [TestCase("new System.ArgumentNullException(\"parameter\", \"message\")", 1)]
+    [TestCase("new System.ArgumentNullException()", null)]
+    [TestCase("new System.Security.Cryptography.CryptographicException(\"format\", \"insert\")", null)]
+    public void ConstructorResourceGuardsDistinguishMessageRoles(string expression, int? expected)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        using var subject = TypedProgramSubject.Create("object Target() => " + expression + ";");
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var syntax = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var creation = (IObjectCreationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
+        Assert.That(CSharpOperationSemantics.ExceptionConstructorMessageGuard(creation.Constructor!), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ConstructorResourceGuardsRejectSourceLookalikesAndOrdinaryMethods()
+    {
+        var tree = CSharpSyntaxTree.ParseText("namespace System { public class ArgumentException : Exception { public ArgumentException(string message) {} } } public static class Subject { public static object Target() => new System.ArgumentException(\"message\"); }");
+        var compilation = CSharpCompilation.Create("SourceExceptionLookalike", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var creation = (IObjectCreationOperation)compilation.GetSemanticModel(tree).GetOperation(syntax)!;
+        Assert.That(CSharpOperationSemantics.IsAuditedMessageExceptionDeclaration(creation.Constructor!), Is.False);
+        Assert.That(CSharpOperationSemantics.IsExceptionResourceLockDeclaration(creation.Constructor!), Is.False);
+        Assert.That(CSharpOperationSemantics.ExceptionConstructorMessageGuard(creation.Constructor!), Is.Null);
+        Assert.That(CSharpOperationSemantics.ExceptionInitializationKind(creation.Constructor!), Is.Null);
+        var ordinary = compilation.GetSpecialType(SpecialType.System_String).GetMembers("ToString").OfType<IMethodSymbol>().First();
+        Assert.That(CSharpOperationSemantics.ExceptionConstructorMessageGuard(ordinary), Is.Null);
+        Assert.That(CSharpOperationSemantics.IsAuditedMessageExceptionDeclaration(ordinary), Is.False);
+        Assert.That(CSharpOperationSemantics.IsExceptionResourceLockDeclaration(ordinary), Is.False);
+        Assert.That(CSharpOperationSemantics.ExceptionInitializationKind(ordinary), Is.Null);
+        Assert.Throws<ArgumentNullException>((Action)(() => CSharpOperationSemantics.ExceptionConstructorMessageGuard(null!)));
+        Assert.Throws<ArgumentNullException>((Action)(() => CSharpOperationSemantics.IsAuditedMessageExceptionDeclaration(null!)));
+        Assert.Throws<ArgumentNullException>((Action)(() => CSharpOperationSemantics.IsExceptionResourceLockDeclaration(null!)));
+        Assert.Throws<ArgumentNullException>((Action)(() => CSharpOperationSemantics.ExceptionInitializationKind(null!)));
+    }
+
+    [TestCase("new System.ArgumentException()", "Argument")]
+    [TestCase("new System.ArgumentNullException()", "ArgumentNull")]
+    [TestCase("new System.ArgumentNullException(\"parameter\")", "ArgumentNullName")]
+    [TestCase("new System.ArgumentOutOfRangeException()", "ArgumentRange")]
+    [TestCase("new System.ArgumentOutOfRangeException(\"parameter\")", "ArgumentRangeName")]
+    [TestCase("new System.InvalidOperationException()", "InvalidOperation")]
+    [TestCase("new System.InvalidOperationException((string)null)", "InvalidOperationNull")]
+    [TestCase("new System.DivideByZeroException()", "DivideByZero")]
+    [TestCase("new System.NotSupportedException()", "NotSupported")]
+    [TestCase("new System.NotImplementedException()", "NotImplemented")]
+    [TestCase("new System.NotSupportedException((string)null)", null)]
+    [TestCase("new System.PlatformNotSupportedException()", null)]
+    [TestCase("new System.IO.IOException()", "IOException")]
+    [TestCase("new System.ObjectDisposedException(\"object\")", "ObjectDisposedName")]
+    [TestCase("new System.AggregateException()", "Aggregate")]
+    [TestCase("new System.AggregateException((string)null)", "AggregateNull")]
+    [TestCase("new System.Collections.Generic.KeyNotFoundException((string)null)", "KeyNotFoundNull")]
+    [TestCase("new System.Diagnostics.UnreachableException((string)null)", null)]
+    public void ExceptionReplayDescriptionsHaveFixedConstructorIdentities(string expression, string? expected)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        using var subject = TypedProgramSubject.Create("object Target() => " + expression + ";");
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var syntax = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
+        var creation = (IObjectCreationOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
+        Assert.That(CSharpOperationSemantics.ExceptionInitializationKind(creation.Constructor!), Is.EqualTo(expected));
+    }
 
     [Test]
     public void ActualMissingFrameworkCompilationCannotClassifyBareCatchKinds()
@@ -19,7 +89,7 @@ public sealed class ExceptionKindBoundaryCoverageTests
         var missing = CSharpCompilation.Create("MissingFrameworkCatch", subject.Compilation.SyntaxTrees, references: [],
             options: (CSharpCompilationOptions)subject.Compilation.Options);
         Assert.That(missing.GetSpecialType(SpecialType.System_Object).TypeKind, Is.EqualTo(TypeKind.Error));
-        Assert.That(missing.GetDiagnostics().Any(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error && diagnostic.Id == "CS0518")), Is.True);
+        Assert.That(missing.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && diagnostic.Id == "CS0518"), Is.True);
         using var image = new System.IO.MemoryStream();
         Assert.That(missing.Emit(image).Success, Is.False);
         Assert.That(CSharpOperationSemantics.TryCatchKinds(missing, null, out var rejected), Is.False);
@@ -29,7 +99,7 @@ public sealed class ExceptionKindBoundaryCoverageTests
         var lowering = subject.Lower();
         Assert.That(lowering.IsExact, Is.True);
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
-        foreach (var divisor in new[] { 0, 1 })
+        foreach (var divisor in ImmutableArray.Create(0, 1))
         {
             var expected = divisor == 0 ? 23 : 17;
             Assert.That(subject.Invoke([divisor]), Is.EqualTo(expected));
@@ -46,7 +116,7 @@ public sealed class ExceptionKindBoundaryCoverageTests
         var tree = CSharpSyntaxTree.ParseText("public class Derived : MissingBase { } public static class Subject { public static object Target() => new Derived(); }");
         var compilation = CSharpCompilation.Create("MissingExceptionBase", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Any(diagnostic => diagnostic is null ? throw new System.ArgumentNullException(nameof(diagnostic)) : (diagnostic.Severity == DiagnosticSeverity.Error && diagnostic.Id == "CS0246")), Is.True);
+        Assert.That(compilation.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && diagnostic.Id == "CS0246"), Is.True);
         using var image = new System.IO.MemoryStream();
         Assert.That(compilation.Emit(image).Success, Is.False);
         var syntax = tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single();
@@ -67,9 +137,9 @@ public sealed class ExceptionKindBoundaryCoverageTests
     public void MetadataNameRejectsUndefinedKindAndPreservesCanonicalOverflowName()
     {
         var error = Assert.Throws<ArgumentOutOfRangeException>((Action)(() =>
-            CSharpOperationSemantics.ExceptionMetadataName((IrExceptionKind)int.MaxValue)));
+            IrExceptionKindFacts.MetadataName((IrExceptionKind)int.MaxValue)));
         Assert.That(error!.ParamName, Is.EqualTo("kind"));
-        Assert.That(CSharpOperationSemantics.ExceptionMetadataName(IrExceptionKind.Overflow),
+        Assert.That(IrExceptionKindFacts.MetadataName(IrExceptionKind.Overflow),
             Is.EqualTo("System.OverflowException"));
     }
 

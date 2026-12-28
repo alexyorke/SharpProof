@@ -23,13 +23,17 @@ internal static class CompilerTotalCallableArtifactCodec
         { return null; }
         var artifact = EncodeCore(preparation.Program.Factory, preparation.Program, preparation.Parameters, preparation.Result,
             preparation.Clauses, preparation.IsBodyAbstraction, preparation.CallPreconditions, cancellationToken);
-        artifact.EffectsCompleteAtEntry = preparation.EffectsCompleteAtEntry;
-        artifact.HasReceiver = preparation.HasReceiver;
-        artifact.DisjointInputs = preparation.DisjointInputs.IsEmpty ? null : [.. preparation.DisjointInputs];
-        artifact.ValidEffectClaimIds = [.. preparation.ValidEffectClaimIds];
-        artifact.ExceptionConstraints = [.. preparation.ExceptionConstraints.Select(constraint => constraint is null ? throw new System.ArgumentNullException(nameof(constraint)) : (new CompilerTotalExceptionConstraintArtifact
-        { ClaimId = constraint.ClaimId, AllowedKinds = [.. constraint.AllowedKinds] }))];
-        return artifact;
+        // A program with a term the worker cannot read has no artifact.
+        return !artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term)) ? null : artifact with
+        {
+            EffectsCompleteAtEntry = preparation.EffectsCompleteAtEntry,
+            EntryConstructsFreshValues = preparation.EntryConstructsFreshValues,
+            HasReceiver = preparation.HasReceiver,
+            DisjointInputs = preparation.DisjointInputs.IsEmpty ? null : preparation.DisjointInputs,
+            ValidEffectClaimIds = preparation.ValidEffectClaimIds,
+            ExceptionConstraints = [.. preparation.ExceptionConstraints.Select(constraint => new CompilerTotalExceptionConstraintArtifact
+            { ClaimId = constraint.ClaimId, AllowedKinds = constraint.AllowedKinds })]
+        };
     }
 
     internal static CompilerTotalCallableArtifact? EncodeEntry(CompilerTotalEntryPreparation? preparation)
@@ -45,8 +49,86 @@ internal static class CompilerTotalCallableArtifactCodec
         if (preparation == null)
         { return null; }
         var artifact = EncodeCore(preparation.Factory, null, preparation.Parameters, null, preparation.Clauses, false, default, cancellationToken);
-        artifact.HasReceiver = preparation.HasReceiver;
-        return artifact;
+        return !artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term))
+            ? null : artifact with { HasReceiver = preparation.HasReceiver };
+    }
+
+    // Opaque values are owned instance field reads or immutable framework
+    // comparer caches. Neither case admits an arbitrary executable call.
+    private static bool IsDefaultComparerValue(PortableIrGraph graph, PortableIrTerm term)
+    {
+        return term.A >= 0 && term.A < graph.Members.Length && graph.Members[term.A] is { IsStatic: true } member &&
+            IrOpaqueCallSite.IsDefaultComparerValueName(member.Name) && member.DeclaringType == term.Type &&
+            member.ReturnType == term.Type && member.ParameterTypes.Length == 0 &&
+            term.B == -1 && term.Items.Length == 0 && term.C >= 0 && term.C < PortableIrWireCatalog.OpaquePurities.Length &&
+            PortableIrWireCatalog.OpaquePurities[term.C] == IrOpaquePurity.Pure && graph.Types[term.Type].Kind == IrTypeKind.Reference;
+    }
+
+    private static bool IsFieldRead(PortableIrGraph graph, PortableIrTerm term)
+    {
+        return term.A >= 0 && term.A < graph.Members.Length && graph.Members[term.A] is { IsStatic: false, Name: { } name } &&
+            name.StartsWith(IrFieldSites.Prefix, StringComparison.Ordinal) && term.B >= 0 && term.B < graph.Terms.Length &&
+            graph.Types[graph.Terms[term.B].Type] is { Kind: IrTypeKind.Reference, Name: "object" } &&
+            (term.Items is not { Length: > 0 } || term.Items is { Length: 1 } &&
+                term.Items[0] >= 0 && term.Items[0] < graph.Terms.Length &&
+                graph.Types[graph.Terms[term.Items[0]].Type].Kind == IrTypeKind.Integer) && term.C >= 0 && term.C < PortableIrWireCatalog.OpaquePurities.Length &&
+            PortableIrWireCatalog.OpaquePurities[term.C] == IrOpaquePurity.Pure &&
+            graph.Types[term.Type].Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.Reference or IrTypeKind.String or
+                IrTypeKind.Sequence;
+    }
+
+    // The terms the worker encodes. The encoder applies the same test, so a
+    // callable whose graph has another term gets no Total program (its claims
+    // stay Unknown) instead of a manifest no worker can read.
+    private static bool SupportedTermEvidence(PortableIrGraph graph, PortableIrTerm term)
+    {
+        return term.Kind is IrTermKind.Boolean or IrTermKind.Integer or IrTermKind.String or IrTermKind.Variable or IrTermKind.Null or IrTermKind.EmptyArray or IrTermKind.Length or IrTermKind.SequenceAccess or IrTermKind.Unary or
+                IrTermKind.Binary or IrTermKind.Conditional or IrTermKind.Cast or IrTermKind.Opaque or IrTermKind.TypeTest && SupportedType(graph, term.Type) &&
+                (term.Kind != IrTermKind.Opaque || IsFieldRead(graph, term) || IsDefaultComparerValue(graph, term)) &&
+                (term.Kind != IrTermKind.SequenceAccess || graph.Types[term.Type].Kind is IrTypeKind.Boolean or IrTypeKind.Integer) &&
+                (term.Kind != IrTermKind.EmptyArray || graph.Types[term.Type].Kind == IrTypeKind.Sequence) &&
+                (term.Kind != IrTermKind.Cast || graph.Types[graph.Terms[term.A].Type].Kind == IrTypeKind.Integer ||
+                    graph.Types[term.Type] is { Kind: IrTypeKind.Reference, Name: "object" } &&
+                    graph.Types[graph.Terms[term.A].Type].Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
+                    graph.Types[term.Type].Kind is IrTypeKind.Reference or IrTypeKind.String &&
+                    graph.Types[graph.Terms[term.A].Type].Kind == IrTypeKind.Reference) &&
+                (term.Kind != IrTermKind.Binary || graph.Types[graph.Terms[term.B].Type].Kind != IrTypeKind.String ||
+                    (IrBinaryOperator)term.A is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or IrBinaryOperator.StringConcat or
+                        IrBinaryOperator.StringEquals);
+    }
+
+    // The Requires another project exports: canonical parameters and Requires
+    // clauses only, with no receiver, assumption or claim binding.
+    internal static CompilerTotalCallableArtifact EncodeExport(IrFactory factory, ImmutableArray<CompilerTotalParameter> parameters,
+        ImmutableArray<CompilerTotalClause> clauses, CancellationToken cancellationToken)
+    {
+        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
+        RepositoryParameterGuard.RequireInitialized(parameters.IsDefault, nameof(parameters), "Array must be initialized.");
+        RepositoryParameterGuard.RequireInitialized(clauses.IsDefault, nameof(clauses), "Array must be initialized.");
+        if (clauses.Any(static clause => clause.Kind != CompilerContractKind.Requires || clause.ClaimId != null || clause.AssumptionId != null))
+        { throw new ArgumentException("An export carries only unbound Requires clauses.", nameof(clauses)); }
+        return EncodeCore(factory, null, parameters, null, clauses, false, default, cancellationToken);
+    }
+
+    internal sealed record DecodedExport(IrFactory Factory, ImmutableArray<CompilerTotalParameter> Parameters,
+        ImmutableArray<CompilerTotalClause> Clauses)
+    {
+        public IrFactory Factory { get; init; } = Factory ?? throw new ArgumentNullException(nameof(Factory));
+        public ImmutableArray<CompilerTotalParameter> Parameters { get; init; } = Parameters.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Parameters)) : Parameters;
+        public ImmutableArray<CompilerTotalClause> Clauses { get; init; } = Clauses.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Clauses)) : Clauses;
+    }
+
+    // Validates an exported payload as strictly as a manifest entry: closed
+    // predicates over entry parameters, and no opaque reads at all.
+    internal static DecodedExport DecodeExport(CompilerTotalCallableArtifact artifact, CancellationToken cancellationToken)
+    {
+        artifact = RepositoryParameterGuard.NotNull(artifact, nameof(artifact));
+        Require(!artifact.HasReceiver && artifact.Graph is { Terms.IsDefault: false } graph &&
+            graph.Terms.All(static term => term != null && term.Kind != IrTermKind.Opaque) &&
+            !artifact.Clauses.IsDefault && artifact.Clauses.All(static clause => clause != null && clause.Kind == CompilerContractKind.Requires),
+            "An exported payload must read only its parameters.");
+        var decoded = DecodeCore(artifact, [], [], entryOnly: true, cancellationToken, exported: true)!;
+        return new(decoded.Factory, decoded.Parameters, decoded.Clauses);
     }
 
     private static CompilerTotalCallableArtifact EncodeCore(IrFactory factory, IrProgram? program,
@@ -54,23 +136,20 @@ internal static class CompilerTotalCallableArtifactCodec
         bool isBodyAbstraction, ImmutableArray<CompilerTotalCallPrecondition> callPreconditions,
         CancellationToken cancellationToken)
     {
-
-
-
         RepositoryParameterGuard.RequireInitialized(clauses.IsDefault, nameof(clauses), "Array must be initialized.");
         RepositoryParameterGuard.RequireInitialized(parameters.IsDefault, nameof(parameters), "Array must be initialized.");
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         cancellationToken.ThrowIfCancellationRequested();
-        var instructionOrder = program?.Blocks.OrderBy(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Id.Value)).SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-            .Select((instruction, index) => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : ((instruction.Id, Index: index))).ToDictionary(row => row.Id, row => row.Index);
+        var instructionRows = program?.Blocks.OrderBy(block => block.Id.Value).SelectMany(block => block.Instructions)
+            .Select((instruction, index) => instruction is null ? throw new System.ArgumentNullException(nameof(instruction)) : ((instruction.Id, Index: index)));
+        var instructionOrder = instructionRows is null ? null : ImmutableDictionaryCapture.Create(instructionRows, row => row.Id, row => row.Index);
         var calls = callPreconditions.IsDefault ? ImmutableArray<CompilerTotalCallPrecondition>.Empty :
-            [.. callPreconditions.OrderBy(call => call is null ? throw new System.ArgumentNullException(nameof(call)) : (instructionOrder![call.Instruction]))];
-        var variables = parameters.SelectMany(parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (new[] { parameter.Entry, parameter.Current, parameter.Old })))
-            .Concat(result is { } resultId ? [resultId] : Array.Empty<IrVarId>()).ToArray();
+            [.. callPreconditions.OrderBy(call => instructionOrder![call.Instruction])];
+        var variables = parameters.SelectMany(parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (ImmutableArray.Create(parameter.Entry, parameter.Current, parameter.Old))))
+            .Concat(result is { } resultId ? [resultId] : ImmutableArray<IrVarId>.Empty).ToImmutableArray();
         var encoded = PortableIrGraphCodec.Encode(factory, program,
-            clauses.SelectMany(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (new[] { clause.Value, clause.Safe }))
-                .Concat(calls.SelectMany(call => call is null ? throw new System.ArgumentNullException(nameof(call)) : (new[] { call.Value, call.Safe }))).ToArray(), variables,
-            operations: clauses.Select(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Operation)).Concat(calls.Select(call => call is null ? throw new System.ArgumentNullException(nameof(call)) : (call.ClauseSite))).ToArray(),
+            clauses.SelectMany(clause => ImmutableArray.Create(clause.Value, clause.Safe))
+                .Concat(calls.SelectMany(call => ImmutableArray.Create(call.Value, call.Safe))).ToImmutableArray(), variables,
+            operations: clauses.Select(clause => clause.Operation).Concat(calls.Select(call => call.ClauseSite)).ToImmutableArray(),
             cancellationToken: cancellationToken);
         return new()
         {
@@ -91,6 +170,7 @@ internal static class CompilerTotalCallableArtifactCodec
             {
                 InstructionIndex = encoded.InstructionIndices[call.Instruction], CalleeIdentity = call.CalleeIdentity,
                 ClauseOrdinal = call.ClauseOrdinal, ClauseSite = encoded.OperationIndices[call.ClauseSite], MetadataClause = call.MetadataClause,
+                ExportedClause = call.ExportedClause, ClaimId = call.ClaimId,
                 ValueRoot = clauses.Length * 2 + ordinal * 2, SafeRoot = clauses.Length * 2 + ordinal * 2 + 1
             }))]
         };
@@ -98,19 +178,21 @@ internal static class CompilerTotalCallableArtifactCodec
 
     internal static CompilerTotalCallablePreparation? Decode(CompilerTotalCallableArtifact? artifact,
         WorkerCallableManifestEntry entry, ImmutableArray<WorkerClaimManifestEntry> claims,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ImmutableArray<CompilerReferenceSnapshot>? metadataReferences = null,
+        ImmutableArray<CompilerContractExportSnapshot>? contractExports = null)
     {
 
         if (artifact is null)
         { return null; }
         RepositoryParameterGuard.RequireInitialized(claims.IsDefault, nameof(claims), "Array must be initialized.");
         ArgumentNullGuard.NotNull(entry, nameof(entry));
-        var decoded = DecodeCore(artifact, entry.Assumptions, claims, entryOnly: false, cancellationToken);
+        var decoded = DecodeCore(artifact, entry.Assumptions, claims, entryOnly: false, cancellationToken, metadataReferences, contractExports);
         return decoded == null ? null : new(entry.CallableId, decoded.Program!, decoded.Parameters, decoded.Result, decoded.Clauses, artifact!.IsBodyAbstraction)
         {
             ExceptionConstraints = decoded.ExceptionConstraints,
             CallPreconditions = decoded.CallPreconditions,
             EffectsCompleteAtEntry = artifact!.EffectsCompleteAtEntry,
+            EntryConstructsFreshValues = artifact.EntryConstructsFreshValues,
             HasReceiver = artifact.HasReceiver,
             DisjointInputs = decoded.DisjointInputs,
             ValidEffectClaimIds = [.. artifact.ValidEffectClaimIds]
@@ -137,15 +219,17 @@ internal static class CompilerTotalCallableArtifactCodec
     }
 
     internal static CompilerTotalCallablePreparation DecodeShadowBodyCore(string ownerId,
-        CompilerTotalCallableArtifact artifact, CancellationToken cancellationToken, CompilerReferenceSnapshot[]? metadataReferences = null)
+        CompilerTotalCallableArtifact artifact, CancellationToken cancellationToken, ImmutableArray<CompilerReferenceSnapshot>? metadataReferences = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullGuard.NotNull(artifact, nameof(artifact));
         Require(!string.IsNullOrWhiteSpace(ownerId) && ownerId.Length <= CompilerArtifactLimits.MaximumInstructions,
             "A shadow body has an invalid owner label.");
-        Require(!artifact.IsBodyAbstraction && !artifact.EffectsCompleteAtEntry && !artifact.HasReceiver &&
-            artifact.Clauses is { Length: 0 } && artifact.ValidEffectClaimIds is { Length: 0 } &&
-            artifact.ExceptionConstraints is { Length: 0 } && artifact.DisjointInputs is null or { Length: 0 },
+        Require(!artifact.IsBodyAbstraction && !artifact.EffectsCompleteAtEntry && !artifact.EntryConstructsFreshValues && !artifact.HasReceiver &&
+            !artifact.Clauses.IsDefault && artifact.Clauses.IsEmpty &&
+            !artifact.ValidEffectClaimIds.IsDefault && artifact.ValidEffectClaimIds.IsEmpty &&
+            !artifact.ExceptionConstraints.IsDefault && artifact.ExceptionConstraints.IsEmpty &&
+            (artifact.DisjointInputs is null || artifact.DisjointInputs is { IsDefault: false, IsEmpty: true }),
             "A shadow body cannot carry own contracts, effects or abstraction.");
         var decoded = DecodeCore(artifact, [], [], entryOnly: false, cancellationToken, metadataReferences)!;
         return new(ownerId, decoded.Program!, decoded.Parameters, decoded.Result, [])
@@ -165,33 +249,38 @@ internal static class CompilerTotalCallableArtifactCodec
     }
 
     private static DecodedTotal? DecodeCore(CompilerTotalCallableArtifact? artifact,
-        WorkerAssumptionEvidence[] assumptions, ImmutableArray<WorkerClaimManifestEntry> claims,
-        bool entryOnly, CancellationToken cancellationToken, CompilerReferenceSnapshot[]? metadataReferences = null)
+        ImmutableArray<WorkerAssumptionEvidence> assumptions, ImmutableArray<WorkerClaimManifestEntry> claims,
+        bool entryOnly, CancellationToken cancellationToken, ImmutableArray<CompilerReferenceSnapshot>? metadataReferences = null,
+        ImmutableArray<CompilerContractExportSnapshot>? contractExports = null, bool exported = false)
     {
+        Require(!exported || entryOnly, "An exported payload is an entry payload.");
         artifact = RepositoryParameterGuard.NotNull(artifact, nameof(artifact));
-        assumptions = RepositoryParameterGuard.NotNull(assumptions, nameof(assumptions));
-        Require(!claims.IsDefault && claims.All(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim != null)), "The Total callable claim list contains a missing row.");
+        RepositoryParameterGuard.RequireInitialized(assumptions.IsDefault, nameof(assumptions), "Array must be initialized.");
+        Require(!claims.IsDefault && claims.All(claim => claim != null), "The Total callable claim list contains a missing row.");
         Require(!entryOnly || !artifact.IsBodyAbstraction, "An entry payload cannot carry a body abstraction.");
-        Require(!entryOnly || !artifact.EffectsCompleteAtEntry, "An entry payload cannot claim complete effect initialization.");
+        Require(!entryOnly || !artifact.EffectsCompleteAtEntry && !artifact.EntryConstructsFreshValues,
+            "An entry payload cannot claim complete effect initialization.");
+        Require(!artifact.EffectsCompleteAtEntry || !artifact.EntryConstructsFreshValues,
+            "Entry initialization is either effect-free or constructs fresh values.");
         Require(!artifact.HasReceiver || !artifact.IsBodyAbstraction, "A body abstraction has no receiver.");
-        Require(artifact.DisjointInputs == null || artifact.DisjointInputs.Length <= CompilerArtifactLimits.MaximumInstructions &&
-            (!(entryOnly || artifact.IsBodyAbstraction) || artifact.DisjointInputs.Length == 0),
+        Require(artifact.DisjointInputs is not { } disjoint || !disjoint.IsDefault && disjoint.Length <= CompilerArtifactLimits.MaximumInstructions &&
+            (!(entryOnly || artifact.IsBodyAbstraction) || disjoint.Length == 0),
             "Disjoint input evidence exceeds its bound or mode.");
         cancellationToken.ThrowIfCancellationRequested();
-        if (artifact.Graph == null || artifact.Parameters == null || artifact.Clauses == null || artifact.ExceptionConstraints == null ||
-            artifact.CallPreconditions == null || artifact.Result < -1)
+        if (artifact.Graph == null || artifact.Parameters.IsDefault || artifact.Clauses.IsDefault || artifact.ExceptionConstraints.IsDefault ||
+            artifact.CallPreconditions.IsDefault || artifact.Result < -1)
         { throw new InvalidDataException("The Total callable payload is incomplete."); }
         Require(artifact.Parameters!.Length <= CompilerArtifactLimits.MaximumInstructions &&
             artifact.Clauses!.Length <= CompilerArtifactLimits.MaximumInstructions &&
             artifact.CallPreconditions!.Length <= CompilerArtifactLimits.MaximumInstructions &&
             (!(entryOnly || artifact.IsBodyAbstraction) || artifact.CallPreconditions.Length == 0),
             "The Total callable metadata exceeds its bound or mode.");
-        Require(artifact.Parameters.All(parameter => parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (parameter != null)) && artifact.Clauses.All(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause != null)) &&
-            artifact.CallPreconditions.All(call => call is null ? throw new System.ArgumentNullException(nameof(call)) : (call != null)),
+        Require(artifact.Parameters.All(parameter => parameter != null) && artifact.Clauses.All(clause => clause != null) &&
+            artifact.CallPreconditions.All(call => call != null),
             "The Total callable metadata contains a missing row.");
         // Reject cheap Total bounds before portable materialization/re-encoding.
         var graph = artifact.Graph;
-        if (graph.Roots == null || graph.Blocks == null)
+        if (graph.Roots.IsDefault || graph.Blocks.IsDefault)
         { throw new InvalidDataException("The Total graph is incomplete."); }
         Require(graph.Roots.Length == (artifact.Clauses.Length + artifact.CallPreconditions.Length) * 2,
             "The Total graph has an invalid mode or root closure.");
@@ -201,67 +290,39 @@ internal static class CompilerTotalCallableArtifactCodec
         foreach (var block in graph.Blocks)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (block == null || block.Instructions == null)
+            if (block == null || block.Instructions.IsDefault)
             { throw new InvalidDataException("The Total graph contains an incomplete block."); }
             Require(block.Instructions.Length <= remainingInstructions,
                 "The Total graph exceeds its program bound.");
             remainingInstructions -= block.Instructions.Length;
         }
-        var externalVariables = artifact.Parameters.SelectMany(parameter => parameter is null ? throw new System.ArgumentNullException(nameof(parameter)) : (new[] { parameter.Entry, parameter.Current, parameter.Old }))
-            .Concat(artifact.Result == -1 ? Array.Empty<int>() : [artifact.Result]).Distinct().OrderBy(index => index).ToArray();
-        var externalOperations = artifact.Clauses.Select(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Operation)).Concat(artifact.CallPreconditions.Select(call => call is null ? throw new System.ArgumentNullException(nameof(call)) : (call.ClauseSite)))
-            .Distinct().OrderBy(index => index).ToArray();
+        var externalVariables = artifact.Parameters.SelectMany(parameter => ImmutableArray.Create(parameter.Entry, parameter.Current, parameter.Old))
+            .Concat(artifact.Result == -1 ? ImmutableArray<int>.Empty : [artifact.Result]).Distinct().OrderBy(index => index).ToImmutableArray();
+        var externalOperations = artifact.Clauses.Select(clause => clause.Operation).Concat(artifact.CallPreconditions.Select(call => call.ClauseSite))
+            .Distinct().OrderBy(index => index).ToImmutableArray();
         var decoded = PortableIrGraphCodec.Decode(artifact.Graph!, externalVariables, externalOperations, cancellationToken);
         var factory = decoded.Factory;
-        Require(factory.Semantics == IrExecutionSemantics.Total &&
-            (entryOnly ? decoded.Program == null && artifact.Result == -1 : decoded.Program != null) &&
-            decoded.Roots.Count == (artifact.Clauses.Length + artifact.CallPreconditions.Length) * 2,
+        Require((entryOnly ? decoded.Program == null && artifact.Result == -1 : decoded.Program != null) &&
+            decoded.Roots.Length == (artifact.Clauses.Length + artifact.CallPreconditions.Length) * 2,
             "The Total graph has an invalid mode or root closure.");
         foreach (var term in artifact.Graph.Terms)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Require(term.Kind is IrTermKind.Boolean or IrTermKind.Integer or IrTermKind.String or IrTermKind.Variable or IrTermKind.Null or IrTermKind.EmptyArray or IrTermKind.Length or IrTermKind.SequenceAccess or IrTermKind.Unary or
-                IrTermKind.Binary or IrTermKind.Conditional or IrTermKind.Cast or IrTermKind.Opaque && SupportedType(artifact.Graph, term.Type) &&
-                (term.Kind != IrTermKind.Opaque || IsFieldRead(artifact.Graph, term)) &&
-                (term.Kind != IrTermKind.SequenceAccess || artifact.Graph.Types[term.Type].Kind is IrTypeKind.Boolean or IrTypeKind.Integer) &&
-                (term.Kind != IrTermKind.EmptyArray || artifact.Graph.Types[term.Type].Kind == IrTypeKind.Sequence) &&
-                (term.Kind != IrTermKind.Cast || artifact.Graph.Types[artifact.Graph.Terms[term.A].Type].Kind == IrTypeKind.Integer ||
-                    artifact.Graph.Types[term.Type] is { Kind: IrTypeKind.Reference, Name: "object" } &&
-                    artifact.Graph.Types[artifact.Graph.Terms[term.A].Type].Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
-                    artifact.Graph.Types[term.Type].Kind == IrTypeKind.Reference &&
-                    artifact.Graph.Types[artifact.Graph.Terms[term.A].Type].Kind == IrTypeKind.Reference) &&
-                (term.Kind != IrTermKind.Binary || artifact.Graph.Types[artifact.Graph.Terms[term.B].Type].Kind != IrTypeKind.String ||
-                    (IrBinaryOperator)term.A is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or IrBinaryOperator.StringConcat or
-                        IrBinaryOperator.StringEquals),
+            Require(SupportedTermEvidence(artifact.Graph, term),
                 "The Total graph contains unsupported term evidence.");
         }
-        // The only opaque term is a pure read of an instance scalar or
-        // reference field through an object receiver.
-        static bool IsFieldRead(PortableIrGraph graph, PortableIrTerm term)
+        var identities = ImmutableHashSet.CreateBuilder<IrVarId>();
+        IrVarId Variable(int index, string name, int arrayDepth = 2)
         {
-            graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-            term = RepositoryParameterGuard.NotNull(term, nameof(term));
-            return term.A >= 0 && term.A < graph.Members.Length && graph.Members[term.A] is { IsStatic: false, Name: { } name } &&
-                name.StartsWith(IrFieldSites.Prefix, StringComparison.Ordinal) && term.B >= 0 && term.B < graph.Terms.Length &&
-                graph.Types[graph.Terms[term.B].Type] is { Kind: IrTypeKind.Reference, Name: "object" } &&
-                (term.Items is not { Length: > 0 } || term.Items is { Length: 1 } &&
-                    term.Items[0] >= 0 && term.Items[0] < graph.Terms.Length &&
-                    graph.Types[graph.Terms[term.Items[0]].Type].Kind == IrTypeKind.Integer) && term.C >= 0 && term.C < PortableIrWireCatalog.OpaquePurities.Length &&
-                PortableIrWireCatalog.OpaquePurities[term.C] == IrOpaquePurity.Pure &&
-                graph.Types[term.Type].Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.Reference or IrTypeKind.String or
-                    IrTypeKind.Sequence;
-        }
-        var identities = new HashSet<IrVarId>();
-        IrVarId Variable(int index, string name)
-        {
-            Require(index >= 0 && index < decoded.Variables.Count, "A Total canonical role has an invalid index.");
+            Require(index >= 0 && index < decoded.Variables.Length, "A Total canonical role has an invalid index.");
             var variable = decoded.Variables[index];
             var info = factory.GetVariableInfo(variable);
-            Require(identities.Add(variable) && factory.GetString(info.Name) == name && Scalar(factory, info.Type),
+            Require(!identities.Contains(variable) && factory.GetString(info.Name) == name && Scalar(factory, info.Type, arrayDepth),
                 "Total canonical roles must be distinct, scalar, and in declaration order.");
+            identities.Add(variable);
             return variable;
         }
-        var parameters = ImmutableArray.CreateBuilder<CompilerTotalParameter>(artifact.Parameters.Length);
+        var parameters = ImmutableArray.CreateBuilder<CompilerTotalParameter>();
         for (var ordinal = 0; ordinal < artifact.Parameters.Length; ordinal++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -295,12 +356,14 @@ internal static class CompilerTotalCallableArtifactCodec
             previousPair = pair;
         }
         IrVarId? result = artifact.Result == -1 ? null : Variable(artifact.Result, "result");
-        var entryVariables = new HashSet<IrVarId>(parameters.Select(parameter => parameter.Entry));
-        var currentVariables = new HashSet<IrVarId>(parameters.Select(parameter => parameter.Current));
-        var postconditions = claims.Where(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == WorkerClaimKind.Postcondition)).ToArray();
-        var preconditions = assumptions.Where(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.Precondition)).ToArray();
-        var userAssumptions = entryOnly ? [] : assumptions.Where(assumption => assumption is null ? throw new System.ArgumentNullException(nameof(assumption)) : (assumption.Kind == WorkerAssumptionKind.UserAssume)).ToArray();
-        var clauses = ImmutableArray.CreateBuilder<CompilerTotalClause>(artifact.Clauses.Length);
+        if (result is { } returned && !Scalar(factory, factory.GetVariableInfo(returned).Type, arrayDepth: 1))
+        { Require(decoded.Program?.HasFreshArrayResult(returned) == true, "A jagged result must be a fresh array allocation."); }
+        var entryVariables = parameters.Select(parameter => parameter.Entry).ToImmutableHashSet();
+        var currentVariables = parameters.Select(parameter => parameter.Current).ToImmutableHashSet();
+        var postconditions = claims.Where(claim => claim.Kind == WorkerClaimKind.Postcondition).ToImmutableArray();
+        var preconditions = assumptions.Where(assumption => assumption.Kind == WorkerAssumptionKind.Precondition).ToImmutableArray();
+        var userAssumptions = entryOnly ? [] : assumptions.Where(assumption => assumption.Kind == WorkerAssumptionKind.UserAssume).ToImmutableArray();
+        var clauses = ImmutableArray.CreateBuilder<CompilerTotalClause>();
         var claimOrdinal = 0;
         var assumptionOrdinal = 0;
         var userAssumptionOrdinal = 0;
@@ -311,7 +374,7 @@ internal static class CompilerTotalCallableArtifactCodec
             Require(!entryOnly || row.Kind == CompilerContractKind.Requires, "An entry payload can contain only Requires clauses.");
             Require(row.Kind is CompilerContractKind.Requires or CompilerContractKind.Ensures or CompilerContractKind.Assume &&
                 row.ValueRoot == ordinal * 2 && row.SafeRoot == ordinal * 2 + 1 &&
-                row.Operation >= 0 && row.Operation < decoded.Operations.Count, "A Total clause has an invalid root or site binding.");
+                row.Operation >= 0 && row.Operation < decoded.Operations.Length, "A Total clause has an invalid root or site binding.");
             var value = decoded.Roots[row.ValueRoot];
             var safe = decoded.Roots[row.SafeRoot];
             Require(value.Type == factory.BooleanType && safe.Type == factory.BooleanType &&
@@ -334,7 +397,8 @@ internal static class CompilerTotalCallableArtifactCodec
             }
             else if (row.Kind == CompilerContractKind.Requires)
             {
-                Require(assumptionOrdinal < preconditions.Length && row.AssumptionId == preconditions[assumptionOrdinal++].Id &&
+                Require(exported ? row.AssumptionId == null && row.ClaimId == null :
+                    assumptionOrdinal < preconditions.Length && row.AssumptionId == preconditions[assumptionOrdinal++].Id &&
                     row.ClaimId == null, "The Total assumption binding does not equal the manifest.");
             }
             else
@@ -349,33 +413,40 @@ internal static class CompilerTotalCallableArtifactCodec
         if (!entryOnly)
         { ValidateProgram(decoded.Program!, result, clauses, parameters, artifact.IsBodyAbstraction, cancellationToken); }
         var exceptionConstraints = DecodeExceptionConstraints(artifact.ExceptionConstraints, claims, entryOnly, cancellationToken);
-        Require(artifact.ValidEffectClaimIds != null && artifact.ValidEffectClaimIds.Length <= CompilerArtifactLimits.MaximumInstructions &&
+        Require(!artifact.ValidEffectClaimIds.IsDefault && artifact.ValidEffectClaimIds.Length <= CompilerArtifactLimits.MaximumInstructions &&
             (!entryOnly || artifact.ValidEffectClaimIds.Length == 0), "Validated effect claims have an invalid bound or mode.");
-        var effectOwners = claims.Where(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.Kind == WorkerClaimKind.Effect)).Select(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId))
+        var effectOwners = claims.Where(claim => claim.Kind == WorkerClaimKind.Effect).Select(claim => claim.ClaimId)
             .ToImmutableHashSet(StringComparer.Ordinal);
-        Require(artifact.ValidEffectClaimIds!.SequenceEqual(artifact.ValidEffectClaimIds.Distinct().OrderBy(id => id is null ? throw new System.ArgumentNullException(nameof(id)) : (id), StringComparer.Ordinal)) &&
-            artifact.ValidEffectClaimIds.All(id => id is null ? throw new System.ArgumentNullException(nameof(id)) : (!string.IsNullOrWhiteSpace(id) &&
-                effectOwners.Contains(id))),
+        Require(artifact.ValidEffectClaimIds!.SequenceEqual(artifact.ValidEffectClaimIds.Distinct().OrderBy(id => id, StringComparer.Ordinal)) &&
+            artifact.ValidEffectClaimIds.All(id => !string.IsNullOrWhiteSpace(id) &&
+                effectOwners.Contains(id)),
             "Validated effect claims must be canonical and owned by this callable.");
-        var callPreconditions = DecodeCallPreconditions(artifact, decoded, identities, metadataReferences, cancellationToken);
-        return new(factory, decoded.Program, parameters.MoveToImmutable(), result, clauses.MoveToImmutable(), exceptionConstraints, callPreconditions, disjointInputs.ToImmutable());
+        var callPreconditions = DecodeCallPreconditions(artifact, decoded, identities.ToImmutable(), claims, metadataReferences,
+            contractExports, cancellationToken);
+        return new(factory, decoded.Program, parameters.ToImmutable(), result, clauses.ToImmutable(), exceptionConstraints, callPreconditions, disjointInputs.ToImmutable());
     }
 
     private static ImmutableArray<CompilerTotalCallPrecondition> DecodeCallPreconditions(CompilerTotalCallableArtifact artifact,
-        DecodedPortableIrGraph decoded, HashSet<IrVarId> canonicalRoles, CompilerReferenceSnapshot[]? metadataReferences, CancellationToken cancellationToken)
+        DecodedPortableIrGraph decoded, ImmutableHashSet<IrVarId> canonicalRoles, ImmutableArray<WorkerClaimManifestEntry> claims,
+        ImmutableArray<CompilerReferenceSnapshot>? metadataReferences, ImmutableArray<CompilerContractExportSnapshot>? contractExports,
+        CancellationToken cancellationToken)
     {
+        var callClaims = ImmutableDictionaryCapture.Create(claims.Where(claim => claim.Kind == WorkerClaimKind.CallPrecondition),
+            claim => claim.ClaimId, claim => claim ?? throw new ArgumentNullException(nameof(claim)), StringComparer.Ordinal);
         if (artifact.CallPreconditions.Length == 0)
         {
+            Require(callClaims.Count == 0, "A call-precondition claim has no obligation row.");
             Require(!decoded.Variables.Any(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (IrCallPreconditionMarker.IsReservedName(
                 decoded.Factory.GetString(decoded.Factory.GetVariableInfo(variable).Name)))),
                 "Every reserved call-precondition marker must own exactly one obligation row.");
             return [];
         }
-        var calls = ImmutableArray.CreateBuilder<CompilerTotalCallPrecondition>(artifact.CallPreconditions.Length);
-        var targets = new HashSet<IrVarId>();
-        var reads = new HashSet<IrVarId>(artifact.Graph.Terms.Where(term => term is null ? throw new System.ArgumentNullException(nameof(term)) : (term.Kind == IrTermKind.Variable))
-            .Select(term => term is null ? throw new System.ArgumentNullException(nameof(term)) : (decoded.Variables[term.A])));
-        var writers = new Dictionary<IrVarId, int>();
+        var calls = ImmutableArray.CreateBuilder<CompilerTotalCallPrecondition>();
+        var targets = ImmutableHashSet.CreateBuilder<IrVarId>();
+        var boundClaims = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        var reads = artifact.Graph.Terms.Where(term => term.Kind == IrTermKind.Variable)
+            .Select(term => decoded.Variables[term.A]).ToImmutableHashSet();
+        var writers = ImmutableDictionary.CreateBuilder<IrVarId, int>();
         // ValidateProgram has already rejected loads and calls with a target.
         // Enumerate only the writes admitted by the Total source model.
         foreach (var instruction in decoded.Instructions)
@@ -396,11 +467,11 @@ internal static class CompilerTotalCallableArtifactCodec
         {
             cancellationToken.ThrowIfCancellationRequested();
             var row = artifact.CallPreconditions[ordinal];
-            Require(row.InstructionIndex > previous && row.InstructionIndex < decoded.Instructions.Count &&
+            Require(row.InstructionIndex > previous && row.InstructionIndex < decoded.Instructions.Length &&
                 decoded.Instructions[row.InstructionIndex] is IrAssignInstruction &&
                 !string.IsNullOrWhiteSpace(row.CalleeIdentity) && row.CalleeIdentity.Length <= 4096 &&
                 row.ClauseOrdinal >= 0 && row.ClauseOrdinal < CompilerArtifactLimits.MaximumInstructions &&
-                row.ClauseSite >= 0 && row.ClauseSite < decoded.Operations.Count &&
+                row.ClauseSite >= 0 && row.ClauseSite < decoded.Operations.Length &&
                 row.ValueRoot == artifact.Clauses.Length * 2 + ordinal * 2 && row.SafeRoot == row.ValueRoot + 1,
                 "A Total call precondition has an invalid instruction, clause, or root binding.");
             previous = row.InstructionIndex;
@@ -410,16 +481,23 @@ internal static class CompilerTotalCallableArtifactCodec
             var factory = decoded.Factory;
             var clauseSite = decoded.Operations[row.ClauseSite];
             Require(value.Type == factory.BooleanType && safe.Type == factory.BooleanType &&
-                factory.GetVariableInfo(marker.Target).Type == factory.BooleanType && targets.Add(marker.Target) &&
+                factory.GetVariableInfo(marker.Target).Type == factory.BooleanType && !targets.Contains(marker.Target) &&
                 !canonicalRoles.Contains(marker.Target) && !reads.Contains(marker.Target) && writers[marker.Target] == 1 &&
                 marker.Value.Id == factory.Binary(IrBinaryOperator.AndAlso, safe, value).Id &&
                 factory.GetOperationInfo(marker.Operation).SourceSpan is { Length: > 0 } &&
-                (row.MetadataClause == null ? factory.GetOperationInfo(clauseSite).SourceSpan is { Length: > 0 } :
+                (row.MetadataClause == null || row.ExportedClause == null) &&
+                (row.ExportedClause != null
+                    ? factory.GetOperationInfo(clauseSite).SourceSpan == null && CompilerContractsExportJson.IsValidOrigin(row.ExportedClause) &&
+                        CompilerContractsExportJson.OwnsOrigin(row.ExportedClause, contractExports, metadataReferences)
+                    : row.MetadataClause == null ? factory.GetOperationInfo(clauseSite).SourceSpan is { Length: > 0 } :
                     factory.GetOperationInfo(clauseSite).SourceSpan == null && ValidMetadataOrigin(row.MetadataClause) &&
                     OwnsMetadataOrigin(row.MetadataClause, metadataReferences)),
                 "A Total call precondition must own a fresh, unread boolean assignment of its guarded predicate.");
             string name;
-            var named = row.MetadataClause == null
+            var named = row.ExportedClause != null
+                ? TryCreateExportedMarkerName(row.CalleeIdentity, row.ClauseOrdinal,
+                    factory.GetOperationInfo(marker.Operation).SourceSpan, row.ExportedClause, out name)
+                : row.MetadataClause == null
                 ? IrCallPreconditionMarker.TryCreateName(row.CalleeIdentity, row.ClauseOrdinal,
                     factory.GetOperationInfo(marker.Operation).SourceSpan,
                     factory.GetOperationInfo(clauseSite).SourceSpan, out name)
@@ -428,18 +506,48 @@ internal static class CompilerTotalCallableArtifactCodec
             Require(named &&
                 string.Equals(factory.GetString(factory.GetVariableInfo(marker.Target).Name), name, StringComparison.Ordinal),
                 "A Total call precondition must match its independently owned marker identity.");
-            calls.Add(new(marker.Id, row.CalleeIdentity, row.ClauseOrdinal, clauseSite, value, safe, row.MetadataClause));
+            targets.Add(marker.Target);
+            if (row.ClaimId != null)
+            {
+                var span = factory.GetOperationInfo(marker.Operation).SourceSpan!;
+                Require(boundClaims.Add(row.ClaimId) && callClaims.TryGetValue(row.ClaimId, out var claim) &&
+                    claim.CallPrecondition is { } target && target.Callee == row.CalleeIdentity && target.ClauseOrdinal == row.ClauseOrdinal &&
+                    claim.Location.Start == span.Start && claim.Location.Length == span.Length &&
+                    (row.ExportedClause is { } exported
+                        ? target.MetadataClause == null && !target.CallerDeclared && target.ExportedBy == exported.AssemblyName &&
+                            target.ClauseLocation == exported.Location
+                        : target.ExportedBy == null &&
+                    (row.MetadataClause is { } origin
+                        ? target.ClauseLocation == null && target.MetadataClause == origin.ClaimTarget(row.CalleeIdentity)
+                        : target.ClauseLocation is { } clause && target.MetadataClause == null &&
+                            factory.GetOperationInfo(clauseSite).SourceSpan is { } clauseSpan &&
+                            clause.Start == clauseSpan.Start && clause.Length == clauseSpan.Length)),
+                    "A Total call precondition does not equal its manifest claim.");
+            }
+            calls.Add(new(marker.Id, row.CalleeIdentity, row.ClauseOrdinal, clauseSite, value, safe, row.MetadataClause)
+            { ClaimId = row.ClaimId, ExportedClause = row.ExportedClause });
         }
+        Require(boundClaims.Count == callClaims.Count, "A call-precondition claim has no obligation row.");
         Require(targets.SetEquals(decoded.Variables.Where(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (IrCallPreconditionMarker.IsReservedName(
             decoded.Factory.GetString(decoded.Factory.GetVariableInfo(variable).Name))))),
             "Every reserved call-precondition marker must own exactly one obligation row.");
-        return calls.MoveToImmutable();
+        return calls.ToImmutable();
     }
 
 
     internal static bool TryCreateSourceMarkerName(string calleeIdentity, int clauseOrdinal,
         IrSourceSpan? callSite, IrSourceSpan? clauseSite, out string name)
     { calleeIdentity = RepositoryParameterGuard.NotNull(calleeIdentity, nameof(calleeIdentity)); return IrCallPreconditionMarker.TryCreateName(calleeIdentity, clauseOrdinal, callSite, clauseSite, out name); }
+
+    internal static bool TryCreateExportedMarkerName(string calleeIdentity, int clauseOrdinal,
+        IrSourceSpan? callSite, CompilerExportedClauseOrigin origin, out string name)
+    {
+        calleeIdentity = RepositoryParameterGuard.NotNull(calleeIdentity, nameof(calleeIdentity));
+        origin = RepositoryParameterGuard.NotNull(origin, nameof(origin));
+        name = string.Empty;
+        return CompilerContractsExportJson.TryGetOriginDigest(origin, out var digest) &&
+            IrCallPreconditionMarker.TryCreateMetadataName(calleeIdentity, clauseOrdinal, callSite, digest, out name);
+    }
 
     internal static bool TryCreateMetadataMarkerName(string calleeIdentity, int clauseOrdinal,
         IrSourceSpan? callSite, CompilerMetadataClauseOrigin origin, out string name)
@@ -475,19 +583,22 @@ internal static class CompilerTotalCallableArtifactCodec
             writer.Write(origin.Minimum);
             writer.Write(origin.Maximum);
             writer.Write(origin.ConstructorSignature.Length);
-            writer.Write(origin.ConstructorSignature.ToArray());
+            foreach (var value in origin.ConstructorSignature)
+            { writer.Write(value); }
             writer.Write(origin.ValueBlob.Length);
-            writer.Write(origin.ValueBlob.ToArray());
+            foreach (var value in origin.ValueBlob)
+            { writer.Write(value); }
         }
         using var sha = System.Security.Cryptography.SHA256.Create();
-        digest = string.Concat(sha.ComputeHash(stream.ToArray()).Select(static value => value.ToString("x2", CultureInfo.InvariantCulture)));
+        stream.Position = 0;
+        digest = string.Concat(sha.ComputeHash(stream).Select(static value => value.ToString("x2", CultureInfo.InvariantCulture)));
         return true;
     }
 
     private static bool ValidMetadataOrigin(CompilerMetadataClauseOrigin? origin)
     {
-        if (origin == null || new[] { origin.AssemblyIdentity, origin.ModuleName, origin.AttributeIdentity, origin.ConstructorIdentity }
-                .Any(static value => value is null ? throw new System.ArgumentNullException(nameof(value)) : (string.IsNullOrWhiteSpace(value) || value.Length > 4096)) ||
+        if (origin == null || ImmutableArray.Create(origin.AssemblyIdentity, origin.ModuleName, origin.AttributeIdentity, origin.ConstructorIdentity)
+                .Any(static value => string.IsNullOrWhiteSpace(value) || value.Length > 4096) ||
             origin.ImageSha256 is not { Length: 64 } ||
             origin.ImageSha256.Any(static value => value is not (>= '0' and <= '9') and not (>= 'a' and <= 'f')) ||
             !Guid.TryParseExact(origin.ModuleMvid, "D", out var mvid) || mvid.ToString("D") != origin.ModuleMvid ||
@@ -497,24 +608,24 @@ internal static class CompilerTotalCallableArtifactCodec
             origin.ConstructorSignature.IsDefault || origin.ValueBlob.IsDefault)
         { return false; }
         var range = origin.Kind == "InRange";
-        if (origin.Kind is not ("Positive" or "NotNull" or "InRange") ||
-            !origin.ConstructorSignature.SequenceEqual(range ? new byte[] { 0x20, 2, 1, 0x0a, 0x0a } : new byte[] { 0x20, 0, 1 }) ||
+        if (origin.Kind is not ("Positive" or "NonNull" or "InRange") ||
+            !origin.ConstructorSignature.SequenceEqual(range ? ImmutableArray.Create<byte>(0x20, 2, 1, 0x0a, 0x0a) : ImmutableArray.Create<byte>(0x20, 0, 1)) ||
             origin.ValueBlob.Length != (range ? 20 : 4) || origin.ValueBlob[0] != 1 || origin.ValueBlob[1] != 0 ||
             origin.ValueBlob[origin.ValueBlob.Length - 2] != 0 || origin.ValueBlob[origin.ValueBlob.Length - 1] != 0)
         { return false; }
         if (!range)
         { return origin.Minimum == 0 && origin.Maximum == 0; }
-        var bytes = origin.ValueBlob.ToArray();
+        var bytes = origin.ValueBlob;
         return origin.Minimum <= origin.Maximum &&
             ReadInt64(bytes, 2) == origin.Minimum && ReadInt64(bytes, 10) == origin.Maximum;
 
         static bool Token(int value, int table)
         { return (uint)value >> 24 == table && (value & 0x00ffffff) != 0; }
-        static long ReadInt64(byte[] bytes, int offset)
+        static long ReadInt64(ImmutableArray<byte> bytes, int offset)
         {
             RepositoryParameterGuard.RequireInitialized(offset < 0, nameof(offset), "Value must be initialized.");
 
-            bytes = RepositoryParameterGuard.NotNull(bytes, nameof(bytes));
+            RepositoryParameterGuard.RequireInitialized(bytes.IsDefault, nameof(bytes), "Array must be initialized.");
             ulong result = 0;
             for (var index = 0; index < 8; index++)
             { result |= (ulong)bytes[offset + index] << (index * 8); }
@@ -522,35 +633,35 @@ internal static class CompilerTotalCallableArtifactCodec
         }
     }
 
-    private static bool OwnsMetadataOrigin(CompilerMetadataClauseOrigin origin, CompilerReferenceSnapshot[]? references)
+    private static bool OwnsMetadataOrigin(CompilerMetadataClauseOrigin origin, ImmutableArray<CompilerReferenceSnapshot>? references)
     {
-        origin = RepositoryParameterGuard.NotNull(origin, nameof(origin));
-        return references != null && references.Any(reference => reference is null ? throw new System.ArgumentNullException(nameof(reference)) : (reference != null && reference.Identity == origin.AssemblyIdentity &&
-            reference.Modules != null && reference.Modules.Any(module => module is null ? throw new System.ArgumentNullException(nameof(module)) : (module != null &&
+        return references is { } snapshot && !snapshot.IsDefault && snapshot.Any(reference => reference != null && reference.Identity == origin.AssemblyIdentity &&
+            !reference.Modules.IsDefault && reference.Modules.Any(module => module is null ? throw new System.ArgumentNullException(nameof(module)) : (module != null &&
                 module.Name == origin.ModuleName && module.Mvid == origin.ModuleMvid && module.Sha256 == origin.ImageSha256 &&
-                module.SizeBytes is > 0 and <= CompilerReferenceLimits.MaximumModuleBytes))));
+                module.SizeBytes is > 0 and <= CompilerReferenceLimits.MaximumModuleBytes)));
     }
 
     private static ImmutableArray<CompilerTotalExceptionConstraint> DecodeExceptionConstraints(
-        CompilerTotalExceptionConstraintArtifact[] rows, ImmutableArray<WorkerClaimManifestEntry> claims,
+        ImmutableArray<CompilerTotalExceptionConstraintArtifact> rows, ImmutableArray<WorkerClaimManifestEntry> claims,
         bool entryOnly, CancellationToken cancellationToken)
     {
 
         RepositoryParameterGuard.RequireInitialized(claims.IsDefault, nameof(claims), "Array must be initialized.");
         Require(rows.Length <= CompilerArtifactLimits.MaximumInstructions && (!entryOnly || rows.Length == 0),
             "An exception constraint list has an invalid bound or mode.");
-        var owned = claims.ToDictionary(claim => claim is null ? throw new System.ArgumentNullException(nameof(claim)) : (claim.ClaimId), StringComparer.Ordinal);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var constraints = ImmutableArray.CreateBuilder<CompilerTotalExceptionConstraint>(rows.Length);
+        var owned = ImmutableDictionaryCapture.Create(claims, claim => claim.ClaimId, claim => claim, StringComparer.Ordinal);
+        var seen = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        var constraints = ImmutableArray.CreateBuilder<CompilerTotalExceptionConstraint>();
         foreach (var row in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (row == null || row.ClaimId == null || row.AllowedKinds == null)
+            if (row == null || row.ClaimId == null || row.AllowedKinds.IsDefault)
             { throw new InvalidDataException("An exception constraint contains a missing row or field."); }
-            Require(seen.Add(row.ClaimId) && owned.TryGetValue(row.ClaimId, out var claim) &&
+            Require(!seen.Contains(row.ClaimId) && owned.TryGetValue(row.ClaimId, out var claim) &&
                 claim.Kind == WorkerClaimKind.Effect && claim.EffectContractKind is WorkerEffectContractKind.DoesNotThrow or
                     WorkerEffectContractKind.AllowedExceptions or WorkerEffectContractKind.EffectContract,
                 "An exception constraint must own a unique exception-effect claim.");
+            seen.Add(row.ClaimId);
             var owner = owned[row.ClaimId];
             Require(row.AllowedKinds.Length <= Enum.GetValues(typeof(IrExceptionKind)).Length &&
                 row.AllowedKinds.All(kind => Enum.IsDefined(typeof(IrExceptionKind), kind)) &&
@@ -559,28 +670,24 @@ internal static class CompilerTotalCallableArtifactCodec
                 "Allowed exception kinds must be canonical and agree with the effect contract.");
             constraints.Add(new(row.ClaimId, [.. row.AllowedKinds]));
         }
-        return constraints.MoveToImmutable();
+        return constraints.ToImmutable();
     }
 
-    private static bool Scalar(IrFactory factory, IrTypeId type)
+    private static bool Scalar(IrFactory factory, IrTypeId type, int arrayDepth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         var info = factory.GetTypeInfo(type);
         return info.Kind == IrTypeKind.Boolean || info.Kind == IrTypeKind.Integer && info.Width is 8 or 16 or 32 or 64 ||
             info.Kind == IrTypeKind.Reference || type == factory.StringType || info.Kind == IrTypeKind.Sequence &&
-                info.ElementType is { } element && (factory.GetTypeInfo(element).Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.Reference ||
-                    element == factory.StringType);
+                arrayDepth > 0 && info.ElementType is { } element && Scalar(factory, element, arrayDepth - 1);
     }
 
-    private static bool SupportedType(PortableIrGraph graph, int index)
+    private static bool SupportedType(PortableIrGraph graph, int index, int arrayDepth = 2)
     {
         RepositoryParameterGuard.RequireInitialized(index < 0, nameof(index), "Value must be initialized.");
-
-        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         var type = graph.Types[index];
         return type.Kind == IrTypeKind.Reference || type.Kind == IrTypeKind.String && type.Name == "string" ||
-            type.Kind == IrTypeKind.Sequence && graph.Types[type.Element].Kind != IrTypeKind.Sequence && SupportedType(graph, type.Element) ||
+            type.Kind == IrTypeKind.Sequence && arrayDepth > 0 && SupportedType(graph, type.Element, arrayDepth - 1) ||
             type.Kind == IrTypeKind.Boolean ||
             type.Kind == IrTypeKind.Integer && type.Width is 8 or 16 or 32 or 64;
     }
@@ -589,7 +696,7 @@ internal static class CompilerTotalCallableArtifactCodec
         IEnumerable<CompilerTotalClause> clauses, IEnumerable<CompilerTotalParameter> parameters, bool isBodyAbstraction, CancellationToken cancellationToken)
     {
         Require(program.Blocks.Length <= CompilerArtifactLimits.MaximumInstructions &&
-            program.Blocks.Sum(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions.Length)) <= CompilerArtifactLimits.MaximumInstructions,
+            program.Blocks.Sum(block => block.Instructions.Length) <= CompilerArtifactLimits.MaximumInstructions,
             "The Total program exceeds its construction bound.");
         if (isBodyAbstraction)
         {
@@ -597,14 +704,14 @@ internal static class CompilerTotalCallableArtifactCodec
             return;
         }
         ValidateCanonicalRoleWrites(program, parameters, cancellationToken);
-        var assumptions = new Dictionary<OperationId, CompilerTotalClause>();
-        foreach (var clause in clauses.Where(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind == CompilerContractKind.Assume)))
+        var assumptions = ImmutableDictionary.CreateBuilder<OperationId, CompilerTotalClause>();
+        foreach (var clause in clauses.Where(clause => clause.Kind == CompilerContractKind.Assume))
         {
             cancellationToken.ThrowIfCancellationRequested();
             Require(!assumptions.ContainsKey(clause.Operation), "Total user assumption sites must be distinct.");
             assumptions.Add(clause.Operation, clause);
         }
-        var pointSites = new HashSet<OperationId>();
+        var pointSites = ImmutableHashSet.CreateBuilder<OperationId>();
         var resultType = result is { } variable ? program.Factory.GetVariableInfo(variable).Type : (IrTypeId?)null;
         foreach (var block in program.Blocks)
         {
@@ -621,9 +728,10 @@ internal static class CompilerTotalCallableArtifactCodec
                 }
                 if (instruction is IrAssumeInstruction point)
                 {
-                    Require(assumptions.TryGetValue(point.Operation, out var clause) && pointSites.Add(point.Operation) &&
+                    Require(assumptions.TryGetValue(point.Operation, out var clause) && !pointSites.Contains(point.Operation) &&
                         point.Condition.Id == program.Factory.Binary(IrBinaryOperator.AndAlso, clause.Safe, clause.Value).Id,
                         "A Total point assumption does not equal its owned clause evidence.");
+                    pointSites.Add(point.Operation);
                 }
             }
         }
@@ -638,7 +746,8 @@ internal static class CompilerTotalCallableArtifactCodec
         }
         if (assumptions.Count != 0)
         { ValidateAssumptionPrologue(program, parameters, order, pointSites.Count, cancellationToken); }
-        var pendingThrows = new Dictionary<IrBlockId, bool> { [program.Entry] = false };
+        var pendingThrows = ImmutableDictionary.CreateBuilder<IrBlockId, bool>();
+        pendingThrows.Add(program.Entry, false);
         foreach (var blockId in order)
         {
             var block = program.GetBlock(blockId);
@@ -668,9 +777,11 @@ internal static class CompilerTotalCallableArtifactCodec
     private static bool IsSourceInstruction(IrInstruction instruction, IrVarId? result,
         IEnumerable<CompilerTotalParameter> parameters)
     {
-        parameters = RepositoryParameterGuard.NotNull(parameters, nameof(parameters));
         if (instruction is IrHavocInstruction havoc)
         {
+            // Forgetting all memory, which only makes facts unknown.
+            if (havoc.HavocKind == IrHavocKind.Memory)
+            { return havoc.Origin == IrHavocOrigin.Approximation && havoc.Variables.IsEmpty; }
             // One approximated temporary: a delegate-emission choice or an
             // unmodeled heap value. Parameters and result storage stay exact.
             return havoc.HavocKind == IrHavocKind.Variables && havoc.Origin == IrHavocOrigin.Approximation &&
@@ -689,13 +800,12 @@ internal static class CompilerTotalCallableArtifactCodec
     private static void ValidateBodyAbstraction(IrProgram program, IrVarId? result,
         IEnumerable<CompilerTotalClause> clauses, IEnumerable<CompilerTotalParameter> parameters)
     {
-        parameters = RepositoryParameterGuard.NotNull(parameters, nameof(parameters));
-        var canonical = parameters.ToArray();
-        Require(program.Blocks.Length == 1 && clauses.All(clause => clause is null ? throw new System.ArgumentNullException(nameof(clause)) : (clause.Kind != CompilerContractKind.Assume)),
+        var canonical = parameters.ToImmutableArray();
+        Require(program.Blocks.Length == 1 && clauses.All(clause => clause.Kind != CompilerContractKind.Assume),
             "A body abstraction must have one unconstrained normal block and no body assumptions.");
         var instructions = program.Blocks[0].Instructions;
         Require(instructions.Length == canonical.Length * 2 + 2, "A body abstraction has an invalid instruction shape.");
-        var mutable = canonical.Select(parameter => parameter.Current).Concat(result is { } resultId ? [resultId] : Array.Empty<IrVarId>()).ToArray();
+        var mutable = canonical.Select(parameter => parameter.Current).Concat(result is { } resultId ? [resultId] : ImmutableArray<IrVarId>.Empty).ToImmutableArray();
         Require(mutable.All(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (program.Factory.GetTypeInfo(program.Factory.GetVariableInfo(variable).Type).Kind is IrTypeKind.Boolean or IrTypeKind.Integer)),
             "A body abstraction cannot model reference or heap observations.");
         for (var ordinal = 0; ordinal < canonical.Length; ordinal++)
@@ -718,7 +828,7 @@ internal static class CompilerTotalCallableArtifactCodec
             mutable = [marker.Id];
         }
         Require(havoc.HavocKind == IrHavocKind.Variables && havoc.Origin == IrHavocOrigin.Approximation &&
-            havoc.Variables.Length == mutable.Length && new HashSet<IrVarId>(havoc.Variables).SetEquals(mutable),
+            havoc.Variables.Length == mutable.Length && havoc.Variables.ToImmutableHashSet().SetEquals(mutable),
             "A body abstraction must forget every mutable scalar value.");
         Require(instructions[instructions.Length - 1] is IrReturnInstruction returned &&
             (result is { } returnedId ? returned.Value is IrVariableTerm value && value.Variable == returnedId : returned.Value == null),
@@ -731,18 +841,19 @@ internal static class CompilerTotalCallableArtifactCodec
         // Explore both pending-throw states. This is the finite fixed point of
         // the existing AND join: any nonthrowing incoming path forbids an exit.
         var resultType = result is { } variable ? program.Factory.GetVariableInfo(variable).Type : (IrTypeId?)null;
-        var pending = new Queue<(IrBlockId Block, bool Thrown, bool Body)>();
-        var visited = new HashSet<(IrBlockId Block, bool Thrown, bool Body)>();
-        pending.Enqueue((program.Entry, false, false));
-        var canonicalParameters = parameters.ToArray();
+        var pending = ImmutableQueue<(IrBlockId Block, bool Thrown, bool Body)>.Empty;
+        var visited = ImmutableHashSet.CreateBuilder<(IrBlockId Block, bool Thrown, bool Body)>();
+        pending = pending.Enqueue((program.Entry, false, false));
+        var canonicalParameters = parameters.ToImmutableArray();
         var inputPrefix = pointCount == 0 ? 0 : canonicalParameters.Length * 2;
         var remaining = CompilerArtifactLimits.MaximumInstructions * 8;
-        while (pending.Count != 0)
+        while (!pending.IsEmpty)
         {
             Spend();
-            var state = pending.Dequeue();
-            if (!visited.Add(state))
+            pending = pending.Dequeue(out var state);
+            if (visited.Contains(state))
             { continue; }
+            visited.Add(state);
             var block = program.GetBlock(state.Block);
             Require(pointCount == 0 || state.Block != program.Entry || !state.Body,
                 "A Total source body re-enters its canonical input initialization.");
@@ -770,14 +881,14 @@ internal static class CompilerTotalCallableArtifactCodec
                     Require(state.Thrown, "A Total exceptional exit is reachable without a pending throw.");
                     break;
                 case IrThrowInstruction thrown:
-                    pending.Enqueue((thrown.Target, true, body));
+                    pending = pending.Enqueue((thrown.Target, true, body));
                     break;
                 case IrGotoInstruction go:
-                    pending.Enqueue((go.Target, state.Thrown, body));
+                    pending = pending.Enqueue((go.Target, state.Thrown, body));
                     break;
                 case IrBranchInstruction branch:
-                    pending.Enqueue((branch.WhenTrue, state.Thrown, body));
-                    pending.Enqueue((branch.WhenFalse, state.Thrown, body));
+                    pending = pending.Enqueue((branch.WhenTrue, state.Thrown, body));
+                    pending = pending.Enqueue((branch.WhenFalse, state.Thrown, body));
                     break;
             }
         }
@@ -793,13 +904,14 @@ internal static class CompilerTotalCallableArtifactCodec
             Initialization(parameter.Current, parameter.Entry);
             Initialization(parameter.Old, parameter.Entry);
         }
-        var prologue = new HashSet<IrBlockId>();
+        var prologue = ImmutableHashSet.CreateBuilder<IrBlockId>();
         var current = program.Entry;
         var reachedPoints = 0;
         while (true)
         {
             Spend();
-            Require(prologue.Add(current), "A Total source assumption prologue is cyclic.");
+            Require(!prologue.Contains(current), "A Total source assumption prologue is cyclic.");
+            prologue.Add(current);
             var block = program.GetBlock(current);
             for (var ordinal = current == program.Entry ? initializationCount : 0; ordinal < block.Instructions.Length; ordinal++)
             {
@@ -835,12 +947,11 @@ internal static class CompilerTotalCallableArtifactCodec
     private static void ValidateCanonicalRoleWrites(IrProgram program,
         IEnumerable<CompilerTotalParameter> parameters, CancellationToken cancellationToken)
     {
-        parameters = RepositoryParameterGuard.NotNull(parameters, nameof(parameters));
-        var canonical = parameters.ToArray();
+        var canonical = parameters.ToImmutableArray();
         var entry = program.GetBlock(program.Entry);
-        var inputs = new HashSet<IrVarId>(canonical.Select(static parameter => parameter.Entry));
-        var snapshots = new HashSet<IrVarId>(canonical.Select(static parameter => parameter.Old));
-        var snapshotWriters = new HashSet<IrInstructionId>();
+        var inputs = canonical.Select(static parameter => parameter.Entry).ToImmutableHashSet();
+        var snapshots = canonical.Select(static parameter => parameter.Old).ToImmutableHashSet();
+        var snapshotWriters = ImmutableHashSet.CreateBuilder<IrInstructionId>();
         var ordinal = 0;
         foreach (var parameter in canonical)
         {
@@ -881,9 +992,6 @@ internal static class CompilerTotalCallableArtifactCodec
     private static void ValidateAssumptionPrologue(IrProgram program, IEnumerable<CompilerTotalParameter> parameters,
         IEnumerable<IrBlockId> order, int pointCount, CancellationToken cancellationToken)
     {
-        order = RepositoryParameterGuard.NotNull(order, nameof(order));
-        parameters = RepositoryParameterGuard.NotNull(parameters, nameof(parameters));
-        program = RepositoryParameterGuard.NotNull(program, nameof(program));
         var entry = program.GetBlock(program.Entry);
         var initializationCount = 0;
         foreach (var parameter in parameters)
@@ -891,7 +999,8 @@ internal static class CompilerTotalCallableArtifactCodec
             Initialization(parameter.Current, parameter.Entry);
             Initialization(parameter.Old, parameter.Entry);
         }
-        var bodyStarted = new Dictionary<IrBlockId, bool> { [program.Entry] = false };
+        var bodyStarted = ImmutableDictionary.CreateBuilder<IrBlockId, bool>();
+        bodyStarted.Add(program.Entry, false);
         var reachedPoints = 0;
         foreach (var blockId in order)
         {
@@ -936,7 +1045,6 @@ internal static class CompilerTotalCallableArtifactCodec
 
     private static void Require(bool condition, string message)
     {
-        message = RepositoryParameterGuard.NotNull(message, nameof(message));
         if (!condition)
         { throw new InvalidDataException(message); }
     }

@@ -87,7 +87,6 @@ internal sealed class CompilerConfiguration
             out (bool Found, string Value, bool HasConflict, string Conflict)
                 featuresAliases)
     {
-        options = RepositoryParameterGuard.NotNull(options, nameof(options));
         profileAliases = ReadOptionAliases(
             options,
             CompilerConfigurationOptionRegistry.Profile);
@@ -100,7 +99,7 @@ internal sealed class CompilerConfiguration
             parseValues: true,
             profileAliases: profileAliases,
             featuresAliases: featuresAliases)
-            .ToList();
+            .ToImmutableArray().ToBuilder();
         if (!invalid.Any(static value =>
                 value.Key == CompilerConfigurationOptionRegistry.Profile.Key) &&
             options.TryGetValue(
@@ -132,22 +131,21 @@ internal sealed class CompilerConfiguration
         AnalyzerConfigOptions options,
         CompilerConfigurationOption option)
     {
-        option = RepositoryParameterGuard.NotNull(option, nameof(option));
-        options = RepositoryParameterGuard.NotNull(options, nameof(options));
-        var candidates = new List<(string Key, string Value)>();
-        foreach (var key in new[] {
+        var candidateBuffer = ImmutableArray.CreateBuilder<(string Key, string Value)>(3);
+        foreach (var key in ImmutableArray.Create(
                      option.Key,
                      "build_property." + option.Key,
                      "build_property." + option.BuildPropertyName
-                 })
+                 ))
         {
             if (!options.TryGetValue(key, out var candidate))
             {
                 continue;
             }
-            candidates.Add((key, candidate));
+            candidateBuffer.Add((key, candidate));
         }
 
+        var candidates = candidateBuffer.ToImmutable();
         var hasExplicitAnalyzerValue = candidates.Any(
             candidate => string.Equals(
                 candidate.Key,
@@ -171,16 +169,16 @@ internal sealed class CompilerConfiguration
                     candidate.Key,
                     candidate.Value))
             .Select(static candidate => candidate.Value.Trim())
-            .ToArray();
+            .ToImmutableArray();
         var effective = hasExplicitAnalyzerValue
             ? explicitAnalyzerValue
-            : candidates.Count == 0
+            : candidates.Length == 0
                 ? string.Empty
                 : candidates[0].Value;
         var distinct = values.Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+            .ToImmutableArray();
         return (
-            candidates.Count != 0,
+            candidates.Length != 0,
             effective,
             distinct.Length > 1,
             string.Join(" / ", distinct));
@@ -218,7 +216,6 @@ internal sealed class CompilerConfiguration
             (bool Found, string Value, bool HasConflict, string Conflict)?
                 featuresAliases = null)
     {
-        options = RepositoryParameterGuard.NotNull(options, nameof(options));
         foreach (var option in CompilerConfigurationOptionRegistry.All)
         {
             var aliases = option == CompilerConfigurationOptionRegistry.Profile &&
@@ -281,11 +278,11 @@ internal sealed class CompilerConfiguration
         AnalyzerConfigOptions options,
         out string value)
     {
-        foreach (var key in new[] {
+        foreach (var key in ImmutableArray.Create(
                      "sharpproof_mode",
                      "build_property.sharpproof_mode",
                      "build_property.SharpProofMode"
-                 })
+                 ))
         {
             if (options.TryGetValue(key, out var candidate) &&
                 !string.IsNullOrWhiteSpace(candidate))
@@ -305,10 +302,6 @@ internal sealed class CompilerConfiguration
         string key,
         string value)
     {
-        key = RepositoryParameterGuard.NotNull(key, nameof(key));
-        option = RepositoryParameterGuard.NotNull(option, nameof(option));
-        options = RepositoryParameterGuard.NotNull(options, nameof(options));
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return string.Equals(
                 key,
                 "build_property." + option.BuildPropertyName,
@@ -324,8 +317,6 @@ internal sealed class CompilerConfiguration
         CompilerConfigurationOption option,
         string value)
     {
-        option = RepositoryParameterGuard.NotNull(option, nameof(option));
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return option == CompilerConfigurationOptionRegistry.Profile
             ? Is(value, SharpProofConfigurationCatalog.DefaultProfile)
             : option == CompilerConfigurationOptionRegistry.Features &&
@@ -337,12 +328,10 @@ internal sealed class CompilerConfiguration
         CompilerConfigurationOption option,
         out string value)
     {
-        option = RepositoryParameterGuard.NotNull(option, nameof(option));
-        var keys = new[] {
+        var keys = ImmutableArray.Create(
             option.Key,
             "build_property." + option.Key,
-            "build_property." + option.BuildPropertyName
-        };
+            "build_property." + option.BuildPropertyName);
         foreach (var key in keys)
         {
             if (options.TryGetValue(key, out var found))
@@ -358,7 +347,6 @@ internal sealed class CompilerConfiguration
 
     private static SharpProofProfile ParseProfile(string value)
     {
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return Is(value, SharpProofConfigurationCatalog.ProfileOff)
             ? SharpProofProfile.Off :
         Is(value, SharpProofConfigurationCatalog.ProfileStrict) ? SharpProofProfile.Strict :
@@ -367,7 +355,6 @@ internal sealed class CompilerConfiguration
 
     private static SharpProofFeatures ParseFeatures(string value)
     {
-        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         return Enum.TryParse(
             value.Trim(),
             true,

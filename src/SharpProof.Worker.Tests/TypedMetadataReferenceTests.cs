@@ -5,12 +5,13 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
-using SharpProof.Contracts;
+using SharpProof.Compiler.Semantics;
 using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Frontend;
 using SharpProof.Host;
 using SharpProof.Ir;
-using SharpProof.Verify;
+using SharpProof.Smt;
 using Microsoft.CodeAnalysis;
 
 namespace SharpProof.Worker.Test;
@@ -34,11 +35,11 @@ public sealed class TypedMetadataReferenceTests
         System.ArgumentNullException.ThrowIfNull(type);
         using var subject = new MetadataTestSubject(
             $"using SharpProof.Attributes; public static class Library {{ [return: Positive] public static int Target([{attribute}] {type} value) => 1; }}",
-            "public static class Subject { public static int Target(int value) => value; }");
+            "public static class Subject { public static int Target(int value) => value; }", includeSharpProofReference: true);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
-        var binder = new ContractBinder(subject.Compilation, factory);
+        var binder = new TotalContractBinder(subject.Compilation, factory);
         var binding = binder.BindTotalMetadataRequires(context, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
         Assert.That(binding.Clauses, Has.Length.EqualTo(1));
@@ -48,14 +49,11 @@ public sealed class TypedMetadataReferenceTests
         Assert.That(clause.Attribute.ApplicationSyntaxReference, Is.Null);
         Assert.That(binder.BindTotalRequires(context).Failure, Is.EqualTo(ContractBindingFailure.UnsupportedTarget));
         var entry = context.Parameters[0].Entry;
-        var values = new Dictionary<IrVarId, IrValue>
-        {
-            [entry] = type == "ulong"
+        var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, type == "ulong"
                 ? factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type,
                     ulong.Parse(input, System.Globalization.CultureInfo.InvariantCulture))
                 : factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type,
-                    long.Parse(input, System.Globalization.CultureInfo.InvariantCulture))
-        };
+                    long.Parse(input, System.Globalization.CultureInfo.InvariantCulture)));
         var interpreter = new IrInterpreter(factory);
         Assert.That(interpreter.Evaluate(clause.Value, values).Value!.Boolean, Is.EqualTo(expected));
         Assert.That(interpreter.Evaluate(clause.SafeCondition, values).Value!.Boolean, Is.True);
@@ -69,19 +67,19 @@ public sealed class TypedMetadataReferenceTests
     {
         System.ArgumentNullException.ThrowIfNull(type);
         using var subject = new MetadataTestSubject(
-            $"using SharpProof.Attributes; public static class Library {{ public static int Target([NotNull] {type} value) => 1; }}",
-            "public static class Subject { public static int Target(int value) => value; }");
+            $"using SharpProof.Attributes; public static class Library {{ public static int Target([NonNull] {type} value) => 1; }}",
+            "public static class Subject { public static int Target(int value) => value; }", includeSharpProofReference: true);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
-        var binding = new ContractBinder(subject.Compilation, factory).BindTotalMetadataRequires(context, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var binding = new TotalContractBinder(subject.Compilation, factory).BindTotalMetadataRequires(context, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(binding.IsSuccess, Is.True, binding.Failure.ToString());
         var entry = context.Parameters[0].Entry;
         var entryType = factory.GetVariableInfo(entry).Type;
         var value = !nonnull ? factory.CreateNullValue(entryType) : type == "string"
             ? factory.CreateStringValue("value") : factory.CreateReferenceValue(entryType, new object());
         var interpreter = new IrInterpreter(factory);
-        var values = new Dictionary<IrVarId, IrValue> { [entry] = value };
+        var values = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, value);
         Assert.That(interpreter.Evaluate(binding.Clauses.Single().Value, values).Value!.Boolean, Is.EqualTo(nonnull));
     }
 
@@ -93,21 +91,21 @@ public sealed class TypedMetadataReferenceTests
         System.ArgumentNullException.ThrowIfNull(parameters);
         using var subject = new MetadataTestSubject(
             $"using SharpProof.Attributes; public static class Library {{ public static int Target({parameters}) => 1; }}",
-            "public static class Subject { public static int Target(int value) => value; }");
+            "public static class Subject { public static int Target(int value) => value; }", includeSharpProofReference: true);
         var method = subject.Compilation.GetTypeByMetadataName("Library")!.GetMembers("Target").OfType<IMethodSymbol>().Single();
-        var factory = new IrFactory(IrExecutionSemantics.Total);
+        var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
-        var binding = new ContractBinder(subject.Compilation, factory).BindTotalMetadataRequires(context, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var binding = new TotalContractBinder(subject.Compilation, factory).BindTotalMetadataRequires(context, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(binding.IsSuccess, Is.EqualTo(success));
         Assert.That(binding.Clauses, Has.Length.EqualTo(count));
         Assert.That(binding.Failure, Is.EqualTo(success ? ContractBindingFailure.None : ContractBindingFailure.InvalidClosedAttribute));
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         Assert.Throws<OperationCanceledException>(new Action(() =>
-            new ContractBinder(subject.Compilation, factory).BindTotalMetadataRequires(context, cancellation.Token)));
-        var foreignContext = new TotalLoweringContext(new IrFactory(IrExecutionSemantics.Total), method);
+            new TotalContractBinder(subject.Compilation, factory).BindTotalMetadataRequires(context, cancellation.Token)));
+        var foreignContext = new TotalLoweringContext(new IrFactory(), method);
         Assert.Throws<ArgumentException>(new Action(() =>
-            new ContractBinder(subject.Compilation, factory).BindTotalMetadataRequires(foreignContext, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+            new TotalContractBinder(subject.Compilation, factory).BindTotalMetadataRequires(foreignContext, cancellationToken: TestContext.CurrentContext.CancellationToken)));
     }
 
     [Test]
@@ -125,8 +123,8 @@ public sealed class TypedMetadataReferenceTests
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(subject.CreateArtifact(), cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var preparation = preparations.Single();
         Assert.That(preparation.Total, Is.Not.Null);
-        Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block is null ? throw new System.ArgumentNullException(nameof(block)) : (block.Instructions))
-            .OfType<IrAssignInstruction>().Any(assign => assign is null ? throw new System.ArgumentNullException(nameof(assign)) : (assign.Value is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat })), Is.True);
+        Assert.That(preparation.Total!.Program.Blocks.SelectMany(block => block.Instructions)
+            .OfType<IrAssignInstruction>().Any(assign => assign.Value is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat }), Is.True);
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation);
         Assert.That(candidate, Is.Not.Null);
         Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out _, out _, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.False);
@@ -172,14 +170,14 @@ public sealed class TypedMetadataReferenceTests
         var factory = total!.Program.Factory;
         var entry = total.Parameters.Single().Entry;
         var entryType = factory.GetVariableInfo(entry).Type;
-        object?[] inputs = [null, type == "string" ? new string('x', 3) : new object()];
+        ImmutableArray<object?> inputs = [null, type == "string" ? new string('x', 3) : new object()];
         foreach (var input in inputs)
         {
             var compiled = subject.Invoke(input!);
             var value = input == null ? factory.CreateNullValue(entryType) : type == "string"
                 ? factory.CreateStringValue((string)input) : factory.CreateReferenceValue(entryType, input);
             var execution = new IrProgramInterpreter(factory).Execute(total.Program,
-                new Dictionary<IrVarId, IrValue> { [entry] = value });
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, value));
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(execution.ConsumedApproximation, Is.False);
             if (resultType == "bool")
@@ -260,7 +258,7 @@ public sealed class TypedMetadataReferenceTests
         var refuted = await solver.VerifyEnsuresAsync(1, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(proven.Outcome, Is.InstanceOf<ProvenOutcome>(), proven.Reason.ToString());
         Assert.That(refuted.Outcome, Is.InstanceOf<RefutedOutcome>(), refuted.Reason.ToString());
-        Assert.That(refuted.EntryModel.Keys, Is.EquivalentTo(new[] { parameter.Entry }));
+        Assert.That(refuted.EntryModel.Keys, Is.EquivalentTo(ImmutableArray.Create(parameter.Entry)));
     }
 
     [Test]
@@ -277,13 +275,12 @@ public sealed class TypedMetadataReferenceTests
         var firstParameter = total.Parameters[0];
         var secondParameter = total.Parameters[1];
         var first = new string('x', 3);
-        foreach (var alias in new[] { true, false })
+        foreach (var alias in ImmutableArray.Create(true, false))
         {
             var second = alias ? first : new string('x', 3);
             Assert.That(subject.Method.Invoke(null, [first, second]), Is.EqualTo(alias));
             var execution = new IrProgramInterpreter(factory).Execute(total.Program,
-                new Dictionary<IrVarId, IrValue>
-                { [firstParameter.Entry] = factory.CreateStringValue(first), [secondParameter.Entry] = factory.CreateStringValue(second) });
+                global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(firstParameter.Entry, factory.CreateStringValue(first)).SetItem(secondParameter.Entry, factory.CreateStringValue(second)));
             Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(execution.ReturnValue!.Boolean, Is.EqualTo(alias));
         }
@@ -313,7 +310,7 @@ public sealed class MetadataClosedAttributeEvidenceTests
 {
     [TestCase("positive", 1)]
     [TestCase("range", 1)]
-    [TestCase("notnull", 1)]
+    [TestCase("nonnull", 1)]
     [TestCase("duplicate", 0)]
     [TestCase("truncated", 0)]
     [TestCase("wrong-constructor", 0)]
@@ -325,7 +322,7 @@ public sealed class MetadataClosedAttributeEvidenceTests
         using var directory = new TempDirectory("sharpproof-evidence-prototype-");
         var bytes = CreateImage(mode);
         var path = Path.Combine(directory.FullName, "MetadataTarget.dll");
-        File.WriteAllBytes(path, bytes);
+        File.WriteAllBytes(path, bytes.AsSpan());
         var compilation = CSharpCompilation.Create("MetadataConsumer",
             [CSharpSyntaxTree.ParseText("public static class Consumer { }")],
             TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(path)),
@@ -334,8 +331,8 @@ public sealed class MetadataClosedAttributeEvidenceTests
         var method = compilation.GetTypeByMetadataName("MetadataTarget")!.GetMembers("Read").OfType<IMethodSymbol>().Single();
         if (mode == "duplicate")
         {
-            var factory = new IrFactory(IrExecutionSemantics.Total);
-            var binding = new ContractBinder(compilation, factory).BindTotalMetadataRequires(new(factory, method), cancellationToken: TestContext.CurrentContext.CancellationToken);
+            var factory = new IrFactory();
+            var binding = new TotalContractBinder(compilation, factory).BindTotalMetadataRequires(new(factory, method), cancellationToken: TestContext.CurrentContext.CancellationToken);
             Assert.That(binding.Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
             Assert.That(binding.Clauses, Is.Empty);
         }
@@ -347,11 +344,11 @@ public sealed class MetadataClosedAttributeEvidenceTests
         }
         Assert.That(body, Is.Not.Null);
         Assert.That(body!.ParameterAttributes, Has.Length.EqualTo(expectedCount));
-        Assert.That(body.ImageSha256.ToUpperInvariant(), Is.EqualTo(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))));
-        using var pe = new PEReader(new MemoryStream(bytes, writable: false));
+        Assert.That(body.ImageSha256.ToUpperInvariant(), Is.EqualTo(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.AsSpan()))));
+        using var pe = new PEReader(bytes);
         var reader = pe.GetMetadataReader();
         Assert.That(body.ModuleMvid, Is.EqualTo(reader.GetGuid(reader.GetModuleDefinition().Mvid).ToString("D")));
-        Assert.That(body.ParameterAttributes.Select(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.AttributeToken)).Distinct().Count(), Is.EqualTo(expectedCount));
+        Assert.That(body.ParameterAttributes.Select(static row => row.AttributeToken).Distinct().Count(), Is.EqualTo(expectedCount));
         foreach (var row in body.ParameterAttributes)
         {
             Assert.That(row.MethodToken, Is.EqualTo(method.MetadataToken));
@@ -371,22 +368,22 @@ public sealed class MetadataClosedAttributeEvidenceTests
         Assert.That(reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken)).GetParameters().Count, Is.EqualTo(1), "The first argument has no Param row.");
     }
 
-    internal static byte[] CreateImage(string mode)
+    internal static ImmutableArray<byte> CreateImage(string mode)
     {
         System.ArgumentNullException.ThrowIfNull(mode);
         var metadata = new MetadataBuilder();
         metadata.AddModule(0, metadata.GetOrAddString("MetadataTarget.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
         metadata.AddAssembly(metadata.GetOrAddString("MetadataTarget"), new Version(1, 0, 0, 0), default, default, (AssemblyFlags)0, System.Reflection.AssemblyHashAlgorithm.None);
         var attributesName = typeof(SharpProof.Attributes.Contract).Assembly.GetName();
-        var attributes = metadata.AddAssemblyReference(metadata.GetOrAddString(mode == "lookalike" ? "Other.Attributes" : attributesName.Name!), attributesName.Version!, default, metadata.GetOrAddBlob(attributesName.GetPublicKeyToken() ?? []), (AssemblyFlags)0, default);
+        var attributes = metadata.AddAssemblyReference(metadata.GetOrAddString(mode == "lookalike" ? "Other.Attributes" : attributesName.Name!), attributesName.Version!, default, metadata.GetOrAddBlob(ImmutableArray.Create<byte>((attributesName.GetPublicKeyToken() ?? []).AsSpan())), (AssemblyFlags)0, default);
         var coreName = typeof(object).Assembly.GetName();
-        var core = metadata.AddAssemblyReference(metadata.GetOrAddString(coreName.Name!), coreName.Version!, default, metadata.GetOrAddBlob(coreName.GetPublicKeyToken() ?? []), (AssemblyFlags)0, default);
+        var core = metadata.AddAssemblyReference(metadata.GetOrAddString(coreName.Name!), coreName.Version!, default, metadata.GetOrAddBlob(ImmutableArray.Create<byte>((coreName.GetPublicKeyToken() ?? []).AsSpan())), (AssemblyFlags)0, default);
         var objectType = metadata.AddTypeReference(core, metadata.GetOrAddString("System"), metadata.GetOrAddString("Object"));
         var inRange = mode is "range" or "reversed-range";
-        var typeName = inRange ? "InRangeAttribute" : mode == "notnull" ? "NotNullAttribute" : "PositiveAttribute";
+        var typeName = inRange ? "InRangeAttribute" : mode == "nonnull" ? "NonNullAttribute" : "PositiveAttribute";
         var attributeType = metadata.AddTypeReference(attributes, metadata.GetOrAddString("SharpProof.Attributes"), metadata.GetOrAddString(typeName));
-        var constructorSignature = inRange ? new byte[] { 0x20, 2, 1, 0x0a, 0x0a } :
-            mode == "wrong-constructor" ? new byte[] { 0x20, 1, 1, 8 } : new byte[] { 0x20, 0, 1 };
+        ImmutableArray<byte> constructorSignature = inRange ? [0x20, 2, 1, 0x0a, 0x0a] :
+            mode == "wrong-constructor" ? [0x20, 1, 1, 8] : [0x20, 0, 1];
         var constructor = metadata.AddMemberReference(attributeType, metadata.GetOrAddString(".ctor"), metadata.GetOrAddBlob(constructorSignature));
         var parameter = metadata.AddParameter(ParameterAttributes.None, metadata.GetOrAddString("value"), 2);
         var attributeBlob = new BlobBuilder();
@@ -409,15 +406,17 @@ public sealed class MetadataClosedAttributeEvidenceTests
         {
             metadata.AddCustomAttribute(parameter, constructor, metadata.GetOrAddBlob(attributeBlob));
         }
-        var signature = new byte[] { 0, 2, 8, 8, mode == "notnull" ? (byte)0x0e : (byte)8 };
+        ImmutableArray<byte> signature = [0, 2, 8, 8, mode == "nonnull" ? (byte)0x0e : (byte)8];
         metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig, MethodImplAttributes.Managed, metadata.GetOrAddString("Read"), metadata.GetOrAddBlob(signature), 4, parameter);
         metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"), default, MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Abstract, default, metadata.GetOrAddString("MetadataTarget"), objectType, MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var il = new BlobBuilder();
-        il.WriteBytes(new byte[] { 0, 0, 0, 0, 0x0a, 0x02, 0x2a });
+        il.WriteBytes(ImmutableArray.Create<byte>(0, 0, 0, 0, 0x0a, 0x02, 0x2a));
         var image = new BlobBuilder();
         new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.Dll), new MetadataRootBuilder(metadata), il, flags: CorFlags.ILOnly).Serialize(image);
-        return image.ToArray();
+        using var stream = new MemoryStream();
+        image.WriteContentTo(stream);
+        return ImmutableArray.Create<byte>(stream.GetBuffer().AsSpan(0, checked((int)stream.Length)));
     }
 }
 
@@ -433,7 +432,7 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
         var definition = generic ? "LocalAttribute<T>" : "LocalAttribute";
         var (compilation, method, image) = CreateSubject(directory.FullName,
             "using System; public sealed class " + definition + " : Attribute { } public static class Library { public static int Target([" + attribute + "] int value) => value; }");
-        using var readerImage = new PEReader(new MemoryStream(image, writable: false));
+        using var readerImage = new PEReader(image);
         var reader = readerImage.GetMetadataReader();
         var methodDefinition = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
         var parameter = reader.GetParameter(methodDefinition.GetParameters().Single());
@@ -457,14 +456,14 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
         var body = new CompilerTotalIlBodyProvider(compilation, null).Resolve(method, TestContext.CurrentContext.CancellationToken);
         Assert.That(body, Is.Not.Null);
         Assert.That(body!.ParameterAttributes, Has.Length.EqualTo(2));
-        var factory = new IrFactory(IrExecutionSemantics.Total);
-        var binding = new ContractBinder(compilation, factory).BindTotalMetadataRequires(new(factory, method), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var factory = new IrFactory();
+        var binding = new TotalContractBinder(compilation, factory).BindTotalMetadataRequires(new(factory, method), cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(binding.IsSuccess, Is.True);
         Assert.That(binding.Clauses, Has.Length.EqualTo(2));
         var reversed = binding.Clauses.Reverse().ToImmutableArray();
         Assert.That(CompilerTotalIlBodyProvider.TryPairMetadataRequires(reversed, body.ParameterAttributes,
             TestContext.CurrentContext.CancellationToken, out var paired), Is.True);
-        Assert.That(paired.Select(static row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.AttributeToken)).Distinct().Count(), Is.EqualTo(2));
+        Assert.That(paired.Select(static row => row.AttributeToken).Distinct().Count(), Is.EqualTo(2));
         for (var ordinal = 0; ordinal < reversed.Length; ordinal++)
         {
             Assert.That(paired[ordinal].ClauseOrdinal, Is.EqualTo(ordinal));
@@ -474,7 +473,7 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
             Assert.That(paired[ordinal].Kind, Is.EqualTo(reversed[ordinal].Validation.Kind.ToString()));
             Assert.That(paired[ordinal].Minimum, Is.EqualTo(reversed[ordinal].Validation.Minimum));
             Assert.That(paired[ordinal].Maximum, Is.EqualTo(reversed[ordinal].Validation.Maximum));
-            Assert.That(paired[ordinal].AttributeToken, Is.EqualTo(body.ParameterAttributes.Single(row => row is null ? throw new System.ArgumentNullException(nameof(row)) : (row.Kind == paired[ordinal].Kind)).AttributeToken));
+            Assert.That(paired[ordinal].AttributeToken, Is.EqualTo(body.ParameterAttributes.Single(row => row.Kind == paired[ordinal].Kind).AttributeToken));
         }
         Assert.That(CompilerTotalIlBodyProvider.TryPairMetadataRequires(
             [binding.Clauses[0], binding.Clauses[0]], body.ParameterAttributes, TestContext.CurrentContext.CancellationToken, out _), Is.False, "A metadata token cannot be consumed twice.");
@@ -488,14 +487,14 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
         using var directory = new TempDirectory("sharpproof-evidence-pairing-");
         var (compilation, method, _) = CreateSubject(directory.FullName,
             "using SharpProof.Attributes; public static class Library { public static int Target([Positive, InRange(10L, 1L)] int value) => value; }");
-        var factory = new IrFactory(IrExecutionSemantics.Total);
-        var binding = new ContractBinder(compilation, factory).BindTotalMetadataRequires(new(factory, method), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var factory = new IrFactory();
+        var binding = new TotalContractBinder(compilation, factory).BindTotalMetadataRequires(new(factory, method), cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(binding.Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
         Assert.That(binding.Clauses, Is.Empty);
         Assert.That(new CompilerTotalIlBodyProvider(compilation, null).Resolve(method, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
-    private static (CSharpCompilation Compilation, IMethodSymbol Method, byte[] Image) CreateSubject(string directory, string source)
+    private static (CSharpCompilation Compilation, IMethodSymbol Method, ImmutableArray<byte> Image) CreateSubject(string directory, string source)
     {
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(source);
@@ -503,9 +502,9 @@ public sealed class MetadataClosedAttributeEvidencePairingTests
         using var image = new MemoryStream();
         var emitted = library.Emit(image);
         Assert.That(emitted.Success, Is.True);
-        var bytes = image.ToArray();
+        var bytes = ImmutableArray.Create<byte>(image.GetBuffer().AsSpan(0, checked((int)image.Length)));
         var path = Path.Combine(directory, "EvidencePairingLibrary.dll");
-        File.WriteAllBytes(path, bytes);
+        File.WriteAllBytes(path, bytes.AsSpan());
         var compilation = CSharpCompilation.Create("EvidencePairingConsumer",
             [CSharpSyntaxTree.ParseText("public static class Consumer { }")],
             TestMetadataReferences.WithSharpProof.Add(MetadataReference.CreateFromFile(path)),
@@ -543,12 +542,12 @@ public sealed class MetadataClosedAttributeEvidenceIdentityTests
             "full-public-key" or "key-budget" or "empty-public-key" => AssemblyFlags.PublicKey,
             _ => (AssemblyFlags)0
         };
-        var key = mode switch
+        ImmutableArray<byte> key = mode switch
         {
-            "token-budget" or "key-budget" => new byte[65_536],
+            "token-budget" or "key-budget" => ImmutableArray.CreateRange(Enumerable.Repeat((byte)0, 65_536)),
             "empty-public-key" => [],
-            "full-public-key" => expected.PublicKey.ToArray(),
-            _ => expected.PublicKeyToken.ToArray()
+            "full-public-key" => expected.PublicKey,
+            _ => expected.PublicKeyToken
         };
         var handle = metadata.AddAssemblyReference(metadata.GetOrAddString(expected.Name), expected.Version,
             string.IsNullOrEmpty(expected.CultureName) ? default : metadata.GetOrAddString(expected.CultureName),

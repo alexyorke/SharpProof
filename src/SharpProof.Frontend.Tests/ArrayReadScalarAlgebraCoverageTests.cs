@@ -9,7 +9,7 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-public sealed class ArrayReadScalarAlgebraCoverageTests
+internal sealed class ArrayReadScalarAlgebraCoverageTests
 {
     [TestCase("sbyte", (sbyte)0, false)]
     [TestCase("sbyte", (sbyte)-1, false)]
@@ -30,7 +30,7 @@ public sealed class ArrayReadScalarAlgebraCoverageTests
             $"int Target(int[] values, {type} index) => values[index];");
         int[]? values = nullArray ? null : [17];
         var native = subject.Invoke([values!, index]);
-        var bindings = subject.Context.Parameters.ToArray();
+        var bindings = subject.Context.Parameters;
         var receiver = subject.Factory.Variable(bindings[0].Current);
         var position = subject.Factory.Variable(bindings[1].Current);
         var arrayType = receiver.Type;
@@ -38,11 +38,7 @@ public sealed class ArrayReadScalarAlgebraCoverageTests
         var arrayValue = nullArray ? subject.Factory.CreateNullValue(arrayType)
             : subject.Factory.CreateSequenceValue(arrayType, [subject.Factory.CreateIntegerValue(elementType, 17L)]);
         var indexValue = subject.Value(bindings[1].Current, index);
-        var environment = new Dictionary<IrVarId, IrValue>
-        {
-            [bindings[0].Current] = arrayValue,
-            [bindings[1].Current] = indexValue
-        };
+        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Current, arrayValue).SetItem(bindings[1].Current, indexValue);
         var tree = subject.Compilation.SyntaxTrees.Single();
         var syntax = tree.GetRoot().DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
         var access = (IArrayElementReferenceOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
@@ -91,11 +87,7 @@ public sealed class ArrayReadScalarAlgebraCoverageTests
         var lowering = subject.Lower();
         Assert.That(lowering.IsExact, Is.True);
         var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [bindings[0].Entry] = arrayValue,
-                [bindings[1].Entry] = indexValue
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Entry, arrayValue).SetItem(bindings[1].Entry, indexValue));
         Assert.That(replay.ConsumedApproximation, Is.False);
         if (native is Exception exception)
         {
@@ -121,13 +113,84 @@ public sealed class ArrayReadScalarAlgebraCoverageTests
         int[] values = [17];
         var native = subject.Invoke([values, input]);
         Assert.That(native, Is.EqualTo(input is bool ? true : (object)17));
-        var parameters = subject.Context.Parameters.ToArray();
+        var parameters = subject.Context.Parameters;
         var rule = CSharpOperationSemantics.ArrayReadScalar(subject.Factory,
             subject.Factory.Variable(parameters[0].Current), subject.Factory.Variable(parameters[1].Current));
         Assert.That(rule.Classification.IsExact, Is.False);
         Assert.That(rule.Classification.Abstention, Is.EqualTo(expected));
         Assert.That(rule.Throws, Is.Empty);
         Assert.That(new IrInterpreter(subject.Factory).Evaluate(rule.Value).Value!.Boolean, Is.False);
+    }
+
+    [TestCase(0U, 1)]
+    [TestCase(uint.MaxValue, 3)]
+    [TestCase(uint.MaxValue, -2)]
+    [TestCase(uint.MaxValue, int.MinValue)]
+    [TestCase(4U, 9)]
+    [TestCase(4U, 0)]
+    public void MixedWidthRemainderPreservesArrayBoundsAndDivisionFaults(uint numerator, int divisor)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(uint n, int d) => new[] { 17, 42, 19 }[n % d];");
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var native = subject.Invoke([numerator, divisor]);
+        var replay = subject.Execute(lowering, [numerator, divisor]);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        if (native is DivideByZeroException)
+        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero)); }
+        else if (native is IndexOutOfRangeException)
+        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+        else
+        {
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)native!)));
+        }
+    }
+
+    [TestCase("int Target(uint n, long d) => new[] { 1, 2 }[n % d];")]
+    [TestCase("int Target(long n, int d) => new[] { 1, 2 }[n % d];")]
+    [TestCase("int Target(uint n, int d) { int[] a = { 1, 2 }; a[n % d] = 3; return a[0]; }")]
+    public void MixedWidthRemainderDoesNotAdmitWideIndexesOrStores(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var subject = TypedProgramSubject.Create(source);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase(0UL, 58)]
+    [TestCase(1UL << 58, 58)]
+    [TestCase(ulong.MaxValue, 58)]
+    [TestCase(ulong.MaxValue, 63)]
+    [TestCase(ulong.MaxValue, 33)]
+    [TestCase(0x100000000UL, 33)]
+    public void BoundedUnsignedShiftPreservesTheArrayIndex(ulong value, int shift)
+    {
+        using var subject = TypedProgramSubject.Create($"int Target(ulong n) => new[] {{ 17, 42, 19 }}[n >> {shift}];");
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var native = subject.Invoke([value]);
+        var replay = subject.Execute(lowering, [value]);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        if (native is IndexOutOfRangeException)
+        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+        else
+        {
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)native!)));
+        }
+    }
+
+    [TestCase("int Target(ulong n) => new[] { 1, 2 }[n >> 32];")]
+    [TestCase("int Target(ulong n) => new[] { 1, 2 }[n >> 64];")]
+    [TestCase("int Target(ulong n, int shift) => new[] { 1, 2 }[n >> shift];")]
+    [TestCase("int Target(long n) => new[] { 1, 2 }[n >> 58];")]
+    [TestCase("int Target(ulong n) { int[] a = { 1, 2 }; a[n >> 58] = 3; return a[0]; }")]
+    public void ShiftedIndexesRetainWideAndStoreRestrictions(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var subject = TypedProgramSubject.Create(source);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
     [TestCase(0U, false)]
@@ -137,18 +200,14 @@ public sealed class ArrayReadScalarAlgebraCoverageTests
         using var subject = TypedProgramSubject.Create("int Target(int[] values, uint index) => values[index];");
         int[] values = [17];
         var native = subject.Invoke([values, index]);
-        var bindings = subject.Context.Parameters.ToArray();
+        var bindings = subject.Context.Parameters;
         var receiver = subject.Factory.Variable(bindings[0].Current);
         var position = subject.Factory.Variable(bindings[1].Current);
         var elementType = subject.Factory.GetTypeInfo(receiver.Type).ElementType!.Value;
         var arrayValue = subject.Factory.CreateSequenceValue(receiver.Type,
             [subject.Factory.CreateIntegerValue(elementType, 17L)]);
         var indexValue = subject.Value(bindings[1].Current, index);
-        var environment = new Dictionary<IrVarId, IrValue>
-        {
-            [bindings[0].Current] = arrayValue,
-            [bindings[1].Current] = indexValue
-        };
+        var environment = global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Current, arrayValue).SetItem(bindings[1].Current, indexValue);
         var tree = subject.Compilation.SyntaxTrees.Single();
         var syntax = tree.GetRoot().DescendantNodes().OfType<ElementAccessExpressionSyntax>().Single();
         var access = (IArrayElementReferenceOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
@@ -186,11 +245,7 @@ public sealed class ArrayReadScalarAlgebraCoverageTests
         var lowering = subject.Lower();
         Assert.That(lowering.IsExact, Is.True);
         var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
-            new Dictionary<IrVarId, IrValue>
-            {
-                [bindings[0].Entry] = arrayValue,
-                [bindings[1].Entry] = indexValue
-            });
+            global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(bindings[0].Entry, arrayValue).SetItem(bindings[1].Entry, indexValue));
         Assert.That(replay.ConsumedApproximation, Is.False);
         if (boundsFault)
         {

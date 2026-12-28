@@ -13,7 +13,7 @@ row: M:Subject.Target(System.Int32)#0
   enrolled: False
   checked: False
   outcome: Unknown
-  reason: UnsupportedCallable
+  reason: UnsupportedBody
   vacuity: None
   feasibility: Unknown
   conditional: False
@@ -32,7 +32,7 @@ row: M:Subject.Target(System.Int32)#0
   enrolled: False
   checked: False
   outcome: Unknown
-  reason: UnsupportedCallable
+  reason: UnsupportedBody
   vacuity: None
   feasibility: Unknown
   conditional: False
