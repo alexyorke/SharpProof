@@ -769,15 +769,21 @@ try {
             -HistoricalMilliseconds $priorPackageLayoutMethodMilliseconds `
             -DefaultMilliseconds $defaultPackageLayoutMethodMilliseconds `
             -BucketCount $packageLayoutBucketCount
+        $coreFixtures = @(
+            'CompilerProbeInputConsistencyTests', 'CompilerProbeSnapshotTests', 'SarifProjectionTests',
+            'CallPreconditionReportingTests', 'VerifierDiagnosticTransportTests', 'LauncherArgumentTests',
+            'LauncherWorkflowTests', 'LauncherResultPresentationTests', 'RefutedContractDiagnosticTests',
+            'RuntimeEnvironmentIsolationTests', 'StampContractsExportTests', 'OutOfProcessTaskBridgeTests',
+            'CrossPlatformConsumerCompatibilityTests', 'BuildTaskLocalizationTests',
+            'VerificationPublicationNullArgumentTests', 'PublicationRuntimeProtectionTests'
+        ) -join '|'
         New-Variable -Name fixtureClasses -Option Constant -Value (
             [System.Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
                     'CompilerCaptureFreshnessControlTests',
                     'CompilerCaptureFreshnessRegressionTests',
-                    'CompilerProbeInputConsistencyTests|CompilerProbeSnapshotTests|SarifProjectionTests|CallPreconditionReportingTests|VerifierDiagnosticTransportTests|LauncherArgumentTests|LauncherWorkflowTests|LauncherResultPresentationTests|RefutedContractDiagnosticTests|RuntimeEnvironmentIsolationTests|StampContractsExportTests|OutOfProcessTaskBridgeTests|CrossPlatformConsumerCompatibilityTests|BuildTaskLocalizationTests',
+                    $coreFixtures,
                     'NaNPublicBuildWorkflowAuditTests',
                     'VerifierPackageDefaultsTests',
-                    'VerificationPublicationNullArgumentTests',
-                    'PublicationRuntimeProtectionTests',
                     'FinalCompilationProbeTests')))
         $plannedFixtureBuilder = [Collections.Immutable.ImmutableHashSet]::CreateBuilder[string](
             [StringComparer]::Ordinal)
@@ -819,6 +825,12 @@ try {
             $classFilters = [Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@($classNames | ForEach-Object {
                         "FullyQualifiedName~SharpProof.Package.Test.$_"
                     }))
+            # Run the linked guard test with the small core fixtures. Its
+            # namespace differs, but it needs no separate discovery or host.
+            $isCore = $fixtureClass -ceq $coreFixtures
+            if ($isCore) {
+                $classFilters = $classFilters.Add('FullyQualifiedName~SharpProof.TestSupport.ParameterGuardContractTests')
+            }
             $filter = $classFilters -join '|'
             $estimatedMilliseconds =
             Get-SharpProofHistoricalFilterMilliseconds $filter
@@ -836,9 +848,8 @@ try {
                             } | Measure-Object -Sum).Sum)
             }
             # Keep the shard directory short enough for TRX and coverage
-            # output paths on Linux filesystems. The first fixture groups
-            # several small classes, so its filter is intentionally long.
-            $fixtureName = if ($classNames.Count -gt 1) {
+            # output paths on Linux filesystems.
+            $fixtureName = if ($isCore) {
                 'fixture-core'
             }
             else {
@@ -861,12 +872,6 @@ try {
                         ChildPool             = $fixtureClass -ceq 'FinalCompilationProbeTests'
                     }).AsReadOnly())
         }
-        $shardBuilder.Add(([ordered]@{
-                    Name                  = 'fixture-parameter-guards'
-                    Filter                = Get-SharpProofPackageShardFilter 'FullyQualifiedName~SharpProof.TestSupport.ParameterGuardContractTests'
-                    EstimatedMilliseconds = 1L
-                    Slots                 = 1
-                }).AsReadOnly())
         $buildTaskFilter = 'FullyQualifiedName~SharpProof.Package.Test.BuildTaskTests'
         $shardBuilder.Add(([ordered]@{
                     Name                  = 'postflight-buildtask'

@@ -391,7 +391,7 @@ class ToolingTests(unittest.TestCase):
         initialize = tooling_cmds.index(["dev", "-c", "true"])
         self.assertLess(initialize, tooling_cmds.index(["lint"]))
         self.assertLess(initialize, tooling_cmds.index(["scan-image"]))
-        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusA"], tooling_cmds)
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesRepositoryCI"], tooling_cmds)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusB"], tooling_cmds)
         for record in records:
             if record["args"][:1] == ["compose"]:
@@ -909,7 +909,7 @@ class ToolingTests(unittest.TestCase):
         return subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "eng/scripts" / script), *arguments],
                               env=self.env, capture_output=True, text=True, timeout=30)
 
-    def test_ci_moves_fuzz_once_without_changing_semantic_tasks(self):
+    def test_ci_distributes_gates_and_fuzz_once_without_changing_semantic_tasks(self):
         self.copy("SharpProof.Semantic.Tests.slnf")
         self.copy("eng/scripts/SharpProof.SemanticBuildPlan.ps1")
         self.copy("eng/scripts/Invoke-SharpProofSemanticTests.ps1")
@@ -947,6 +947,11 @@ class ToolingTests(unittest.TestCase):
         combined = tasks("GatesShardsWithFuzz")
         self.assertCountEqual(gates + fuzz, combined)
         self.assertEqual(1, sum(t["Name"] == fuzz[0]["Name"] for t in combined))
+        repository = tasks("GatesRepositoryCI")
+        shards = tasks("GatesShardsCI")
+        self.assertCountEqual(tasks("GatesCorpusA") + combined, repository + shards)
+        self.assertCountEqual(["gates-corpus", "gates-remainder-3"], [t["Name"] for t in repository])
+        self.assertEqual(4, sum(t["Slots"] for t in shards))
 
     def test_verifier_defaults_get_an_early_start_in_package_partitions(self):
         self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
@@ -1877,7 +1882,8 @@ class ToolingTests(unittest.TestCase):
         for commands in (cmds, ps_cmds):
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusB"]))
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "ProjectsWithoutFuzz"]))
-            self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesShardsWithFuzz"]))
+            self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesShardsCI"]))
+            self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesRepositoryCI"]))
             self.assertEqual(1, commands.count(["self-apply", "-Configuration", "Release"]))
         for calls in (records, ps_records):
             for args in (["mocked-tooling-regressions", "-v"], ["mocked-consumer-baseline"]):
