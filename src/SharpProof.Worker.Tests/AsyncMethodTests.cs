@@ -51,6 +51,7 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { await Task.CompletedTask; return value; }")]
     [TestCase("[EnforcePure] public static async ValueTask<dynamic> M(string text) => text;")]
     [TestCase("[EnforcePure] public static async ValueTask<int> M(int x) => x * 2;")]
+    [TestCase("[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))] public static async ValueTask<int> M(int x) => x * 2;")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { Contract.Requires(x > 0); return x - 1; }")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return await Inner.Next(x); }")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return await Inner.Next(x).ConfigureAwait(false); }")]
@@ -85,6 +86,7 @@ public sealed class AsyncMethodTests
     // A store the body makes before it could suspend, directly or in an
     // awaited callee, happens within the call.
     [TestCase("[EnforcePure] public static async Task M() { Inner.S = 2; }")]
+    [TestCase("[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] public static async ValueTask M() { Inner.S = 2; }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { Inner.S = 2; return value; }")]
     [TestCase("[EnforcePure] public static async Task M(Box b) { if (b != null) { b.F = 1; } }")]
     [TestCase("[EnforcePure] public static async Task M() { await Inner.Store(); }")]

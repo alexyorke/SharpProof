@@ -197,19 +197,47 @@ internal sealed partial class TotalLoweringContext
 
     // The async methods whose body can be lowered as written: one returning
     // Task, Task<T>, ValueTask or ValueTask<T> through the default builder
-    // of that type. A method-level builder or another task-like type runs
-    // arbitrary builder code. A modeled struct's async method runs on the
+    // of that type. A root can also use the framework's pooling ValueTask
+    // builder. A modeled struct's async method runs on the
     // state machine's copy of `this`. An async iterator returns neither task type.
-    internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowVoidRoot = false)
+    internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowRootBuilders = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         // A void root's body can be checked with opaque synchronization-context
         // callbacks. Its caller cannot wait for completion, so it is never inlined.
         var ordinaryReceiver = method.IsStatic || method.ContainingType.IsReferenceType;
-        return method.IsAsync && !HasMethodBuilder(method) && (method.ReturnsVoid
-            ? ordinaryReceiver && allowVoidRoot && HasDefaultAsyncVoidBuilder(method)
+        return method.IsAsync && (!HasMethodBuilder(method) || allowRootBuilders && HasPoolingValueTaskBuilder(method)) && (method.ReturnsVoid
+            ? ordinaryReceiver && allowRootBuilders && HasDefaultAsyncVoidBuilder(method)
             : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None && (ordinaryReceiver ||
                 method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType)));
+    }
+
+    // A pooling builder may reuse a state machine box. The root still runs
+    // the same body and records a possible allocation. Only a root can use
+    // this rule, since a caller could observe or consume the pooled task.
+    private static bool HasPoolingValueTaskBuilder(IMethodSymbol method)
+    {
+        if (method.MethodKind != MethodKind.Ordinary ||
+            method.ReturnType is not INamedTypeSymbol { Name: "ValueTask", TypeKind: TypeKind.Struct, ContainingAssembly: { } core } task ||
+            !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly))
+        { return false; }
+        AttributeData? selected = null;
+        foreach (var candidate in method.GetAttributes())
+        {
+            if (!IsMethodBuilderAttribute(candidate))
+            { continue; }
+            if (selected != null)
+            { return false; }
+            selected = candidate;
+        }
+        if (selected is not { AttributeClass: { } attribute, ConstructorArguments.Length: 1 } ||
+            selected.ConstructorArguments[0].Value is not INamedTypeSymbol builder)
+        { return false; }
+        const string prefix = "System.Runtime.CompilerServices.";
+        var builderName = prefix + "PoolingAsyncValueTaskMethodBuilder" + (task.Arity == 1 ? "`1" : "");
+        return SymbolEqualityComparer.Default.Equals(attribute, core.GetTypeByMetadataName(prefix + "AsyncMethodBuilderAttribute")) &&
+            SymbolEqualityComparer.Default.Equals(builder.OriginalDefinition, core.GetTypeByMetadataName(builderName)) &&
+            (task.Arity == 0 || builder.IsUnboundGenericType);
     }
 
     private static bool HasDefaultAsyncVoidBuilder(IMethodSymbol method)
@@ -240,11 +268,17 @@ internal sealed partial class TotalLoweringContext
     internal static bool HasMethodBuilder(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method.GetAttributes().Any(static attribute => attribute.AttributeClass is
+        return method.GetAttributes().Any(IsMethodBuilderAttribute);
+    }
+
+    private static bool IsMethodBuilderAttribute(AttributeData attribute)
+    {
+        attribute = RepositoryParameterGuard.NotNull(attribute, nameof(attribute));
+        return attribute.AttributeClass is
         {
             Name: "AsyncMethodBuilderAttribute",
             ContainingNamespace: { Name: "CompilerServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
-        });
+        };
     }
 
     private enum AsyncReturnKind { None, Completion, Value }
@@ -465,7 +499,7 @@ internal sealed partial class TotalLoweringContext
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
         (!Target.IsAsync || IsAsyncIterator(Target) || BindsOpaqueAsyncCall ||
-            (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target, allowVoidRoot: AdmitsAsync)) &&
+            (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target, allowRootBuilders: AdmitsAsync)) &&
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&
