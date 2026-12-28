@@ -653,20 +653,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression) &&
                 CSharpOperationSemantics.IsModeledElementAccess(element):
                 {
-                    var array = _expressions.PinStoreReceiver(element.ArrayReference, block);
-                    if (!array.Classification.IsExact)
+                    var location = _expressions.PinArrayElementTarget(element, block);
+                    if (!location.Classification.IsExact)
                     {
-                        Abstain(new(_context.Site(element.ArrayReference), array.Classification.Abstention));
-                        return array.Continuation;
-                    }
-                    var index = _expressions.PinStoreReceiver(element.Indices[0], array.Continuation);
-                    if (!index.Classification.IsExact)
-                    {
-                        Abstain(new(_context.Site(element.Indices[0]), index.Classification.Abstention));
-                        return index.Continuation;
+                        Abstain(new(_context.Site(element), location.Classification.Abstention));
+                        return location.Continuation;
                     }
                     _context.RecordArrayElementCapture(arrayCapture.Id, element);
-                    return index.Continuation;
+                    return location.Continuation;
                 }
             // A span element captured only as the target of an assignment: the
             // getter and its bounds check run here, before the right-hand side.
