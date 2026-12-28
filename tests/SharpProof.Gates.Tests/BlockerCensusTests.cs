@@ -193,6 +193,8 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N++; }", "UnsupportedOperationKind: Increment of nullable to field of another object")]
     [TestCase("public sealed class H { public H? Next; } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public static string M(string[] a, int i, string s) => a[i] ??= s;", "(lowers exactly)")]
+    [TestCase("public static string[] M(string[] platforms) { var result = new string[platforms.Length]; for (int i = 0; i < platforms.Length; i++) result[i] = platforms[i] == \"AnyCPU\" ? \"Any CPU\" : platforms[i]; return result; }", "(lowers exactly)")]
+    [TestCase("public static void M(string[] names, int i, string name, bool rename) { names[i] = rename ? name.ToLowerInvariant() : name; }", "(lowers exactly)")]
     [TestCase("public static string M(string[] a, int i) => (uint)i < (uint)a.Length ? (a[i] ??= i.ToString()) : i.ToString();", "(lowers exactly)")]
     [TestCase("public static string M(System.DayOfWeek? level) => level.ToString();", "(lowers exactly)")]
     [TestCase("public enum Level : byte { A, B } public static string M(Level? level) => level.ToString().ToUpper();", "(lowers exactly)")]
