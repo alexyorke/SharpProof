@@ -890,6 +890,36 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [TestCase("states.SelectMany(s => new[] { s.Entry, s.Exit })")]
+    [TestCase("keys.SelectMany(k => new[] { new Request(k, 1), new Request(k, 2) })")]
+    public void SelectManyLambdaReturnsItsFreshReferenceArrayAsAnEnumerable(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var source = $$"""
+            using System.Linq;
+            public interface IActivity { }
+            public class State
+            {
+                public IActivity Entry { get; set; }
+                public IActivity Exit { get; set; }
+            }
+            public class Request
+            {
+                public Request(int key, int number) { }
+            }
+            public static class C
+            {
+                public static object M(State[] states, int[] keys) => {{expression}};
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [Test]
     public void SelectManyLambdaReturnsItsFreshByteArrayAsAnEnumerable()
     {
