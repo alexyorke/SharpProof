@@ -22,6 +22,8 @@ public sealed class PatternFormTests
     [TestCase("public static bool M(char[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length > 0 && a[0] == 'a')); return a is ['a', ..]; }")]
     [TestCase("[DoesNotThrow] public static bool M(int[] a) { return a is [1, ..] matched && matched.Length > 0; }")]
     [TestCase("public static bool M(int[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length > 0 && a[0] == 1)); return a is [1, ..] matched && matched.Length > 0; }")]
+    [TestCase("[DoesNotThrow] public static bool M(char[] a) { return a is [var first, ..] && first == 'a'; }")]
+    [TestCase("public static bool M(char[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length > 0 && a[0] == 'a')); return a is [var first, ..] && first == 'a'; }")]
     [TestCase("public static bool M(int[] a) { Contract.Ensures(!Contract.Result<bool>() || (a != null && a.Length >= 2)); return a is [1, .., 3]; }")]
     [TestCase("public static bool M(int[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length == 2 && a[0] == 1 && a[1] == 3)); return a is [1, 3]; }")]
     [TestCase("[DoesNotThrow] public static bool M(int[] a) { return a is [var first, ..] && first == 1; }")]
