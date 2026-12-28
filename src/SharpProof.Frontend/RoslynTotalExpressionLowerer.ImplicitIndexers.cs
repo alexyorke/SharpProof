@@ -183,16 +183,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.IsValueDomain(array.ElementType) &&
             access.Indices.Length == 1 && access.Indices[0] is IBinaryOperation { OperatorMethod: null } index &&
             index is
-                {
-                    OperatorKind: BinaryOperatorKind.Remainder, Type.SpecialType: SpecialType.System_Int64,
-                    LeftOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_UInt32 },
-                    RightOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_Int32 }
-                } or
-                {
-                    OperatorKind: BinaryOperatorKind.RightShift, Type.SpecialType: SpecialType.System_UInt64,
-                    LeftOperand.Type.SpecialType: SpecialType.System_UInt64,
-                    RightOperand.ConstantValue: { HasValue: true, Value: >= 33 and <= 63 }
-                } && IsElementValueUse(access);
+        {
+            OperatorKind: BinaryOperatorKind.Remainder, Type.SpecialType: SpecialType.System_Int64,
+            LeftOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_UInt32 },
+            RightOperand: IConversionOperation { IsImplicit: true, Operand.Type.SpecialType: SpecialType.System_Int32 }
+        } or
+        {
+            OperatorKind: BinaryOperatorKind.RightShift, Type.SpecialType: SpecialType.System_UInt64,
+            LeftOperand.Type.SpecialType: SpecialType.System_UInt64,
+            RightOperand.ConstantValue: { HasValue: true, Value: >= 33 and <= 63 }
+        } && IsElementValueUse(access);
     }
 
     private bool IsElementValueUse(IOperation access)
