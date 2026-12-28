@@ -1,4 +1,5 @@
 # Analyzer audit
+- **A20 Skip repeated failures.** If lowering first fails before any call expansion or copy can affect the result, a pass that limits those calls would reach the same failure. Keep the first result.
 
 The audit runs SharpProof's advisory lowering over the product code of the pinned open-source corpus in [tests/oss-corpus](../tests/oss-corpus/README.md). It reports what the analyzer cannot account for, so the next analyzer work can be ranked by evidence. It publishes no verdict. An `exact` method is one the lowering covers completely; it is not a proof that the method meets any contract.
 

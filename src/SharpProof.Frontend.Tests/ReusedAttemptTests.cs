@@ -32,13 +32,20 @@ public sealed class ReusedAttemptTests
     public void ALoweringThatWouldReachTheSameAbstentionIsNotRun()
     {
         using var subject = TypedProgramSubject.Create(
-            "string Target(string n) { System.GC.KeepAlive(n); if (n != null) { var value = __makeref(n); } return Join(n); } " +
+            "string Target(string n) { var probe = System.Array.Empty<int>(); if (n != null) { var value = __makeref(n); } return Join(n); } " +
             "static string Join(string s) { return s + s + s + s + s; }");
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
         var prepared = 0;
         var probes = 0;
         var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, _ => { prepared++; return true; },
-            (_, _) => { probes++; return null; }, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+            null, TestContext.CurrentContext.CancellationToken, method =>
+            {
+                if (method.Name != "Empty")
+                { return null; }
+                probes++;
+                return new(0, _ => CSharpOperationSemantics.ArrayEmpty(subject.Factory,
+                    new RoslynTypeMapper(subject.Factory).GetTypeId(method.ReturnType)));
+            }, opaqueCalls: true);
 
         using (Assert.EnterMultipleScope())
         {
