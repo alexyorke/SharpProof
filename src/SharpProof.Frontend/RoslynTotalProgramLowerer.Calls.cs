@@ -132,7 +132,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
             method.ReturnType.IsRefLikeType || !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
-            method.Parameters.Any(static parameter =>
+            !IsDateOnlyParser(method) && method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
@@ -159,6 +159,28 @@ internal sealed partial class RoslynTotalProgramLowerer
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
                 allowStaticStorage: frameworkRef) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
+    }
+
+    // The exact-date parser takes both the input and its format by value.
+    // The output is a DateOnly value and cannot retain either span.
+    private bool IsDateOnlyParser(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryParseExact", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
+            Parameters.Length: 5
+        } && CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.DateOnly", _context.Compilation) &&
+            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
+            span.TypeArguments[0].SpecialType == SpecialType.System_Char &&
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation) &&
+            method.Parameters[1] is { RefKind: RefKind.None } format &&
+            SymbolEqualityComparer.Default.Equals(format.Type, span) &&
+            method.Parameters[2] is { RefKind: RefKind.None } provider &&
+            CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation) &&
+            method.Parameters[3] is { RefKind: RefKind.None } styles &&
+            CSharpOperationSemantics.IsBoundFrameworkType(styles.Type, "System.Globalization.DateTimeStyles", _context.Compilation) &&
+            method.Parameters[4] is { RefKind: RefKind.Out } result &&
+            SymbolEqualityComparer.Default.Equals(result.Type, method.ContainingType);
     }
 
     // The numeric parser reads a byte span by value and can return only a

@@ -17,6 +17,7 @@ public sealed class MetadataOutArgumentTests
     [TestCase("public static int M(System.Collections.Generic.Dictionary<string, int> d, string k) { Contract.Ensures(Contract.Result<int>() >= -1); return d != null && d.TryGetValue(k, out var v) && v >= 0 ? v : -1; }")]
     [TestCase("public static int M(string s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); var v = seed; var keep = seed; int.TryParse(s, out v); return keep; }")]
     // A protected region runs the call as an unknown one, whatever the handler does.
+    [TestCase("public static int M(System.ReadOnlySpan<char> s, int n) { Contract.Ensures(Contract.Result<int>() == n); try { System.DateOnly.TryParseExact(s, \"yyyy-MM-dd\", null, System.Globalization.DateTimeStyles.None, out var date); } catch { return n; } return n; }")]
     [TestCase("public static int M(System.ReadOnlySpan<byte> source, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { System.Buffers.Text.Utf8Parser.TryParse(source, out int value, out var count); } catch { return seed; } return seed; }")]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { } return 1; }")]
     [TestCase("public static int M(string s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); var keep = seed; int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { return keep; } return keep; }")]
@@ -30,6 +31,7 @@ public sealed class MetadataOutArgumentTests
     }
 
     // The value the callee stores is unknown.
+    [TestCase("[DoesNotThrow] public static bool M(System.ReadOnlySpan<char> s, out System.DateOnly date) => System.DateOnly.TryParseExact(s, \"yyyy-MM-dd\", null, System.Globalization.DateTimeStyles.None, out date);")]
     [TestCase("public static int M(System.ReadOnlySpan<byte> source) { Contract.Ensures(Contract.Result<int>() == 0); int value = 0; try { System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _); } catch { return value; } return 0; }")]
     [TestCase("public static int M(System.ReadOnlySpan<byte> source) { Contract.Ensures(Contract.Result<int>() == 0); int count = 0; try { System.Buffers.Text.Utf8Parser.TryParse(source, out long value, out count, 'X'); } catch { } return count; }")]
     [TestCase("[DoesNotThrow] public static bool M(System.ReadOnlySpan<byte> source, out int value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _, '?');")]
