@@ -36,34 +36,47 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : size;
     }
 
-    // The two dimensions are evaluated before the allocation can fault. The
-    // second expression can change the storage read by the first.
+    // All dimensions are evaluated before the allocation can fault. A later
+    // expression can change the storage read by an earlier one.
     private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var rows = LowerBodyValue(creation.DimensionSizes[0], block, depth + 1);
-        if (!rows.Classification.IsExact)
-        { return Approximate(creation, rows.Continuation, rows.Classification.Abstention); }
-        rows = Pin(creation.DimensionSizes[0], rows);
-        var columns = LowerBodyValue(creation.DimensionSizes[1], rows.Continuation, depth + 1);
-        if (!columns.Classification.IsExact)
-        { return Approximate(creation, columns.Continuation, columns.Classification.Abstention); }
-        var negative = Or(_factory.Binary(IrBinaryOperator.LessThan, rows.Value, _factory.Integer(0)),
-            _factory.Binary(IrBinaryOperator.LessThan, columns.Value, _factory.Integer(0)));
-        block = ApplyRule(creation, new TotalScalarRule(rows.Value, [new(IrExceptionKind.Overflow, negative)],
-            FrontendSubsetClassification.Exact), columns.Continuation).Continuation;
+        var dimensions = new IrTerm[creation.DimensionSizes.Length];
+        IrTerm negative = _factory.Boolean(false);
+        IrTerm beyond = _factory.Boolean(false);
+        for (var i = 0; i < dimensions.Length; i++)
+        {
+            var size = creation.DimensionSizes[i];
+            var lowered = LowerBodyValue(size, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            dimensions[i] = i == dimensions.Length - 1 ? lowered.Value : Pin(size, lowered.Value, block);
+            negative = Or(negative, _factory.Binary(IrBinaryOperator.LessThan, dimensions[i], _factory.Integer(0)));
+            beyond = Or(beyond, _factory.Binary(IrBinaryOperator.GreaterThan, dimensions[i], _factory.Integer(SmallestMaximumArrayLength)));
+        }
+        block = ApplyRule(creation, new TotalScalarRule(dimensions[0], [new(IrExceptionKind.Overflow, negative)],
+            FrontendSubsetClassification.Exact), block).Continuation;
         // Widen before multiplying. A rectangular allocation can exceed the
         // runtime's size limit even when both dimensions fit individually.
         var wide = _factory.GetOrCreateIntegerType(64, true);
-        var count = _factory.Binary(IrBinaryOperator.Multiply, _factory.Cast(wide, rows.Value), _factory.Cast(wide, columns.Value));
         // Decimal takes sixteen bytes. The other admitted elements take at most eight.
         var bytesPerElement = creation.Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Decimal } ? 16 : 8;
-        var beyond = Or(_factory.Binary(IrBinaryOperator.GreaterThan, count, _factory.Integer(wide, SmallestMaximumArrayLength / bytesPerElement)),
-            Or(_factory.Binary(IrBinaryOperator.GreaterThan, rows.Value, _factory.Integer(SmallestMaximumArrayLength)),
-                _factory.Binary(IrBinaryOperator.GreaterThan, columns.Value, _factory.Integer(SmallestMaximumArrayLength))));
+        var limit = _factory.Integer(wide, SmallestMaximumArrayLength / bytesPerElement);
+        var count = _factory.Cast(wide, dimensions[0]);
+        for (var i = 1; i < dimensions.Length; i++)
+        {
+            count = _factory.Binary(IrBinaryOperator.Multiply, count, _factory.Cast(wide, dimensions[i]));
+            var oversized = _factory.Binary(IrBinaryOperator.GreaterThan, count, limit);
+            beyond = Or(beyond, oversized);
+            // Remember an oversized prefix even if a later dimension is zero.
+            // Clamp before multiplying again so the 64-bit product cannot wrap.
+            if (i < dimensions.Length - 1)
+            { count = Pin(creation, _factory.Conditional(oversized, limit, count), block); }
+        }
         block = MayFault(creation, beyond, IrOpaqueCallSite.BeyondMaximumArrayLength, block);
-        // A matrix is a fresh opaque reference. Its elements do not share the
+        // A rectangular array is a fresh opaque reference. Its elements do not share the
         // length or element model of a single-dimensional vector.
         return AllocateValue(creation, block);
     }
