@@ -127,7 +127,8 @@ internal sealed partial class TotalSourceCallSession
 
     // RunsUnexpanded with expansion refused for this one call.
     internal bool RunsUnexpandedAfterFailure(IMethodSymbol method, IOperation operation, TotalLoweringContext caller, IOperation? instance,
-        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences)
+        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences,
+        bool opaqueTask = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -137,7 +138,7 @@ internal sealed partial class TotalSourceCallSession
         RefusesExpansion = true;
         try
         {
-            return RunsUnexpanded(method, operation, caller, instance, arguments, writesReferences, readsReferences, dispatchedReferences);
+            return RunsUnexpanded(method, operation, caller, instance, arguments, writesReferences, readsReferences, dispatchedReferences, opaqueTask);
         }
         finally
         { RefusesExpansion = refused; }
