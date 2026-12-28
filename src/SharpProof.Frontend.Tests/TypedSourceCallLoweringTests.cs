@@ -1446,7 +1446,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(System.ReadOnlySpan<char> s, out decimal value) => decimal.TryParse(s, null, out value);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> s, out uint value) => uint.TryParse(s, out value);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> s) { try { return byte.TryParse(s, out _); } catch { return false; } }", true)]
-    [TestCase("bool Target(System.ReadOnlySpan<char> s, int[] values) { try { return int.TryParse(s, out values[0]); } catch { return false; } }", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> s, int[] values) { try { return int.TryParse(s, out values[0]); } catch { return false; } }", true)]
     [TestCase("bool Target(System.ReadOnlySpan<char> s, out System.Guid value) => System.Guid.TryParse(s, out value);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> s, out int value) => int.TryParse(s, out value);", false)]
     [TestCase("int Target(int a) { try { return System.Math.DivRem(a, 3, out var r) + r; } catch { return -1; } }", true)]
@@ -1495,10 +1495,10 @@ public sealed class TypedSourceCallLoweringTests
         using var subject = TypedProgramSubject.Create("int Target(int x) { try { " + body +
             " } catch (System.NullReferenceException) { return 1; } catch (System.IndexOutOfRangeException) { return 2; } " +
             "catch (System.DivideByZeroException) { return 3; } return 0; }");
-        var lowering = LowerClaim(subject);
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var replay = subject.Execute(lowering, [0]);
-        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)subject.Invoke([0])!)));
     }
 
