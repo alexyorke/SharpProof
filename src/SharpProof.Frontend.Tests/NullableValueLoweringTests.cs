@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using SharpProof.Compiler.Semantics;
 using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
@@ -9,6 +10,56 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class NullableValueLoweringTests
 {
+    [TestCase("string Target(bool present) => (present ? new Request() : null)?.Host;")]
+    [TestCase("string Target(bool present) { Header? h = present ? new Header() : null; return h; }")]
+    [TestCase("string Target(bool present) { Header? h = present ? new Header() : null; return (string)h; }")]
+    [TestCase("string Target(bool present) => (present ? new Request() : null)?[\"Host\"];")]
+    public void NullableConversionToAReferenceSkipsTheOperatorWhenAbsent(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public readonly struct Header { public static implicit operator string(Header h) => \"host\"; } " +
+            "public sealed class Request { public Header Host => default; public Header this[string key] => default; }");
+        Assert.That(subject.Invoke([false]), Is.Null);
+        Assert.That(subject.Invoke([true]), Is.EqualTo("host"));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ExplicitNullableConversionToAReference()
+    {
+        using var subject = TypedProgramSubject.Create("string Target(bool present) { Header? h = present ? new Header() : null; return (string)h; }",
+            "public readonly struct Header { public static explicit operator string(Header h) => \"host\"; }");
+        Assert.That(subject.Invoke([false]), Is.Null);
+        Assert.That(subject.Invoke([true]), Is.EqualTo("host"));
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
+    }
+
+    [Test]
+    public void NullableReferenceConversionRequiresALowerableOperand()
+    {
+        using var subject = TypedProgramSubject.Create("string Target(Header? value) => __refvalue(__makeref(value), Header?);",
+            "public readonly struct Header { public static implicit operator string(Header h) => \"host\"; }");
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("public readonly struct Header { public static implicit operator string(Header value) { SharpProof.Attributes.Contract.Requires(false); return \"ok\"; } }")]
+    [TestCase("public readonly struct Header { static Header() { throw new System.Exception(); } public static implicit operator string(Header value) => \"ok\"; }")]
+    public void NullableConversionRetainsOperatorAdmissionChecks(string declaration)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        using var subject = TypedProgramSubject.Create("string Target(Header? value) => value;", declaration);
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, frame =>
+        {
+            var binding = new TotalContractBinder(subject.Compilation, frame.Factory).BindTotalRequires(frame);
+            frame.SourceCallPreconditions = [.. binding.Clauses.Select(static clause =>
+                new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
+            return binding.IsSuccess;
+        }, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     private const string Maybe = "int? n = x < 0 ? null : x; ";
     private const string Bools = "bool? p = x < 0 ? null : x > 1; bool? q = y < 0 ? null : y > 1; ";
     private const string Pair = "int? a = x < 0 ? null : x; int? b = y < 0 ? null : y; ";

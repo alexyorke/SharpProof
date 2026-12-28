@@ -334,7 +334,8 @@ internal sealed class TypeInitializerEffectTests
     private static CompilerCallablePreparation Prepare(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        // The verdicts here depend on what framework initializers and bodies do.
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source, implementationReferences: true);
         CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact,
             cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations,
             cancellationToken: TestContext.CurrentContext.CancellationToken);

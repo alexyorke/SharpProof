@@ -1,4 +1,8 @@
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -152,6 +156,54 @@ public sealed class DeconstructionAssignmentLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var writes = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
         Assert.That(writes.Any(write => write.Region == IrWriteRegion.Element), Is.True);
+    }
+
+    [TestCase("int x, y; void Target() { (x, y) = (y, x); }")]
+    [TestCase("string version; int downloads; void Target() { (version, downloads) = Read(); } (string, int) Read() => (null, 1);")]
+    [TestCase("string version; int downloads; async System.Threading.Tasks.Task Target() { (version, downloads) = await Read(); } async System.Threading.Tasks.Task<(string, int)> Read() { await System.Threading.Tasks.Task.Yield(); return (null, 1); }")]
+    [TestCase("System.Uri index; bool cached; void Target(System.Uri uri) { (index, cached) = (uri, true); }")]
+    [TestCase("int x, y; void Target() { (this.x, this.y) = (1, 2); }")]
+    public void TupleStoresToThisKeepBothFieldWrites(string member)
+    {
+        var lowering = LowerInstance(member);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var writes = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Count(write => write.Region == IrWriteRegion.Field), Is.EqualTo(2));
+    }
+
+    [TestCase("int x; static int y; void Target() { (x, y) = (1, 2); }")]
+    [TestCase("int x; volatile int y; void Target() { (x, y) = (1, 2); }")]
+    [TestCase("int x; void Target(int[] values) { (x, values[0]) = (1, 2); }")]
+    [TestCase("int x, y; void Target(int z) { (x, y) = (1, __refvalue(__makeref(z), int)); }")]
+    public void TupleFieldStoresRequireSupportedInstanceTargets(string member)
+    {
+        Assert.That(LowerInstance(member).IsExact, Is.False);
+    }
+
+    [TestCase("int x; void Target(int y) { (x, y) = (1, 2); }")]
+    [TestCase("int x; int Target() { int y; (x, y) = (1, 2); return y; }")]
+    [TestCase("int x; void Target(int y) { (x, _) = Pick(y); } static (int, int) Pick(int n) => (n, 2);")]
+    [TestCase("string text; async System.Threading.Tasks.Task Target(string input) { (text, input) = await Read(input); } async System.Threading.Tasks.Task<(string, string)> Read(string input) { await System.Threading.Tasks.Task.Yield(); return (input, input); }")]
+    public void FieldTuplesKeepTheOtherTargetsInOrder(string member)
+    {
+        var lowering = LowerInstance(member);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var writes = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Count(write => write.Region == IrWriteRegion.Field), Is.EqualTo(1));
+    }
+
+    private static FrontendProgramLoweringResult LowerInstance(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var tree = CSharpSyntaxTree.ParseText("public sealed class Subject { " + member + " }");
+        var compilation = CSharpCompilation.Create("Subject", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method)!) { Compilation = compilation, AdmitsAsync = true };
+        return RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
     }
 
     [Test]

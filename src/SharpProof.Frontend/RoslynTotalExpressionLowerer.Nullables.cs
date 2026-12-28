@@ -308,6 +308,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         switch (operation)
         {
+            case IConversionOperation
+            {
+                IsTryCast: false,
+                Conversion: { Exists: true, IsUserDefined: true },
+                Type.IsReferenceType: true,
+                OperatorMethod:
+                {
+                    MethodKind: MethodKind.Conversion,
+                    IsStatic: true,
+                    IsVirtual: false,
+                    IsAbstract: false,
+                    ReturnsByRef: false,
+                    ReturnsByRefReadonly: false,
+                    Parameters.Length: 1
+                } method
+            } conversion when AllowOpaqueCalls && !ShadowCallSkeleton &&
+                CompilerIdentityBridge.GetNullableUnderlyingType(conversion.Operand.Type) is { } source &&
+                method.Parameters[0].RefKind == RefKind.None && CSharpOperationSemantics.IsValueDomain(source) &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, source) &&
+                SymbolEqualityComparer.Default.Equals(method.ReturnType, conversion.Type):
+                return LiftedReferenceConversion(conversion, method, source, block, depth);
             // A conversion to its own type, such as the one a target-typed `?:` puts over
             // its flow capture, keeps the value.
             case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false } } identity when
@@ -847,6 +868,36 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 FrontendSubsetClassification.Exact), current).Continuation;
         }
         return Capture(conversion, new(Unknown(conversion, current, _context.Type(conversion.Type)), current, FrontendSubsetClassification.Exact));
+    }
+
+    // A conversion from T? to a reference returns null for an empty input.
+    // Only the present branch calls the conversion from T.
+    private TotalBodyValue? LiftedReferenceConversion(IConversionOperation operation, IMethodSymbol method, ITypeSymbol source,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (IsSharpProofApi(method.ContainingNamespace) || !CSharpOperationSemantics.IsReferenceDomain(operation.Type) ||
+            !method.DeclaringSyntaxReferences.IsEmpty &&
+                (TypeInitializationFree?.Invoke(method.ContainingType) != true || HasNoPreconditions?.Invoke(method, _context) != true))
+        { return null; }
+        var operand = LowerBodyValue(operation.Operand, block, depth + 1);
+        if (!operand.Classification.IsExact)
+        { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+        var parts = CSharpOperationSemantics.ModeledNullableUnderlying(operation.Operand.Type) != null
+            ? ReferenceParts(operation.Operand.Type!, operand.Value)
+            : UnknownNullableParts(operation, source, operand.Continuation);
+        var site = _context.Site(operation);
+        var result = _context.Temporary(_context.Type(operation.Type));
+        var present = _builder!.CreateBlock("nullable:conversion");
+        var absent = _builder.CreateBlock("nullable:conversion-null");
+        var join = _builder.CreateBlock("nullable:conversion-join");
+        _builder.Branch(operand.Continuation, site, parts.HasValue, present, absent);
+        var called = EmitOpaqueCall(operation, method, [parts.Value], present, null, IrOpaqueCallEffects.All);
+        _builder.Assign(called.Continuation, site, result, called.Value);
+        _builder.Goto(called.Continuation, site, join);
+        _builder.Assign(absent, site, result, _factory.Null(called.Value.Type));
+        _builder.Goto(absent, site, join);
+        return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
     }
 
     // A lifted user-defined operator declared in another assembly: evaluate
