@@ -492,10 +492,13 @@ internal static partial class CSharpOperationSemantics
                     break;
                 case IArrayElementReferenceOperation
                 {
-                    ArrayReference: IParameterReferenceOperation { Parameter.RefKind: RefKind.None, Type: IArrayTypeSymbol { IsSZArray: true } },
+                    ArrayReference: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+                        ILocalReferenceOperation { Local.RefKind: RefKind.None },
+                    ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true },
                     Indices.Length: 1
                 } access when SymbolEqualityComparer.Default.Equals(access.Type, elements[index].Type) &&
-                    (IsScalar(access.Type) || access.Type is ITypeParameterSymbol { AllowsRefLikeType: false }) &&
+                    (IsScalar(access.Type) || access.Type is ITypeParameterSymbol { AllowsRefLikeType: false } or
+                    { TypeKind: TypeKind.Class or TypeKind.Delegate, SpecialType: not SpecialType.System_Object }) &&
                     IsModeledElementAccess(access):
                     break;
                 default:

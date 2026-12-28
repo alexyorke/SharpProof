@@ -127,6 +127,7 @@ public sealed class BlockerCensusTests
     [TestCase("static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) { yield return n; } public static object M() => Values(1);", "(lowers exactly)")]
     [TestCase("static async System.Collections.Generic.IAsyncEnumerator<T> Values<T>(T n) { yield return n; } public static System.Collections.Generic.IAsyncEnumerator<int> M() => Values(1);", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
+    [TestCase("public sealed class Handler { private async System.Threading.Tasks.Task When(string item) { } public async System.Threading.Tasks.Task M(object item) { await When((dynamic)item); } }", "(lowers exactly)")]
     [TestCase("public sealed class Client { private static readonly System.DateTimeOffset Epoch = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.Zero); public async System.Threading.Tasks.Task ConnectAsync() { } } public static async System.Threading.Tasks.Task M(Client client) { await client.ConnectAsync(); }", "(lowers exactly)")]
     [TestCase("[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] public static async System.Threading.Tasks.ValueTask M() { await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
     [TestCase("[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] static async System.Threading.Tasks.ValueTask Core() { } public static async System.Threading.Tasks.Task M() { await Core(); }", "(lowers exactly)")]
@@ -385,6 +386,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M(System.Threading.Lock g) { lock (g) { return 1; } }", "(lowers exactly)")]
     [TestCase("public static int M(System.Threading.Lock g) { lock (g) { static int F() => 1; return F(); } }", "(lowers exactly)")]
     [TestCase("public static string M(string[] labels, uint n) => labels[n % labels.Length];", "(lowers exactly)")]
+    [TestCase("public class Composite { public Composite(System.IDisposable[] items) { } } public static Composite M(System.IDisposable a, System.IDisposable b) => new Composite(new[] { a, b });", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
