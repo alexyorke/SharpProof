@@ -264,6 +264,35 @@ using System.Xml;
 
 public static class SharpProofCoberturaReport
 {
+    // VSTest also copies a collector report into the TRX attachments. Names
+    // and lengths can coincide across hosts, so compare the bytes before
+    // skipping a parse. Keep the buffers independent of the report size.
+    public static IEnumerable<string> DistinctReports(FileInfo[] reports)
+    {
+        var prior = new Dictionary<(string, long), string>();
+        foreach (var report in reports)
+        {
+            var key = (report.Name, report.Length);
+            if (prior.TryGetValue(key, out var path) && SameContents(path, report.FullName)) { continue; }
+            prior[key] = report.FullName;
+            yield return report.FullName;
+        }
+    }
+
+    private static bool SameContents(string first, string second)
+    {
+        using var left = File.OpenRead(first);
+        using var right = File.OpenRead(second);
+        var a = new byte[32768];
+        var b = new byte[a.Length];
+        while (true)
+        {
+            var count = left.Read(a);
+            if (count != right.Read(b) || !a.AsSpan(0, count).SequenceEqual(b.AsSpan(0, count))) { return false; }
+            if (count == 0) { return true; }
+        }
+    }
+
     // Keep Sort-Object's case-insensitive ordering, but sort references to the
     // existing keys and stream each row without building a second set of strings.
     public static void Write(string path, HashSet<string> seen, HashSet<string> hit)
@@ -321,8 +350,8 @@ public static class SharpProofCoberturaReport
     $sourcePrefix = $repositoryRoot.Replace('\', '/').TrimEnd('/') + '/'
     $seenLines = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $hitLines = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($report in $reports) {
-        [SharpProofCoberturaReport]::Read($report.FullName, $sourcePrefix, $seenLines, $hitLines)
+    foreach ($path in [SharpProofCoberturaReport]::DistinctReports([IO.FileInfo[]]$reports)) {
+        [SharpProofCoberturaReport]::Read($path, $sourcePrefix, $seenLines, $hitLines)
     }
     if ($seenLines.Count -eq 0) { throw 'Coverage collection produced no source lines.' }
     [SharpProofCoberturaReport]::Write((Join-Path $results 'lines.tsv'), $seenLines, $hitLines)

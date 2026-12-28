@@ -959,38 +959,30 @@ try {
         $partitionFilters = @(Get-SharpProofPackagePartitionFilters -Cases $universe -Partition $PackagePartition -Count $PackagePartitionCount -Seconds $caseSeconds)
         if ($partitionFilters.Count -eq 0) { throw 'Package partition selected no cases.' }
         $partitionFilter = $partitionFilters -join '|'
-        # List every shard's share of the partition at once; one listing is a
-        # second of mostly testhost startup, and they ran one after another.
-        $listings = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-        foreach ($shard in $shardBuilder) {
-            $listings.Add(([ordered]@{
-                        Name    = $shard.Name
-                        Filter  = "($($shard.Filter))&($partitionFilter)"
-                        Listing = Join-Path $partitionEvidence ($shard.Name + '.txt')
-                    }).AsReadOnly())
-        }
-        $prepareListing = {
-            param([object]$entry)
-            return ([ordered]@{
-                    Arguments = @('vstest', $testAssembly, '/ListFullyQualifiedTests', ('/ListTestsTargetPath:' + $entry.Listing), ('/TestCaseFilter:' + $entry.Filter))
-                }).AsReadOnly()
-        }.GetNewClosure()
-        $listingRun = Invoke-SharpProofParallelDotnetTests -Tests $listings.ToImmutable() -RepositoryRoot $repositoryRoot `
-            -Parallelism $parallelism -TimeoutSeconds $TimeoutSeconds -Prepare $prepareListing -Label 'Package listing' -Quiet
-        if ($listingRun.Failures.Length -ne 0) { throw "Package partition listing failed: $($listingRun.Failures -join ' ')" }
+        # Ask VSTest to resolve the exact and parameterized cases once for
+        # this partition, then share that listing across the shard plan.
+        $partitionListing = Join-Path $partitionEvidence 'partition.fqn'
+        $listingFilter = Get-SharpProofPackageShardFilter $partitionFilter
+        Invoke-SharpProofRequiredDotnet -Arguments @(
+            'vstest', $testAssembly, '/ListFullyQualifiedTests',
+            ('/ListTestsTargetPath:' + $partitionListing), ('/TestCaseFilter:' + $listingFilter)
+        ) -TimeoutSeconds $TimeoutSeconds -Quiet | Out-Host
+        $listings = Get-SharpProofPackageShardListings `
+            -Names ([IO.File]::ReadAllLines($partitionListing)) `
+            -Shards $shardBuilder.ToArray() -CategoryFilter $TestFilter
         $secondsByName = [Collections.Generic.Dictionary[string, long]]::new([StringComparer]::Ordinal)
         foreach ($case in $universe) {
             $secondsByName[$case.name] = Get-SharpProofPackageCaseSeconds $caseSeconds $case.method $case.name
         }
         $partitionShards = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-        for ($index = 0; $index -lt $shardBuilder.Count; $index++) {
-            $shard = $shardBuilder[$index]
-            $listed = @(Get-Content -LiteralPath $listings[$index].Listing)
+        foreach ($shard in $shardBuilder) {
+            $listed = $listings[$shard.Name]
+            [IO.File]::WriteAllLines((Join-Path $partitionEvidence ($shard.Name + '.txt')), $listed)
             $caseCount = $listed.Count
             if ($caseCount -eq 0) { continue }
             $copy = [ordered]@{}
             foreach ($entry in $shard.GetEnumerator()) { $copy[$entry.Key] = $entry.Value }
-            $copy['Filter'] = $listings[$index].Filter
+            $copy['Filter'] = "($($shard.Filter))&($partitionFilter)"
             # The estimate only orders the start: the longest shards of this
             # partition first, so none of them is left to run alone at the end.
             $copy['EstimatedMilliseconds'] = 1000L * [long](@($listed | ForEach-Object {
