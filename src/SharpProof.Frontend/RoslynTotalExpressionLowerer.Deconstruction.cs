@@ -15,11 +15,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return targets.IsDefault ? DeconstructCall(operation, block, depth) : null; }
         if (targets.Any(static target => target is IArrayElementReferenceOperation))
         {
-            return RootBody?.Invoke() == true && operation.Parent is IExpressionStatementOperation &&
+            if (RootBody?.Invoke() != true || operation.Parent is not IExpressionStatementOperation ||
+                targets.Any(static target => target is IParameterReferenceOperation) ||
                 targets.All(static target => target is IArrayElementReferenceOperation) &&
-                CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } literal
-                ? LowerTupleLiteral(literal, block, depth + 1, targets, discardResult: true)
-                : null;
+                    targets.Any(static target => target is IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation }))
+            { return null; }
+            return ArrayDeconstruction(operation, targets, block, depth);
         }
         if (targets.Any(static target => target is IParameterReferenceOperation))
         {
@@ -38,6 +39,41 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(lowered.Value, block, FrontendSubsetClassification.Exact);
     }
 
+    // Capture all target locations before the right side. The array stores
+    // themselves check null and bounds after the right side.
+    private TotalBodyValue ArrayDeconstruction(IDeconstructionAssignmentOperation operation,
+        ImmutableArray<IOperation> targets, IrBlockId block, int depth)
+    {
+        foreach (var target in targets)
+        {
+            if (target is not IArrayElementReferenceOperation element)
+            { continue; }
+            var location = PinArrayElementTarget(element, block);
+            if (!location.Classification.IsExact)
+            { return Approximate(operation, location.Continuation, location.Classification.Abstention); }
+            block = location.Continuation;
+        }
+        if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } tuple)
+        { return LowerTupleLiteral(tuple, block, depth + 1, targets, discardResult: true); }
+
+        // A computed tuple has no modeled components. Evaluate it once, then
+        // assign unknown values of the declared types from left to right.
+        var result = LowerBodyValue(operation.Value, block, depth + 1);
+        for (var index = 0; index < targets.Length && result.Classification.IsExact; index++)
+        {
+            var target = targets[index];
+            block = result.Continuation;
+            if (target is IArrayElementReferenceOperation element)
+            {
+                var value = UnknownTupleElement(element, block);
+                result = ElementAccess(element, element, block, depth + 1, tupleElement: (element, value));
+            }
+            else if (TryStorage(target, out var storage))
+            { StoreLocal(target, target, storage, new(UnknownTupleElement(target, block), block, FrontendSubsetClassification.Exact)); }
+        }
+        return result;
+    }
+
     // Roslyn includes the element conversions. Keep their effects and faults
     // in source order, pinning each value before the next element can change it.
     // The tuple itself is opaque even when its components are available here.
@@ -46,20 +82,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var values = targets.IsDefault ? null : new IrTerm[targets.Length];
-        // Capture all target locations before evaluating any component. The
-        // array stores themselves check null and bounds after the right side.
-        if (!targets.IsDefault)
-        {
-            foreach (var target in targets)
-            {
-                if (target is not IArrayElementReferenceOperation element)
-                { continue; }
-                var targetLocation = PinArrayElementTarget(element, block);
-                if (!targetLocation.Classification.IsExact)
-                { return Approximate(tuple, targetLocation.Continuation, targetLocation.Classification.Abstention); }
-                block = targetLocation.Continuation;
-            }
-        }
         for (var i = 0; i < tuple.Elements.Length; i++)
         {
             var component = tuple.Elements[i];
@@ -101,13 +123,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             if (!TryStorage(target, out var storage))
             { continue; }
-            var element = _context.Temporary(_context.Type(target.Type));
-            _builder!.Havoc(block, _context.Site(target), IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
-            StoreLocal(target, target, storage, new(_factory.Variable(element), block, FrontendSubsetClassification.Exact));
+            StoreLocal(target, target, storage, new(UnknownTupleElement(target, block), block, FrontendSubsetClassification.Exact));
             // A handler's filter forgets what a call has written, as for an out argument.
             if (byCall)
-            { _builder.CallWritten.Add(storage); }
+            { _builder!.CallWritten.Add(storage); }
         }
+    }
+
+    private IrVariableTerm UnknownTupleElement(IOperation target, IrBlockId block)
+    {
+        var element = _context.Temporary(_context.Type(target.Type));
+        _builder!.Havoc(block, _context.Site(target), IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
+        return _factory.Variable(element);
     }
 
     // The store of `right` to a local or an owned parameter, and to the field of
