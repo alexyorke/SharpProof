@@ -135,6 +135,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
             method.ReturnType.IsRefLikeType || !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
+            !IsUtf8Formatter(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) &&
             method.Parameters.Any(static parameter =>
@@ -357,6 +358,24 @@ internal sealed partial class RoslynTotalProgramLowerer
                 method is { Name: "CopyTo", ReturnsVoid: true, Parameters.Length: 2 } &&
                 method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol span } &&
                 CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation));
+    }
+
+    // The formatter can write through the span but cannot retain it in
+    // either the Boolean return or the integer byte count.
+    private bool IsUtf8Formatter(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryFormat", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
+            Parameters.Length: 4
+        } && method.Parameters[0] is { RefKind: RefKind.None, Type.IsRefLikeType: false } &&
+            method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
+            span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
+            method.Parameters[3] is { RefKind: RefKind.None } format &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Text.Utf8Formatter", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(format.Type, "System.Buffers.StandardFormat", _context.Compilation);
     }
 
     // The numeric parser reads a byte span by value and can return only a
