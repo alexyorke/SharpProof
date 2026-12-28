@@ -1583,6 +1583,32 @@ public sealed class TypedSourceCallLoweringTests
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
+    [TestCase("bool Target<T>(System.ReadOnlySpan<char> span, out T value) where T : struct, System.Enum => System.Enum.TryParse(span, out value);", true)]
+    [TestCase("""
+        bool Target<T>(System.ReadOnlySpan<byte> s, out T value) where T : struct, System.Enum
+        {
+            if (s.Length <= 128)
+            {
+                System.Span<char> chars = stackalloc char[128];
+                var n = System.Text.Encoding.UTF8.GetChars(s, chars);
+                return System.Enum.TryParse(chars.Slice(0, n), true, out value);
+            }
+            return System.Enum.TryParse(System.Text.Encoding.UTF8.GetString(s), true, out value);
+        }
+        """, true)]
+    [TestCase("bool Target<T>(System.ReadOnlySpan<char> span, out T value) where T : struct, System.Enum => System.Enum.TryParse(span, true, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> span, out System.DayOfWeek value) => System.Enum.TryParse(span, true, out value);", true)]
+    [TestCase("bool Target<T>(System.ReadOnlySpan<char> span, out T value) where T : struct => System.Enum.TryParse(span, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> span, out int value) => System.Enum.TryParse(span, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> span, System.DayOfWeek[] values) { try { return System.Enum.TryParse(span, out values[0]); } catch { return false; } }", false)]
+    public void ParsingAnEnumFromACharacterSpanRequiresAnEnumOutput(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("System.DateTime Target(int y) => new System.DateTime(y, 1, 1);", true)]
     [TestCase("System.TimeSpan Target(long t) => new(t);", true)]
     [TestCase("System.Guid Target(string s) => new System.Guid(s);", true)]
