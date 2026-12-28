@@ -26,6 +26,19 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(expected));
     }
 
+    [TestCase("int Target(int n) { var matrix = new int[n, 2]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new string[2, n]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new int[n, 2, 3]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[,] { { n } }; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[System.Math.Abs(n), 2]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[2, System.Math.Abs(n)]; return n; }", false)]
+    public void RectangularArrayAdmissionRequiresTwoSupportedDimensions(string member, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: false).IsExact, Is.EqualTo(expected));
+    }
+
     [TestCase("++((System.Collections.Generic.IList<int>)values)[0]", 6)]
     [TestCase("((System.Collections.Generic.IList<int>)values)[0] += 3", 8)]
     public void ApproximateArrayInterfaceUpdatesRetainTheirMutation(string expression, int expected)

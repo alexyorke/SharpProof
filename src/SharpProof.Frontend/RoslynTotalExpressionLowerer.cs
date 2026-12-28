@@ -346,6 +346,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && operation is IArrayCreationOperation arrayCreation && CSharpOperationSemantics.IsSupportedArrayCreation(arrayCreation))
         { return LowerArrayCreation(operation, arrayCreation, block, depth); }
+        if (depth < 256 && operation is IArrayCreationOperation
+            {
+                Type: IArrayTypeSymbol { Rank: 2 } matrix, DimensionSizes.Length: 2, Initializer: null
+            } rectangular && CSharpOperationSemantics.IsReferenceDomain(matrix) &&
+            rectangular.DimensionSizes.All(static size => size.Type?.SpecialType == SpecialType.System_Int32))
+        { return LowerRectangularArrayCreation(rectangular, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation elementwiseCreation &&
             CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(elementwiseCreation))
         {
