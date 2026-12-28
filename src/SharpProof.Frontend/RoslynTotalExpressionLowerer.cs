@@ -833,6 +833,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IArrayElementReferenceOperation arrayRange &&
             ArrayRangeSlice(arrayRange, block, depth) is { } arraySliced)
         { return arraySliced; }
+        if (depth < 256 && operation is IArrayElementReferenceOperation remainder && IsBoundedRemainderRead(remainder))
+        { return ElementAccess(remainder, null, block, depth, narrowIndex: true); }
         if (depth < 256 && operation is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) &&
             (ApproximateElementReads || element.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } single ||
                 !CSharpOperationSemantics.IsScalar(single.ElementType)))
@@ -2263,7 +2265,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
-        bool addressOnly = false)
+        bool addressOnly = false, bool narrowIndex = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var array = LowerBodyValue(access.ArrayReference, block, depth + 1);
@@ -2294,7 +2296,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(mutation ?? access, lowered.Continuation, lowered.Classification.Abstention); }
             if (managedReceiver || appends)
             { lowered = Pin(index, lowered); }
-            indices.Add(lowered.Value);
+            indices.Add(narrowIndex ? _factory.Cast(_factory.IntegerType, lowered.Value) : lowered.Value);
             block = lowered.Continuation;
         }
         var site = _context.Site(mutation ?? access);
