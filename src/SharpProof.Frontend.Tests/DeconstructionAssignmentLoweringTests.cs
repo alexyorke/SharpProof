@@ -114,6 +114,29 @@ public sealed class DeconstructionAssignmentLoweringTests
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
+    [TestCase("void Target<T>(T[] a, int i, int j) { (a[i], a[j]) = (a[j], a[i]); }")]
+    [TestCase("T[] Target<T>(T[] array) { if (array == null || array.Length < 2) return array; var r = new System.Random(); for (var i = array.Length - 1; i > 0; i--) { var j = r.Next(0, i + 1); (array[i], array[j]) = (array[j], array[i]); } return array; }")]
+    [TestCase("void Target(int[] a, int i, int j) { (a[i++], a[j]) = (a[j], a[i]); }")]
+    [TestCase("void Target(int[] a, int i, int j) { (a[i], a[j]) = (i = 2, j = 3); }")]
+    [TestCase("void Target(int[] a, int[] b, int i) { (a[i], b[i]) = (b[i], a[i]); }")]
+    public void ArrayTargetsCaptureLocationsBeforeStoringTheTuple(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = Lower(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var writes = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Count(write => write.Region == IrWriteRegion.Element), Is.EqualTo(2));
+    }
+
+    [TestCase("void Target(int[] a, int i) { (a[__refvalue(__makeref(i), int)], a[1]) = (1, 2); }")]
+    [TestCase("void Target(int[] a, int i) { (a[0], i) = (1, 2); }")]
+    [TestCase("void Target(int[] a, int i) { (a[0], a[1]) = P(i); } static (int, int) P(int n) => (n,n);")]
+    public void ArrayTargetsRequireSupportedLocationsAndLiteralValues(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
     [Test]
     public void ASourceDefinedTupleKeepsTheRefusal()
     {
