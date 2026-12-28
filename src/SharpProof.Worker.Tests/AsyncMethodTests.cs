@@ -169,6 +169,20 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
+    [Test]
+    public void DynamicHandlerWithAPreconditionIsNotLowered()
+    {
+        using var project = new ShadowTestProject(Types + """
+            public sealed class C
+            {
+                [EnforcePure] public async Task M(object input) { await When((dynamic)input); }
+                private async Task When(string value) { Contract.Requires(value != null); }
+            }
+            """);
+        var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("C.M", StringComparison.Ordinal));
+        Assert.That(target.Total, Is.Null);
+    }
+
     // SuppressThrowing completes the await without rethrowing the fault, so
     // the store after it runs; only ConfigureAwait(bool) is a plain await.
     [TestCase("[EnforcePure] public static async Task M() { try { await Inner.Fail().ConfigureAwait(System.Threading.Tasks.ConfigureAwaitOptions.SuppressThrowing); Inner.S = 1; } catch (System.InvalidOperationException) { } }")]
