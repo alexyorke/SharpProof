@@ -75,7 +75,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 OperatorMethod: null, IsTryCast: false, Type.TypeKind: TypeKind.Dynamic,
                 Conversion: { Exists: true, IsUserDefined: false, IsImplicit: true },
                 Operand: IParameterReferenceOperation { Parameter.RefKind: RefKind.None, Type: { IsReferenceType: true, TypeKind: not TypeKind.Dynamic } } argument
-            } || !_context.OwnsParameter(argument.Parameter) || _context.Target.ContainingType.GetMembers(member.MemberName).IsEmpty)
+            } || !_context.OwnsParameter(argument.Parameter) || _context.Target.ContainingType.GetMembers(member.MemberName).IsEmpty ||
+            Reject(argument, depth + 1) != FrontendAbstention.None || !TryLeaf(argument, TotalParameterState.Current, out var input))
         { return null; }
         for (var owner = _context.Target.ContainingType; owner != null; owner = owner.BaseType)
         {
@@ -92,10 +93,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return null; }
             }
         }
-        var input = LowerBodyValue(argument, block, depth + 1);
-        if (!input.Classification.IsExact)
-        { return input; }
-        var dispatched = EmitUnknownRuntimeCall(call, input.Value, compilation.ObjectType, input.Continuation, "dynamic-dispatch", receiver);
+        var dispatched = EmitUnknownRuntimeCall(call, input!, compilation.ObjectType, block, "dynamic-dispatch", receiver);
         return EmitUnknownAwait(operation, dispatched.Value, null, dispatched.Continuation);
     }
 
