@@ -1455,6 +1455,10 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.Collections.Concurrent.ConcurrentDictionary<string, int> d, string k) { try { return d.TryGetValue(k, out var v) ? v : 0; } finally { } }", true)]
     [TestCase("int Target(string s) { try { return int.TryParse(s, out var n) ? n : 0; } catch { return -1; } }", true)]
     [TestCase("bool Target(string s, byte[] data, int i) => byte.TryParse(s, out data[i]);", true)]
+    [TestCase("bool Target(string s, Box b) => byte.TryParse(s, out b.Value); public class Box { public byte Value; }", true)]
+    [TestCase("bool Target(string s) { var b = new Box(); return int.TryParse(s, out b.Value); } public class Box { public int Value; }", true)]
+    [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public class Box { public volatile int Value; }", false)]
+    [TestCase("bool Target(string s, Box b) => int.TryParse(s, out b.Value); public struct Box { public int Value; }", false)]
     [TestCase("bool Target(string s, int[] data, int i) => int.TryParse(s, out data[__refvalue(__makeref(i), int)]);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<char> s, int[] a) => int.TryParse(s, out a[0]);", true)]
     [TestCase("bool Target(string s, int[,] a) => int.TryParse(s, out a[0, 0]);", false)]
@@ -1506,12 +1510,13 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("byte[] data = null; byte.TryParse(\"1\", out data[0]);")]
     [TestCase("var data = new byte[1]; byte.TryParse(\"1\", out data[2]);")]
     [TestCase("var data = new byte[1]; byte.TryParse(result: out data[2], s: (1 / x).ToString());")]
+    [TestCase("Box box = null; byte.TryParse(result: out box.Value, s: (1 / x).ToString());")]
     public void NumericParserChecksTheOutAddressBeforeEnteringTheCall(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target(int x) { try { " + body +
             " } catch (System.NullReferenceException) { return 1; } catch (System.IndexOutOfRangeException) { return 2; } " +
-            "catch (System.DivideByZeroException) { return 3; } return 0; }");
+            "catch (System.DivideByZeroException) { return 3; } return 0; } public class Box { public byte Value; }");
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var replay = subject.Execute(lowering, [0]);
