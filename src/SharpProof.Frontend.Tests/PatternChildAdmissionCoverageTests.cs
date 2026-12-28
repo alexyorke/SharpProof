@@ -189,7 +189,8 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("bool Target(string s) => s is [.. var rest] && rest.Length == 1;")]
     [TestCase("bool Target(string s) => s is [> 'a' and var first, ..] && first == 'z';")]
     [TestCase("bool Target(string s) => s is ['a', .. var rest] matched && matched.Length > 0 && rest.Length > 0;")]
-    [TestCase("bool Target(char[] s) => s is [var first, ..] && first == 'a';")]
+    [TestCase("bool Target(char[] s) => s is [var first, .. var rest] && first == 'a' && rest.Length > 0;")]
+    [TestCase("bool Target(char[] s) => s is ['a' and var first, ..] && first == 'a';")]
     public void StringListPatternAdmissionExcludesBindingsAndOtherReceivers(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
@@ -258,6 +259,11 @@ public sealed class PatternChildAdmissionCoverageTests
     [TestCase("[>= 'a' and <= 'z', ..]")]
     [TestCase("[.., char.MaxValue]")]
     [TestCase("[.., (char)0xd800]")]
+    [TestCase("[var first, ..] && first == 'a'")]
+    [TestCase("[.., char last] && last == char.MaxValue")]
+    [TestCase("[var first, .., var last] && first < last")]
+    [TestCase("[var first, 'z'] && first == 'a'")]
+    [TestCase("[.., var last] && last == (char)0xd800")]
     public void CharacterArrayPatternsReplayUtf16CodeUnits(string pattern)
     {
         ArgumentNullException.ThrowIfNull(pattern);
@@ -272,6 +278,33 @@ public sealed class PatternChildAdmissionCoverageTests
         {
             var value = input == null ? subject.Factory.CreateNullValue(type)
                 : subject.Factory.CreateSequenceValue(type, input.Select(c => subject.Factory.CreateIntegerValue(element, (long)c)));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([input!])));
+        }
+    }
+
+    [TestCase("[]")]
+    [TestCase("[true, .., false]")]
+    [TestCase("[true, ..] matched && matched.Length > 0")]
+    [TestCase("[false, _]")]
+    [TestCase("[not true, ..]")]
+    [TestCase("[true, ..] or [false, true]")]
+    public void BooleanArrayPatternsReplayAgainstCompiledCode(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        using var subject = TypedProgramSubject.Create($"bool Target(bool[] a) => a is {pattern};");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(entry).Type;
+        var inputs = new bool[]?[] { null, [], [true], [false], [true, false], [false, true], [true, true, false], [false, false] };
+        foreach (var input in inputs)
+        {
+            var value = input == null ? subject.Factory.CreateNullValue(type)
+                : subject.Factory.CreateSequenceValue(type, input.Select(subject.Factory.CreateBooleanValue));
             var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
                 ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));

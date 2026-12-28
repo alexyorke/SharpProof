@@ -1,0 +1,1 @@
+ooplesfinance-stockindicators,pdfsharpcore,newtonsoft-json,docusign-esign-csharp-client,abp,orleans,ilspy,steeltoe,emailvalidation,wasmersharp,fluentvalidation,minecraft-mod-language-package,nopcommerce,security-identity,elsa-core,dapper,aelf,fastgenericnew,refit,redlock-net

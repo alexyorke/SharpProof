@@ -28,17 +28,22 @@ public sealed class ArrayReceiverModelOwnershipTests
 
     [TestCase("int Target(int n) { var matrix = new int[n, 2]; return n; }", true)]
     [TestCase("int Target(int n) { var matrix = new string[2, n]; return n; }", true)]
-    [TestCase("int Target(int n) { var matrix = new int[n, 2, 3]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[n, 2, 3]; return n; }", true)]
+    [TestCase("string[,,,] Target(int n) => new string[n, 1, 2, 3];", true)]
+    [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2, 3]; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new decimal[n, 2]; return n; }", true)]
     [TestCase("int Target(int n) { var matrix = new float[n, 2]; return n; }", true)]
     [TestCase("double[,] Target(int rows, int columns) => new double[rows, columns];", true)]
     [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2]; return n; }", false)]
+    [TestCase("double?[,] Target(int rows, int columns) => new double?[rows, columns];", true)]
+    [TestCase("int?[,] Target(int n) => new int?[n, 2];", true)]
+    [TestCase("System.Guid?[,] Target(int n) => new System.Guid?[n, 2];", false)]
     [TestCase("int Target(int n) { var matrix = new int[,] { { n } }; return n; }", true)]
     [TestCase("int Target(int n) { var matrix = new int[,] { { n, System.Math.Abs(n) } }; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new string[,] { { n.ToString() } }; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new int[System.Math.Abs(n), 2]; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new int[2, System.Math.Abs(n)]; return n; }", false)]
-    public void RectangularArrayAdmissionRequiresTwoSupportedDimensions(string member, bool expected)
+    public void RectangularArrayAdmissionRequiresSupportedDimensionsAndElements(string member, bool expected)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);

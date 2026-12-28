@@ -999,10 +999,10 @@ class ToolingTests(unittest.TestCase):
                 $weight = 0
                 foreach ($case in $cases) {
                     if ($case.filter -in $filters) {
-                        $weight += Get-SharpProofPackageCaseSeconds $seconds $case.method
+                        $weight += Get-SharpProofPackageCaseMilliseconds $seconds $case.method
                     }
                 }
-                [pscustomobject]@{ filters = $filters; seconds = $weight } | ConvertTo-Json -Compress
+                [pscustomobject]@{ filters = $filters; milliseconds = $weight } | ConvertTo-Json -Compress
             }
         ''')
         result = self.pwsh("estimate.ps1")
@@ -1014,7 +1014,27 @@ class ToolingTests(unittest.TestCase):
         # Eight serial consumer builds should precede a 30-second worker shard.
         self.assertEqual(3, len(parts))
         for part in parts:
-            self.assertGreater(part["seconds"], 30)
+            self.assertGreater(part["milliseconds"], 30_000)
+
+    def test_package_partitions_start_large_worker_pools_while_smaller_shards_can_overlap(self):
+        self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
+        self.write("eng/scripts/order.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.PackagePartitions.ps1"
+            $shards = @(
+                @{ Name = 'serial'; Slots = 1; EstimatedMilliseconds = 80000 }
+                @{ Name = 'half'; Slots = 2; EstimatedMilliseconds = 25000 }
+                @{ Name = 'wide'; Slots = 3; EstimatedMilliseconds = 13000 }
+                @{ Name = 'full'; Slots = 4; EstimatedMilliseconds = 90000 }
+            )
+            foreach ($partitioned in $true, $false) {
+                $ordered = @(Get-SharpProofOrderedPackageShards $shards 4 -Partitioned:$partitioned)
+                ($ordered | ForEach-Object { $_.Name }) -join ','
+            }
+        ''')
+        result = self.pwsh("order.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["full,wide,serial,half", "full,serial,half,wide"], result.stdout.splitlines())
 
     def test_package_shards_split_one_partition_listing_and_require_unique_ownership(self):
         self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
@@ -1068,10 +1088,13 @@ class ToolingTests(unittest.TestCase):
                 'SharpProof.Package.Test.SampleTests.RenamedMethod' = 5
                 'SharpProof.Package.Test.SampleTests.CustomCaseName' = 25
             }
-            $lookup = Get-SharpProofPackageCaseSeconds $weights 'SharpProof.Package.Test.SampleTests.RenamedMethod' 'SharpProof.Package.Test.SampleTests.CustomCaseName'
+            $method = 'SharpProof.Package.Test.SampleTests.RenamedMethod'
             [pscustomobject]@{
                 filters = @($cases | ForEach-Object { $_.filter })
-                lookup = $lookup
+                lookup = Get-SharpProofPackageCaseMilliseconds $weights $method 'SharpProof.Package.Test.SampleTests.CustomCaseName'
+                fallback = Get-SharpProofPackageCaseMilliseconds $weights $method
+                unlisted = Get-SharpProofPackageCaseMilliseconds $weights 'Unlisted'
+                unweighted = Get-SharpProofPackageCaseMilliseconds @{} 'Unlisted'
             } | ConvertTo-Json -Compress
         ''')
         result = self.pwsh("check_discovery.ps1")
@@ -1080,7 +1103,10 @@ class ToolingTests(unittest.TestCase):
         self.assertIn(r"FullyQualifiedName=SharpProof.Package.Test.SampleTests.MultiSafe\(0\)", data["filters"])
         self.assertIn(r"FullyQualifiedName=SharpProof.Package.Test.SampleTests.MultiSafe\(1\)", data["filters"])
         self.assertEqual(2, data["filters"].count("FullyQualifiedName~SharpProof.Package.Test.SampleTests.MultiQuoted"))
-        self.assertEqual(25, data["lookup"])
+        self.assertEqual(25_000, data["lookup"])
+        self.assertEqual(5_000, data["fallback"])
+        self.assertEqual(100, data["unlisted"])
+        self.assertEqual(1_000, data["unweighted"])
 
     def test_links_script_retries_only_transient_http_errors_even_with_unsupported_links(self):
         self.copy("eng/scripts/Test-SharpProofLinks.sh")
@@ -2233,6 +2259,54 @@ class ToolingTests(unittest.TestCase):
         res = self.pwsh("Invoke-SharpProofImageScan.ps1")
         self.assertNotEqual(0, res.returncode)
         self.assertIn("does not match its pinned checksum", res.stdout + res.stderr)
+
+    def test_ci_reuses_only_the_complete_successful_coverage_merge(self):
+        self.powershell_fixture()
+        for script in ("Invoke-SharpProofContainer", "Invoke-SharpProofCoverage", "Resolve-SharpProofContainedPath"):
+            self.copy(f"eng/scripts/{script}.ps1")
+        root = self.repo / "artifacts/coverage"
+        output = self.root / "outputs"
+        lanes = json.loads(subprocess.check_output(["bash", "ci.sh", "--list"], cwd=self.repo))
+        artifacts = [{"name": "coverage-lines-" + lane, "expired": False}
+                     for lane in lanes if lane != "self-apply"]
+
+        def handoff(command, result="", attempt="1", success=True):
+            output.write_text("")
+            proc = subprocess.run(
+                [sys.executable, str(REPOSITORY / "eng/ci/coverage.py"), command],
+                cwd=self.repo, input=json.dumps({"artifacts": artifacts}), capture_output=True, text=True,
+                env=dict(self.env, GITHUB_OUTPUT=str(output), MERGED_COVERAGE=result, GITHUB_RUN_ATTEMPT=attempt))
+            self.assertEqual(success, proc.returncode == 0, proc.stdout + proc.stderr)
+            return output.read_text().strip()
+
+        artifacts[0]["expired"] = True
+        self.assertEqual("ready=false", handoff("ready"))
+        artifacts[0]["expired"] = False
+        self.assertEqual("ready=true", handoff("ready"))
+        for i, artifact in enumerate(artifacts):
+            self.write(f"artifacts/coverage/{artifact['name']}/part/lines.tsv", f"src/Demo/File.cs:1\t{int(i == 0)}\n")
+        merge = self.pwsh("Invoke-SharpProofContainer.ps1", "-Command", "coverage-merge", "-MinimumLinePercent", "100")
+        self.assertEqual(0, merge.returncode, merge.stdout + merge.stderr)
+        expected = (root / "summary.md").read_bytes()
+        result = handoff("record").removeprefix("coverage=")
+        (root / "summary.md").unlink()
+        (root / "uncovered-lines.txt").unlink()
+        self.assertEqual("", handoff("verify"))
+        self.assertEqual("", handoff("verify", result, attempt="2"))
+        self.assertFalse((root / "summary.md").exists())
+        self.assertEqual("reused=true", handoff("verify", result))
+        self.assertEqual(expected, (root / "summary.md").read_bytes())
+        self.assertEqual(b"", (root / "uncovered-lines.txt").read_bytes())
+
+        shard = root / artifacts[0]["name"] / "part/lines.tsv"
+        shard.write_text("src/Demo/File.cs:1\t0\n")
+        self.assertEqual("", handoff("verify", result))
+        (root / "uncovered-lines.txt").write_text("src/Demo/File.cs:1\n")
+        handoff("record", success=False)
+        shard.write_text("")
+        handoff("verify", result, success=False)
+        shard.unlink()
+        handoff("verify", result, success=False)
 
     def test_coverage_merge_succeeds_in_fresh_pwsh_strict_mode(self):
         self.powershell_fixture()
