@@ -258,10 +258,27 @@ if ($Part -ne 'Merge') {
     Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Xml;
 
 public static class SharpProofCoberturaReport
 {
+    // Keep Sort-Object's case-insensitive ordering, but sort references to the
+    // existing keys and stream each row without building a second set of strings.
+    public static void Write(string path, HashSet<string> seen, HashSet<string> hit)
+    {
+        var keys = new string[seen.Count];
+        seen.CopyTo(keys);
+        Array.Sort(keys, StringComparer.CurrentCultureIgnoreCase);
+        using var writer = new StreamWriter(path, false, new UTF8Encoding(false));
+        foreach (var key in keys)
+        {
+            writer.Write(key);
+            writer.WriteLine(hit.Contains(key) ? "\t1" : "\t0");
+        }
+    }
+
     // Adds one report's lines under sourcePrefix + "src/", and those that ran,
     // keyed by the path after sourcePrefix. A class lists its lines again
     // under each method; only the class's own list is read.
@@ -308,8 +325,7 @@ public static class SharpProofCoberturaReport
         [SharpProofCoberturaReport]::Read($report.FullName, $sourcePrefix, $seenLines, $hitLines)
     }
     if ($seenLines.Count -eq 0) { throw 'Coverage collection produced no source lines.' }
-    $lines = @($seenLines | Sort-Object | ForEach-Object { $_ + "`t" + [int]$hitLines.Contains($_) })
-    [IO.File]::WriteAllLines((Join-Path $results 'lines.tsv'), [string[]]$lines, [Text.UTF8Encoding]::new($false))
+    [SharpProofCoberturaReport]::Write((Join-Path $results 'lines.tsv'), $seenLines, $hitLines)
     # lines.tsv is all that is read from here on. Remove the reports, about a
     # gigabyte of them, so the task does not copy them out of the container.
     foreach ($report in $reports) { Remove-Item -LiteralPath $report.FullName -Force }
