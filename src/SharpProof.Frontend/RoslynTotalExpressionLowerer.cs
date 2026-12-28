@@ -47,6 +47,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // constructs, which is that class's code and not the body's.
     internal Func<bool>? InConstructionInitializer { get; init; }
 
+    // Whether a constructor declared here may run as an unknown call for `[]`.
+    internal Func<IMethodSymbol, bool>? SourceCollectionConstruction { get; init; }
+
     // Direct anonymous-body analysis checks effects only. Returning or
     // enumerating a fresh array preserves its identity and ordered stores.
     private bool CanWidenArray(IConversionOperation upcast)
@@ -318,6 +321,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (depth < 256 && operation is ITranslatedQueryOperation translatedQuery)
         { return LowerBodyValue(translatedQuery.Operation, block, depth + 1); }
+        if (depth < 256 && ElementAliasBody(operation, block, depth) is { } aliased)
+        { return aliased; }
         if (depth < 256 && NullableBody(operation, block, depth) is { } nullableValue)
         { return nullableValue; }
         if (depth < 256 && RuntimeTypeBody(operation, block, depth) is { } runtimeTyped)
@@ -703,6 +708,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.InitSetterField(initProperty.Property) is { } initField &&
             CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(initField), _context.Target.ContainingAssembly, simpleAssignment: true, initializing: true))
         { return FieldWrite(initStore, initField, initProperty.Instance, block, depth); }
+        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } valueStore &&
+            StoredProperty(valueStore) is { Arguments.Length: 0 } storedProperty &&
+            AutoPropertyStoreField(storedProperty) is { } storedField)
+        { return FieldWrite(valueStore, storedField, storedProperty.Instance, block, depth); }
         // A setter neither inlined nor storing a modeled backing field is opaque.
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } opaqueStore &&
             StoredProperty(opaqueStore) is { Property.SetMethod: { } setMethod } opaqueTarget &&
@@ -2788,6 +2797,25 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         Store(result.Continuation, ReceiverWriteSite(assignment, instance), region, field,
             receiver ?? (captured ? null : ImplicitReceiver(instance)), right.Value);
         return result;
+    }
+
+    // The backing field a plain assignment to an auto-property of a type
+    // parameter or a modeled struct stores: through its setter or init
+    // accessor, or, for a get-only one, in a constructor of its type.
+    private IFieldSymbol? AutoPropertyStoreField(IPropertyReferenceOperation target)
+    {
+        var property = target.Property;
+        var assembly = _context.Target.ContainingAssembly;
+        if (CSharpOperationSemantics.SetterField(property) is { } set)
+        { return CSharpOperationSemantics.IsAutoPropertyValueStore(set = BoundField(set), assembly) ? set : null; }
+        if (CSharpOperationSemantics.InitSetterField(property) is { } init)
+        { return CSharpOperationSemantics.IsAutoPropertyValueStore(init = BoundField(init), assembly, readOnlyStore: true) ? init : null; }
+        return CSharpOperationSemantics.GetOnlyAutoPropertyField(property) is { } getOnly &&
+            _context.Target is { MethodKind: MethodKind.Constructor, IsStatic: false } constructor &&
+            SymbolEqualityComparer.Default.Equals(constructor.ContainingType.OriginalDefinition, property.ContainingType.OriginalDefinition) &&
+            target.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
+            CSharpOperationSemantics.IsAutoPropertyValueStore(getOnly = BoundField(getOnly), assembly, readOnlyStore: true)
+            ? getOnly : null;
     }
 
     // The modeled `this`, when the field belongs to it. A capture of a field
