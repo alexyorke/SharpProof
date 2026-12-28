@@ -131,11 +131,13 @@ internal sealed partial class RoslynTotalProgramLowerer
         var readerCall = IsSequenceReaderCall(method);
         var jsonReader = IsJsonReaderCall(method);
         var memoryWrite = IsMemoryWrite(method);
+        var timestampFormat = IsTimestampFormat(method);
         if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty || method is not
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
-            method.ReturnType.IsRefLikeType || !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
+            method.ReturnType.IsRefLikeType || !timestampFormat &&
+            !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
             !IsUtf8Formatter(method) && !IsBase64Codec(method) &&
             !IsHexDecoder(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
@@ -146,7 +148,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
                   (CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation) ||
-                   IsSequenceReaderPeek(method))) ||
+                   IsSequenceReaderPeek(method) || timestampFormat)) ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
         // The sequence is a readonly input. The call may change the underlying
@@ -340,6 +342,27 @@ internal sealed partial class RoslynTotalProgramLowerer
             SpecialType.System_Int32 or SpecialType.System_UInt32 or
             SpecialType.System_Int64 or SpecialType.System_UInt64 or
             SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
+    }
+
+    // The readonly timestamp may write to the destination and report a count.
+    // A custom provider can run user code, so the call still has unknown effects.
+    private bool IsTimestampFormat(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryFormat", IsStatic: false, IsReadOnly: true, Arity: 0,
+            ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 4
+        } && (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.DateTime", _context.Compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.DateTimeOffset", _context.Compilation)) &&
+            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
+            span.TypeArguments[0].SpecialType is SpecialType.System_Char or SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) &&
+            method.Parameters[1] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
+            method.Parameters[2] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } format } &&
+            format.TypeArguments[0].SpecialType == SpecialType.System_Char &&
+            CSharpOperationSemantics.IsBoundFrameworkType(format, "System.ReadOnlySpan`1", _context.Compilation) &&
+            method.Parameters[3] is { RefKind: RefKind.None } provider &&
+            CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation);
     }
 
     private bool IsSequenceReaderPeek(IMethodSymbol method)
