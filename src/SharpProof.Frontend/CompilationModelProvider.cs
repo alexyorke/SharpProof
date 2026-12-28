@@ -35,14 +35,17 @@ internal static class CompilationModelProvider
         compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         declaration = ArgumentNullGuard.NotNull(declaration, nameof(declaration));
         cancellationToken.ThrowIfCancellationRequested();
-        var model = GetGraphModel(GetSemanticModel(compilation, declaration.SyntaxTree), declaration, cancellationToken);
+        // The model selected for a lock statement is determined by this model
+        // and declaration. Check that pair before scanning the member for locks.
+        var model = GetSemanticModel(compilation, declaration.SyntaxTree);
         var graphs = CalleeGraphs.GetValue(model, static _ => new());
         if (graphs.TryGetValue(declaration, out var known))
         { return known; }
         // Construct outside the table lock. A failure or cancellation must
         // leave another request free to try with its own token.
-        var graph = ControlFlowGraph.Create(declaration, model, cancellationToken);
-        return graph == null ? null : graphs.GetValue(declaration, _ => graph);
+        var graphModel = GetGraphModel(model, declaration, cancellationToken);
+        var graph = ControlFlowGraph.Create(declaration, graphModel, cancellationToken);
+        return graph == null ? null : Publish(graphs, declaration, graph);
     }
 
     // Roslyn's ControlFlowGraph builds `lock` on a System.Threading.Lock as `using (value.EnterScope())` only if
@@ -55,7 +58,7 @@ internal static class CompilationModelProvider
     {
         model = ArgumentNullGuard.NotNull(model, nameof(model));
         declaration = ArgumentNullGuard.NotNull(declaration, nameof(declaration));
-        var member = declaration.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault() ?? declaration;
+        var member = declaration.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? declaration;
         if (!member.DescendantNodes().OfType<LockStatementSyntax>().Any(statement =>
                 model.GetTypeInfo(statement.Expression, cancellationToken).Type is
                 {
@@ -123,7 +126,17 @@ internal static class CompilationModelProvider
 #pragma warning disable RS0030 // Audited compiler-host boundary; all consumers route through this method.
         var created = owner.GetSemanticModel(tree, ignoreAccessibility: false);
 #pragma warning restore RS0030
-        return models.GetValue(tree, _ => created);
+        return Publish(models, tree, created);
+    }
+
+    // Isolate the captured value so a cache hit never allocates a closure.
+    // If another caller published first, both callers get the winning value.
+    private static TValue Publish<TKey, TValue>(
+        ConditionalWeakTable<TKey, TValue> cache, TKey key, TValue value)
+        where TKey : class
+        where TValue : class
+    {
+        return cache.GetValue(key, _ => value);
     }
 
     private static Compilation? FindOwningCompilation(
@@ -133,17 +146,7 @@ internal static class CompilationModelProvider
         var index = OwnershipCache.GetValue(
             root,
             static compilation => TreeOwnershipIndex.Create(compilation));
-        if (index.IsAmbiguous(tree))
-        {
-            throw new ArgumentException(
-                "SyntaxTree is part of multiple compilations in the " +
-                "source compilation reference closure.",
-                nameof(tree));
-        }
-
-        return index.TryGetOwner(tree, out var owner)
-            ? owner
-            : null;
+        return index.FindOwner(tree);
     }
 
     private sealed class TreeOwnershipIndex
@@ -198,24 +201,17 @@ internal static class CompilationModelProvider
             return new TreeOwnershipIndex(owners.ToImmutable());
         }
 
-        internal bool IsAmbiguous(SyntaxTree tree)
+        internal Compilation? FindOwner(SyntaxTree tree)
         {
             tree = RepositoryParameterGuard.NotNull(tree, nameof(tree));
-            return _owners.TryGetValue(tree, out var owner) &&
-                owner == null;
-        }
-
-        internal bool TryGetOwner(
-            SyntaxTree tree,
-            out Compilation? owner)
-        {
-            if (!_owners.TryGetValue(tree, out owner) || owner == null)
+            if (!_owners.TryGetValue(tree, out var owner))
             {
-                owner = null;
-                return false;
+                return null;
             }
-
-            return true;
+            return owner ?? throw new ArgumentException(
+                "SyntaxTree is part of multiple compilations in the " +
+                "source compilation reference closure.",
+                nameof(tree));
         }
     }
 
