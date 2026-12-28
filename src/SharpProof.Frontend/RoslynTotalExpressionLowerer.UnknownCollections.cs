@@ -92,10 +92,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue UnknownValueArray(IArrayCreationOperation creation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var dimension = LowerBodyValue(creation.DimensionSizes[0], block, depth + 1);
-        if (!dimension.Classification.IsExact)
-        { return Approximate(creation, dimension.Continuation, dimension.Classification.Abstention); }
-        block = dimension.Continuation;
         var elements = creation.Initializer!.ElementValues;
         var type = _context.Type(creation.Type);
         var target = _context.Temporary(type);
