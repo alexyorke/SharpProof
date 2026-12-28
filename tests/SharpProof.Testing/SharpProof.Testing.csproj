@@ -15,7 +15,7 @@
     <InternalsVisibleTo Include="SharpProof.Testing.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
+    <Compile Include="../Shared/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />

@@ -5,9 +5,9 @@
     <DefineConstants>$(DefineConstants);SHARPPROOF_PARAMETER_GUARD_SHARPPROOF_GATES</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\eng\testing\RepositoryRoot.cs"
+    <Compile Include="..\Shared\RepositoryRoot.cs"
              Link="RepositoryRoot.cs" />
-    <Compile Include="..\..\eng\testing\SharpProof.JsonDefaults.cs"
+    <Compile Include="..\Shared\SharpProof.JsonDefaults.cs"
              Link="SharpProof.JsonDefaults.cs" />
     <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="5.12.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" />
@@ -31,7 +31,7 @@
     <InternalsVisibleTo Include="SharpProof.Gates.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../eng/testing/DictionaryAnalyzerConfigOptions.cs" Link="DictionaryAnalyzerConfigOptions.cs" />
+    <Compile Include="../Shared/DictionaryAnalyzerConfigOptions.cs" Link="DictionaryAnalyzerConfigOptions.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />

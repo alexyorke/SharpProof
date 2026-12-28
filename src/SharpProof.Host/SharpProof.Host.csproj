@@ -9,7 +9,7 @@
     <PackageReference Include="System.Collections.Immutable" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="..\..\eng\container\toolchain.json"
+    <EmbeddedResource Include="toolchain.json"
                       LogicalName="SharpProof.Host.toolchain.json" />
   </ItemGroup>
   <ItemGroup>

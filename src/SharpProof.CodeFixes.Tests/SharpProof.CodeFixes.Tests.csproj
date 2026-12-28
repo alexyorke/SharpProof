@@ -9,13 +9,13 @@
     <ProjectReference Include="../SharpProof.CodeFixes/SharpProof.CodeFixes.csproj" />
     <ProjectReference Include="../SharpProof.Analyzer/SharpProof.Analyzer.csproj" />
     <ProjectReference Include="../SharpProof.Attributes/SharpProof.Attributes.csproj" />
-    <Compile Include="../../eng/testing/LocalizationAssertions.cs" Link="LocalizationAssertions.cs" />
-    <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
+    <Compile Include="../../tests/Shared/LocalizationAssertions.cs" Link="LocalizationAssertions.cs" />
+    <Compile Include="../../tests/Shared/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
-    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
+    <Compile Include="../../tests/Shared/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
   </ItemGroup>
 </Project>

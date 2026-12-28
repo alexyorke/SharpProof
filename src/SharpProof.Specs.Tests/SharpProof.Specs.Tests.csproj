@@ -16,7 +16,7 @@
                       GeneratePathProperty="true" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\..\eng\testing\ApiTestEvidence.cs" Link="ApiTestEvidence.cs" />
+    <Compile Include="..\..\tests\Shared\ApiTestEvidence.cs" Link="ApiTestEvidence.cs" />
     <ProjectReference Include="..\SharpProof.Attributes\SharpProof.Attributes.csproj" />
     <ProjectReference Include="..\SharpProof.Compiler.Semantics\SharpProof.Compiler.Semantics.csproj" />
   </ItemGroup>
@@ -29,17 +29,17 @@
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../eng/testing/ApiSpecTestFacets.cs" Link="ApiSpecTestFacets.cs" />
-    <Compile Include="../../eng/testing/ProcessRunner.cs" Link="ProcessRunner.cs" />
-    <Compile Include="../../eng/testing/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
-    <Compile Include="../../eng/testing/TempDirectory.cs" Link="TempDirectory.cs" />
-    <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
-    <Compile Include="../../eng/testing/TestRepository.cs" Link="TestRepository.cs" />
+    <Compile Include="../../tests/Shared/ApiSpecTestFacets.cs" Link="ApiSpecTestFacets.cs" />
+    <Compile Include="../../tests/Shared/ProcessRunner.cs" Link="ProcessRunner.cs" />
+    <Compile Include="../../tests/Shared/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
+    <Compile Include="../../tests/Shared/TempDirectory.cs" Link="TempDirectory.cs" />
+    <Compile Include="../../tests/Shared/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
+    <Compile Include="../../tests/Shared/TestRepository.cs" Link="TestRepository.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
-    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
+    <Compile Include="../../tests/Shared/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
   </ItemGroup>
 </Project>

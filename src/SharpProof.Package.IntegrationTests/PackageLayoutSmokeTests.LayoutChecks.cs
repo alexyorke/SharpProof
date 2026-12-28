@@ -650,8 +650,8 @@ public sealed partial class PackageLayoutSmokeTests
         using var catalog = JsonDocument.Parse(File.ReadAllText(
             Path.Combine(
                 TestRepository.FindRoot(),
-                "eng",
-                "container",
+                "src",
+                "SharpProof.Host",
                 "toolchain.json")));
         var z3 = catalog.RootElement.GetProperty("z3");
         VerifyCompressedPackagePayload(

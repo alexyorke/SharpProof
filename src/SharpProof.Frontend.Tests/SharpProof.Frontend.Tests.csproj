@@ -5,7 +5,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\eng\testing\TestCompilation.cs" Link="TestCompilation.cs" />
+    <Compile Include="..\..\tests\Shared\TestCompilation.cs" Link="TestCompilation.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
@@ -30,19 +30,19 @@
     <Compile Include="..\..\tests\SharpProof.Fuzz\FrontendTotalLowering.cs" Link="Shared\FrontendTotalLowering.cs" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../eng/testing/GoldenTest.cs" Link="GoldenTest.cs" />
-    <Compile Include="../../eng/testing/ExtensionsValueTaskStub.cs" Link="ExtensionsValueTaskStub.cs" />
-    <Compile Include="../../eng/testing/ProcessRunner.cs" Link="ProcessRunner.cs" />
-    <Compile Include="../../eng/testing/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
-    <Compile Include="../../eng/testing/TempDirectory.cs" Link="TempDirectory.cs" />
-    <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
-    <Compile Include="../../eng/testing/TestRepository.cs" Link="TestRepository.cs" />
+    <Compile Include="../../tests/Shared/GoldenTest.cs" Link="GoldenTest.cs" />
+    <Compile Include="../../tests/Shared/ExtensionsValueTaskStub.cs" Link="ExtensionsValueTaskStub.cs" />
+    <Compile Include="../../tests/Shared/ProcessRunner.cs" Link="ProcessRunner.cs" />
+    <Compile Include="../../tests/Shared/RepositoryRoot.cs" Link="RepositoryRoot.cs" />
+    <Compile Include="../../tests/Shared/TempDirectory.cs" Link="TempDirectory.cs" />
+    <Compile Include="../../tests/Shared/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
+    <Compile Include="../../tests/Shared/TestRepository.cs" Link="TestRepository.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
-    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
+    <Compile Include="../../tests/Shared/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
     <Compile Include="../SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
   </ItemGroup>
 </Project>

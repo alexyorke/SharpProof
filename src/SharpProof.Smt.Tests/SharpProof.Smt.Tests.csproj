@@ -5,12 +5,12 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\eng\testing\ContainerNativeLibrarySetup.cs"
+    <Compile Include="..\..\tests\Shared\ContainerNativeLibrarySetup.cs"
              Link="ContainerNativeLibrarySetup.cs" />
-    <Compile Include="..\..\eng\testing\TestRepository.cs" Link="TestRepository.cs" />
-    <Compile Include="..\..\eng\testing\RepositoryRoot.cs" Link="RepositoryRoot.cs" />
-    <Compile Include="..\..\eng\testing\TempDirectory.cs" Link="TempDirectory.cs" />
-    <Compile Include="..\..\eng\testing\ProcessRunner.cs" Link="ProcessRunner.cs" />
+    <Compile Include="..\..\tests\Shared\TestRepository.cs" Link="TestRepository.cs" />
+    <Compile Include="..\..\tests\Shared\RepositoryRoot.cs" Link="RepositoryRoot.cs" />
+    <Compile Include="..\..\tests\Shared\TempDirectory.cs" Link="TempDirectory.cs" />
+    <Compile Include="..\..\tests\Shared\ProcessRunner.cs" Link="ProcessRunner.cs" />
     <ProjectReference Include="..\SharpProof.Host\SharpProof.Host.csproj" />
     <ProjectReference Include="..\SharpProof.Smt\SharpProof.Smt.csproj" />
     <ProjectReference Include="..\SharpProof.Frontend\SharpProof.Frontend.csproj" />
@@ -20,6 +20,6 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
-    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
+    <Compile Include="../../tests/Shared/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
   </ItemGroup>
 </Project>

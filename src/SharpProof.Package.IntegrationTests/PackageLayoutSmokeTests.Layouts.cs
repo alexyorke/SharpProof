@@ -472,7 +472,7 @@ public sealed partial class PackageLayoutSmokeTests
         Assert.That(build.CombinedOutput, Does.Contain("SharpProof Proven"));
 
         using var catalog = JsonDocument.Parse(await File.ReadAllTextAsync(
-            Path.Combine(TestRepository.FindRoot(), "eng", "container", "toolchain.json"),
+            Path.Combine(TestRepository.FindRoot(), "src", "SharpProof.Host", "toolchain.json"),
             TestContext.CurrentContext.CancellationToken));
         var z3 = catalog.RootElement.GetProperty("z3");
         var expectedBytes = z3.GetProperty("libraryBytes").GetInt64();

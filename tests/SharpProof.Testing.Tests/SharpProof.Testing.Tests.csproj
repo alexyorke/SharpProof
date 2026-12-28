@@ -11,7 +11,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
-    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
+    <Compile Include="../Shared/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
     <Compile Include="../../src/SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
   </ItemGroup>
 </Project>

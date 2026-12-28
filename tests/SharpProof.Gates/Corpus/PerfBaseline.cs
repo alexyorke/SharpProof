@@ -26,7 +26,7 @@ internal sealed record PerfBaselineReport
 // time is reported for context only; shared runners make it noisy.
 internal static class PerfBaseline
 {
-    internal const string ReferencePath = "eng/acceptance/perf-baseline.json";
+    internal const string ReferencePath = "tests/SharpProof.Gates/Corpus/perf-baseline.json";
     private static readonly JsonSerializerOptions s_reportOptions = new()
     {
         WriteIndented = true,

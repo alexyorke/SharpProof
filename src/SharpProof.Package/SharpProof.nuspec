@@ -20,7 +20,7 @@
     </dependencies>
   </metadata>
   <files>
-    <file src="..\..\eng\branding\icon.png" target="" />
+    <file src="icon.png" target="" />
     <file src="..\..\LICENSE" />
     <file src="..\..\THIRD-PARTY-NOTICES.txt" />
   </files>

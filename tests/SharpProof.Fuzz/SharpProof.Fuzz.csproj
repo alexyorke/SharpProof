@@ -12,7 +12,7 @@
     <PackageReference Include="Microsoft.Z3" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\..\eng\testing\SharpProof.JsonDefaults.cs"
+    <Compile Include="..\Shared\SharpProof.JsonDefaults.cs"
              Link="SharpProof.JsonDefaults.cs" />
     <ProjectReference Include="..\..\src\SharpProof.Frontend\SharpProof.Frontend.csproj" />
     <ProjectReference Include="..\..\src\SharpProof.CompilerCollector\SharpProof.CompilerCollector.csproj" />

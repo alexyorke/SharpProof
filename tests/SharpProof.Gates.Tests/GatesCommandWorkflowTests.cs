@@ -23,10 +23,7 @@ public sealed class GatesCommandWorkflowTests : IDisposable
         CopyDirectory(Path.Combine(root, "tests/SharpProof.Gates", "Corpus"),
             Path.Combine(repository.FullName, "tests/SharpProof.Gates", "Corpus"));
         File.Copy(Path.Combine(root, "SharpProof.slnx"), Path.Combine(repository.FullName, "SharpProof.slnx"));
-        var acceptanceDirectory = Path.Combine(repository.FullName, "eng", "acceptance");
-        Directory.CreateDirectory(acceptanceDirectory);
-        File.Copy(Path.Combine(root, "eng", "acceptance", "contract.json"),
-            Path.Combine(acceptanceDirectory, "contract.json"));
+        File.Copy(Path.Combine(root, "global.json"), Path.Combine(repository.FullName, "global.json"));
     }
 
     [OneTimeTearDown]

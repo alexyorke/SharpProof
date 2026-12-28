@@ -8,7 +8,7 @@ namespace SharpProof.Frontend.Test;
 
 // On an older target the ValueTask types come from the extensions package, whose assembly supplies the same structs as the core
 // library's: awaited through the same awaiter and built by the same default builder. An async method returning one is lowered as
-// one returning the core library's ValueTask is. The stub (eng/testing/ExtensionsValueTaskStub.cs) carries the package's name,
+// one returning the core library's ValueTask is. The stub (tests/Shared/ExtensionsValueTaskStub.cs) carries the package's name,
 // as the package's assembly does.
 [TestFixture]
 public sealed class ExtensionsValueTaskRootLoweringTests

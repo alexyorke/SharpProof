@@ -10,12 +10,12 @@
     <ProjectReference Include="../SharpProof.Tool/SharpProof.Tool.csproj" Aliases="global,ToolAssembly" />
     <ProjectReference Include="../SharpProof.CodeFixes/SharpProof.CodeFixes.csproj" />
     <ProjectReference Include="../SharpProof.EditorSuggestions/SharpProof.EditorSuggestions.csproj" Aliases="EditorSuggestionsAssembly" />
-    <Compile Include="../../eng/testing/LocalizationAssertions.cs" Link="LocalizationAssertions.cs" />
+    <Compile Include="../../tests/Shared/LocalizationAssertions.cs" Link="LocalizationAssertions.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
-    <Compile Include="../../eng/testing/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
+    <Compile Include="../../tests/Shared/ParameterGuardContractTests.cs" Link="ParameterGuardContractTests.cs" />
   </ItemGroup>
 </Project>

@@ -11,7 +11,7 @@ namespace SharpProof.Worker.Test;
 // On an older target the ValueTask types come from the extensions package. Its struct is the core library's, so an async method
 // returning one is verified exactly as one returning the core library's is: each case runs with both and must give the expected
 // outcome with both. Where a claim is not proved, the same body with the core type is not proved either, so a body that stops
-// lowering cannot pass as Unknown. The stub is ExtensionsValueTaskStub (eng/testing).
+// lowering cannot pass as Unknown. The stub is ExtensionsValueTaskStub (tests/Shared).
 [TestFixture]
 public sealed class ExtensionsValueTaskRootTests
 {

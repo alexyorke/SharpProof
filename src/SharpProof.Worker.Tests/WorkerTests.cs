@@ -5730,8 +5730,8 @@ internal sealed partial class WorkerTests
     {
         var contractPath = Path.Combine(
             TestRepository.FindRoot(),
-            "eng",
-            "acceptance",
+            "src",
+            "SharpProof.Worker.Tests",
             "contract.json");
         using var document = JsonDocument.Parse(
             File.ReadAllText(contractPath));

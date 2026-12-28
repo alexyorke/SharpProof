@@ -7,7 +7,7 @@ internal static class RepositoryLayout
         return RepositoryRoot.Find(
             start,
             "SharpProof.slnx",
-            "eng/acceptance/contract.json") ??
+            "global.json") ??
             throw new InvalidOperationException(
                 "Could not locate the SharpProof repository root.");
     }
