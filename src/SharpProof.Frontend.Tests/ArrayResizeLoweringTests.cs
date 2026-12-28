@@ -141,6 +141,8 @@ public sealed class ArrayResizeLoweringTests
     [TestCase("int Target<T>(Container<T> box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container<T> { public T[] Items; }")]
     [TestCase("int Target(Entry[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; } public struct Entry { public int X; }")]
     [TestCase("int Target(Container box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container { public Entry[] Items; } public struct Entry { public object Value; }")]
+    [TestCase("int Target(float[] source) { var local = source; System.Array.Resize(ref local, 2); return local.Length; }")]
+    [TestCase("int Target(Container box) { System.Array.Resize(ref box.Items, 2); return box.Items.Length; } public class Container { public double[] Items; }")]
     public void OpaqueCopiesRetainAnElementEffectWithoutInventingValues(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

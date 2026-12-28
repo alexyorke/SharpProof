@@ -636,33 +636,31 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
-            // A coalescing store holds the array and index, not
-            // just the element value. The following capture reads that place
-            // before the right-hand side can replace either operand.
+            // A branching store holds the original array and index. A
+            // coalescing store reads the location immediately. A simple
+            // assignment checks it only after the right-hand side runs.
             case IFlowCaptureOperation
             {
                 Value: IArrayElementReferenceOperation
                 {
                     ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true },
-                    Indices.Length: 1, Syntax.Parent.RawKind: (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression
+                    Indices.Length: 1
                 } element
             } arrayCapture when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
-                IsCoalescingArrayElement(element.Type) && CSharpOperationSemantics.IsModeledElementAccess(element):
+                (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression &&
+                    IsCoalescingArrayElement(element.Type) ||
+                    element.Type?.SpecialType == SpecialType.System_String &&
+                    element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression) &&
+                CSharpOperationSemantics.IsModeledElementAccess(element):
                 {
-                    var array = _expressions.PinStoreReceiver(element.ArrayReference, block);
-                    if (!array.Classification.IsExact)
+                    var location = _expressions.PinArrayElementTarget(element, block);
+                    if (!location.Classification.IsExact)
                     {
-                        Abstain(new(_context.Site(element.ArrayReference), array.Classification.Abstention));
-                        return array.Continuation;
-                    }
-                    var index = _expressions.PinStoreReceiver(element.Indices[0], array.Continuation);
-                    if (!index.Classification.IsExact)
-                    {
-                        Abstain(new(_context.Site(element.Indices[0]), index.Classification.Abstention));
-                        return index.Continuation;
+                        Abstain(new(_context.Site(element), location.Classification.Abstention));
+                        return location.Continuation;
                     }
                     _context.RecordArrayElementCapture(arrayCapture.Id, element);
-                    return index.Continuation;
+                    return location.Continuation;
                 }
             // A span element captured only as the target of an assignment: the
             // getter and its bounds check run here, before the right-hand side.
