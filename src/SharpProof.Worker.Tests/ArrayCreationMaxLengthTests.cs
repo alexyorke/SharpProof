@@ -13,6 +13,8 @@ internal sealed class ArrayCreationMaxLengthTests
     [TestCase("public static int Target(int n) { Contract.Requires(n >= 0); return new long[n].Length; }")]
     [TestCase("public static int Target(int z) { return new byte[int.MaxValue].Length; }")]
     [TestCase("public static int Target(int z) { int n = 2147483600; var a = new int[n]; return a.Length; }")]
+    [TestCase("public static int Target(int n) { var a = new int[65536, 65536]; return n; }")]
+    [TestCase("public static int Target(int n) { var a = new int[int.MaxValue, 0]; return n; }")]
     public async Task LengthBeyondTheRuntimeMaximumMayThrow(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
@@ -28,6 +30,9 @@ internal sealed class ArrayCreationMaxLengthTests
     [TestCase("public static long Target(int[] a) { Contract.Requires(a == null); return a.LongLength; }", WorkerClaimOutcome.Refuted)]
     [TestCase("public static int Target(int z) { return new int[] { 1, 2 }.Length; }", WorkerClaimOutcome.Proven)]
     [TestCase("public static int Target(int n) { Contract.Requires(n == -1); return new int[n].Length; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static int Target(int n) { Contract.Requires(n >= 0 && n <= 100); var a = new int[n, 2]; return n; }", WorkerClaimOutcome.Proven)]
+    [TestCase("public static int Target(int n) { Contract.Requires(n == -1); var a = new int[2, n]; return n; }", WorkerClaimOutcome.Refuted)]
+    [TestCase("public static int Target(int n) { Contract.Requires(n == -1); var a = new int[n, n = 2]; return n; }", WorkerClaimOutcome.Refuted)]
     public async Task BoundedLengthsKeepTheirOutcome(string declaration, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
