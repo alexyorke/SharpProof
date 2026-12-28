@@ -1574,6 +1574,19 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int consumed, out int written) => System.Buffers.Text.Base64.DecodeFromUtf8(input, output, out consumed, out written);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int count) => System.Buffers.Text.Base64.EncodeToUtf8(input, output, out count, out count);", false)]
+    [TestCase("System.Buffers.OperationStatus Target(System.Span<byte> buffer, int length, out int count) => System.Buffers.Text.Base64.EncodeToUtf8InPlace(buffer, length, out count);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.Span<byte> buffer, out int count) => System.Buffers.Text.Base64.DecodeFromUtf8InPlace(buffer, out count);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> input, out int count) => System.Buffers.Text.Base64.IsValid(input, out count);", true)]
+    public void Base64UsesValidatedByteCountOutputs(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("bool Target(System.Span<byte> buffer, int value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
     [TestCase("bool Target(byte[] buffer, decimal value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count);", true)]
     [TestCase("bool Target(System.Span<byte> buffer, System.Guid value, out int count) => System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out count, new System.Buffers.StandardFormat('D'));", true)]
@@ -1659,6 +1672,34 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(System.ReadOnlySpan<char> span, out int value) => System.Enum.TryParse(span, out value);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<char> span, System.DayOfWeek[] values) { try { return System.Enum.TryParse(span, out values[0]); } catch { return false; } }", false)]
     public void ParsingAnEnumFromACharacterSpanRequiresAnEnumOutput(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<char> payload, byte[] buffer, out int length) => System.Convert.TryFromBase64Chars(payload, buffer, out length);", true)]
+    [TestCase("""
+        int Target(System.ReadOnlySpan<char> payload)
+        {
+            byte[] buffer = null;
+            try
+            {
+                buffer = System.Buffers.ArrayPool<byte>.Shared.Rent((payload.Length / 4 * 3) + 3);
+                if (!System.Convert.TryFromBase64Chars(payload, buffer, out var length)) return 0;
+                return length;
+            }
+            finally
+            {
+                if (buffer != null) System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+        """, true)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, out int length) => System.Convert.TryFromBase64String(payload, buffer, out length);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> payload, System.Span<byte> buffer) { try { return System.Convert.TryFromBase64Chars(payload, buffer, out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, int[] lengths) => System.Convert.TryFromBase64String(payload, buffer, out lengths[0]);", false)]
+    public void Base64ConversionsUseValidatedByteCountStorage(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
