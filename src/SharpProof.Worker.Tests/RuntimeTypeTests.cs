@@ -24,6 +24,10 @@ public sealed class RuntimeTypeTests
 
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is int; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); object o = x; return o is long; }")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is int?; }")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); object o = (System.DayOfWeek)x; return o is int?; }")]
+    [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object o = null; return o is int?; }")]
+    [TestCase("[EnforcePure] public static bool M(object o) { return o is System.Nullable<System.DateTime>; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return (int)o; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); object o = x; return o is int i ? i : 0; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); object e = new System.ArgumentException(\"m\"); return e is System.Exception; }")]
@@ -55,6 +59,7 @@ public sealed class RuntimeTypeTests
     // The box holds x, so the faulting arm is reached at x == 0.
     [TestCase("[DoesNotThrow] public static int M(int x) { object o = x; return o is int k ? 10 / k : 0; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long; }")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long?; }")]
     [TestCase("[DoesNotThrow] public static int M() { object e = new System.Exception(\"m\"); return ((System.ArgumentException)e).HResult; }")]
     public async Task WrongRuntimeTypeClaimsAreRefuted(string member)
     {
@@ -66,6 +71,7 @@ public sealed class RuntimeTypeTests
     // An object the program did not create: neither proven nor refuted from
     // a guessed runtime type.
     [TestCase("public static bool M(object o) { Contract.Ensures(!Contract.Result<bool>()); return o is int; }")]
+    [TestCase("public static bool M(object o) { Contract.Ensures(!Contract.Result<bool>()); return o is int?; }")]
     [TestCase("public static bool M(object o) { Contract.Ensures(Contract.Result<bool>()); return o == null || o is int; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return (int)o; }")]
     public async Task UnknownObjectsStayUnknown(string member)
