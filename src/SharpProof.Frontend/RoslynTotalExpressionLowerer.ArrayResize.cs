@@ -15,6 +15,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (location.Value.Type is not IArrayTypeSymbol array ||
             !CSharpOperationSemantics.IsReferenceDomain(array) ||
             !(CSharpOperationSemantics.IsScalar(array.ElementType) || CSharpOperationSemantics.IsReferenceDomain(array.ElementType) ||
+                array.ElementType.SpecialType is SpecialType.System_Single or SpecialType.System_Double ||
                 array.ElementType is ITypeParameterSymbol { AllowsRefLikeType: false } ||
                 array.ElementType is { TypeKind: TypeKind.Struct, IsRefLikeType: false, OriginalDefinition.SpecialType: SpecialType.None }))
         { return null; }
