@@ -1,7 +1,5 @@
 namespace SharpProof.Frontend;
 
-// Owns continuation planning and validation over authentic compiler CFG objects.
-// The IR lowerer shares its actual work meter and consumes accepted plans.
 internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
     TotalLoweringContext context, CSharpInvocationEmissionPolicy? emission, TotalRegionWork work,
     Compilation? emissionCompilation)
@@ -22,8 +20,6 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
     {
         if (_context.TryGetExactSpecificationContinuation(_regionGraph, _emissionCompilation, source, out var cached))
         {
-            // Exact scans spend once per pending pop, including duplicate pops.
-            // Replay those checks so reuse preserves cancellation and exhaustion.
             for (var ordinal = 0; ordinal < cached.TraversalWork; ordinal++)
             { SpendRegion(); }
             return cached;
@@ -53,7 +49,6 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         _compilerElidedPlans.AddUnique(source, continuation);
     }
 
-    // Validate a proposed compiler continuation and own its rejection action.
     internal BasicBlock RequireCompilerContinuation(BasicBlock source)
     {
         _ = ElidedEmissionSuccessor(source,
@@ -243,9 +238,6 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         bool requireSameRegion = false, bool compilerMode = false)
     {
         traversalWork = 0;
-        // Short-circuit operands of a compiler-elided contract can have two
-        // CFG successors. Both must reach the same owning call (or first
-        // runtime block) without executing any non-elided operation.
         continuation = null!;
         var pending = ImmutableStack<BasicBlock>.Empty;
         var visited = ImmutableHashSet.CreateBuilder<BasicBlock>();
@@ -300,8 +292,6 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
                 { return false; }
                 continue;
             }
-            // Compiler-omitted throw arms have no runtime successor. Their
-            // other omitted arms must still identify one continuation.
             if (compilerMode && IsCompilerElidedThrow(current) &&
                 current.FallThroughSuccessor is { Destination: null } thrown && thrown.FinallyRegions.IsEmpty)
             { continue; }
@@ -319,8 +309,6 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
             _compilerElidedContinuations[source] = continuation;
             foreach (var current in visitedOrder)
             {
-                // A terminal arm alone cannot establish a continuation. Do
-                // not let a later scan mistake it for a converging path.
                 if (!stops.Contains(current) && current.FallThroughSuccessor?.Semantics != ControlFlowBranchSemantics.Throw)
                 { _compilerElidedContinuations[current] = continuation; }
             }
@@ -330,8 +318,6 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
 
     private bool TryMergeCompilerElidedStops(OrderedStops stops)
     {
-        // Only repair a previously rejected pair: an entirely omitted call
-        // block can fall directly into the other stop without executing it.
         var redundant = stops.FirstOrDefault(source =>
         {
             SpendRegion();
@@ -384,8 +370,6 @@ internal sealed class CompilerElisionContinuationPlanner(ControlFlowGraph graph,
         block = RepositoryParameterGuard.NotNull(block, nameof(block));
         return _compilerElidedPlans.TryGetValue(block, out target!);
     }
-    // Continuation repair chooses the first eligible stop. Preserve the old
-    // set's slot order, including reuse of removed slots, with scoped builders.
     internal sealed class OrderedStops : IEnumerable<BasicBlock>
     {
         private readonly ImmutableHashSet<BasicBlock>.Builder _members = ImmutableHashSet.CreateBuilder<BasicBlock>();

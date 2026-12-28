@@ -3,9 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A collection expression the exact models do not cover is lowered in the body being verified as its elements and
-// unknown steps: the framework class it names runs its constructor and Add calls, a spread runs unknown code, and what
-// the compiler builds for an interface or an array is a value the model does not know.
 [TestFixture]
 public sealed class UnknownCollectionLoweringTests
 {
@@ -45,8 +42,6 @@ public sealed class UnknownCollectionLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // `[]` of a class declared here, or of a framework class whose constructor has only optional parameters, runs that
-    // constructor as an unknown call.
     [TestCase("Ctx x = []; return a;")]
     [TestCase("Ctx x = []; return x.Count;")]
     [TestCase("System.Text.Json.Nodes.JsonObject x = []; return a;")]
@@ -64,8 +59,6 @@ public sealed class UnknownCollectionLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // An element of a class declared here, an implicit constructor and type initialization keep
-    // their refusal.
     [TestCase("Ctx x = [a]; return a;")]
     [TestCase("Bag x = []; return a;")]
     [TestCase("Stateful x = []; return a;")]
@@ -83,8 +76,6 @@ public sealed class UnknownCollectionLoweringTests
         Assert.That(subject.LowerSourceCalls(true, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // A class declared here has code an unknown call would not check, a callee keeps its unknown call, a spread must
-    // not be followed by an effect, and the compiler's steps for other targets are not known.
     [TestCase("Bag x = [a]; return x.Count;")]
     [TestCase("Bag x = []; return x.Count;")]
     [TestCase("int[] s = new int[2]; System.Collections.Generic.List<int> x = [.. s, a++]; return x.Count;")]
@@ -112,7 +103,6 @@ public sealed class UnknownCollectionLoweringTests
         );
     }
 
-    // Without unknown calls, and in a callee, the expression keeps its earlier handling.
     [Test]
     public void OnlyTheVerifiedBodyWithUnknownCallsLowers()
     {

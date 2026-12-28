@@ -253,9 +253,6 @@ public sealed class AdmissionCompilerCollectorCoverageTests
     [Test]
     public void SerializedAttributePayloadCannotBypassTheImageBudgetWithSmallSource()
     {
-        // Each distinct prefix prevents metadata blob deduplication. The input
-        // text remains small while real Roslyn constant folding creates a PE
-        // larger than the independently enforced serialized-image budget.
         var attributes = string.Concat(
             Enumerable
                 .Range(0, 150)

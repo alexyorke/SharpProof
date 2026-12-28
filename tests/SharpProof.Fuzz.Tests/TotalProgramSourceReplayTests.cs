@@ -76,8 +76,6 @@ public sealed class TotalProgramSourceReplayTests
         );
     }
 
-    // A handler's named exception variable lowers as an unconstrained reference, so the program is complete
-    // and a path that avoids the handler agrees with the compiled program.
     [Test]
     public async Task ActualCatchVariableLowersCompletely()
     {

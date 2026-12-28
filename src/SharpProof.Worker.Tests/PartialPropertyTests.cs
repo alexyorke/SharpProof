@@ -6,8 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A partial property's accessor runs as an unknown call: its preconditions are
-// checked, and nothing is claimed of what it returns or leaves unchanged.
 [TestFixture]
 public sealed class PartialPropertyTests
 {
@@ -33,7 +31,6 @@ public sealed class PartialPropertyTests
         ArgumentNullException.ThrowIfNull(member);
 
         var expected = Enum.Parse<WorkerClaimOutcome>(outcome);
-        // Partial properties need C# 13.
         var compilation = TestCompilation.Create(
             "PartialProperty",
             [("Subject.cs", Types + "public static class C { " + member + " }\n")],

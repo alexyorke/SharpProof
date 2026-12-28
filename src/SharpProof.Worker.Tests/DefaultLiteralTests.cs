@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// The `default` literal of a type the IR does not model lowers as `default(T)`
-// does: its value is unknown, and the rest of the body keeps its meaning.
 [TestFixture]
 public sealed class DefaultLiteralTests
 {
@@ -44,7 +42,6 @@ public sealed class DefaultLiteralTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // An omitted optional argument is that same default.
     [TestCase("Take(1); return true;", true)]
     [TestCase("return Echo() == default;", false)]
     [TestCase("return Read() == 0;", false)]

@@ -93,11 +93,6 @@ public sealed class ExceptionResourceLockOracleTests
         "ret",
     ];
 
-    // The parameterless NotSupportedException and NotImplementedException
-    // constructors were admitted by comparing their pinned-runtime IL with the
-    // audited InvalidOperationException(): each passes its own SR resource
-    // property, which only forwards its key to the hashed GetResourceString,
-    // to SystemException(string) and then stores a constant HResult.
     [TestCase(typeof(NotSupportedException))]
     [TestCase(typeof(NotImplementedException))]
     public void ParameterlessConstructorBodyMatchesTheAuditedInvalidOperationBody(Type type)
@@ -177,7 +172,6 @@ public sealed class ExceptionResourceLockOracleTests
                     offset += 4;
                     break;
                 default:
-                    // Any other operand kind is outside the audited shape.
                     body.Add("unaudited " + opcode.Name);
                     offset = il.Length;
                     break;
@@ -189,8 +183,6 @@ public sealed class ExceptionResourceLockOracleTests
     private static Exception Construct(string kind)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        // Invoke the actual overload, independently of the production replay
-        // probe. These tests intentionally include parameter-only constructors.
         return kind switch
         {
             "Argument" => new ArgumentException(),

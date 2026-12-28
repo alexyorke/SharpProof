@@ -23,7 +23,6 @@ public sealed class Wave8SpecIntrinsicTypeAuditTests
 
         var declaration = Declaration(Condition(shape, relabeled: true), normalCompletion);
 
-        // The rejection must come from table creation itself, not from later instantiation.
         Assert.Throws<ArgumentException>(() => ApiSpecTable.Create([declaration]));
     }
 

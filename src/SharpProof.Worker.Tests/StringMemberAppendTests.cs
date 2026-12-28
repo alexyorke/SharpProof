@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A string `+=` on a field, property, indexer or array element reads the old
-// value before the right-hand side runs and stores through the receiver and
-// index it evaluated first.
 [TestFixture]
 public sealed class StringMemberAppendTests
 {
@@ -28,7 +25,6 @@ public sealed class StringMemberAppendTests
         "public string F; public string M() { Contract.Ensures(Contract.Result<string>() == \"ab\"); F = \"a\"; F += \"b\"; return F; }",
         "Proven"
     )]
-    // The old value is read before the right-hand side writes the target.
     [TestCase(
         "public static string Set(Box b) { b.F = \"x\"; return \"b\"; } public static string M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<string>() == \"xb\"); b.F = \"a\"; b.F += Set(b); return b.F; }",
         "Refuted"
@@ -37,8 +33,6 @@ public sealed class StringMemberAppendTests
         "public static string Set(Box b) { b.F = \"x\"; return \"b\"; } public static string M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<string>() == \"ab\"); b.F = \"a\"; b.F += Set(b); return b.F; }",
         "Proven"
     )]
-    // The receiver, the array and the index are those evaluated before the
-    // right-hand side assigns the variables that named them.
     [TestCase(
         "public static string M(Box b, Box c) { Contract.Requires(b != null && c != null && b != c); Contract.Ensures(Contract.Result<string>() == \"ac\"); var first = b; b.F = \"a\"; c.F = \"c\"; b.F += (b = c).F; return first.F; }",
         "Proven"
@@ -59,8 +53,6 @@ public sealed class StringMemberAppendTests
         "[DoesNotThrow] public static void M(string[] a) { Contract.Requires(a != null && a.Length == 1); var i = 5; a[i] += (i = 0); }",
         "Refuted"
     )]
-    // A null receiver and a bad index fault, the store is a write, and the
-    // concatenation allocates.
     [TestCase("[DoesNotThrow] public static void M(Box b) { b.F += \"x\"; }", "Refuted")]
     [TestCase("[DoesNotThrow] public static void M(string[] a) { a[0] += \"x\"; }", "Refuted")]
     [TestCase("[DoesNotThrow] public static void M(string[] a) { a[^1] += \"x\"; }", "Refuted")]
@@ -74,7 +66,6 @@ public sealed class StringMemberAppendTests
         "[ZeroAllocations] public static void M(Box b, string s, string t) { Contract.Requires(b != null && s == \"a\" && t == \"b\"); b.F = s; b.F += t; }",
         "Refuted"
     )]
-    // A property or an indexer runs its getter and its setter.
     [TestCase("[EnforcePure] public static void M(Box b) { Contract.Requires(b != null); b.P += \"x\"; }", "Refuted")]
     [TestCase("[EnforcePure] public static void M(Box b) { Contract.Requires(b != null); b[0] += \"x\"; }", "Refuted")]
     [TestCase("[DoesNotThrow] public static void M(Thrower b) { Contract.Requires(b != null); b.P += \"x\"; }", "Refuted")]
@@ -86,9 +77,6 @@ public sealed class StringMemberAppendTests
         await CheckAsync(Types + "public sealed class C { " + members + " }\n", outcome);
     }
 
-    // A source callee appends to a field or an element under a branch. The branch that returns null is refuted by what the
-    // callee does without the append. Where the normal return needs the identity of the appended
-    // text, which replay does not model, the claim stays unknown.
     [TestCase(
         "public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); return Names.Field(true, b) != null; }",
         "Refuted"

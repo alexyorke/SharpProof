@@ -6,7 +6,6 @@ namespace SharpProof.Ir.Test;
 [TestFixture]
 public sealed class IrOperationLabelTests
 {
-    // A label kept as parts reads as the text the parts join to.
     [Test]
     public void LabelsReadAsTheTextOfTheirParts()
     {
@@ -26,7 +25,6 @@ public sealed class IrOperationLabelTests
         }
     }
 
-    // A decoded program has only the text of a call site, a lowered one its parts. Both answer alike.
     [TestCase(false)]
     [TestCase(true)]
     public void PartsAndTextAnswerTheSameQuestions(bool inductiveRoot)
@@ -51,7 +49,6 @@ public sealed class IrOperationLabelTests
         }
     }
 
-    // A prefix is compared with the whole text, wherever the head ends.
     [TestCase("At@", true)]
     [TestCase("At@1", true)]
     [TestCase("At@12:mem", true)]

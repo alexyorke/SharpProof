@@ -8,8 +8,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `lock` on a System.Threading.Lock is `using (gate.EnterScope())`: both calls are unknown, either may throw, and
-// what the block wrote stays written when it throws. A counterexample past an unknown call cannot be replayed.
 [TestFixture]
 public sealed class LockTypeStatementTests
 {

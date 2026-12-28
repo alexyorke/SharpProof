@@ -60,8 +60,6 @@ public sealed class EffectEvaluationProjectionsTests
         EffectEvaluationCertainty Certainty
     ) ExpectedClassification(bool established, bool violated, bool valid, bool complete, bool trusted)
     {
-        // Keep this oracle independent from the generated switch so precedence
-        // regressions remain observable.
         if (established)
         {
             return (

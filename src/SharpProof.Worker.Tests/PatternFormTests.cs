@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Null patterns over type-parameter values, string constant patterns, and
-// negated or empty property patterns over references.
 [TestFixture]
 public sealed class PatternFormTests
 {
@@ -88,7 +86,6 @@ public sealed class PatternFormTests
     [TestCase(
         "public static int M(Block b) { Contract.Ensures(Contract.Result<int>() == (b == null ? 0 : 1)); return b is { } x ? 1 : 0; }"
     )]
-    // An inlined generic helper specialized to a scalar: the value is never null.
     [TestCase(
         "private static bool IsNull<T>(T x) { return x is null; } public static bool M(int i) { Contract.Ensures(!Contract.Result<bool>()); return IsNull(i); }"
     )]
@@ -114,7 +111,6 @@ public sealed class PatternFormTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // A pattern constant that is not well-formed UTF-16 is left unmodeled.
     [TestCase("public static bool M(string s) { Contract.Ensures(!Contract.Result<bool>() || s != null); return s is \"\\uD800\"; }")]
     public async Task MalformedStringPatternsStayUnknown(string member)
     {

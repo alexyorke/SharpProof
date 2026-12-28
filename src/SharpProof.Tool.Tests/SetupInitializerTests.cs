@@ -33,8 +33,6 @@ public sealed class SetupInitializerTests
         Assert.That(Directory.Exists(Path.Combine(fixture.Root, "obj")), Is.False);
     }
 
-    // Native setup is the package default made explicit: strict verification on
-    // the host, with no container files.
     [Test]
     public async Task NativeApplySelectsStrictHostVerificationWithoutContainerFiles()
     {
@@ -82,7 +80,6 @@ public sealed class SetupInitializerTests
                 }),
             Is.True
         );
-        // No mapping was in effect, so NuGet already searches nuget.org for SharpProof.
         Assert.That(config.Descendants("packageSourceMapping"), Is.Empty);
         Assert.That(config.Descendants("packageSourceCredentials"), Is.Empty);
 
@@ -812,7 +809,6 @@ public sealed class SetupInitializerTests
             return;
         }
         using var fixture = await InitFixture.CreateAsync();
-        // Use valid NuGet metadata; the permission test needs no credentials.
         const string privateConfig = "<configuration><config><add key=\"Company\" value=\"private-settings\" /></config></configuration>";
         await fixture.WriteAsync("NuGet.Config", privateConfig);
         var target = Path.Combine(fixture.Root, "NuGet.Config");

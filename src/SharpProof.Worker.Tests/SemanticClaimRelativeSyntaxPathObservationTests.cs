@@ -39,8 +39,6 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
     [Test]
     public async Task VisualBasicLocalBaselineRecordsActualPublicOwnerAdmission()
     {
-        // Baseline observation deliberately does not assume a VB method reference
-        // contains its body, nor assert that distinct VB roles have distinct hashes.
         await ObserveLocalsAsync("VisualBasic", "base", "first", "second", selectSecond: false);
         await ObserveLocalsAsync("VisualBasic", "renamed", "renamedFirst", "renamedSecond", selectSecond: false);
         await ObserveLocalsAsync("VisualBasic", "second-role", "first", "second", selectSecond: true);
@@ -266,8 +264,6 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(invocation);
         ArgumentNullException.ThrowIfNull(compilation);
-        // Actual semantic symbols only. VB observations never replace an owner
-        // declaration reference with a MethodBlock to force admission.
         var route =
             language == "CSharp" ? "actual-manifest-and-fingerprint-entries" : "actual-direct-fingerprint-entry-no-manifest-support-claim";
         try
@@ -283,8 +279,6 @@ public sealed class SemanticClaimRelativeSyntaxPathObservationTests
         }
         catch (InvalidOperationException exception) when (language == "VisualBasic")
         {
-            // Observation only: an actual baseline rejection is preserved in the
-            // original TRX marker and requires explicit review before any refactor.
             return new(null, null, exception.GetType().FullName, exception.Message, null, route);
         }
     }

@@ -9,9 +9,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A recursive call into the verified method is assumed pure only by the
-// purity check, by induction on recursion depth. Every other check, and a
-// recursive helper that is not the verified method, still sees an unknown call.
 [TestFixture]
 internal sealed class RecursivePurityInductionTests
 {
@@ -34,7 +31,6 @@ internal sealed class RecursivePurityInductionTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // An impure frame anywhere in the recursion is still found.
     [TestCase("[EnforcePure] public static int Target(int n) { if (n <= 0) { State = 1; return 0; } return Target(n - 1); }")]
     [TestCase("[EnforcePure] public static int Target(int n) { var r = n <= 0 ? 0 : Target(n - 1); State = r; return r; }")]
     public async Task AnImpureRecursiveMethodIsNotProven(string members)
@@ -44,8 +40,6 @@ internal sealed class RecursivePurityInductionTests
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // Not the inductive case: a precondition the nested call might violate,
-    // a recursive helper, and checks other than purity.
     [TestCase("[EnforcePure] public static int Target(int n) { Contract.Requires(n >= 0); return n == 0 ? 1 : n * Target(n - 1); }")]
     [TestCase(
         "[EnforcePure] public static int Target(int n) => Helper(n); public static int Helper(int n) => n <= 1 ? 1 : n * Helper(n - 1);"

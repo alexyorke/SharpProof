@@ -6,10 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A string's content and length can change through MemoryMarshal or reflection,
-// so a delegate the analyzer cannot see into may change a string it was given.
-// A claim that reads the string after that call must not be Proven from a value
-// read before it.
 [TestFixture]
 public sealed class StringStateAcrossUnknownCallTests
 {
@@ -69,8 +65,6 @@ public sealed class StringStateAcrossUnknownCallTests
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // A field is state too: a delegate can rewrite it through reflection, so a read
-    // of the field after such a call must not be Proven from a value read before it.
     [Test]
     public async Task FieldReadAcrossUnknownMutationIsNotProven()
     {
@@ -102,9 +96,6 @@ public sealed class StringStateAcrossUnknownCallTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // Calls that are unknown for other reasons than being a delegate: a type's
-    // static constructor, an expanded params array, an interface, a disposal
-    // and the text of an interpolation hole.
     [TestCase(
         "Explicit.Run();",
         "string value",
@@ -134,8 +125,6 @@ public sealed class StringStateAcrossUnknownCallTests
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // The same bodies still prove a value read before the call and kept in a
-    // local, so the two tests above decline because of the string.
     [TestCase(
         "Explicit.Run();",
         "string value",

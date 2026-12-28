@@ -6,11 +6,7 @@ using NUnit.Framework;
 
 namespace SharpProof.Worker.Test;
 
-// Runtime witnesses: on the tested runtime, private reflection and MemoryMarshal can change the contents and
-// length of a non-interned string object. The proof probes that treat string observations as state rely on this.
 [TestFixture]
-// A length write leaves the object inconsistent for the collector, so this fixture must not share the process with
-// other fixtures that could collect while the write is in place.
 public sealed class StringReflectionMutationProbeTests
 {
     [Test]
@@ -60,9 +56,6 @@ public sealed class StringReflectionMutationProbeTests
         try
         {
             var run = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Run")!;
-            // A changed _stringLength leaves the object's size wrong for the collector's heap walk. Keep the collector
-            // out of that window with a no-GC region, record what the caller observes, and restore the original length
-            // before the region ends, so the heap is consistent before any collection (including runtime.Unload) runs.
             var lengthWindow = attack == "length" && GC.TryStartNoGCRegion(1 << 20);
             string? returned = null;
             string? observed;
@@ -90,8 +83,6 @@ public sealed class StringReflectionMutationProbeTests
         }
     }
 
-    // A literal is one string object for the whole assembly. Mutating it through a callback and then rewriting the
-    // reference to the same literal returns the mutated object, so a rewrite cannot restore a content fact.
     [TestCase(false)]
     [TestCase(true)]
     public void ReassigningALiteralDoesNotRestoreMutatedContents(bool release)
@@ -119,7 +110,6 @@ public sealed class StringReflectionMutationProbeTests
         }
         finally
         {
-            // The literal is shared by every caller of this assembly, so restore its first character before unloading.
             if (returned is not null)
             {
                 typeof(string).GetField("_firstChar", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(returned, 'q');

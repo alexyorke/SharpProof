@@ -40,8 +40,6 @@ internal sealed record TotalProgramFuzzResult(TotalProgramFuzzCoverage Coverage,
     public ImmutableArray<FuzzFailure> Failures { get; init; } = Failures.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Failures)) : Failures;
 }
 
-// The compiled runtime, original Total program and native callable session
-// observe the same generated body. This trusted source adapter is tooling-only.
 internal static class TotalProgramDifferentialOracle
 {
     internal static readonly ImmutableArray<string> Types = ["sbyte", "byte", "short", "ushort", "int", "uint", "long", "ulong", "char", "bool"];
@@ -113,7 +111,6 @@ internal static class TotalProgramDifferentialOracle
 
         random = RepositoryParameterGuard.NotNull(random, nameof(random));
         var name = ordinal.ToString(CultureInfo.InvariantCulture);
-        // A fault inside an operation must reach the surrounding handler.
         var caught = ordinal / 10 % 2 == 0 ? "System.ArgumentOutOfRangeException" : "System.ArgumentException";
         return (ordinal % 5) switch
         {
@@ -182,8 +179,6 @@ internal static class TotalProgramDifferentialOracle
         { aliases.AddUnique(type, typed = ImmutableDictionary.CreateBuilder<object, IrValue>(ReferenceEqualityComparer.Instance)); }
         if (typed.TryGetValue(value, out var existing))
         { return existing; }
-        // Only generated length-only cases may abstract malformed UTF-16.
-        // Source replay preserves exact text and rejects unrepresentable values.
         var result = value is string text ? factory.CreateStringValue(abstractStringContents ? new string('\0', text.Length) : text)
             : value is Array array ? factory.CreateSequenceValue(type, array.Cast<object>().Select(element => Value(factory, info.ElementType!.Value, element, aliases, abstractStringContents)))
             : factory.CreateReferenceValue(type, value);

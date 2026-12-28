@@ -2,13 +2,11 @@ using SharpProof.Dataflow;
 
 namespace SharpProof.Analyzer;
 
-// Advisory Core IR facts remain separate from VC construction and native proof enrollment.
 internal sealed record CoreIrAdvisoryState(bool Reachable, ImmutableDictionary<IrVarId, IntervalValue> Values)
 {
     internal bool HasGap { get; init; }
     internal ImmutableDictionary<IrVarId, NullnessValue> Nullness { get; init; } = ImmutableDictionary<IrVarId, NullnessValue>.Empty;
     internal ImmutableDictionary<IrVarId, SequenceCardinalityValue> Cardinality { get; init; } = ImmutableDictionary<IrVarId, SequenceCardinalityValue>.Empty;
-    // Captured values that still equal a pure expression over current variables.
     internal ImmutableDictionary<IrVarId, IrTerm> Origins { get; init; } = ImmutableDictionary<IrVarId, IrTerm>.Empty;
     public ImmutableDictionary<IrVarId, IntervalValue> Values { get; init; } = Values ?? throw new System.ArgumentNullException(nameof(Values));
 }
@@ -239,8 +237,6 @@ internal sealed class CoreIrAdvisoryInterpreter
 
             instructionCount += block.Instructions.Length;
         }
-        // Roslyn lowering keeps a detached structural exceptional exit. Only
-        // unsupported flow reachable from the actual entry blocks admission.
         var reachable = ImmutableHashSet.CreateBuilder<IrBlockId>();
         var pending = ImmutableStack<IrBlockId>.Empty;
         pending = pending.Push(_program.Entry);
@@ -359,7 +355,6 @@ internal sealed class CoreIrAdvisoryInterpreter
                     edges.Add(new(edgeId, ids[target]));
                 }
             }
-            // An exception carries the state at its throw to its handler.
             else if (last is IrThrowInstruction thrown)
             {
                 edges.Add(new(from, ids[thrown.Target]));
@@ -541,7 +536,6 @@ internal sealed class CoreIrAdvisoryInterpreter
             }
             else if (instruction is IrLoadInstruction load)
             { AddGap("unsupported load"); state = Forget(state, load.Target); }
-            // Effect sites and exits change no scalar.
             else if (instruction is not (IrBranchInstruction or IrGotoInstruction or IrReturnInstruction or IrWriteInstruction or
                 IrLockInstruction or IrThrowInstruction or IrExceptionalExitInstruction))
             { AddGap("unsupported instruction"); state = _domain.Top; }
@@ -606,8 +600,6 @@ internal sealed class CoreIrAdvisoryInterpreter
         var info = _factory.GetTypeInfo(term.Type);
         if (term is IrLengthTerm length)
         {
-            // A cardinality may be unbounded above, but a length is a value
-            // of its own integer type; widening clamps to that type's range.
             return CoreIrAdvisoryDomain.Restrict(Reference(length.Value, state, depth + 1).Cardinality.Length, _domain.RangeType(term.Type));
         }
 
@@ -621,7 +613,6 @@ internal sealed class CoreIrAdvisoryInterpreter
 
             return IntervalValue.Range(0, 1);
         }
-        // Content is not tracked; only nullness decides string equality.
         if (term is IrBinaryTerm { Operator: IrBinaryOperator.StringEquals } stringEquality)
         {
             var left = Reference(stringEquality.Left, state, depth + 1).Nullness;
@@ -709,14 +700,11 @@ internal sealed class CoreIrAdvisoryInterpreter
                 return IntervalValue.Range(0, 1);
             }
         }
-        // Field contents are not tracked: a field read is any value of its type.
         if (IrFieldSites.IsFieldRead(_factory, term))
         { return _domain.RangeType(term.Type); }
         AddGap("unsupported term");
         return _domain.RangeType(term.Type);
     }
-    // A diagnostic marker may need a definite answer even when its captured Boolean
-    // was conservatively recorded as [0,1] by the general flow interpreter.
     private IntervalValue EvalMarkerComparison(IrTerm term, CoreIrAdvisoryState state, IntervalValue value)
     {
         if (value.IsSingleton || ResolveCapturedScalar(state, term) is not IrBinaryTerm binary ||
@@ -763,7 +751,6 @@ internal sealed class CoreIrAdvisoryInterpreter
             return (evaluated.SingletonValue != 0) == truth ? state : _domain.Bottom;
         }
 
-        // Keep the original variable on the left so its live aliases can be refined.
         if (condition is IrBinaryTerm
             {
                 Operator: IrBinaryOperator.LessThan or IrBinaryOperator.LessThanOrEqual or
@@ -792,7 +779,6 @@ internal sealed class CoreIrAdvisoryInterpreter
             ResolveCapturedScalar(state, lengthComparison.Left) is IrLengthTerm { Value: IrVariableTerm lengthSequence } &&
             ResolveCapturedScalar(state, lengthComparison.Right) is IrIntegerTerm lengthBound)
         {
-            // A sequence length is nonnegative, so these comparisons exactly distinguish empty from nonempty.
             bool? emptyWhenTrue = (lengthComparison.Operator, lengthBound.Value) switch
             {
                 (IrBinaryOperator.Equal, 0) or (IrBinaryOperator.LessThan, 1) or
@@ -841,7 +827,6 @@ internal sealed class CoreIrAdvisoryInterpreter
                 op = op switch { IrBinaryOperator.LessThan => IrBinaryOperator.GreaterThanOrEqual, IrBinaryOperator.LessThanOrEqual => IrBinaryOperator.GreaterThan, IrBinaryOperator.GreaterThan => IrBinaryOperator.LessThanOrEqual, IrBinaryOperator.GreaterThanOrEqual => IrBinaryOperator.LessThan, IrBinaryOperator.Equal => IrBinaryOperator.NotEqual, IrBinaryOperator.NotEqual => IrBinaryOperator.Equal, _ => op };
             }
 
-            // Follow live source aliases only for call diagnostics; other summaries keep their established abstraction.
             var aliasVariable = variable.Variable;
             var seen = ImmutableHashSet.CreateBuilder<IrVarId>();
             while (seen.Add(aliasVariable))

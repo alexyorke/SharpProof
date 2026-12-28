@@ -2,8 +2,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// The lowering of a string `+=` on a field, property, indexer or array element:
-// see RoslynTotalExpressionLowerer.StringMembers.cs.
 [TestFixture]
 public sealed class StringMemberAppendLoweringTests
 {
@@ -53,10 +51,6 @@ public sealed class StringMemberAppendLoweringTests
     [TestCase("void Target(string[,] a, string s) { a[0, 1] += s; }")]
     [TestCase("void Target(V v, string s) { v.F += s; }")]
     [TestCase("void Target(V v, string s) { v.P += s; }")]
-    // A captured target of another object, an element captured before a
-    // branch, a nested receiver, a span element and an argument that is not
-    // written at the call stay refused, as does a value or an index this
-    // lowering does not model.
     [TestCase("void Target(Box b, bool c) { b.F += c ? \"a\" : \"b\"; }", false)]
     [TestCase("void Target(string[] a, bool c) { a[0] += c ? \"a\" : \"b\"; }", false)]
     [TestCase("void Target(Box b, string s) { b.Inner.F += s; }", false)]
@@ -82,7 +76,6 @@ public sealed class StringMemberAppendLoweringTests
         );
     }
 
-    // A callee that appends to a member or an element is expanded.
     [TestCase("public string F; public void Run(string s) { F += s; }")]
     [TestCase("public void Run(string s) { var a = new string[1]; a[0] += s; }")]
     public void ACalleesMemberAppendBinds(string callee)

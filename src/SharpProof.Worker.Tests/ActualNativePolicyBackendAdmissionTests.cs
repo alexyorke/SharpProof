@@ -48,8 +48,8 @@ public sealed class ActualNativePolicyBackendAdmissionTests
         Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(budgets.MethodRlimit, Is.EqualTo(20_000_000));
         Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
-        Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
-        Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
+        Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+        Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
         await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var backend = new NativeCallableBackend(new IrSmtBackendOptions(budgets.QueryRlimit));
         using var boundary = new CancellationTokenSource();
@@ -71,7 +71,6 @@ public sealed class ActualNativePolicyBackendAdmissionTests
         Assert.That(backend.ConsumedResourceCount, Is.GreaterThan(0));
         ValidateRoundTrip(healthy);
         var before = backend.ConsumedResourceCount;
-        // Ordinary raw API missing-argument admission: no provider or native result supplied.
         var rejected = await CallableVerificationPolicy.VerifyNativeTargetAsync(
             null!,
             target,

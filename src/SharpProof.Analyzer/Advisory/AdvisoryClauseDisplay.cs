@@ -4,11 +4,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace SharpProof.Analyzer;
 
-// Formats caller-supplied SDK source locations for advisory diagnostic display.
 internal static class AdvisoryClauseDisplay
 {
-    // A Requires clause is named by its condition; a closed attribute by the
-    // attribute and the parameter it constrains.
     internal static string Text(Location? clause)
     {
         if (clause?.SourceTree is not { } tree)

@@ -5,11 +5,9 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Expression shapes at the edge of what the body lowerer models.
 [TestFixture]
 public sealed class ExpressionBoundaryTests
 {
-    // An operand that does not lower leaves the expression around it unlowered.
     [TestCase("char Target(int x) => ((string)(object)(int)(double?)x)[0];")]
     [TestCase("char Target(string s, int x) => s[(int)(double?)x];")]
     [TestCase("bool Target(object o) => Is<int>(o); static bool Is<T>(object o) => (T)o is null;")]
@@ -29,7 +27,6 @@ public sealed class ExpressionBoundaryTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
-    // Awaits outside claim lowering, and of a task it cannot see complete, never make a program unusable.
     [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult(x);")]
     [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult((int)(double?)x);")]
     [TestCase(
@@ -47,7 +44,6 @@ public sealed class ExpressionBoundaryTests
         }
     }
 
-    // A null-shaped test a type-parameter value answers, and an out argument stored in a field.
     [TestCase("bool Target(int x) => Is(x); static bool Is<T>(T value) => value is { };")]
     [TestCase("bool Target(string s) => int.TryParse(s, out F); static int F;")]
     [TestCase(
@@ -66,7 +62,6 @@ public sealed class ExpressionBoundaryTests
         Assert.That(lowered.Program.Blocks, Is.Not.Empty);
     }
 
-    // A modeled fault that may load its message from resources runs an unknown call inside its guard.
     [Test]
     public void AModeledFaultRunsItsResourceEffects()
     {

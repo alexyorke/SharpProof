@@ -8,8 +8,6 @@ namespace SharpProof.Fuzz.Test;
 public sealed class FrontendFailureRetentionTests
 {
     [Test]
-    // The retired expression lowerer mismatched on sequence identity through a
-    // conditional; the Total body lowerer models it.
     public void SequenceIdentityThroughAConditionalAgrees()
     {
         var original = Case(
@@ -187,7 +185,6 @@ public sealed class FrontendFailureRetentionTests
         }
     }
 
-    // Frozen pre-extraction frontend branch: its real oracle is the baseline.
     private static RetainedFrontendFailure OriginalRetention(
         GeneratedCSharpCase original,
         FrontendDifferentialResult observed,

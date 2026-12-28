@@ -8,10 +8,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A type test of a type-parameter value against a closed Nullable<X> compiles
-// to `box; isinst Nullable<X>`. Neither JIT folds that box: a Nullable T with a
-// value allocates in Release and Debug, and a non-nullable value-type T
-// allocates in Debug.
 [TestFixture]
 public sealed class GenericNullableTypeTestAllocationTests
 {
@@ -103,8 +99,6 @@ public sealed class GenericNullableTypeTestAllocationTests
                 new WorkerBudgets(),
                 cancellationToken: TestContext.CurrentContext.CancellationToken
             );
-            // A T whose class implements IDynamicInterfaceCastable runs its
-            // own code for the interface test (index 2).
             Assert.That(
                 native.Outcome,
                 index == 2 ? Is.Not.TypeOf<ProvenOutcome>() : Is.TypeOf<ProvenOutcome>(),

@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using NUnit.Framework;
 using SharpProof.Worker.Protocol;
 
-// The legacy byte-array overloads are the protocol entrypoints under test.
 
 namespace SharpProof.Worker.Test;
 

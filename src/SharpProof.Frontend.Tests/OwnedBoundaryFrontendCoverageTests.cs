@@ -234,9 +234,6 @@ public sealed class OwnedBoundaryFrontendCoverageTests
     [Test]
     public void ConstructorHarvestWorkAllowancesPublishOnlyCompleteReplayablePrograms()
     {
-        // Use the ordinary scalar-returning constructor input already established
-        // by SourceInitializerNaturalBudgetCoverageTests, rather than an upstream
-        // unsupported object-returning signature or a speculative compiler shape.
         using var subject = TypedProgramSubject.Create(
             "int Target() { var item=new Box { Second=7 }; return item.First+item.Second; }",
             "public sealed class Box { public int First=2, Second=3; }"

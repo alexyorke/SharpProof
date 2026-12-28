@@ -3,9 +3,6 @@ namespace SharpProof.Ir;
 internal sealed class IrFactory
 {
     private static long s_nextScope;
-    // Every table below is single-threaded and is never enumerated in an
-    // order-dependent way, so hashed and array-backed collections give the
-    // same results as persistent ones, in O(1).
     private readonly Dictionary<ExternalIdentityBucketKey, ExternalIdentityBucket> _externalIdentityBuckets = new(16, ExternalIdentityBucketKeyComparer.Instance);
     private readonly Dictionary<string, IrStringId> _stringIds = new(32, StringComparer.Ordinal);
     private readonly List<string> _strings = new(32);
@@ -21,21 +18,12 @@ internal sealed class IrFactory
     private IrBooleanTerm? _falseTerm;
     private IrBooleanTerm? _trueTerm;
     private HashSet<IrTypeId>? _closedSealedReferenceTypes;
-    // Types of modeled struct values this factory's programs construct. The
-    // producer reads it to keep allocation-sensitive claims Unknown; it is not
-    // part of the portable program.
     private HashSet<IrTypeId>? _valueStructTypes;
-    // Runtime types: the exact type of each object an allocation records,
-    // in registration order (a type's tag is its position plus one), and,
-    // per runtime type and reference type, whether one converts to the other
-    // at run time. An absent pair is not known.
     private List<IrTypeId>? _runtimeTypes;
     private Dictionary<(IrTypeId Runtime, IrTypeId Target), bool>? _runtimeConversions;
     private Dictionary<OperationId, IrTypeId>? _allocationRuntimeTypes;
     private bool _hasTypeTests;
     private readonly List<IrVariableInfo> _variables = new(16);
-    // The term of each variable, by the variable's number. Variables are most of
-    // a lowering's terms, and an entry of _termIds is seven times the size.
     private readonly List<IrVariableTerm?> _variableTerms = new(16);
     private readonly Dictionary<StructuralKey, IrMemberId> _memberIds = new(StructuralKeyComparer.Instance);
     private readonly List<IrMemberInfo> _members = [];
@@ -52,7 +40,6 @@ internal sealed class IrFactory
     private readonly long _scope;
     private int _identityCount;
     private long _stringEvaluations;
-    // Identities and impure calls made, which no second lowering would share.
     private long _unshared;
     internal object? RuntimeTypeRelationsState;
 
@@ -168,8 +155,6 @@ internal sealed class IrFactory
             typeof(T),
             comparer,
             valueHashCode);
-        // A bucket's entries are an immutable snapshot, read before invoking
-        // the comparer because the comparer may call back into the factory.
         var comparedCount = 0;
         while (true)
         {
@@ -246,7 +231,6 @@ internal sealed class IrFactory
         }
     }
 
-    // The positive tag of a registered runtime type, or 0.
     internal int RuntimeTypeTag(IrTypeId type)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
@@ -283,8 +267,6 @@ internal sealed class IrFactory
             .Select(pair => (pair.Key.Target, pair.Value))];
     }
 
-    // The object an allocation at this operation creates has exactly this
-    // runtime type. Operation ids are unique per instruction.
     internal void RegisterAllocationRuntimeType(OperationId operation, IrTypeId runtime)
     {
         RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
@@ -488,8 +470,6 @@ internal sealed class IrFactory
         return GetTypeInfoCore(id, nameof(id));
     }
 
-    // What the factory has made so far. Two marks enclose what one lowering
-    // made: ids count up from zero.
     internal IrFactoryMark Mark()
     {
         return new(_variables.Count, _operations.Count, _terms.Count, _stringEvaluations, _unshared);
@@ -896,8 +876,6 @@ internal sealed class IrFactory
                 id, state.resultType, state.@operator, state.left, state.right)));
     }
 
-    // The concatenation of `left` and `right` as evaluation `allocation` of
-    // this factory made it, or as a new one.
     internal IrTerm StringConcatEvaluation(IrTerm left, IrTerm right, long allocation = 0)
     {
         left = RepositoryParameterGuard.NotNull(left, nameof(left));
@@ -1014,8 +992,6 @@ internal sealed class IrFactory
             static (id, state) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : (new IrCastTerm(id, state.targetType, state.operand)));
     }
 
-    // Reports whether Cast accepts this operand and target, without throwing. The guards mirror
-    // Cast's, so a caller that must not crash on an unsupported cast can abstain instead.
     public bool CanCast(IrTypeId targetType, IrTerm operand)
     {
         ArgumentNullGuard.NotNull(operand, nameof(operand));
@@ -1065,7 +1041,6 @@ internal sealed class IrFactory
             static (id, state) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : (new IrLengthTerm(id, state.IntegerType, state.value)));
     }
 
-    // Whether any type test term exists in this factory.
     internal bool HasTypeTests
     {
         get
@@ -1179,7 +1154,6 @@ internal sealed class IrFactory
     private IrOpaqueTerm Opaque(IrMemberId member, IrTerm? receiver, ImmutableArray<IrTerm> arguments, IrOpaquePurity purity, OperationId operation)
     {
         RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
-        // Pure opaque terms use the default operation ID as an intentional sentinel.
         RepositoryParameterGuard.ThrowIfInvalid(purity == IrOpaquePurity.Impure && operation.IsDefault, nameof(operation));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         var immutableArguments = arguments;
@@ -1383,8 +1357,6 @@ internal sealed class IrFactory
         } = (id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : id);
     }
 
-    // Dictionary-owned comparers keep all key equality and hashing on the
-    // same typed path. These private keys never cross an object boundary.
     private readonly struct ExternalIdentityBucketKey(
         Type identityType, object comparer, int valueHashCode)
     {
@@ -1438,8 +1410,6 @@ internal sealed class IrFactory
         {
             RepositoryParameterGuard.RequireInitialized(key.Children.IsDefault, nameof(key), "Value must be initialized.");
 
-            // Preserve the original seven-element tuple hash: the sequence
-            // comparer returns exactly the hash of the former sequence key.
             return (key.Prefix.Kind, key.Prefix.Type, key.Prefix.First,
                 key.Prefix.Second, key.Prefix.Third, key.Prefix.Number,
                 IntSequenceComparer.Instance.GetHashCode(key.Children)).GetHashCode();
@@ -1486,5 +1456,4 @@ internal sealed class IrFactory
     }
 }
 
-// Made only by IrFactory.Mark, from its own counts.
 internal readonly record struct IrFactoryMark(int Variables, int Operations, int Terms, long Evaluations, long Unshared);

@@ -97,8 +97,6 @@ internal sealed class StrongNameIdentityTests
         var signatureOffset = FileOffset(headers, signatureDirectory.RelativeVirtualAddress);
         var signature = image.Skip(signatureOffset).Take(signatureDirectory.Size).Reverse().ToImmutableArray();
 
-        // Strong-name hashing omits header alignment padding and the signature
-        // blob. PE checksum/certificate directory fields are hashed as zero.
         var signedImageBuilder = image.ToBuilder();
         for (var index = 0; index < 4; index++)
         {

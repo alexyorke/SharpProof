@@ -44,8 +44,6 @@ public sealed class ActualOwnedSessionEntryCompletionTests
 
         Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
 
-        // Same source/text paths; supported Conditional contract calls are
-        // absent only from this bounded CLR control image, not native artifact.
         var runtimeTrees = compilation.SyntaxTrees.Select(tree =>
             CSharpSyntaxTree.ParseText(
                 tree.GetText(),
@@ -97,8 +95,8 @@ public sealed class ActualOwnedSessionEntryCompletionTests
         Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(budgets.MethodRlimit, Is.EqualTo(20_000_000));
         Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
-        Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
-        Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
+        Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+        Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
         await ContainerNativeLibrary.InstallZ3ResolverRequiredAsync(typeof(Microsoft.Z3.Context).Assembly, TestContext.CurrentContext.CancellationToken);
         using var session = new CallableSolverSession(entry.Factory, new IrSmtBackendOptions(budgets.QueryRlimit));
         var factory = entry.Factory;
@@ -160,9 +158,6 @@ public sealed class ActualOwnedSessionEntryCompletionTests
         ImmutableArray<(int First, int Second)> lemmaPairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3), (0, 0), (1, 1)];
 
         Assert.That(lemmaPairs.Distinct().Count(), Is.EqualTo(8));
-        // Eight distinct mathematical API obligations: six semiprimes and two
-        // prime squares. This raw session API has only per-query native caps;
-        // warm work deliberately has no Total method-admission authority.
         foreach (var (first, second) in lemmaPairs)
         {
             var p = primes[first];
@@ -180,8 +175,6 @@ public sealed class ActualOwnedSessionEntryCompletionTests
                 constraints.Add(factory.Binary(IrBinaryOperator.NotEqual, x, factory.Integer(x.Type, q)));
             }
             Assert.That(runtimeTarget.Invoke(null, [p, 2L]), Is.EqualTo(p));
-            // Manually constructed IR/Smt API lemmas use compiler-decoded
-            // bindings. They are not compiler-produced contract clauses.
             var assumptions = domain.AddRange(
                 constraints
                     .ToImmutable()
@@ -242,8 +235,6 @@ public sealed class ActualOwnedSessionEntryCompletionTests
         Assert.That(spent, Is.EqualTo(observedBatchDelta));
         Assert.That(startedQueries, Is.EqualTo(8));
 
-        // Final entry is a new actual query over the same genuine factory,
-        // bindings, assumption objects and parameter identities, not old output.
         var finalOutcome = await kernel.VerifyAsync(entryQuery, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(finalOutcome, Is.TypeOf<RefutedOutcome>());

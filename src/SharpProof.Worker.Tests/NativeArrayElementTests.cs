@@ -7,8 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Element stores fault on a null array and an index outside it, and write
-// Element state. Once a body writes elements, element reads are approximations.
 [TestFixture]
 internal sealed class NativeArrayElementTests
 {
@@ -134,7 +132,6 @@ internal sealed class NativeArrayElementTests
     [TestCase("Contract.Ensures(values[0] == 2); values[0] = 1; return 0;")]
     public async Task ReadsAfterStoresAreNeverStale(string body)
     {
-        // The entry value is 2; a pure read model would prove the stale value.
         ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(
@@ -148,7 +145,6 @@ internal sealed class NativeArrayElementTests
         Assert.That(await PostconditionAsync(preparation), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // Non-scalar elements are approximations, but bounds stay exact.
     [TestCase("string")]
     [TestCase("object")]
     [TestCase("T")]

@@ -2,12 +2,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// A declared source class constructor the lowerer cannot expand runs as an
-// unknown call when opaque calls are allowed: one of a class whose instance
-// initializers cannot be separated from its body, and a primary
-// constructor. A class whose type initializer has an effect is not
-// constructed at all. An unknown constructor takes a struct by `in` as any
-// unknown call does (MetadataBaseInArgumentConstructorLoweringTests).
 [TestFixture]
 public sealed class SourceConstructionFallbackTests
 {

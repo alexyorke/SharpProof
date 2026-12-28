@@ -88,7 +88,6 @@ public sealed class FloatingPredicateSoundnessAuditTests
             runtime.Unload();
         }
 
-        // The proof artifact and emitted CLR oracle use this same compilation.
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

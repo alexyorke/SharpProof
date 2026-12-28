@@ -16,9 +16,6 @@ namespace SharpProof.Worker.Launcher;
 internal static class Program
 {
     private static RepositoryLogger Log => new(Console.Out, Console.Error);
-    // Refuted contracts are semantic verifier failures. Keep their transport
-    // identity separate from incomplete analysis and assumption diagnostics so
-    // the build task can preserve the source location and claim-specific code.
     private const string RefutedContractDiagnosticCode =
         VerifierDiagnosticCodes.RefutedContract;
 
@@ -134,8 +131,6 @@ internal static class Program
                     ? verify(request, cancellation.Token)
                     : WorkerHost.VerifyAsync(request, cancellation.Token, preparedInput, operationStarted))
                 .ConfigureAwait(false);
-            // The response may itself report cancellation; publish it after the
-            // run token is canceled so the caller receives the typed result.
             using var resultPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
             await AtomicFile.WriteUtf8Async(
                     arguments.ResultPath,
@@ -211,8 +206,6 @@ internal static class Program
                 125, WorkerRunStatus.Failed, WorkerRunFailureReason.ContainmentFailure,
                 "containment.unavailable", "Required worker containment could not be established.",
                 "SharpProof worker containment could not be established."),
-            // Anything unclassified (an IOException out of RunWorker, say) still
-            // has to produce a result file rather than escape Main.
             _ => new(3, WorkerRunStatus.Failed, WorkerRunFailureReason.InfrastructureFailure,
                 "launcher.infrastructure",
                 "The SharpProof launcher failed before the worker produced a result.",
@@ -263,7 +256,6 @@ internal static class Program
         WorkerVerifyResponse? response;
         try
         {
-            // The completed response can itself report cancellation. Give its read an independent deadline.
             using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
             response = WorkerProtocolJson.DeserializeResponse(
                 await WorkerProtocolJson.ReadUtf8FileAsync(resultPath, deadline.Token).ConfigureAwait(false));
@@ -372,7 +364,6 @@ internal static class Program
                 "Project analysis timed out before selected callable coverage was published.");
         }
 
-        // Once coverage is published, every gap is an incomplete callable.
         var incompleteError = (incompleteCount - timingOnly.Count != 0 || projectTimedOut && response.CallableResults.Length == 0) &&
             request.VerifyPolicy == WorkerVerifyPolicy.RequireProven;
         var assumptionError = ReportAssumptions(request.AssumptionPolicy, response);
@@ -398,8 +389,6 @@ internal static class Program
     private static void ReportRefutedClaim(
         WorkerClaimManifestEntry claim, WorkerClaimResult result)
     {
-        // Lead with what failed and where, in source terms. The claim ID comes
-        // last: it is only needed to look the claim up in the stored result.
         var message = "Refuted " + LauncherPresentation.RefutedSubject(claim, result) + "." +
             LauncherPresentation.CallPreconditionDetail(claim) +
             (result.Model is { Length: > 0 }
@@ -410,10 +399,6 @@ internal static class Program
                 : string.Empty) +
             " Claim " + result.ClaimId + ".";
 
-        // Keep this diagnostic on stderr so RunVerifier consumes it through
-        // the structured diagnostic channel. The shared transport validator
-        // owns the accepted code set; this line remains schema-compatible when
-        // the launcher is paired with an older host during package bootstrap.
         Log.Error(
             VerifierDiagnosticTransport.Prefix + JsonSerializer.Serialize(new
             {
@@ -490,9 +475,6 @@ internal static class Program
         Log.Info(diagnostic);
     }
 
-    // Cooperating publishers/invalidation hold all stable member leases. The
-    // MSBuild task privately prepares this set and promotes it under the same
-    // leases through invocation validation.
     internal static async Task PublishOutputsAsync(
         LauncherArguments arguments, WorkerVerifyRequest request,
         CompilerManifestArtifact artifact, ImmutableArray<byte> artifactBytes, string expectedInputHash,
@@ -558,7 +540,6 @@ internal static class Program
             PublicationLease.TimeoutMilliseconds);
     }
 
-    // A failed run must still publish a typed failure result after cancellation.
     private static Task WriteLauncherFailureAsync(
         string path, WorkerVerifyRequest request, CompilerManifestArtifact artifact,
         string expectedInputHash, WorkerVersionSummary expectedVersions,
@@ -579,7 +560,6 @@ internal static class Program
         return AtomicFile.WriteUtf8Async(path, WorkerProtocolJson.SerializeCanonicalResponse(response), publicationToken);
     }
 
-    // A timed out run must still promote its project timeout result.
     internal static async Task PromotePreManifestProjectTimeoutAsync(
         string path,
         WorkerVerifyRequest request,

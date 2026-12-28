@@ -314,10 +314,6 @@ internal static class FuzzSourceCaseExecutor
                                 FiniteDomainSmtDifferentialOracle
                                     .IntegerDomain
                                     .Length)]));
-            // Both callers use Total semantics. This generator's arithmetic and
-            // Boolean terms are defined for all assignments to its two integer
-            // variables and one Boolean (at most 50 finite-domain assignments).
-            // Keep the admission check so a future generator change fails closed.
             return FiniteDomainCampaignAdmission.RequireDefinedFormula(factory, formula, cancellationToken);
         }
 
@@ -414,7 +410,6 @@ internal static class FuzzSourceCaseExecutor
             }
             else
             {
-                // A closed Total clause carries a placeholder value, not a model.
                 var opaque = FrontendTotalLowering.Lower(Factory, symbol, operation, _model.Compilation);
                 term = opaque.Term;
                 variables = opaque.Variables;
@@ -471,8 +466,6 @@ internal static class FuzzSourceCaseExecutor
                 scenario = Bind(completion, arguments, scenario);
                 scenarios.Add(scenario);
             }
-            // C# completes normally only when the target does not fault, whether
-            // or not the completion predicate itself is modeled.
             var normalCompletion = completion.Term;
             if (target.Expression.Classification.IsExact)
             {

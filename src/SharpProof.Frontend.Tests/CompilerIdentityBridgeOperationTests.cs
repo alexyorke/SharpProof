@@ -10,31 +10,30 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class CompilerIdentityBridgeOperationTests
 {
-    // Each expression of M is the value of a discard, in this order.
     private static readonly string[] Expressions =
     [
-        "a + b", // 0
-        "a + b", // 1: the same operation spelled again
-        "a - b", // 2: another operator
-        "checked(a + b)", // 3: checked
-        "l + l", // 4: another type
-        "n + n", // 5: lifted
-        "-a", // 6
-        "+a", // 7
-        "typeof(int)", // 8
-        "typeof(long)", // 9
-        "sizeof(int)", // 10
-        "o as string", // 11: try-cast
-        "(string)o", // 12
-        "\"x\"", // 13
-        "\"y\"", // 14
-        "null", // 15
-        "1", // 16
-        "1L", // 17
-        "this", // 18
-        "true", // 19
-        "checked(-a)", // 20
-        "sizeof(long)", // 21
+        "a + b",
+        "a + b",
+        "a - b",
+        "checked(a + b)",
+        "l + l",
+        "n + n",
+        "-a",
+        "+a",
+        "typeof(int)",
+        "typeof(long)",
+        "sizeof(int)",
+        "o as string",
+        "(string)o",
+        "\"x\"",
+        "\"y\"",
+        "null",
+        "1",
+        "1L",
+        "this",
+        "true",
+        "checked(-a)",
+        "sizeof(long)",
     ];
 
     [Test]
@@ -201,7 +200,6 @@ public sealed class CompilerIdentityBridgeOperationTests
 
     private static async Task<(IrFactory Factory, IOperation[] Operations)> SubjectAsync()
     {
-        // A bare null has no type to discard into, so it is read through a cast and taken back out of it.
         var statements = string.Join(
             Environment.NewLine,
             Expressions.Select(static expression => "_ = " + (expression == "null" ? "(object?)null" : expression) + ";")

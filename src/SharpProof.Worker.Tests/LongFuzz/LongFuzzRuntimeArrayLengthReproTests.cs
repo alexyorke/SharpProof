@@ -62,8 +62,6 @@ public sealed class LongFuzzRuntimeArrayLengthReproTests
             Does.Match("^[0-9A-F]{64}$")
         );
 
-        // Same-source Release CLR compilation with contract calls disabled, as in
-        // the default harness. RunCase separately emits its tracked-state image.
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: []));
         var compilation = CSharpCompilation.Create(
             "OriginalArrayLengthNineHit",

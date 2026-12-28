@@ -11,9 +11,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A dispatched call whose target the program text fixes (a base call, a
-// sealed override, a member of a sealed type, or a sealed receiver type) runs
-// that body; any other dispatched call stays unknown.
 [TestFixture]
 internal sealed class ExactVirtualTargetTests
 {
@@ -26,14 +23,12 @@ internal sealed class ExactVirtualTargetTests
         + "public class D : B { public int G(int x) => base.F(x); } "
         + "public interface I { int F(int x); } ";
 
-    // C inherits B's override: the final override along the sealed type's bases.
     [TestCase("C c, int x", "c.F(x)", "x + 2", WorkerClaimOutcome.Proven)]
     [TestCase("C c, int x", "c.F(x)", "x + 1", WorkerClaimOutcome.Refuted)]
     [TestCase("S s, int x", "s.F(x)", "x + 3", WorkerClaimOutcome.Proven)]
     [TestCase("N n, int x", "n.F(x)", "x + 4", WorkerClaimOutcome.Proven)]
     [TestCase("D d, int x", "d.G(x)", "x + 2", WorkerClaimOutcome.Proven)]
     [TestCase("C c, int x", "c.P + x", "8 + x", WorkerClaimOutcome.Proven)]
-    // An unsealed receiver, an interface and an upcast keep the call dispatched.
     [TestCase("B b, int x", "b.F(x)", "x + 2", WorkerClaimOutcome.Unknown)]
     [TestCase("A a, int x", "a.F(x)", "x + 1", WorkerClaimOutcome.Unknown)]
     [TestCase("I i, int x", "i.F(x)", "x + 1", WorkerClaimOutcome.Unknown)]
@@ -55,8 +50,6 @@ internal sealed class ExactVirtualTargetTests
         Assert.That(claim.Outcome, Is.EqualTo(outcome), claim.Reason.ToString());
     }
 
-    // The compiler binds c.F to the inherited override; asked about the
-    // declaration it overrides, the receiver's chain still ends at B's.
     [Test]
     public async Task AnOverriddenDeclarationResolvesToTheReceiversOverride()
     {
@@ -86,7 +79,6 @@ internal sealed class ExactVirtualTargetTests
         Assert.That(target!.ContainingType.Name, Is.EqualTo("B"));
     }
 
-    // A null receiver still throws before the body runs.
     [Test]
     public async Task ANullSealedReceiverIsNotPure()
     {

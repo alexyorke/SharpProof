@@ -6,13 +6,6 @@ internal sealed partial class TotalLoweringContext
     private Dictionary<CaptureId, IPropertyReferenceOperation>? _propertyCaptures;
     private Dictionary<CaptureId, IArrayElementReferenceOperation>? _arrayElementCaptures;
 
-    // Roslyn captures the target of an assignment whose right-hand side
-    // branches, so the target is settled before the branches run. A capture
-    // that only ever stands for such a target never reads its location.
-    // `a ??= b` also reads the target, once, in the capture it makes of the
-    // value it tests for null. That read directly follows the capture of the
-    // target, with nothing between that could change the location, so it
-    // reads where C# does.
     internal void TrackStoreTargetCaptures(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
@@ -59,9 +52,6 @@ internal sealed partial class TotalLoweringContext
         }
     }
 
-    // Whether `copy` is the statement right after the one that captured `id`:
-    // the next in its block, or the first of a block that only that statement's
-    // block, ending at it and falling through, leads to.
     private static bool FollowsCapture(BasicBlock block, IFlowCaptureOperation copy, CaptureId id)
     {
         var index = block.Operations.IndexOf(copy);
@@ -92,8 +82,6 @@ internal sealed partial class TotalLoweringContext
             _arrayElementCaptures.TryGetValue(reference.Id, out var element) ? element : null;
     }
 
-    // The value a store receiver held where its statement evaluated it, by
-    // the operation that names the receiver.
     private Dictionary<IOperation, IrTerm>? _pinnedOperands;
 
     internal void PinOperand(IOperation operand, IrTerm value)
@@ -103,8 +91,6 @@ internal sealed partial class TotalLoweringContext
         (_pinnedOperands ??= [])[operand] = value;
     }
 
-    // A body lowers more than once over the same operations, and a value
-    // pinned in an earlier lowering names a temporary the later one never set.
     internal void ReleaseOperand(IOperation operand)
     {
         operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));

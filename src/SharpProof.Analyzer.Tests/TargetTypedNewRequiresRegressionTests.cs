@@ -3,9 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP0027 reports a constructor call that always violates its precondition
-// however the creation is spelled: a target-typed `new(...)` is the same call
-// as `new Box(...)`.
 [TestFixture]
 public sealed class TargetTypedNewRequiresRegressionTests
 {

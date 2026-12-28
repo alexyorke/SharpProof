@@ -43,13 +43,11 @@ public sealed class LauncherAndHelperRegressionTests
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
             disposal = Task.Run(scope.Dispose);
             await disposal.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
-            // A captured late event must be ignored even while the first callback is still active.
             Assert.DoesNotThrow(() => handler(null, eventArgs));
             Assert.DoesNotThrow((Action)scope.Dispose);
         }
         finally
         {
-            // Release before joining either task so the old blocking implementation fails boundedly.
             release.Set();
             await (disposal is null ? cancel : Task.WhenAll(cancel, disposal)).WaitAsync(TimeSpan.FromSeconds(10));
         }

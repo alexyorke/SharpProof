@@ -18,7 +18,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class CompilerFrontendInstructionBoundContractTests
 {
-    // A valid auto-accessor has at most a receiver and a setter value input.
     private const long AccessorInstructionCeiling = 2L * 2 + 2;
     private const string ScalarAbstractionSource = """
         using SharpProof.Attributes;

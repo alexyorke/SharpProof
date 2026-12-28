@@ -58,8 +58,6 @@ public sealed class NativeReceiverEntryPropagationTests
         {
             Assert.That(preparation.Total!.HasReceiver, Is.True);
             Assert.That(preparation.TotalEntry!.HasReceiver, Is.EqualTo(preparation.Total.HasReceiver));
-            // Decoding creates separate factory owners; compare canonical role
-            // names and types through each owner rather than foreign IDs.
             Assert.That(
                 preparation
                     .TotalEntry.Parameters.SelectMany(parameter =>

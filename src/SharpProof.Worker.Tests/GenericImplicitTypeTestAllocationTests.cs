@@ -8,9 +8,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// When a type-parameter value converts implicitly to the tested type, the
-// compiler emits only `box; ldnull; cgt.un`. A Debug build's JIT does not fold
-// that box, so the test allocates for a value-type argument. Release folds it.
 [TestFixture]
 public sealed class GenericImplicitTypeTestAllocationTests
 {
@@ -118,8 +115,6 @@ public sealed class GenericImplicitTypeTestAllocationTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
-        // A T whose class implements IDynamicInterfaceCastable runs its own
-        // code for the interface test (index 1), so that one is not proven.
         Assert.That(native.Outcome, index == 1 ? Is.Not.TypeOf<ProvenOutcome>() : Is.TypeOf<ProvenOutcome>(), native.Reason.ToString());
     }
 

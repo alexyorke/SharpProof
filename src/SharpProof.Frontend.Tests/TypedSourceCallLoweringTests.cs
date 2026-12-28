@@ -53,7 +53,6 @@ public sealed class TypedSourceCallLoweringTests
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
 
-        // A present nullable has a separate modeled payload store.
         var writes = lowering
             .Program.Blocks.SelectMany(static block => block.Instructions)
             .OfType<IrWriteInstruction>()
@@ -583,8 +582,6 @@ public sealed class TypedSourceCallLoweringTests
         );
     }
 
-    // A ref or out argument that is a caller local or parameter is bound to
-    // it and written back on normal return; replay agrees with the CLR.
     [TestCase("int Target(int x) { return ByReference(ref x); } static int ByReference(ref int value) => value;", 5, 5)]
     [TestCase("int Target(int x) { Bump(ref x); Bump(ref x); return x; } static void Bump(ref int value) { value = value + 1; }", 5, 7)]
     [TestCase(
@@ -1124,9 +1121,6 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
-    // A source-generated import (`LibraryImport`) declares the method in one
-    // part of the class and implements it as an extern method with the same
-    // signature in another. The implementation carries the import data.
     private const string GeneratedImports =
         "public static partial class Native { public static partial int Read(int x); public static partial void Write(ref int x, out int y); }"
         + " public static partial class Native {"
@@ -1176,8 +1170,6 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
-    // Only an extern implementation that carries import data is a native
-    // call. A struct or a missing attribute stays refused.
     [TestCase(
         "public static partial class Native { public static partial int Read(int x); } public static partial class Native { public static extern partial int Read(int x); }"
     )]
@@ -1397,8 +1389,6 @@ public sealed class TypedSourceCallLoweringTests
         AssertDetachedLocalCall(subject, LowerClaim(subject), admitted);
     }
 
-    // The owner's frame shape, the local function's signature and its
-    // task type decide whether the direct return can run as an unknown call.
     [TestCase(
         "System.Threading.Tasks.Task<int> Target(int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } }",
         true
@@ -1493,8 +1483,6 @@ public sealed class TypedSourceCallLoweringTests
         AssertDetachedLocalCall(subject, await LowerMemberAsync(subject, admission: static _ => true), admitted);
     }
 
-    // On an older target the ValueTask types come from the extensions package.
-    // Its assembly supplies them, so the stub below carries the same name.
     private const string TaskStub =
         "namespace System.Threading.Tasks { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder))] public readonly struct ValueTask { }"
         + " [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] public readonly struct ValueTask<T> { } }"
@@ -1744,8 +1732,6 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // Expanding all the awaited bodies exhausts the work needed for Write.
-    // Its dynamic operation also requires the retry for writable arguments.
     [Test]
     public void ArrayWideningCanFallBackInsideAnAwaitedCalleeWithWritableArguments()
     {
@@ -1793,7 +1779,6 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(caller.Factory.GetString(caller.Factory.GetMemberInfo(call.Member).Name), Does.Contain("Sum"));
     }
 
-    // The compiler casts each element of an array's enumerator to the loop variable's type; for an array that cast cannot fail.
     [TestCase("string", "n += k.Length;")]
     [TestCase("string", "if (k == null) { n++; }")]
     [TestCase("System.Tuple<string, double>", "n += k.Item1.Length;")]
@@ -1814,7 +1799,6 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // A loop over a multidimensional array or casting to an unbridged jagged array type stays refused.
     [TestCase("System.Collections.ArrayList data, int[][] k", "n += k.Length;")]
     [TestCase("object[] data, int[][] k", "n += k.Length;")]
     [TestCase("string[,] data, string k", "n += k.Length;")]
@@ -1925,8 +1909,6 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.EqualTo(admitted));
     }
 
-    // A pattern over a nullable struct the model does not know has no modeled parts: the operand runs once and whether it
-    // holds a value, and the value, are unknown. A pattern that reads a member of the value stays closed.
     [TestCase("int Target(System.DateTime? x) => x is null ? 1 : 0;", true)]
     [TestCase("int Target(System.DateTime? x) => x is not null ? 1 : 0;", true)]
     [TestCase("int Target(System.Guid? x) => x is { } ? 1 : 0;", true)]
@@ -2974,25 +2956,18 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
-    // A source struct with a field the IR has no value for runs its declared
-    // constructor as an unknown call that builds an unknown value.
     [TestCase("Dv Target(double p) { return new Dv(p); }", true)]
     [TestCase("Dv Target(double p) => new(p);", true)]
     [TestCase("Pt Target(double p) { return new Pt(p); }", true)]
     [TestCase("Gen<string> Target(double p, string s) => new Gen<string>(p, s);", true)]
     [TestCase("Chain Target() => new Chain();", true)]
     [TestCase("Dv Target(double p) { var created = new Dv(p); return created; }", true)]
-    // An `in` parameter outside protected regions runs as an unknown call;
-    // a protected region, a mutable place, a struct that runs a type
-    // initializer and an initializer stay refused.
     [TestCase("Cfg Target(double p) => new Cfg(in p);", true)]
     [TestCase("Cfg Target(double p) => new Cfg(p);", true)]
     [TestCase("Cfg Target(double p) { try { return new Cfg(in p); } catch { return default; } }", false)]
     [TestCase("Cfg Target(double[] a) => new Cfg(in a[0]);", false)]
     [TestCase("Late Target(double p) => new Late(p);", false)]
     [TestCase("Pt Target(double p) => new Pt(p) { X = 1 };", false)]
-    // A read of a field of the struct it builds is an unknown value, and a
-    // struct that stays refused leaves the read refused too.
     [TestCase("double Target(double p) => new Dv(p).V;", true)]
     [TestCase("double Target(double p) => new Pt(p).X;", true)]
     [TestCase("double Target(double p) => new Pt(p) { X = 1 }.X;", false)]
@@ -3022,7 +2997,6 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
-    // An `init` accessor of a class assigns its readonly fields as a constructor does.
     [TestCase("class", "init { n = value; }", true)]
     [TestCase("class", "init => s = value > 0 ? \"a\" : null;", true)]
     [TestCase("struct", "init { n = value; }", false)]
@@ -3123,8 +3097,6 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
-    // The value domain holds no array of arrays and no multidimensional array, and the unknown call
-    // is told nothing about one. It can still be given the compiler's omitted null default for it.
     [TestCase("Read(1)", "int[][]? grid = null", true)]
     [TestCase("Read(1)", "int[,]? grid = null", true)]
     [TestCase("Read(1)", "double[][,]? grid = null", true)]
@@ -3789,8 +3761,6 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
-    // The array a params call builds holds each argument as it was evaluated,
-    // in the order the arguments are written.
     [TestCase("int Target(int x) { return First(x); } static int First(params int[] value) => value[0];", 5, 5)]
     [TestCase(
         "int Target(int x) { var i = x; return Join(i++, i++, i); } static int Join(int a, params int[] rest) => a * 100 + rest[0] * 10 + rest[1];",

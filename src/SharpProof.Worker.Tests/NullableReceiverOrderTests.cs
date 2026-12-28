@@ -4,8 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A member of Nullable<T> takes the place that holds the value before the
-// arguments, and reads it when it runs: after the arguments.
 [TestFixture]
 public sealed class NullableReceiverOrderTests
 {
@@ -32,21 +30,15 @@ public sealed class NullableReceiverOrderTests
         }
         """;
 
-    // Each claim that the method returns `claimed` is false: execution gives
-    // something else.
-    // A local or parameter that the argument assigns.
     [TestCase(1, "", "int? n = 1; return n.GetValueOrDefault(Writers.Nothing(n = null));")]
     [TestCase(1, "", "int? n = 1; return n.GetValueOrDefault((n = null) ?? 0);")]
     [TestCase(1, "int? n", "n = 1; return n.GetValueOrDefault(Writers.Nothing(n = null));")]
     [TestCase(1, "", "var b = true; int? n = 1; return n.GetValueOrDefault(b ? Writers.Nothing(n = null) : 0);")]
     [TestCase(1, "", "int? n = 1; return (n).GetValueOrDefault(Writers.Nothing(n = null));")]
     [TestCase(1, "", "S? s = new S(1); return s.GetValueOrDefault(new S(Writers.Nothing((s = null) is null ? 0 : 1))).Value;")]
-    // Equals(object) against an object, a boxed T and a boxed T?.
     [TestCase(false, "", "int? n = 1; return n.Equals(Writers.Boxed(n = null));")]
     [TestCase(true, "", "int? n = 1; return n.Equals(Writers.Nothing(n = null) + 1);")]
     [TestCase(false, "", "int? n = 1; return n.Equals(n = null);")]
-    // A field, an element and a field of a struct, whose reads are unknown
-    // values, so no read of one is taken to equal another.
     [TestCase(1, "", "var h = new Holder(); h.Field = 1; return h.Field.GetValueOrDefault(h.Clear());")]
     [TestCase(1, "", "var h = new Holder(); h.Field = 1; return h.Field.GetValueOrDefault((h.Field = null) ?? 0);")]
     [TestCase(1, "", "Holder.Shared = 1; return Holder.Shared.GetValueOrDefault(Holder.ClearShared());")]
@@ -83,8 +75,6 @@ public sealed class NullableReceiverOrderTests
         "",
         "var w = new Wrapper(); w.Inner = 1; ref int? r = ref w.Inner; var before = r.GetValueOrDefault(); return before == r.GetValueOrDefault(Writers.Nothing((w = default).Inner));"
     )]
-    // A receiver passed by reference that is not a local or by-value
-    // parameter.
     [TestCase(1, "", "int? n = 1; ref int? r = ref n; return r.GetValueOrDefault(Writers.Nothing(n = null));")]
     [TestCase(1, "ref int? n", "n = 1; return n.GetValueOrDefault(Writers.Nothing(n = null));")]
     [TestCase(1, "", "var b = true; int? n = 1; int? m = 1; return (b ? ref n : ref m).GetValueOrDefault(Writers.Nothing(n = null));")]
@@ -92,7 +82,6 @@ public sealed class NullableReceiverOrderTests
     [TestCase(1, "", "int? n = 1; return Writers.Direct(ref n);")]
     [TestCase(1, "", "int? n = 1; return Writers.Aliased(ref n, ref n);")]
     [TestCase(1, "", "int? n = 1; return Writers.ReadOnlyAliased(in n, ref n);")]
-    // The integer members that take an argument.
     [TestCase(1, "", "var b = true; int x = 1; int y = 1; return (b ? ref x : ref y).CompareTo(x = 0);")]
     [TestCase(1, "", "int x = 1; int y = 1; ref int r = ref y; return (r = ref x).CompareTo(x = 0);")]
     [TestCase(1, "", "int x = 1; return x.CompareTo((x = 0) > 5 ? 1 : 0);")]
@@ -108,9 +97,6 @@ public sealed class NullableReceiverOrderTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // What execution gives is still proven where the receiver is a variable of
-    // this method, where no argument can store, and where C# copies the
-    // receiver before the arguments.
     [TestCase(0, "", "int? n = 1; return n.GetValueOrDefault(Writers.Nothing(n = null));")]
     [TestCase(1, "", "int? n = 1; return n.GetValueOrDefault(Writers.Nothing(2));")]
     [TestCase(7, "", "int? n = null; return n.GetValueOrDefault(Writers.Nothing(2) + 7);")]
@@ -130,7 +116,6 @@ public sealed class NullableReceiverOrderTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // `C.M`, claiming that it returns `claimed`.
     private static string Member(object claimed, string parameters, string body)
     {
         ArgumentNullException.ThrowIfNull(claimed);
@@ -148,7 +133,6 @@ public sealed class NullableReceiverOrderTests
         return Types + "\npublic static class C { " + member + " }\n";
     }
 
-    // What `C.M` returns when run, with the contract calls compiled out.
     private static object? Execute(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

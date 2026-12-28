@@ -44,7 +44,6 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
         return !Log.HasLoggedErrors;
     }
 
-    // The validated objects are returned so callers act on exactly what was checked.
     internal sealed record ValidatedFiles(
         WorkerVerifyRequest Request, WorkerVerifyResponse Response, WorkerVerifyResponse? InvocationResponse)
     {

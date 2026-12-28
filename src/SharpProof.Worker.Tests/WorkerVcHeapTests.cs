@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Element stores carry their values: later reads and postconditions see them,
-// aliases are compared by identity, and Contract.Old reads entry contents.
 [TestFixture]
 internal sealed class WorkerVcHeapTests
 {
@@ -93,8 +91,6 @@ internal sealed class WorkerVcHeapTests
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
-    // A loop forgets array contents at its head, so the earlier store cannot
-    // prove a value the loop may overwrite.
     [Test]
     public void LoopStoresAreNotIgnored()
     {

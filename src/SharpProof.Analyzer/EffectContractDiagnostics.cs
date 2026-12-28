@@ -66,8 +66,6 @@ internal static class EffectContractDiagnostics
                     evaluation.DiagnosticArguments.ToArray()));
             }
 
-            // Declare establishes only trusted boundaries, and advisory body
-            // feedback keeps every other outcome Unknown.
             if (evaluation.Outcome != EffectEvaluationOutcome.Proven)
             {
                 allProven = false;
@@ -79,10 +77,6 @@ internal static class EffectContractDiagnostics
             : AnalyzerSemanticOutcome.Unknown;
     }
 
-    // The effect claims a callable declares, without analyzing its body: Z3
-    // decides them in the worker. A complete EffectContract on a bodyless
-    // declaration is a trusted boundary: it is established as declared, and
-    // it establishes every other claim it satisfies.
     internal static ImmutableArray<EffectClaimEvaluation> Declare(
         IMethodSymbol method, Location location, AnalyzerSession session, CancellationToken cancellationToken)
     {
@@ -95,10 +89,6 @@ internal static class EffectContractDiagnostics
                 claim.Constraint, null, Location.None, []))];
     }
 
-    // Advisory feedback for the effect claims a callable declares. The
-    // analyzer never proves a claim: it reports the first site that could
-    // violate each one in the same Total IR body the worker verifies, and
-    // Z3 decides the claim in the build.
     internal static ImmutableArray<EffectClaimEvaluation> Evaluate(
         IMethodSymbol method, Location location, AnalyzerSession session,
         Action<Diagnostic> reportDiagnostic, CancellationToken cancellationToken, out bool abstained)
@@ -117,7 +107,6 @@ internal static class EffectContractDiagnostics
             session.Compilation is not CSharpCompilation compilation ||
             method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is not { } declaration)
         { return evaluations; }
-        // A bodyless declaration has only its trusted contract to report on.
         if (method is { IsAbstract: true } or { IsExtern: true })
         {
             return [.. evaluations.Select(evaluation => evaluation.Outcome != EffectEvaluationOutcome.Proven &&
@@ -136,10 +125,6 @@ internal static class EffectContractDiagnostics
             evaluation.Outcome != EffectEvaluationOutcome.Proven &&
             AdvisoryEffectClaims.FindViolation(evaluation.Kind, evaluation.Constraint, analysis.Sites, compilation) is { } violation
                 ? Report(evaluation, SiteText(violation.Site.Location), violation.Detail) : evaluation)];
-        // The worker proves these claims only over a complete effect summary
-        // at entry. Without a violating site to report, name the
-        // initialization that keeps the summary incomplete rather than
-        // leave the claim silently Unknown.
         var unexplained = reported.Where(static evaluation => evaluation.Outcome != EffectEvaluationOutcome.Proven &&
             evaluation.Diagnostic == null && RequiresCompleteEntryEffects(evaluation.Kind)).ToImmutableArray();
         if (!unexplained.IsEmpty &&
@@ -149,9 +134,6 @@ internal static class EffectContractDiagnostics
             reportDiagnostic(Diagnostic.Create(GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule, location,
                 method.Name, "Advisory:EntryInitialization:" + entryGap));
         }
-        // A builder or opaque await can throw without an explicit throw site
-        // in the body. In particular, async void delivers an escaping fault
-        // through the synchronization context instead of an exceptional exit.
         else if (method is { IsAsync: true, MethodKind: MethodKind.AnonymousFunction } &&
             reported.Any(static evaluation => evaluation.Outcome != EffectEvaluationOutcome.Proven && evaluation.Diagnostic == null &&
                 evaluation.Kind is EffectEvaluationContractKind.DoesNotThrow or EffectEvaluationContractKind.AllowedExceptions or EffectEvaluationContractKind.EffectContract) &&
@@ -182,23 +164,17 @@ internal static class EffectContractDiagnostics
         }
     }
 
-    // Resource bounds name their entry-initialization gap through SP0060.
     private static bool RequiresCompleteEntryEffects(EffectEvaluationContractKind kind)
     {
         return kind is EffectEvaluationContractKind.EnforcePure or EffectEvaluationContractKind.ZeroAllocations or
             EffectEvaluationContractKind.AllowedCapabilities or EffectEvaluationContractKind.EffectContract;
     }
 
-    // The worker accepts entry initialization that constructs fresh values
-    // for these claims only.
     private static bool IgnoresAllocation(EffectEvaluationContractKind kind)
     {
         return kind is EffectEvaluationContractKind.EnforcePure or EffectEvaluationContractKind.AllowedCapabilities;
     }
 
-    // The collector's entry-completeness condition, in its order: callee
-    // initialization the body reaches, then the declaring type, then the
-    // module.
     private static string? EntryEffectGap(CSharpCompilation compilation, IMethodSymbol method, AdvisoryEffectAnalysis analysis,
         bool admitFreshValues, CancellationToken cancellationToken)
     {

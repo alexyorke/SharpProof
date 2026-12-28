@@ -145,8 +145,6 @@ internal sealed class NativeForkJoinProjectionTests
         Assert.That(first.Constant, Is.EqualTo(new System.Numerics.BigInteger(8)));
         Assert.That(arguments[2], Is.Zero);
 
-        // Reuse the ref budget across a later expression, just as composition
-        // does across the child metrics. A valid prefix cannot reset it.
         arguments[0] = ResourceExpression.One;
         Action exhausted = () =>
         {
@@ -168,7 +166,6 @@ internal sealed class NativeForkJoinProjectionTests
         var constructor = typeof(ResourceExpression)
             .GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .Single();
-        // Bypass construction and transport deliberately; this is not a source program.
         var unsupported = (ResourceExpression)
             constructor.Invoke([
                 (ResourceExpressionKind)999,
@@ -373,7 +370,6 @@ internal sealed class NativeForkJoinProjectionTests
             var child = children[index];
             var last = index == children.Length - 1;
             var input = ResourceExpression.InputSize(new ResourceInput(0, ResourceInputKind.NonNegativeScalar, "count", int.MaxValue));
-            // Detached cost records stress kernel composition, not source execution.
             var cost = ResourceProgram.Activate(
                 child.Cost.Activation,
                 ActivationChoices(input, last ? lastFirst : 1, last ? lastChoices : choices)

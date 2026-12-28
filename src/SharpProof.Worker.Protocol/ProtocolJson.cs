@@ -21,10 +21,6 @@ internal static partial class WorkerProtocolJson
     }
     internal const string CompilerDiagnosticCodePrefix = "compiler.";
     internal const int MaximumJsonBytes = 16 * 1024 * 1024;
-    // A compiler manifest records a source line map entry for every line of
-    // every syntax tree, plus lowered evidence for every selected method, so
-    // it has a larger bounded envelope than requests, results and caches.
-    // Every reader and hasher of a manifest uses this one bound.
     internal const int MaximumCompilerManifestBytes = 32 * 1024 * 1024;
     internal const int MaximumJsonDepth = 32;
     private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
@@ -34,8 +30,6 @@ internal static partial class WorkerProtocolJson
 
     public static JsonSerializerOptions Options => new(s_options);
 
-    // Trusted in-process callers share the immutable configuration instead of
-    // allocating a defensive copy for every serialization operation.
     internal static JsonSerializerOptions SharedOptions => s_options;
 
     internal static bool IsCompilerDiagnosticCode(string? value)
@@ -52,8 +46,6 @@ internal static partial class WorkerProtocolJson
                     >= '0' and <= '9' or '_');
     }
 
-    // Hashes a compiler manifest under the manifest bound, streaming it
-    // instead of buffering a copy of up to 32 MiB.
     internal static async Task<string> ComputeCompilerManifestSha256Async(string path, CancellationToken cancellationToken)
     {
         path = RepositoryParameterGuard.NotNull(path, nameof(path));
@@ -69,7 +61,6 @@ internal static partial class WorkerProtocolJson
         {
             hash.AppendData(buffer, 0, count);
         }
-        // Probe once more after the completed read to reject late growth.
         _ = await bounded.ReadAsync(buffer, 0, 1, cancellationToken).ConfigureAwait(false);
         return ProtocolHashEncoding.ToLowerHex(hash.GetHashAndReset());
     }
@@ -131,8 +122,6 @@ internal static partial class WorkerProtocolJson
             detectEncodingFromByteOrderMarks: false);
     }
 
-    // Names the oversized file and its size: a bare limit message does not
-    // say which of a run's files hit the cap.
     internal static string ExceedsLimitMessage(string kind, string path, long length, long maximumBytes)
     {
         kind = RepositoryParameterGuard.NotNull(kind, nameof(kind));
@@ -149,9 +138,6 @@ internal static partial class WorkerProtocolJson
         string emptyFileMessage,
         string kind)
     {
-        // Inspect the directory entry before FileStream opens it. On Unix,
-        // opening a FIFO for reading waits for a writer, so a zero-length
-        // non-file must fail before the potentially blocking open.
         emptyFileMessage = RepositoryParameterGuard.NotNull(emptyFileMessage, nameof(emptyFileMessage));
         var fileLength = new FileInfo(path).Length;
         if (fileLength <= 0)
@@ -204,8 +190,6 @@ internal static partial class WorkerProtocolJson
         { response = response with { Manifest = manifest }; }
         return response;
     }
-    // Retain the admitted manifest's identity when it is already canonical.
-    // The other copied result owners still isolate sorting from their producers.
     private static bool SameManifestCollections(WorkerClaimManifest original, WorkerClaimManifest canonical)
     {
         if (original.Callables.IsDefault || canonical.Callables.IsDefault ||
@@ -231,8 +215,6 @@ internal static partial class WorkerProtocolJson
     {
         return !original.IsDefault && !canonical.IsDefault && original.SequenceEqual(canonical);
     }
-    // Public Canonicalize remains an in-place API. Serialization copies each
-    // owner whose collections canonicalization replaces before using that API.
     private static WorkerVerifyResponse CopyCanonicalizationOwners(WorkerVerifyResponse response)
     {
         return response with
@@ -658,8 +640,6 @@ internal static partial class WorkerProtocolJson
             }
             catch (InvalidDataException)
             {
-                // Escaping can make the canonical hash payload exceed the byte
-                // limit even when the received JSON document fits within it.
                 errors.Add(prefix + ".hash_payload_size");
             }
         }
@@ -850,7 +830,6 @@ internal static partial class WorkerProtocolJson
             WorkerEffectContractKind.AllowedCapabilities => witness.Capabilities != WorkerEffectCapabilitySet.None,
             WorkerEffectContractKind.DoesNotThrow or WorkerEffectContractKind.AllowedExceptions =>
                 (witness.Effects & WorkerEffectSet.Throws) != 0,
-            // Configured effect and capability allowances are not in the manifest.
             WorkerEffectContractKind.EffectContract => true,
             _ => false
         };

@@ -5,14 +5,9 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A store of a branching value to a ref or out parameter of the method being verified. Roslyn captures the parameter
-// before the branches and stores through the capture after them. The parameter is the caller's storage, so the store
-// is a write the caller can see, as the store of a value that does not branch already was.
 [TestFixture]
 public sealed class ReferenceParameterBranchingStoreLoweringTests
 {
-    // The compiled result is the truth. The arguments are the parameters in order: a bool, an int, a long (suffix L),
-    // and for an out parameter any placeholder.
     [TestCase("int Target(bool h, out int y) { y = h ? 1 : 2; return y; }", "true 0")]
     [TestCase("int Target(bool h, out int y) { y = h ? 1 : 2; return y; }", "false 0")]
     [TestCase("int Target(bool a, bool b, out bool r) { r = a && b; return r ? 1 : 0; }", "true true false")]
@@ -23,10 +18,8 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
     [TestCase("int Target(int n, out int a) { a = n > 5 && n < 10 ? 1 : n; return a * 3; }", "12 0")]
     [TestCase("int Target(int n, out int a) { a = n > 5 && n < 10 ? 1 : n; return a * 3; }", "-4 0")]
     [TestCase("long Target(bool h, out long a) { a = h ? 10000000000L : -1L; return a; }", "true 0L")]
-    // A ref parameter, whose value the right-hand side reads.
     [TestCase("int Target(bool h, ref int y) { y = h ? y + 1 : y - 1; return y; }", "true 5")]
     [TestCase("int Target(bool h, ref int y) { y = h ? y + 1 : y - 1; return y; }", "false 5")]
-    // A compound assignment reads its target first, so the old value is the one the operator reads.
     [TestCase("int Target(bool h, ref int y) { y += h ? 1 : 2; return y; }", "true 5")]
     [TestCase("int Target(bool h, ref int y) { y += h ? 1 : 2; return y; }", "false 5")]
     [TestCase("int Target(bool h, ref int y) { y += h ? (y = 5) : 0; return y; }", "true 3")]
@@ -36,7 +29,6 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
     [TestCase("int Target(bool h, ref int y) { var r = (y *= h ? 3 : 4); return r * 100 + y; }", "false 5")]
     [TestCase("long Target(bool h, ref long y) { y *= h ? 3 : 2; return y; }", "true 7L")]
     [TestCase("int Target(bool h, ref int y) { y ^= h ? 6 : 12; return y; }", "true 5")]
-    // A loop and a branch around the store.
     [TestCase("int Target(bool h, ref int y) { for (int i = 0; i < 3; i++) { y += h ? i : 1; } return y; }", "true 4")]
     [TestCase("int Target(bool h, out int y) { y = 0; if (h) { y = y > 0 ? 1 : 7; } return y; }", "true 0")]
     public void AStoreOfABranchingValueToAReferenceParameterRunsLikeTheCompiledCode(string member, string arguments)
@@ -63,7 +55,6 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
         );
     }
 
-    // A fault in the operator or the right-hand side is the fault the compiled code has.
     [TestCase("int Target(bool h, ref int y) { y /= h ? 0 : 1; return y; }", "true 5")]
     [TestCase("int Target(bool h, ref int y) { y %= h ? 0 : 1; return y; }", "true 5")]
     [TestCase("int Target(bool h, ref int y) { checked { y += h ? 1 : 2; } return y; }", "true 2147483647")]
@@ -98,7 +89,6 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
         }
     }
 
-    // The store is a write the caller can see: a write of the parameter's storage, and a forgotten other reference.
     [Test]
     public void AStoreOfABranchingValueToAReferenceParameterIsAWriteTheCallerSees()
     {
@@ -138,7 +128,6 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
     [TestCase("void Target(int n, out int a, out int b) { a = n > 0 ? n : -n; b = n > 5 && n < 10 ? 1 : 0; }", true)]
     [TestCase("void Target(bool h, ref int a, ref int b) { a = h ? 1 : 2; b = h ? 3 : 4; }", true)]
     [TestCase("void Target(bool h, ref int y) { y += h ? 1 : 2; }", true)]
-    // A string concatenates and a floating-point or decimal value is unconstrained; a nullable integer keeps the earlier refusal of a compound assignment.
     [TestCase("void Target(bool h, ref string s) { s += h ? \"a\" : \"b\"; }", true)]
     [TestCase("void Target(bool h, ref double d) { d += h ? 1.5 : 2.5; }", true)]
     [TestCase("void Target(bool h, ref decimal d) { d += h ? 1.5m : 2.5m; }", true)]
@@ -166,7 +155,6 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
-    // Without the root's admission of reference parameters the method is refused, as it was.
     [TestCase("void Target(bool h, out string s) { s = h ? \"a\" : \"b\"; }")]
     [TestCase("void Target(bool h, ref int y) { y += h ? 1 : 2; }")]
     public void AReferenceParameterIsRefusedWhereTheRootDoesNotAdmitIt(string member)

@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// The CLR rejects a string longer than its maximum length (0x3FFFFFDF) with
-// OutOfMemoryException whatever memory is free, so String.Concat of operands
-// whose total length exceeds it throws although each operand exists.
 [TestFixture]
 internal sealed class StringConcatenationMaxLengthTests
 {
@@ -47,9 +44,6 @@ internal sealed class StringConcatenationMaxLengthTests
         Assert.That(await VerifyAsync(declaration), Is.EqualTo(expected));
     }
 
-    // A concatenation merged with another branch's value must replay: the
-    // merge keeps its value expression rather than equating a fresh reference
-    // with a new allocation.
     [TestCase("flag", true, WorkerClaimOutcome.Refuted)]
     [TestCase("!flag", true, WorkerClaimOutcome.Refuted)]
     [TestCase("flag", false, WorkerClaimOutcome.Proven)]

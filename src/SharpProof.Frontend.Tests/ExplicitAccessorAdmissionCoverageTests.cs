@@ -27,7 +27,6 @@ public sealed class ExplicitAccessorAdmissionCoverageTests
 
         var replay = new IrProgramInterpreter(factory).Execute(lowered.Program);
 
-        // Only a successful read reaches the opaque floating-point value.
         Assert.That(replay.Status, Is.EqualTo(outside ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Unsupported));
         Assert.That(replay.ConsumedApproximation, Is.False);
         if (outside)

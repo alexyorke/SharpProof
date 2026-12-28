@@ -771,7 +771,6 @@ internal sealed class NativeTaskRuntimePremiseTests
                 .Append(DeploymentEvidence)
                 .Append("\")]");
         }
-        // Source order is deliberately reversed; transport must restore the typed canonical order.
         for (var index = QuantityNames.Length - 1; index >= 0; index--)
         {
             if (mutation == "missing-quantity" && index == 10)
@@ -826,7 +825,6 @@ internal sealed class NativeTaskRuntimePremiseTests
         {
             compiler += BigInteger.Max(24, 16 + 8 * new BigInteger(machine.Fields.Length));
         }
-        // Two int[3] arrays cost 40 each. Raw byte[5] costs 32; seven reference slots cost 80.
         return 80 + compiler + 2 * 17 + 19 + (projection.ConfiguredAwait ? 23 : 0) + 31 * (2 * 32 + 3 * 80 + 11 + 13) + 29;
     }
 }

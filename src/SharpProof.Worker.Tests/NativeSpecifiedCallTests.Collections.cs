@@ -59,8 +59,6 @@ internal sealed partial class NativeSpecifiedCallTests
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
-    // Dictionary callback state is covered by the signed Count regressions;
-    // real reentrant comparer executions refute this former nonnegative case.
     [TestCase("System.Collections.Generic.List<int>")]
     [TestCase("System.Collections.Generic.Queue<int>")]
     [TestCase("System.Collections.Generic.Stack<int>")]
@@ -123,8 +121,6 @@ internal sealed partial class NativeSpecifiedCallTests
 
         using (Assert.EnterMultipleScope())
         {
-            // Native opaque-call IR preserves a may-throw bit, not the catalog's
-            // named exception set. Portable projection is tested independently.
             Assert.That(exceptions.Outcome, Is.Null);
             Assert.That(exceptions.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
             Assert.That(allocations.Outcome, Is.Not.TypeOf<ProvenOutcome>(), allocations.Reason.ToString());

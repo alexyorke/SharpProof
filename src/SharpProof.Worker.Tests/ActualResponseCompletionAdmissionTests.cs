@@ -35,8 +35,6 @@ public sealed class ActualResponseCompletionAdmissionTests
 
         var actualJson = WorkerProtocolJson.SerializeCanonicalResponse(actual);
         var otherHash = other.Bind().InputHash;
-        // Actual output of a different owned project is only a raw negative validation input.
-        // Neither response is mutated or enrolled as evidence for the other target.
         var rejected = WorkerProtocolJson.Validate(actual, otherHash, other.Snapshot.CompilerManifest.Manifest);
 
         Assert.That(rejected.IsValid, Is.False);
@@ -110,7 +108,6 @@ public sealed class ActualResponseCompletionAdmissionTests
 
         Assert.That(WorkerProtocolJson.Validate(roundTrip, otherHash, other.Snapshot.CompilerManifest.Manifest).IsValid, Is.True);
         Assert.That(WorkerProtocolJson.SerializeCanonicalResponse(roundTrip), Is.EqualTo(json));
-        // Raw finalization rejects wrong ownership; neither actual native response is re-enrolled.
     }
 
     [Test]
@@ -138,8 +135,6 @@ public sealed class ActualResponseCompletionAdmissionTests
         Assert.That(foreignValidation.IsValid, Is.False);
         Assert.That(foreignValidation.Errors.Select(error => error.Code), Does.Contain("response.input_mismatch"));
 
-        // This new raw completion profile is fixed before its clock starts.
-        // Native controls above retain their original 10s/300s defaults.
         var profile = new WorkerBudgets { MethodWallTimeMilliseconds = 50, ProjectWallTimeMilliseconds = 100 };
 
         Assert.That(profile.QueryRlimit, Is.EqualTo(3_000_000));
@@ -180,7 +175,6 @@ public sealed class ActualResponseCompletionAdmissionTests
         Assert.That(exception!.CancellationToken, Is.EqualTo(projectBoundary.Token));
         Assert.That(projectBoundary.IsCancellationRequested, Is.True);
         Assert.That(WorkerProtocolJson.SerializeCanonicalResponse(actual), Is.EqualTo(actualJson));
-        // No response is returned or enrolled after the actual deadline cancellation.
     }
 
     private static async Task<ShadowTestProject> CreateProjectAsync(string typeName, string assemblyName)
@@ -210,8 +204,8 @@ public sealed class ActualResponseCompletionAdmissionTests
         Assert.That(project.Request.Budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(project.Request.Budgets.MethodRlimit, Is.EqualTo(20_000_000));
         Assert.That(project.Request.Budgets.MaximumExpressionDepth, Is.EqualTo(64));
-        Assert.That(project.Request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
-        Assert.That(project.Request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
+        Assert.That(project.Request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+        Assert.That(project.Request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
         return project;
     }
 }

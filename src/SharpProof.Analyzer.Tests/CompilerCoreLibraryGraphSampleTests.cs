@@ -7,7 +7,6 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
-// Independent compilation-reference graph census; final PE capture is a separate boundary.
 [TestFixture]
 public sealed class CompilerCoreLibraryGraphSampleTests
 {

@@ -31,8 +31,6 @@ public sealed class NativeLoggingInitializationTests
             );
 
             Assert.That(error!.Message, Does.Contain("open"));
-            // Read the actual managed ownership marker; never invoke native code
-            // through a context after its disposal, or fabricate a handle.
             Assert.That(nativeHandle.GetValue(context), Is.EqualTo(IntPtr.Zero));
         }
         finally

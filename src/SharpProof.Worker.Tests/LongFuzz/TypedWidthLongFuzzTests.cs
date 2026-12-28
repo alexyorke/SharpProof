@@ -13,8 +13,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Each seed selects a type-correct shift or checked conversion claim. The
-// Release CLR oracle runs boundary inputs before any Worker verdict is trusted.
 [TestFixture]
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
@@ -390,9 +388,6 @@ public sealed class TypedWidthLongFuzzTests
 
     private static GeneratedCase SeedCase(ImmutableArray<GeneratedCase> core, ImmutableArray<GeneratedCase> variableShifts, int seed)
     {
-        // Every 302 consecutive seeds cover the 167 pinned edge/cast shapes
-        // and 135 distinct shift-count variants. The latter retain the same
-        // low count bits while exercising both signs and high count bits.
         if (variableShifts.IsDefault)
         {
             throw new ArgumentNullException(nameof(variableShifts));

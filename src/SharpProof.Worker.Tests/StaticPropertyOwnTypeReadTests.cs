@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A body in a static property's own type reads the property without admitting
-// the type's initializer. The read is an unknown value, and the initializer
-// runs under the entry classification of the body's root, which is the same
-// type. An effectful initializer therefore keeps every claim of that root
-// unknown; no claim is proved by the read alone.
 [TestFixture]
 public sealed class StaticPropertyOwnTypeReadTests
 {
@@ -37,7 +32,6 @@ public sealed class StaticPropertyOwnTypeReadTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A read from another type of an effectful initializer stays refused.
     [Test]
     public async Task AnotherTypeReadOfTheEffectfulPropertyStaysUnknown()
     {

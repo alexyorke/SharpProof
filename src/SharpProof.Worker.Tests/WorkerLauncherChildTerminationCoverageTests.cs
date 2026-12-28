@@ -132,8 +132,6 @@ internal sealed partial class WorkerTests
                     var verification = worker.VerifyAsync(request, cancellationToken);
                     await Task.WhenAny(started.Task, verification);
                     Assert.That(started.Task.IsCompleted, Is.True, "The worker completed before backend start.");
-                    // The handler is registered before RunMain invokes this callback.
-                    // Only actual backend start permits publishing the child PID.
                     await File.WriteAllLinesAsync(
                         marker + ".pending",
                         [token, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)],

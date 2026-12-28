@@ -92,8 +92,6 @@ internal sealed class AnalyzerCoreIrEffectCoverageTests
         var facets = ResolveFacets(compilation, callee, effect);
         var flags = TotalBodyLowering.ApiSpecEffects(facets);
 
-        // API facets carry legacy effect flags. Trusted metadata contracts use
-        // WithCapabilities instead; that distinct path is checked below.
         Assert.That(IrOpaqueCallSite.Capabilities(flags), Is.Null);
 
         var factory = new IrFactory();

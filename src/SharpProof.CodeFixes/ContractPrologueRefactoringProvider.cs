@@ -84,11 +84,8 @@ public sealed class ContractPrologueRefactoringProvider : CodeRefactoringProvide
             return false;
         }
 
-        // A nested type or alias named Contract can silently win over the added using.
         var model = (await changedDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
         var root = await model.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
-        // A new import can be inserted before a closing #endif. An existing
-        // import inside that conditional is also unavailable in other builds.
         if (root is CompilationUnitSyntax unit && unit.Usings.Any(static directive =>
             directive.ContainsDirectives && directive.DescendantTrivia().Any(static trivia =>
                 trivia.IsKind(SyntaxKind.IfDirectiveTrivia) || trivia.IsKind(SyntaxKind.ElifDirectiveTrivia) ||
@@ -126,8 +123,6 @@ public sealed class ContractPrologueRefactoringProvider : CodeRefactoringProvide
                 SyntaxFactory.IdentifierName("Attributes")))
             .WithTrailingTrivia(SyntaxFactory.LineFeed)
             .WithAdditionalAnnotations(Formatter.Annotation);
-        // A file may define symbols only before its first token. Keep that
-        // prefix above the new import and leave documentation on the type.
         if (root.Usings.Count == 0 && root.Externs.Count == 0)
         {
             var leading = root.GetLeadingTrivia();

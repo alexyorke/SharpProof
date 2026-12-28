@@ -1,5 +1,3 @@
-// golden-mode: Total
-// golden-framework-models: true
 using System;
 internal static class Subject
 {

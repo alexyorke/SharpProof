@@ -4,8 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Algorithm acceptance boundaries for factory-owned IR. The declared field
-// is an IR fixture member, with no compiler or C# member identity claim.
 [TestFixture]
 public sealed class NativeSnapshotOwnerShapeTests
 {

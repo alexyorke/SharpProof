@@ -6,9 +6,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Compiler.Semantics.Test;
 
-// A companion in the calling compilation supplies the Requires of a callee in
-// another assembly. The callee's closed attributes are bound separately, from
-// its image, so the companion binding never includes them.
 [TestFixture]
 public sealed class MetadataCompanionRequiresTests
 {

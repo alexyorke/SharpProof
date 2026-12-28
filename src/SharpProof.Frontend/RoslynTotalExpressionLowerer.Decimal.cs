@@ -1,8 +1,5 @@
 namespace SharpProof.Frontend;
 
-// Built-in decimal operators: after their operands, an unknown result, or one
-// of the exceptions the operator can throw. Which of the two is unknown, so no
-// claim and no concrete refutation rests on it.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? DecimalOperator(IOperation operation, IrBlockId block)
@@ -19,7 +16,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : ApplyRule(operation, DecimalRule(operation, _context.Type(operation.Type), faults, block), block);
     }
 
-    // The result and the fault conditions are chosen before the first branch.
     private TotalScalarRule DecimalRule(IOperation operation, IrTypeId type, ImmutableArray<IrExceptionKind> faults, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));

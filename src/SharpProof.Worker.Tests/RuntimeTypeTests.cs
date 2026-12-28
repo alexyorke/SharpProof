@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An allocation records its object's exact runtime type and a box its value,
-// so type tests, unboxing, `as` and downcasts on objects the program creates
-// are exact. An object the program did not create keeps an unknown runtime
-// type: tests on it are never refuted from a guessed type.
 [TestFixture]
 public sealed class RuntimeTypeTests
 {
@@ -41,7 +37,6 @@ public sealed class RuntimeTypeTests
     [TestCase("public static bool M(long x) { Contract.Ensures(Contract.Result<bool>()); return new Span(x).Equals(new Span(x)); }")]
     [TestCase("[DoesNotThrow] public static int M(int x) { object o = x; return (int)o; }")]
     [TestCase("[EnforcePure] public static int M(int x) { return (int)(object)x; }")]
-    // Purity does not depend on a type test's answer, so it holds for any object.
     [TestCase("[EnforcePure] public static bool M(object o) { return o is int i && i > 0; }")]
     [TestCase("[EnforcePure] public static bool M(Span s, object o) { return s.Equals(o); }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is string s ? s.Length : 0; }")]
@@ -66,9 +61,7 @@ public sealed class RuntimeTypeTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A counterexample over an object the program created replays.
     [TestCase("[DoesNotThrow] public static long M(int x) { object o = x; return (long)o; }")]
-    // The box holds x, so the faulting arm is reached at x == 0.
     [TestCase("[DoesNotThrow] public static int M(int x) { object o = x; return o is int k ? 10 / k : 0; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long; }")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); object o = x; return o is long?; }")]
@@ -84,8 +77,6 @@ public sealed class RuntimeTypeTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // An object the program did not create: neither proven nor refuted from
-    // a guessed runtime type.
     [TestCase("public static bool M(object o) { Contract.Ensures(!Contract.Result<bool>()); return o is int; }")]
     [TestCase("public static bool M(object o) { Contract.Ensures(!Contract.Result<bool>()); return o is int?; }")]
     [TestCase("public static bool M(object o) { Contract.Ensures(Contract.Result<bool>()); return o == null || o is int; }")]
@@ -108,7 +99,6 @@ public sealed class RuntimeTypeTests
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    // Boxing allocates on the CLR too.
     [Test]
     public async Task BoxingIsAnAllocation()
     {

@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A nonvirtual auto-property's setter stores its backing field, a `??` on a
-// reference is a null test (also when it assigns its own operand), a metadata
-// constructor yields a fresh object and an interface setter is an opaque call,
-// as is a source callee whose body does not lower or a constructor that is not
-// plain.
 [TestFixture]
 public sealed class WorkerVcAutoPropertyTests
 {
@@ -177,8 +172,6 @@ public sealed class WorkerVcAutoPropertyTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // A ref parameter the body writes stores into its caller's variable,
-    // and keeps that value until another write.
     [Test]
     public void WrittenRefParameterIsModeled()
     {
@@ -232,9 +225,6 @@ public sealed class WorkerVcAutoPropertyTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // A recursive call, one whose callee body does not lower, or one to a
-    // constructor with field initializers is an unknown call after its
-    // callee's preconditions, which stay checked.
     [TestCase(".Depth(")]
     [TestCase(".KeepAfterScale(")]
     [TestCase(".MakeKeyed(")]

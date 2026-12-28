@@ -82,9 +82,6 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(admitted.ResourceProgram, Is.Not.Null.And.Not.Empty);
         Assert.That(admitted.ResourceUnknownReason, Is.Null);
 
-        // Every literal fits its own representation budget. Doubling a shared
-        // immutable subtree expands its wire representation, while its counted
-        // nodes and depth remain below the structural program limits.
         var program = ResourceProgram.Array(ResourceExpression.Literal(BigInteger.Pow(10, 4000)));
 
         Assert.That(ResourceProgramCodec.Encode(program, cancellation).Length, Is.LessThan(ResourceProgramCodec.MaximumPayloadBytes));
@@ -165,9 +162,6 @@ internal sealed partial class NativeResourceContractTests
             };
             Assert.Throws<ArgumentException>(construct);
         }
-        // Constructor checks run before an ordinary malformed child can exist.
-        // Record updates are a supported mutation boundary and must also be
-        // rejected by the encoder after a valid first child has been written.
         var malformed = mutation switch
         {
             "child" => null!,

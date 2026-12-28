@@ -148,8 +148,6 @@ public sealed class ListRangeOracleTests
             {
                 fault = exception.InnerException;
             }
-            // Select bounded normal initialization/growth and intended bounds
-            // faults. These choices consume approximation, not replay authority.
             var options = new IrProgramReplayOptions(request =>
             {
                 ArgumentNullException.ThrowIfNull(request);

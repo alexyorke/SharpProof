@@ -54,8 +54,6 @@ public sealed class CompilerGraphSemanticModelInvariantTests
             AssertOriginalCompilation(graph, subject.Compilation);
             Assert.That(graph.OriginalOperation, Is.InstanceOf<IAnonymousFunctionOperation>());
         }
-        // The public wrapper provides a normal CLR entry point for every body,
-        // including local functions and anonymous functions.
         foreach (var input in ImmutableArray.Create(-17, 0, 23))
         {
             Assert.That(subject.Invoke([input]), Is.EqualTo(input + 7));

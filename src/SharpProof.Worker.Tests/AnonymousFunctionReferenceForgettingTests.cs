@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An owner may read a captured reference after its delegate escapes, because
-// the variable is forgotten after anything that may write: the delegate's
-// target can be changed by reflection, at that call or at any later one. These
-// cases check that no claim rests on the value read before.
 [TestFixture]
 public sealed class AnonymousFunctionReferenceForgettingTests
 {
@@ -15,14 +11,12 @@ public sealed class AnonymousFunctionReferenceForgettingTests
     private const string Exposed = "var box = new Box(); Action a = () => GC.KeepAlive(box); ";
 
     [TestCase("bool", Exposed + "var first = box; num(a); return first == box;", "Contract.Result<bool>()")]
-    // A later call can run a delegate that an earlier one kept.
     [TestCase("bool", Exposed + "num(a); var first = box; num(null); return first == box;", "Contract.Result<bool>()")]
     [TestCase(
         "bool",
         Exposed + "var first = box; for (var i = 0; i < 2; i++) { if (box != first) { return false; } num(a); } return true;",
         "Contract.Result<bool>()"
     )]
-    // The left operand is read before the call that replaces the variable.
     [TestCase(
         "bool",
         Exposed + "Box other = null; var equal = box == (other = get(a)); return equal == (box == other);",
@@ -48,7 +42,6 @@ public sealed class AnonymousFunctionReferenceForgettingTests
         "Contract.Result<int>() == 0"
     )]
     [TestCase("bool", "int? maybe = 1; Action a = () => GC.KeepAlive(maybe); num(a); return maybe == 1;", "Contract.Result<bool>()")]
-    // An expanded callee's variables are forgotten too, and its result stays unknown.
     [TestCase("bool", "return Make(num, true) != null;", "Contract.Result<bool>()")]
     public async Task UnknownCallCanReplaceACapturedReference(string type, string body, string claim)
     {
@@ -58,7 +51,6 @@ public sealed class AnonymousFunctionReferenceForgettingTests
     }
 
     [TestCase("int", Exposed + "var kept = 3; num(a); GC.KeepAlive(box); return kept;", "Contract.Result<int>() == 3")]
-    // What was copied out keeps its identity.
     [TestCase(
         "bool",
         Exposed + "var copy = box; var same = copy; num(a); GC.KeepAlive(box); return copy == same;",
@@ -71,9 +63,6 @@ public sealed class AnonymousFunctionReferenceForgettingTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A callee with its own by-reference parameter is expanded into M. That
-    // parameter does not alias the callee's closure frame, and the captured
-    // reference keeps no fact that the delegate can change.
     [TestCase(
         "bool",
         "var box = new Box(); Action a = () => GC.KeepAlive(box); var first = box; num(a); r = 0; return first == box;",

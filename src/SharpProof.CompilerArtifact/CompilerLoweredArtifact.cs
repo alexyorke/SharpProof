@@ -4,8 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.CompilerArtifact;
 
-// The callable payload is the admission reason, the compiler's effect claims
-// and the Total programs; the worker verifies only those programs.
 internal static partial class CompilerLoweredArtifact
 {
     internal static CompilerCallableArtifact Encode(CompilerCallablePreparation preparation)
@@ -41,10 +39,6 @@ internal static partial class CompilerLoweredArtifact
         };
     }
 
-    // A program the artifact encoder would leave out (see
-    // CompilerTotalCallableArtifactCodec.SupportedTermEvidence) is dropped
-    // before claims are attached to it, so no call-precondition claim or
-    // fork-join projection depends on a program the worker never receives.
     internal static CompilerCallablePreparation WithoutUnreadablePrograms(CompilerCallablePreparation preparation,
         CancellationToken cancellationToken)
     {
@@ -141,8 +135,6 @@ internal static partial class CompilerLoweredArtifact
             throw new InvalidDataException("A lowered callable reason is invalid.");
         }
 
-        // A metadata clause must name a module whose hash this compilation
-        // recorded; an exported clause must also name an export it recorded.
         var total = CompilerTotalCallableArtifactCodec.Decode(artifact.Total, entry, claims, cancellationToken, compilation.References,
             compilation.ContractExports.IsDefault ? [] : compilation.ContractExports);
         if (total == null && claims.Any(static claim => claim.Kind == WorkerClaimKind.CallPrecondition))

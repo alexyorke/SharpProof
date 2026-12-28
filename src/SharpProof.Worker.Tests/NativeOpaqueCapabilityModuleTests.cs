@@ -5,8 +5,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// This verifies the maintained Total IR module API, not compiler artifacts or
-// published C# claims. All terms, events and members belong to one factory.
 [TestFixture]
 public sealed class NativeOpaqueCapabilityModuleTests
 {
@@ -79,8 +77,6 @@ public sealed class NativeOpaqueCapabilityModuleTests
         var (effects, _) = Facets(facet);
         var (candidate, _, _) = CreateModule(effects, locked: false);
         var synchronizationFacet = (effects & IrOpaqueCallEffects.Synchronizes) != 0;
-        // Permit synchronization only when it is not the facet being rejected.
-        // The maintained solver deliberately reports uncertainty for may calls.
         var allowed = synchronizationFacet ? WorkerEffectCapabilitySet.None : WorkerEffectCapabilitySet.Synchronization;
         var result = await NativeEffectSiteVerifier.VerifyCapabilityProjectionAsync(
             candidate,

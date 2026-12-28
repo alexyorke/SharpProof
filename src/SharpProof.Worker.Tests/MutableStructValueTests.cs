@@ -3,13 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A mutable source struct value is modeled as a readonly struct's is: a
-// reference to an immutable object, with null for default(S). A store into
-// a field or auto-property of a local or by-value parameter, or a mutating
-// member called on one, builds a new object and assigns it to that variable
-// alone, so a copy made before keeps the old value. A mutation through any
-// other place (a field of an object, an element, a ref local, a nested
-// struct field) stays Unknown.
 [TestFixture]
 public sealed class MutableStructValueTests
 {
@@ -110,7 +103,6 @@ public sealed class MutableStructValueTests
         "public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 3); "
             + "var a = new Counter(x); a.Count += 3; return a.Count; }"
     )]
-    // A mutating member changes the variable it is called on, and no copy.
     [TestCase(
         "public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 3); "
             + "var a = new Counter(x); a.Add(3); return a.Count; }"
@@ -140,7 +132,6 @@ public sealed class MutableStructValueTests
     [TestCase(
         "public static long M() { Contract.Ensures(Contract.Result<long>() == 0); Counter a = default; a.Count = 4; return a.Total; }"
     )]
-    // A by-value parameter is the callee's own copy.
     [TestCase("public static int M(Counter p) { Contract.Ensures(Contract.Result<int>() == 7); p.Count = 7; return p.Count; }")]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var a = new Counter(1); Helpers.Change(a); return a.Count; }"
@@ -148,31 +139,24 @@ public sealed class MutableStructValueTests
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var a = new Counter(1); var b = Helpers.Grow(a); return a.Count + b.Count; }"
     )]
-    // A box holds the value boxed, which later stores do not change.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var a = new Counter(1); object o = a; a.Count = 2; return ((Counter)o).Count; }"
     )]
-    // C# evaluates the right-hand side, which changes `a`, before it stores.
     [TestCase(
         "public static long M() { Contract.Ensures(Contract.Result<long>() == 4); var a = new Counter(1); a.Total = a.Next(); return a.Count + a.Total; }"
     )]
-    // A variable is passed by reference: the callee sees what the arguments did to it.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 4); var a = new Counter(1); return a.PeekPlus(a.Next()); }"
     )]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 10); var a = new Fixed(1); return a.Plus((a = new Fixed(5)).Value); }"
     )]
-    // A readonly member calls a mutating one on a copy of `this`.
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new Counter(x).Probe(); }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var a = new Counter(x); return a.Peek(); }")]
-    // A mutating call on a call's value changes only that value.
     [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var a = new Counter(x); new Counter(5).Bump(); return a.Count; }"
     )]
-    // An override C# calls on the variable itself may change it.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Ticker t = default; t.ToString(); return t.N; }")]
-    // Local mutable struct values change nothing a caller sees.
     [TestCase("[EnforcePure] public static int M(int x) { var a = new Counter(x); a.Add(1); a.Count = 3; a.Total++; return a.Count; }")]
     [TestCase("[EnforcePure] public static int M(Counter p) { p.Bump(); return p.Count; }")]
     [TestCase(
@@ -200,7 +184,6 @@ public sealed class MutableStructValueTests
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var a = new Counter(1); object o = a; a.Count = 2; return ((Counter)o).Count; }"
     )]
-    // What reading the receiver before the arguments would give.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); var a = new Counter(1); return a.PeekPlus(a.Next()); }"
     )]
@@ -213,14 +196,11 @@ public sealed class MutableStructValueTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // The CLR changes a box in place when an interface member runs on it,
-    // and an override changes the variable it is called on.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Ticker t = default; ITick i = t; i.Tick(); return ((Ticker)i).N; }"
     )]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Ticker t = default; t.ToString(); return t.N; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Ticker t = default; t.Tick(); return t.N; }")]
-    // An auto-property setter runs the struct's static constructor.
     [TestCase("[EnforcePure] public static int M() { Loud s = default; s.P = 1; return s.P; }")]
     public async Task InPlaceMutationsAreNotIgnored(string member)
     {
@@ -229,8 +209,6 @@ public sealed class MutableStructValueTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A mutation through a place other than a local, a by-value parameter or
-    // a copy-backed `this` is not modeled.
     [TestCase(
         "public static int M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<int>() == 3); h.Field.Count = 3; return h.Field.Count; }"
     )]
@@ -252,13 +230,10 @@ public sealed class MutableStructValueTests
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var a = new Counter(1); a.Reset(); return a.Count; }"
     )]
-    // A mutating call inside a try region is not written back.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 99); var a = new Counter(1); try { a.Fail(); } catch (System.InvalidOperationException) { } return a.Count; }"
     )]
-    // A local assigned field by field has no value to copy the others from.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 4); Counter a; a.Count = 4; return a.Count; }")]
-    // The model allocates each new value, which the CLR does not.
     [TestCase("[ZeroAllocations] public static int M(int x) { Counter a = default; a.Count = x; return a.Count; }")]
     public async Task UnsupportedMutationsStayUnknown(string member)
     {
@@ -267,9 +242,6 @@ public sealed class MutableStructValueTests
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    // `this` of a struct member is the caller's storage: a store into it,
-    // or a mutating call on it, is a write the caller sees, and other code
-    // may change it.
     [TestCase("Settable.Set")]
     [TestCase("Settable.Increment")]
     [TestCase("Settable.Same")]
@@ -282,8 +254,6 @@ public sealed class MutableStructValueTests
         Assert.That((await ResultAsync("", callable: callable)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A parameter's fields that a store leaves alone are copied from the
-    // caller's value.
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 0); Counter a = default; return a.Total; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Ticker t = default; t.N = 1; return t.N; }")]
     [TestCase("public static long M(Counter p) { Contract.Ensures(Contract.Result<long>() == 7); p.Total = 7; return p.Total; }")]

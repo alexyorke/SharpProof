@@ -66,8 +66,6 @@ public sealed class StaticMutationInstanceApiRejectionCoverageTests
             Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
             CheckStaticWorkflow();
 
-            // This genuine static SDK operation is a deliberately wrong-family
-            // input to the instance-only expression API, never a normal routing claim.
             var builder = new IrProgramBuilder(factory);
             var entry = builder.CreateBlock("instance-api-negative");
             var rejected = new RoslynTotalExpressionLowerer(context, builder).LowerDiscardedInstanceFieldMutation(increment, entry);

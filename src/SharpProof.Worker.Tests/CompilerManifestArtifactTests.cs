@@ -790,7 +790,6 @@ public sealed class CompilerManifestArtifactTests
             Assert.That(claim.Kind, Is.EqualTo(WorkerClaimKind.Effect));
             Assert.That(claim.EffectContractKind, Is.EqualTo(WorkerEffectContractKind.DoesNotThrow));
             Assert.That(evidence.ClaimId, Is.EqualTo(claim.ClaimId));
-            // The compiler only declares the claim; Z3 decides it.
             Assert.That(evidence.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
             Assert.That(evidence.Certainty, Is.EqualTo(WorkerEffectEvidenceCertainty.IncompleteMayEffectSummary));
             Assert.That(

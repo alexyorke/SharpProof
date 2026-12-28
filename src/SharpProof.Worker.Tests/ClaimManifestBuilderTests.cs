@@ -297,7 +297,6 @@ public sealed class ClaimManifestBuilderTests
             TestMetadataReferences.WithSharpProof,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
-        // Do not capture/hash this source before invoking the production guard.
         var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(
             compilation,
             WorkerFeatureSet.All,
@@ -390,7 +389,6 @@ public sealed class ClaimManifestBuilderTests
             new CSharpParseOptions(LanguageVersion.CSharp12),
             "Plain.cs"
         );
-        // Avoid TestCompilation.Create/GetDiagnostics: those bind before the guard.
         var compilation = CSharpCompilation.Create(
             "ManifestTests",
             [tree],
@@ -2412,7 +2410,6 @@ public sealed class ClaimManifestBuilderTests
         {
             Assert.That(integerIdentity, Is.Not.EqualTo(stringIdentity));
             Assert.That(wrongAllowed.Constraint.AllowedExceptionTypes, Is.EqualTo([integerIdentity]));
-            // The compiler only declares these claims; Z3 decides them.
             Assert.That(
                 ImmutableArray
                     .Create(wrongAllowed, exactAllowed, derivedAllowed, wrongCatch, exactCatch)
@@ -2538,11 +2535,6 @@ public sealed class ClaimManifestBuilderTests
     [Test]
     public void DeeplyNestedPredicatesStillProduceAClaimIdentity()
     {
-        // The claim fingerprint walks the operation tree recursively. Beyond its
-        // depth budget it truncates rather than recursing, because
-        // StackOverflowException is uncatchable and would take the compiler down.
-        // Truncation is safe: identity also carries a duplicate rank, so claims
-        // that fingerprint alike still receive distinct ids.
         var predicate = string.Join(" + ", Enumerable.Repeat("value", 400));
         var source = $$"""
             using SharpProof.Attributes;
@@ -2637,7 +2629,6 @@ public sealed class ClaimManifestBuilderTests
         var completed = new TaskCompletionSource<ImmutableDictionary<IMethodSymbol, string>>(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
-        // The small stack is part of the regression this test exercises.
         var thread = new Thread(
             () =>
             {
@@ -2658,9 +2649,6 @@ public sealed class ClaimManifestBuilderTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(ids, Is.Not.Null);
-            // The tree has no SharpProof selection syntax, so discovery skips
-            // semantic binding entirely. No manifest identities are needed for
-            // its unrelated local functions.
             Assert.That(ids, Is.Empty);
         }
 

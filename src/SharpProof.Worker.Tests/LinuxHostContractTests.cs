@@ -223,7 +223,6 @@ public sealed class LinuxHostContractTests
             Environment.SetEnvironmentVariable("SHARPPROOF_NATIVE_ROOT", "/untrusted/native");
             Assert.That((await ContainerContract.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken)).Platform, Is.EqualTo("linux-x64"));
             Assert.That((await LinuxHostContract.Current.ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken)).Platform, Is.EqualTo("linux-x64"));
-            // The test host is not installed under a package tools/net10 closure.
             await Assert.ThatAsync(
                 async () => await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken),
                 Throws.TypeOf<InvalidDataException>()

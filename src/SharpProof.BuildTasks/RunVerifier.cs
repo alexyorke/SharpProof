@@ -6,26 +6,17 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.BuildTasks;
 
-// Runs the verifier as one child process with a hard deadline. On timeout or
-// cancellation the whole process tree is killed; the verifier writes its own
-// typed result, so a killed run simply has no fresh result.
 public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     ICancelableTask, IDisposable
 {
-    // The verifier enforces the project budget itself and writes a typed
-    // TimedOut result. This reserve covers process startup and publication;
-    // the task's kill is only a safety net for a hung process.
     internal const int LauncherProcessReserveMilliseconds = PublicationLease.TimeoutMilliseconds;
     internal const int MaximumCapturedOutputCharacters = 1_048_576;
-    // Once the verifier exits, only a leaked descendant can keep its pipes
-    // open; the build does not wait for one.
     internal const int OutputDrainMilliseconds = 2000;
     private const int StructuredRefutedFailureExitCode = 5;
     private const int StructuredSemanticFailureExitCode = 6;
     private const int InvalidInputExitCode = 2;
     private const int PublicationFailureExitCode = 3;
     private readonly CancellationTokenSource _cancellation = new();
-    // Execute owns the process; this action borrows it only for cancellation.
     private Action? _cancelProcess;
 
     [Required]
@@ -43,8 +34,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     public string NativeCacheDirectory { get; set; } = string.Empty;
 
-    // Kill latency decides whether the grace wait expires, so tests replace this to report an abandoned process
-    // without racing the operating system.
     internal Func<Process, int, Task<bool>> WaitForExitAfterTerminationAsync { get; set; } =
         static (process, milliseconds) => WaitForExitAsync(process, milliseconds, CancellationToken.None);
 
@@ -59,7 +48,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         _cancellation.Dispose();
     }
 
-    // MSBuild requires Execute to return the completed task result synchronously.
     public override bool Execute() => ExecuteAsync().GetAwaiter().GetResult();
 
     internal async Task<bool> ExecuteAsync()
@@ -120,15 +108,12 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
             System.Threading.Tasks.Task<string> standardOutput;
             System.Threading.Tasks.Task<string> standardError;
-            // The readers have their own source so a drain timeout can stop
-            // them before the process and its streams are disposed.
             using var readers = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
             if (_cancellation.IsCancellationRequested)
             {
                 ExitCode = -1;
                 return true;
             }
-            // The supported Linux direct-exec path starts or throws.
             _ = process.Start();
             _cancelProcess = () => Kill(process);
             standardOutput = ReadBoundedAsync(process.StandardOutput, readers.Token);
@@ -139,7 +124,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             {
                 Kill(process);
             }
-            // A failed tree kill must not hold the MSBuild node forever.
             if (!await WaitForExitAfterTerminationAsync(process, TerminationGraceMilliseconds).ConfigureAwait(false))
             {
                 Log.LogMessage(
@@ -159,7 +143,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                     BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_OutputDiscarded)));
                 readers.Cancel();
                 try { await drain.WaitAsync(drainTimeout).ConfigureAwait(false); }
-                catch (TimeoutException) { /* A descendant may still hold the pipe open. */ }
+                catch (TimeoutException) {  }
             }
             var output = standardOutput.IsCompletedSuccessfully ? await standardOutput.ConfigureAwait(false) : string.Empty;
             var error = standardError.IsCompletedSuccessfully ? await standardError.ConfigureAwait(false) : string.Empty;
@@ -180,11 +164,14 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                     : LinuxProcessControlConstants.TimeoutExitCode;
             if (publication != null && ExitCode is 0 or StructuredRefutedFailureExitCode or StructuredSemanticFailureExitCode)
             {
-                var remaining = timeout - operation.ElapsedMilliseconds;
-                if (remaining <= 0)
-                { throw new TimeoutException("Verification publication exceeded the process deadline."); }
                 using var publicationDeadline = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
-                publicationDeadline.CancelAfter(TimeSpan.FromMilliseconds(remaining));
+                if (timeout != Timeout.Infinite)
+                {
+                    var remaining = timeout - operation.ElapsedMilliseconds;
+                    if (remaining <= 0)
+                    { throw new TimeoutException("Verification publication exceeded the process deadline."); }
+                    publicationDeadline.CancelAfter(TimeSpan.FromMilliseconds(remaining));
+                }
                 try
                 {
                     await publication.PublishAsync(publicationDeadline.Token).ConfigureAwait(false);
@@ -222,9 +209,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             _cancelProcess = null;
         }
 
-        // Exits 5 and 6 are completed semantic failures. A diagnostic seen
-        // before any other nonzero exit is partial and must not suppress the
-        // target's infrastructure error.
         HasStructuredError &=
             ExitCode is StructuredRefutedFailureExitCode or
                 StructuredSemanticFailureExitCode;
@@ -242,10 +226,10 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         int terminationGraceMilliseconds)
     {
 #if NET8_0_OR_GREATER
-        ArgumentOutOfRangeException.ThrowIfLessThan(projectWallTimeMilliseconds, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(projectWallTimeMilliseconds);
         ArgumentOutOfRangeException.ThrowIfLessThan(terminationGraceMilliseconds, 1);
 #else
-        if (projectWallTimeMilliseconds < 1)
+        if (projectWallTimeMilliseconds < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(projectWallTimeMilliseconds));
         }
@@ -254,6 +238,10 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             throw new ArgumentOutOfRangeException(nameof(terminationGraceMilliseconds));
         }
 #endif
+        if (projectWallTimeMilliseconds == 0)
+        {
+            return Timeout.Infinite;
+        }
         return checked(
             projectWallTimeMilliseconds +
             terminationGraceMilliseconds +
@@ -328,8 +316,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             throw new InvalidOperationException("SharpProof verifier host must name the direct dotnet muxer or its SDK MSBuild task host.");
         }
 
-        // The loaded runtime and entry assembly are process facts, not MSBuild
-        // properties or inherited environment hints. Anchor the apphost to both.
         var coreLibrary = CanonicalInstallationFile(runtimeAssemblyPath);
         var framework = new FileInfo(coreLibrary).Directory?.Parent;
         var shared = framework?.Parent;
@@ -363,8 +349,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     private static string CanonicalInstallationFile(string path)
     {
-        // Installation files are read-only inputs, so publication-only NTFS
-        // restrictions do not apply. Still resolve every parent and leaf link.
         var file = new FileInfo(PublicationLease.CanonicalMember(path, isWindows: false));
         if (!file.Exists)
         {
@@ -376,7 +360,10 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     private static async Task<bool> WaitForExitAsync(Process process, int timeoutMilliseconds, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(timeoutMilliseconds);
+        if (timeoutMilliseconds != Timeout.Infinite)
+        {
+            deadline.CancelAfter(timeoutMilliseconds);
+        }
         try
         {
             await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
@@ -423,7 +410,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Preserve the bounded output already received while the child stops.
         }
         return captured.ToString();
     }
@@ -444,7 +430,6 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             diagnostic.Line, diagnostic.Column, 0, 0, diagnostic.Message);
     }
 
-    // The same page the analyzer descriptors link to; each code has a section there.
     internal static string HelpLink(string code)
     {
         System.ArgumentNullException.ThrowIfNull(code);

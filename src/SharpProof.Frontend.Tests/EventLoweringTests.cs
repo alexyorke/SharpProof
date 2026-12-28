@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A read of a field-like event is an unconstrained delegate value, and a subscription is an unknown call to the event's
-// accessor. An explicit source accessor requires a successful precondition check.
 [TestFixture]
 public sealed class EventLoweringTests
 {
@@ -35,7 +33,6 @@ public sealed class EventLoweringTests
     [TestCase(
         "void Target(B b, System.Action h) { b.E += h; } public class B { public virtual event System.Action E { add { } remove { } } }"
     )]
-    // Every use is in the root body: a callee that does not lower runs as an unknown call, which would hide a refusal.
     public void EventUseLowersExactly(string members)
     {
         using var subject = TypedProgramSubject.Create(members);

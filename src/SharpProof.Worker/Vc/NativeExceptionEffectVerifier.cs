@@ -1,7 +1,5 @@
 namespace SharpProof.Worker;
 
-// Native exception evidence for DoesNotThrow and AllowedExceptions claims;
-// NativeEffectClaims publishes it.
 internal static class NativeExceptionEffectVerifier
 {
     internal static async Task<PassiveCallableCheckResult> VerifyAsync(CompilerCallablePreparation preparation,
@@ -45,7 +43,6 @@ internal static class NativeExceptionEffectVerifier
         var entry = await solver.VerifyEntryAsync(cancellationToken).ConfigureAwait(false);
         if (entry.Outcome is not RefutedOutcome)
         { return All(entry); }
-        // Exception claims require a feasible entry, not a normal-return witness.
         foreach (var claim in expected)
         {
             cancellationToken.ThrowIfCancellationRequested();

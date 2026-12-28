@@ -81,7 +81,6 @@ public sealed class EnumEqualityCompatibilityAuditTests
             runtime.Unload();
         }
 
-        // The compiler artifact and CLR oracle use this same compilation.
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

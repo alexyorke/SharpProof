@@ -19,8 +19,6 @@ public sealed class FuzzNestedArithmeticTests
             nested = factory.Binary(IrBinaryOperator.Divide, index % 2 == 0 ? y : x, nested);
         }
 
-        // Signed Total division of two values in -2..2 stays in -2..2,
-        // including the intentionally totalized zero-divisor result.
         var outsideDomain = factory.Binary(IrBinaryOperator.Equal, nested, factory.Integer(3));
 
         Assert.That(

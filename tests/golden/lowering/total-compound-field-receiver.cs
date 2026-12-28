@@ -1,5 +1,3 @@
-// golden-mode: Total
-// golden-opaque-calls: true
 public sealed class Box { public int Value; }
 public static class Subject
 {

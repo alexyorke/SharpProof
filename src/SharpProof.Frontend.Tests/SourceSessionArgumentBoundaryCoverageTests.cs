@@ -69,8 +69,6 @@ public sealed class SourceSessionArgumentBoundaryCoverageTests
         Assert.That(frame, Is.Not.Null);
         Assert.That(graph, Is.Not.Null);
         Assert.That(SymbolEqualityComparer.Default.Equals(frame!.Target, invocation.TargetMethod), Is.True);
-        // Deliberately invalid API collection: two references to the same real
-        // compiler argument. It must return no executable frame or graph.
         Assert.That(
             session.TryPrepare(
                 subject.Context,

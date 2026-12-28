@@ -274,8 +274,6 @@ public sealed class TranslatedQueryLoweringTests
             .OfType<IDelegateCreationOperation>()
             .ToArray();
 
-        // Outer-to-inner in CFG tree: select (captures local), second where (captures this),
-        // first where (nameof(local) -> does NOT capture), orderby (const k -> does NOT capture).
         Assert.That(creations, Has.Length.EqualTo(4));
 
         var results = creations.Select(creation => AnonymousFunctionCreation.Captures(creation, compilation, Token)).ToArray();
@@ -307,7 +305,6 @@ public sealed class TranslatedQueryLoweringTests
             .OfType<IDelegateCreationOperation>()
             .ToArray();
 
-        // The outermost clause lies past the 4096-node lookup cap in the query tree.
         Assert.That(AnonymousFunctionCreation.Captures(creations[creations.Length - 1], compilation, Token), Is.Null);
     }
 

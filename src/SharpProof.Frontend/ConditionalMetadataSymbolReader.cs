@@ -3,7 +3,6 @@ using System.Reflection.Metadata;
 
 namespace SharpProof.Frontend;
 
-// Reads conditional attributes while preserving successfully decoded symbols.
 internal static class ConditionalMetadataSymbolReader
 {
     internal static void AppendSymbols(MetadataReader reader, MethodDefinitionHandle handle,
@@ -11,7 +10,6 @@ internal static class ConditionalMetadataSymbolReader
     {
         symbols = RepositoryParameterGuard.NotNull(symbols, nameof(symbols));
         reader = RepositoryParameterGuard.NotNull(reader, nameof(reader));
-        // Missing rows are tolerated just like malformed metadata below.
         if (handle.IsNil)
         { return; }
         try
@@ -97,7 +95,6 @@ internal static class ConditionalMetadataSymbolReader
         if (blob.Length <= 4 || blob.ReadByte() != 1 || blob.ReadByte() != 0 ||
             !blob.TryReadCompressedInteger(out var length) || blob.RemainingBytes < length)
         { return null; }
-        // Match compiler string extraction; named/trailing data is separate.
         return blob.ReadUTF8(length).TrimEnd('\0');
     }
 

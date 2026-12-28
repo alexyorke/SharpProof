@@ -98,7 +98,6 @@ public sealed class NativeEffectEvidenceRegressionTests
         Assert.That(result.Assumptions.Single(assumption => assumption.Id == declared.AssumptionId).Used, Is.True);
     }
 
-    // Every component of a proof reports what it took from the body, the sites included.
     [Test]
     public async Task AProofUnderTwoBodyAssumptionsReportsBoth()
     {

@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `s[a..b]` and `s[^n]` over a string run their operands in order, fault on a
-// null receiver or a bound outside the string, and give a string of which only
-// the length is known.
 [TestFixture]
 public sealed class StringSliceTests
 {
@@ -45,7 +42,6 @@ public sealed class StringSliceTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The faults do not depend on the unknown result, so they refute.
     [TestCase("[DoesNotThrow] public static int M(string s) { return s[..].Length; }")]
     [TestCase("[DoesNotThrow] public static int M(string s, int a) { Contract.Requires(s != null); return s[a..].Length; }")]
     [TestCase("[DoesNotThrow] public static int M(string s, int a) { Contract.Requires(s != null); return s[..a].Length; }")]
@@ -53,7 +49,6 @@ public sealed class StringSliceTests
         "[DoesNotThrow] public static int M(string s, int a, int b) { Contract.Requires(s != null && a >= 0 && b >= 0 && a <= s.Length && b <= s.Length); return s[a..b].Length; }"
     )]
     [TestCase("[DoesNotThrow] public static int M(string s, int a) { Contract.Requires(s != null); return s[^a]; }")]
-    // A claim the early return breaks, over a body holding a slice: the body was analysed.
     [TestCase(
         "public static int M(string s, bool probe) { Contract.Requires(s != null && s.Length > 1); Contract.Ensures(Contract.Result<int>() == 1); if (probe) { return 0; } var r = s[1..]; var c = s[^1]; return 1; }"
     )]
@@ -83,8 +78,6 @@ public sealed class StringSliceTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // The compiler may hand back the receiver or a new string, and two slices may
-    // or may not be one object: neither is proven, nor is anything about the text.
     [TestCase("object a = s[0..]; return a == (object)s;")]
     [TestCase("return object.ReferenceEquals(s[1..], s[1..]);")]
     [TestCase("object a = s[1..]; object b = s[1..]; return a == b;")]
@@ -108,8 +101,6 @@ public sealed class StringSliceTests
         }
     }
 
-    // A callee holding a slice stays an unknown call, and a slice handed through
-    // a callee under a branch leaves the run complete.
     [TestCase("return Rest(s) != null; } static string Rest(string value) { if (value.Length > 1) { return value[1..]; } return null;")]
     [TestCase(
         "return Pass(s[1..], s) != null; } static string Pass(string value, string s) { if (s.Length > 2) { return value; } return null;"

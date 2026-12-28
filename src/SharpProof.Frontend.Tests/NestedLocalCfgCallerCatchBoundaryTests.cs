@@ -8,7 +8,6 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class NestedLocalCfgCallerCatchBoundaryTests
 {
-    // SP-COV-NESTED-CFG-EH-001: caller handlers execute only after a local call escapes.
     [TestCase(false, 2)]
     [TestCase(false, 0)]
     [TestCase(true, 2)]
@@ -46,7 +45,6 @@ public sealed class NestedLocalCfgCallerCatchBoundaryTests
 
         Assert.That(externalCatch, Is.EqualTo(enclosingCatch));
 
-        // Execute the local CFG alone: its caller's catch is outside this program.
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context);
 
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());

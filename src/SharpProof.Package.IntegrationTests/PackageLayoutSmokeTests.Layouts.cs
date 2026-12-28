@@ -417,7 +417,6 @@ public sealed partial class PackageLayoutSmokeTests
 
         var extractedWriteTime = File.GetLastWriteTimeUtc(cachedLibrary);
 
-        // Second rebuild reuses the SHA-256-cached native binary without re-extracting.
         var rebuildInfo = ProcessRunner.CreateStartInfo(
             workspace.ConsumerDirectory,
             "dotnet",

@@ -2,9 +2,6 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
-    // Whether the call is Monitor.Enter or Exit on an object. A Monitor that is not in the assembly that
-    // defines object, as against reference assemblies, is one only if the caller admits that identity,
-    // which a retry without the lock statements of a callee does not.
     internal static bool IsMonitorAttempt(IInvocationOperation invocation)
     {
         ArgumentNullGuard.NotNull(invocation, nameof(invocation));
@@ -19,7 +16,6 @@ internal static partial class CSharpOperationSemantics
         return SymbolEqualityComparer.Default.Equals(method.ContainingType.ContainingAssembly, method.Parameters[0].Type.ContainingAssembly);
     }
 
-    // Everything about the call but where Monitor comes from.
     private static bool IsMonitorShape(IInvocationOperation invocation)
     {
         var method = invocation.TargetMethod;
@@ -36,9 +32,6 @@ internal static partial class CSharpOperationSemantics
                 invocation.Arguments[1].Value is ILocalReferenceOperation);
     }
 
-    // A project compiled against reference assemblies finds Monitor in System.Threading, apart from the
-    // assembly that defines object, so the one-assembly test alone refuses every lock statement of a modern
-    // target. These are the framework assemblies that declare it, by name and public key token.
     private static bool IsFrameworkMonitorAssembly(AssemblyIdentity identity)
     {
         return new (string Name, byte[] Token)[]

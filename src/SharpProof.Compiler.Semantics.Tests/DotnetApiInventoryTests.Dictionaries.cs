@@ -104,8 +104,6 @@ public sealed partial class DotnetApiInventoryTests
         {
             return false;
         }
-        // This bounded evidence probe selects normal framework return. It grants
-        // no native replay authority and claims no exception/allocation freedom.
         var normal = new IrProgramReplayOptions(request =>
         {
             ArgumentNullException.ThrowIfNull(request);
@@ -221,8 +219,6 @@ public sealed partial class DotnetApiInventoryTests
             inputBuilder.Add(key, value);
         }
         var inputs = inputBuilder.ToImmutable();
-        // Select an initialized normal return only for this bounded semantic oracle.
-        // This does not make framework initialization or faults exact for native replay.
         var normal = new IrProgramReplayOptions(request =>
         {
             ArgumentNullException.ThrowIfNull(request);

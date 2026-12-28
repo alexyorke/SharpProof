@@ -270,14 +270,14 @@ public sealed class TypedMetadataCallTests
                 {
                     case "stack":
                         bytes[il] = 0x26;
-                        break; // pop with an empty entry stack
+                        break;
                     case "branch":
                         bytes[il] = 0x2b;
                         bytes[il + 1] = 0xfc;
-                        break; // negative short target
+                        break;
                     case "opcode":
                         bytes[il] = 0x27;
-                        break; // unsupported jmp, no operand bytes
+                        break;
                     case "locals":
                         Assert.That(bytes[header] & 3, Is.EqualTo(3));
                         bytes[header + 8] = 0xff;

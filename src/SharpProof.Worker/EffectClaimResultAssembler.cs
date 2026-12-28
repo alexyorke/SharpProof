@@ -38,8 +38,6 @@ internal static class EffectClaimResultAssembler
                 evidence.Certainty);
         }
 
-        // A trusted boundary needs no entry witness when entry-feasibility
-        // lowering cannot represent a precondition.
         var preserveCompilerEvidence =
             entryFeasibility.IsUnknown &&
             entryFeasibility.Reason == WorkerClaimReason.UnsupportedExpression;

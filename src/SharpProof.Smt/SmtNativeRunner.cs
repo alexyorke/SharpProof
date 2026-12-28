@@ -1,7 +1,5 @@
 namespace SharpProof.Smt;
 
-// Serializes native checks and drains admitted work before releasing the context.
-// Cancellation registration belongs only to the active check, never a queued one.
 internal sealed class SmtNativeRunner : IDisposable
 {
     private readonly Context _context;
@@ -74,8 +72,6 @@ internal sealed class SmtNativeRunner : IDisposable
                 }
                 catch (Exception exception) when (exception is Z3Exception or InvalidOperationException or ArgumentException or ArithmeticException)
                 {
-                    // Persistent assertions may have changed before native
-                    // bookkeeping failed. A candidate must never reuse them.
                     RetireIfRequired();
                     if (cancellationToken.IsCancellationRequested)
                     {

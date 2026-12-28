@@ -2,9 +2,6 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 
-// On an older target the ValueTask types come from the extensions package, not the core library. Its assembly supplies the same
-// structs, awaited through the same awaiter and built by the same default builder. A test cannot reference the package here,
-// so this stub carries its assembly name and the members a lowering looks at, under the extern alias `ext`.
 internal static class ExtensionsValueTaskStub
 {
     internal const string Source =
@@ -32,7 +29,6 @@ internal static class ExtensionsValueTaskStub
         return MetadataReference.CreateFromImage(Emit(assemblyName)).WithAliases(["ext"]);
     }
 
-    // A producer captures the files its compilation references, so a reference it can capture is one on disk.
     internal static async Task<MetadataReference> CreateFileAsync(string assemblyName, string directory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(assemblyName);

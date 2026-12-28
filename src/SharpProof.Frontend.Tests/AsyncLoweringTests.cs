@@ -5,7 +5,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// The lowering of admitted async roots: see RoslynTotalProgramLowerer.Async.cs.
 [TestFixture]
 public sealed class AsyncLoweringTests
 {
@@ -66,9 +65,7 @@ public sealed class AsyncLoweringTests
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
 
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
-        // The task may be allocated.
         Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-task"));
-        // An exception that leaves the body first reaches the fault publication.
         Assert.That(
             Reachable(lowering.Program)
                 .Select(lowering.Program.GetBlock)
@@ -204,8 +201,6 @@ public sealed class AsyncLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // A call whose task is not awaited runs its callee detached: the callee's
-    // exceptions fault that task, and the value is an unknown task.
     [TestCase("System.Threading.Tasks.Task<int> Target(int x) { return Inner.Next(x); }")]
     [TestCase("int Target(int x) { return Inner.Next(x).Result; }")]
     [TestCase(
@@ -323,7 +318,6 @@ public sealed class AsyncLoweringTests
         Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-resume").And.Contain("await"));
     }
 
-    // `await using` and `await foreach` call DisposeAsync and MoveNextAsync and await what they return.
     [TestCase("async System.Threading.Tasks.Task Target(System.IAsyncDisposable d) { await using (d) { } }", "DisposeAsync")]
     [TestCase("async System.Threading.Tasks.Task Target(System.IAsyncDisposable d) { await using var e = d; }", "DisposeAsync")]
     [TestCase(
@@ -350,8 +344,6 @@ public sealed class AsyncLoweringTests
         Assert.That(members, Does.Contain("await"));
     }
 
-    // Inner.Big is an unknown call while its `await using` is refused. Expanding it many times runs out of work,
-    // and refusing every extension at once would lose Clock.Out, which only lowers when its type is admitted.
     [Test]
     public void ABodyTheAsyncDisposalAdmissionWouldLoseLowersAsBefore()
     {
@@ -371,8 +363,6 @@ public sealed class AsyncLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(";", lowering.Abstentions.Select(static item => item.Reason)));
     }
 
-    // Without the root's admission, without opaque calls, or for a shape
-    // whose builder or receiver differs, the body is not lowered.
     [TestCase("async System.Threading.Tasks.Task<int> Target(int x) { return x + 1; }", false, true)]
     [TestCase("async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task t) { await t; }", true, false)]
     [TestCase("async void Target(int x) { }", false, true)]
@@ -385,8 +375,6 @@ public sealed class AsyncLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: opaqueCalls).IsExact, Is.False);
     }
 
-    // Calling an async iterator runs none of its body, awaits included: the call allocates the compiler's object and returns it,
-    // whether or not the root is admitted as async and whether or not opaque calls are on.
     [TestCase("async System.Collections.Generic.IAsyncEnumerable<int> Target(int x) { yield return x; }", false)]
     [TestCase(
         "async System.Collections.Generic.IAsyncEnumerable<int> Target() { await System.Threading.Tasks.Task.Yield(); yield return 1; }",
@@ -414,8 +402,6 @@ public sealed class AsyncLoweringTests
         Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
     }
 
-    // An async method that returns an async iterator's result is not itself one: its body is lowered as an async body, which
-    // is not admitted here.
     [TestCase(
         "async System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<int>> Target(int x) { await System.Threading.Tasks.Task.Yield(); return Make(x); } static async System.Collections.Generic.IAsyncEnumerable<int> Make(int n) { yield return n; }"
     )]
@@ -578,7 +564,6 @@ public sealed class AsyncLoweringTests
             binding => binding.Entry,
             binding => subject.Value(binding.Entry, 3)
         );
-        // The detached call produces an opaque task that the caller discards.
         var options = new IrProgramReplayOptions(request =>
         {
             var type = subject.Factory.GetVariableInfo(request.Variable).Type;

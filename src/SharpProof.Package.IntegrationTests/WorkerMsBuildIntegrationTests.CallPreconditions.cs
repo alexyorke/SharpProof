@@ -66,8 +66,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
         Assert.That(response.ClaimResults.Select(static result => result.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A real referenced project: the consumer compiles against its reference
-    // assembly, which keeps the closed parameter attributes.
     [Test]
     public async Task StrictBuildChecksClosedAttributesOfAReferencedProject()
     {
@@ -147,9 +145,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
         ];
     }
 
-    // A referenced project in the same build exports the Requires of its
-    // callables. The consumer checks them at its calls, cites the library's
-    // clause, and counts every call it cannot check.
     [Test]
     public async Task StrictBuildChecksExportedRequiresOfAReferencedProject()
     {
@@ -179,16 +174,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     .Select(static row => (row.ExportedBy, row.Outcome)),
                 Is.EqualTo(new[] { ((string?)"Library", WorkerClaimOutcome.Proven) })
             );
-            // Dispatch and a clause that reads a field are excluded, and counted.
             Assert.That(outcomes.Select(static row => row.Caller), Has.None.Contains("Dispatched").And.None.Contains("State"));
             Assert.That(response.Manifest.UncheckedCallSites, Is.EqualTo(2));
             Assert.That(File.Exists(project.LibraryContractsExportPath("net8.0")), Is.True);
         }
     }
 
-    // An export the build did not regenerate for the library it now
-    // references, or one whose stamp was altered, is never checked: its
-    // callees' calls are counted unchecked instead.
     [Test]
     public async Task StaleOrForgedExportLeavesCallsUnchecked()
     {
@@ -204,7 +195,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Has.Member("Library")
         );
 
-        // A new public member changes the reference image the consumer binds.
         await project.WriteLibrarySourceAsync(
             ExportingLibrarySource.Replace(
                 "public static class Remote {",
@@ -226,8 +216,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Assert.That(staleResponse.Manifest.UncheckedCallSites, Is.EqualTo(4));
         }
 
-        // Restamp the current export with image hashes nothing produced. The
-        // consumer binds the reference image, so every stamped image changes.
         await project.WriteLibrarySourceAsync(ExportingLibrarySource);
         _ = await project.BuildAsync(verify: null, []);
         var current = await File.ReadAllTextAsync(exportPath);
@@ -254,8 +242,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
         }
     }
 
-    // A multi-targeting library exports per target framework; the consumer
-    // reads the export of the framework it references.
     [Test]
     public async Task MultiTargetLibraryExportsPerFramework()
     {

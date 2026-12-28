@@ -1,7 +1,5 @@
 namespace SharpProof.Worker;
 
-// Both encodings are derived here from one owned original. A cut graph is an
-// overapproximation of finite returns; an unroll graph is only witness search.
 internal sealed partial class PassiveLoopCutter
 {
     internal const int SearchBackEdges = 4;
@@ -17,14 +15,9 @@ internal sealed partial class PassiveLoopCutter
     private readonly HashSet<IrBlockId> _reachable = [];
     private readonly List<IrBlockId> _finished = [];
     private readonly Dictionary<IrBlockId, ImmutableArray<IrVarId>> _havoc = [];
-    // The field stores of each loop whose every heap store is one of them,
-    // through a receiver over inputs, or an element store; any other heap
-    // store forgets the heap.
     private readonly Dictionary<IrBlockId, ImmutableArray<Cell>?> _cells = [];
     private readonly HashSet<IrBlockId> _storesElements = [];
 
-    // A location a loop stores to: its receiver over inputs the loop does not
-    // write, the field, and a store that writes it.
     private sealed record Cell(IrTerm Target, IrMemberId Field, IrWriteInstruction Store)
     {
         public IrMemberId Field { get; init; } = Field.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(Field)) : Field;
@@ -38,20 +31,14 @@ internal sealed partial class PassiveLoopCutter
     {
         internal ImmutableDictionary<IrInstructionId, IrInstructionId> CallMarkers { get; init; } =
             ImmutableDictionary<IrInstructionId, IrInstructionId>.Empty;
-        // Each assignment that checks an assumed loop invariant on an edge into
-        // its header, with the invariant's ordinal.
         internal ImmutableDictionary<IrInstructionId, int> Checkpoints { get; init; } =
             ImmutableDictionary<IrInstructionId, int>.Empty;
-        // Proof routers can represent iterations whose throws replaced the
-        // incoming pending exception. Witness search has no such summaries.
         internal ImmutableDictionary<IrInstructionId, ImmutableArray<IrThrowInstruction>> PendingThrows { get; init; } =
             ImmutableDictionary<IrInstructionId, ImmutableArray<IrThrowInstruction>>.Empty;
         public IrProgram Program { get; init; } = Program ?? throw new System.ArgumentNullException(nameof(Program));
         public ImmutableHashSet<IrInstructionId> Stops { get; init; } = Stops ?? throw new System.ArgumentNullException(nameof(Stops));
     }
 
-    // A natural loop: its header, its blocks, the variables it writes and the
-    // fields it stores to, read at the header.
     internal sealed record Loop(IrBlockId Header, ImmutableHashSet<IrBlockId> Blocks, ImmutableArray<IrVarId> Writes,
         ImmutableArray<IrTerm> Fields)
     {
@@ -61,7 +48,6 @@ internal sealed partial class PassiveLoopCutter
         public ImmutableArray<IrTerm> Fields { get; init; } = Fields.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Fields)) : Fields;
     }
 
-    // An invariant assumed at a loop header once its writes are cut.
     internal sealed record Invariant(IrBlockId Header, IrTerm Condition)
     {
         public IrBlockId Header { get; init; } = Header.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(Header)) : Header;
@@ -90,7 +76,6 @@ internal sealed partial class PassiveLoopCutter
         { reason = WorkerClaimReason.ResourceLimit; return false; }
     }
 
-    // The cut loops whose headers can carry invariants.
     internal static ImmutableArray<Loop> Loops(PassiveCallableCandidate candidate, CancellationToken cancellation)
     {
         System.ArgumentNullException.ThrowIfNull(candidate);
@@ -108,9 +93,6 @@ internal sealed partial class PassiveLoopCutter
         { return []; }
     }
 
-    // The proof encoding with each invariant assumed after its header's cut
-    // and checked on every edge into that header. Invariants hold only when
-    // every checkpoint is proven.
     internal static Encoding? TryEncodeWithInvariants(PassiveCallableCandidate candidate, ImmutableArray<Invariant> invariants,
         CancellationToken cancellation)
     {
@@ -176,8 +158,6 @@ internal sealed partial class PassiveLoopCutter
         {
             if (_exceptionComponents.ContainsKey(header))
             { continue; }
-            // A natural header must dominate its latch. Bounded reachability
-            // with that header removed detects an irreducible entry.
             seen.Clear();
             pending.Clear();
             pending.Push(_candidate.Program.Entry);
@@ -221,8 +201,6 @@ internal sealed partial class PassiveLoopCutter
             _havoc.Add(header, written);
             var instructions = nodeOrder.SelectMany(node => node.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(node)) : (_candidate.Program.GetBlock(node).Instructions)).ToImmutableArray();
             Spend(instructions.Length);
-            // A copy of one unwritten input can name a stable cell, but only
-            // after every path to that store assigned it.
             var copies = new Dictionary<IrVarId, IrTerm>();
             foreach (var group in instructions.SelectMany(IrInstructionFacts.WrittenVariables).Distinct()
                 .Select(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : ((Variable: variable, Writers: instructions.Where(instruction => IrInstructionFacts.WrittenVariables(instruction).Contains(variable)).ToImmutableArray()))))
@@ -249,9 +227,6 @@ internal sealed partial class PassiveLoopCutter
                 generatedCopies.Add(node, generated.ToImmutable());
                 copiesAtExit.Add(node, allCopies);
             }
-            // Must analysis: a copy is available only if every path from this
-            // iteration's header assigned it. The header starts empty even if
-            // a back edge carries a copy from a previous iteration.
             bool changed;
             do
             {
@@ -293,8 +268,6 @@ internal sealed partial class PassiveLoopCutter
                     { copiesBeforeStore.Add(store.Id, new Dictionary<IrVarId, IrTerm>(available)); }
                 }
             }
-            // Calls and memory havocs can change every cell. A fixed cell's
-            // address must also remain stable when a guard selects its owner.
             ImmutableArray<Cell>.Builder? cells = instructions.Any(instruction => instruction is IrCallInstruction ||
                 instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory }) ? null : ImmutableArray.CreateBuilder<Cell>();
             bool StableAddress(IrTerm target)
@@ -374,8 +347,6 @@ internal sealed partial class PassiveLoopCutter
             var source = _candidate.Program.GetBlock(original);
             if (!unroll && _havoc.TryGetValue(original, out var writes))
             {
-                // A loop that stores only to fixed fields and to elements
-                // forgets those; any other heap store forgets all heap contents.
                 var cells = _cells[original];
                 RepositoryParameterGuard.ThrowIfMissing(cells is { IsDefault: true }, nameof(cells));
                 var memory = cells is null;
@@ -488,12 +459,10 @@ internal sealed partial class PassiveLoopCutter
             }
         }
         var program = builder.Build();
-        // Preserve the bounded traversal and its Spend/cancellation accounting.
         _ = IrBlockOrder.TryCreateAcyclicOrder(program, amount => { Spend(amount); return true; }, out _);
         return new(program, stops.ToImmutable())
         { CallMarkers = callMarkers.ToImmutable(), Checkpoints = checkpoints.ToImmutable(), PendingThrows = pendingThrows.ToImmutable() };
 
-        // An edge into a header first checks the header's invariants.
         IrBlockId Checked(IrBlockId header, OperationId site, IrBlockId target)
         {
             RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
@@ -525,12 +494,6 @@ internal sealed partial class PassiveLoopCutter
 
         IrBlockId Router(ExceptionComponent component, OperationId site)
         {
-            // Take the original finite trace after its LAST cut edge. Its suffix
-            // uses no deleted edge; the router can select that edge's target and
-            // supply its state. Only SCC writes can differ from the incoming
-            // state. This is a normal-return/poststate abstraction, not evidence
-            // that skipped operation/effect sites execute. Each original body
-            // stays shared, and no pending exception is synthesized here.
             RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
             var length = component.Blocks.Length;
             var missingOriginalBlocks = 0;
@@ -540,8 +503,6 @@ internal sealed partial class PassiveLoopCutter
                 if (!blocks.ContainsKey((original, 0)))
                 { missingOriginalBlocks++; }
             }
-            // Reserve the complete dispatch, choice terms and union mapping
-            // before allocating any router storage, blocks or instructions.
             Spend(component.Writes.Length + 6 * length + 1);
             if (allocatedBlocks + length + missingOriginalBlocks > PassiveCallableVcBuilder.MaximumSteps ||
                 instructions + length + 1 > PassiveCallableVcBuilder.MaximumSteps)
@@ -563,8 +524,6 @@ internal sealed partial class PassiveLoopCutter
                 dispatch = next;
             }
             Count();
-            // All other choice values select the final block, so every choice
-            // is valid without a range premise or a synthetic user assumption.
             builder.Goto(dispatch, site, Block(component.Blocks[^1], 0));
             return first;
         }
@@ -577,7 +536,6 @@ internal sealed partial class PassiveLoopCutter
         }
     }
 
-    // Any value of the result type; a stop block never returns.
     private IrTerm Filler(IrTypeId type)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));

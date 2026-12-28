@@ -63,8 +63,6 @@ public sealed class ResourceBoundRuntimeOracleTests
         }
     }
 
-    // Lowering a real proof stands in for an analysis bug, so these keep showing
-    // that the comparison can fail, on both proof routes, without one in the tree.
     [TestCase("for (int i = 0; i < n; i++) { int k = m; while (k > 0) { k--; } }", "Entries", "LoopBodyEntries")]
     [TestCase("for (int i = 0; i < n; i++) { var a = new int[2]; }", "Arrays", "ArrayAllocations")]
     [TestCase("for (int i = 0; i < n; i++) { var a = new int[2]; }", "Elements", "AllocatedElements")]
@@ -95,7 +93,6 @@ public sealed class ResourceBoundRuntimeOracleTests
         Assert.That(result.Failures, Has.All.Property(nameof(FuzzFailure.Detail)).Contains(metric + " "));
     }
 
-    // A true proof that counts no strings, so only the measured build can see it.
     [Test]
     public void AnAllocationNoCountMarksFailsOnMeasuredBytes()
     {

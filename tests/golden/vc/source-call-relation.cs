@@ -1,4 +1,3 @@
-// Retires the legacy source-call-relation regression through typed public verification.
 using SharpProof.Attributes;
 public static class Subject
 {

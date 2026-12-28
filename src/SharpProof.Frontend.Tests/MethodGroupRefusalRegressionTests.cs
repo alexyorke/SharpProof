@@ -2,8 +2,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// A delegate can capture a receiver without executing the target. Invoking
-// that delegate still prevents proofs that rely on unchanged target state.
 [TestFixture]
 public sealed class MethodGroupRefusalRegressionTests
 {
@@ -141,8 +139,6 @@ public sealed class MethodGroupRefusalRegressionTests
         );
     }
 
-    // A static method group of the compilation converts to an unknown delegate reference that may have been allocated.
-    // Invoking it is an unknown call.
     [TestCase("int Target(int x) { System.Func<int, int> f = Twice; return x; } static int Twice(int y) { return y + y; }")]
     [TestCase("int Target(int x) { System.Func<int, int> f = Twice; return f(x); } static int Twice(int y) { return y + y; }")]
     [TestCase(
@@ -230,7 +226,6 @@ public sealed class MethodGroupRefusalRegressionTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False, members);
     }
 
-    // A local function that captures only scalars, or nothing outside itself.
     [TestCase("int Target(int x) { int Local(int y) { return x + y; } System.Func<int, int> f = Local; return 1; }")]
     [TestCase(
         "int Target() { int Local(int y) { int z = y; System.Func<int> g = () => z; return g(); } System.Func<int, int> f = Local; return 1; }"
@@ -246,8 +241,6 @@ public sealed class MethodGroupRefusalRegressionTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + " :: " + members);
     }
 
-    // Without unknown calls, an interface method cannot be read from an object that may answer at run time,
-    // and an unmodeled static initializer or static abstract interface target stays refused.
     [TestCase("System.Func<int, int> Target(IShape s) { return s.Area; }")]
     [TestCase("System.Func<int, int> Target() { return EffectfulInit.Twice; }")]
     [TestCase("System.Func<int, int> Target<T>() where T : IStaticOp<T> { return T.Apply; }")]
@@ -270,8 +263,6 @@ public sealed class MethodGroupRefusalRegressionTests
         + " public sealed class Generic<T> { public int Twice(int y) { return y; } public T Echo(T y) { return y; } } public sealed class GenericDerived<T> : Base { }"
         + " public class GenericBase<T> { public virtual int Virtual(int y) { return y; } } public interface IGeneric<T> { int Twice(int y); T Echo(T y); }";
 
-    // Controls: the same mutation through a direct call lowers exactly, so the refusals above come from the
-    // method-group conversion and not from the mutated state itself.
     [TestCase(
         "int Target(int x) { int before = Holder.Count; Holder.Bump(); return Holder.Count == before ? 1 : 0; } sealed class Holder { public static int Count; public static void Bump() { Count++; } }",
         TestName = "StaticDirectCallControl"

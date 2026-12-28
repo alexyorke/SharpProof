@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// T? over a scalar or a modeled readonly struct is a reference to an
-// immutable object holding the value; null is "no value". HasValue, Value,
-// GetValueOrDefault, lifted operators, null tests and patterns are modeled.
-// Reading the value of an empty T? builds an InvalidOperationException
-// through runtime resources, so that path keeps unknown effects.
 [TestFixture]
 public sealed class NullableValueTests
 {
@@ -100,11 +95,9 @@ public sealed class NullableValueTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A counterexample with a nullable input replays through the model.
     [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == 0); return n ?? 0; }")]
     [TestCase("public static bool M(int? a, int? b) { Contract.Ensures(Contract.Result<bool>()); return a == b; }")]
     [TestCase("public static int? M(int? a, int? b) { Contract.Ensures(Contract.Result<int?>().HasValue); return a + b; }")]
-    // A constant pattern over int? is modeled, so the faulting arm is reached at x == 3.
     [TestCase("[DoesNotThrow] public static int M(int x) { int? n = x; return n is 3 ? 10 / (x - x) : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(int x) { return new int?(1 / x).Value; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return new int?().HasValue; }")]
@@ -117,9 +110,6 @@ public sealed class NullableValueTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // A possibly empty Value read is neither pure (its message lookup) nor
-    // throw-free; the throw passes the unknown lookup, so no replayable
-    // counterexample refutes DoesNotThrow.
     [TestCase("[EnforcePure] public static int M(int? n) { return n.Value; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return (int)n; }")]
     [TestCase("[DoesNotThrow] public static int M(int? n) { return n.Value; }")]
@@ -127,11 +117,9 @@ public sealed class NullableValueTests
     [TestCase("[EnforcePure] public static string M(Header? h) => h;")]
     [TestCase("[DoesNotThrow] public static nint M(nint? n) { return n.Value; }")]
     [TestCase("[EnforcePure] public static nuint M(nuint? n) { return n.Value; }")]
-    // Boxing for Equals allocates; formatting reads the current culture.
     [TestCase("[ZeroAllocations] public static bool M(int? n) { return n.Equals(3); }")]
     [TestCase("[EnforcePure] public static string M(int? n) { return n.ToString(); }")]
     [TestCase("[EnforcePure] public static string M(System.DayOfWeek? n) { return n.ToString(); }")]
-    // A user-defined conversion from null runs and returns a value.
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); Tagged? t = (string?)null; return t.HasValue; }")]
     public async Task AnEmptyValueReadIsNotProven(string member)
     {
@@ -140,8 +128,6 @@ public sealed class NullableValueTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // Wrapping a value allocates in the model and not on the CLR, so a claim
-    // that counts allocation can neither be proved nor refuted.
     [TestCase("[ZeroAllocations] public static int M(int x) { int? n = x; return n.Value; }")]
     [TestCase("[EffectContract(SharpProofEffect.None)] public static int M(int x) { int? n = x; return n.Value; }")]
     public async Task AllocationSensitiveClaimsStayUnknown(string member)

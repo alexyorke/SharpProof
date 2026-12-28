@@ -34,8 +34,6 @@ public sealed class TypeTestCompilationAvailabilityApiCoverageTests
         Assert.That(test.TypeOperand.SpecialType, Is.EqualTo(SpecialType.System_Object));
         Assert.That(((CSharpCompilation)subject.Compilation).Options.OptimizationLevel, Is.EqualTo(OptimizationLevel.Release));
         Assert.That(CSharpOperationSemantics.OpaqueTypeTestOperand(test), Is.SameAs(test.ValueOperand));
-        // The API's nullable compilation parameter reports a conservative
-        // possibility. The actual owned compilation supplies the Release policy.
         Assert.That(CSharpOperationSemantics.OpaqueTypeTestMayAllocate(test, null), Is.True);
         Assert.That(CSharpOperationSemantics.OpaqueTypeTestMayAllocate(test, subject.Compilation), Is.False);
     }

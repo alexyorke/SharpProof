@@ -104,8 +104,6 @@ public sealed class CompilerErrorEmptyConcatenationApiTests
             Assert.That(operand.ConstantValue.Value, Is.EqualTo(string.Empty));
         }
 
-        // This failed compilation supplies only a real expression API input.
-        // Inspect its owned builder output, without CFG preparation or replay.
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
 
@@ -140,7 +138,6 @@ public sealed class CompilerErrorEmptyConcatenationApiTests
         Assert.That(instructions.OfType<IrAssignInstruction>(), Is.Empty);
         Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
 
-        // Separate successfully emitted source supplies the CLR/full-IR control.
         using var control = TypedProgramSubject.Create("string Target() => \"\" + \"\";");
 
         Assert.That(control.Invoke([]), Is.EqualTo(string.Empty));

@@ -5,8 +5,6 @@ namespace SharpProof.Smt.Test;
 [TestFixture]
 public sealed class EntryRuntimeTypeViewTests
 {
-    // An entry object seen through a base type keeps the derived runtime type
-    // the counterexample names only when that type converts to the view.
     [TestCase(true)]
     [TestCase(false)]
     public async Task ACounterexampleRuntimeTypeMustAdmitTheView(bool converts)

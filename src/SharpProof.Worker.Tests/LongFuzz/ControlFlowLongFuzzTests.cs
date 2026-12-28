@@ -12,12 +12,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Each seed nests one or two exception/control-flow leaves in up to four
-// control-flow wrappers (try/finally, filters, loops, switch, goto, lock,
-// using, local functions), executes the body on the CLR for ground truth,
-// then verifies one claim through the compiler artifact and the worker.
-// A Proven claim that the CLR falsifies is a hit, as is any worker error or
-// escaped exception.
 [TestFixture]
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
@@ -26,8 +20,6 @@ public sealed class ControlFlowLongFuzzTests
 {
     private const string Harness = "control-flow";
 
-    // @@ is the nested body; %% marks a loop head, where the runtime copy
-    // spends fuel so a nonterminating input stops instead of spinning.
     private static readonly ImmutableArray<string> s_wrappers =
     [
         "try { @@ } finally { x++; }",
@@ -103,8 +95,6 @@ public sealed class ControlFlowLongFuzzTests
         "x = (x == 7 ? null : (object)x) is int k ? k : throw new System.InvalidCastException();",
     ];
 
-    // Hand-written filter-versus-finally ordering cases: a filter observes
-    // state before inner finally blocks run.
     private static readonly ImmutableArray<string> s_manual =
     [
         "try { try { x = 1; throw new System.InvalidOperationException(); } finally { x = 2; } } catch (System.Exception) when (x == 2) { return 100; }",
@@ -123,10 +113,6 @@ public sealed class ControlFlowLongFuzzTests
         "int y = 0; try { Thrower(ref y); } catch (System.Exception) when (y == 1) { return y; }",
     ];
 
-    // The random wrappers rarely put a break or continue inside a cleanup
-    // region, and the original disposable has no observable Dispose effect.
-    // Every combination below is well-formed and runs on the full CLR input
-    // grid, so cleanup order and exception precedence are exercised regularly.
     private static readonly ImmutableArray<(string Name, string Body)> s_cleanupScopes =
     [
         ("finally-write", "try { @@ } finally { State = x; }"),
@@ -149,8 +135,6 @@ public sealed class ControlFlowLongFuzzTests
         ("continue", "if (x == 0) continue; x += i;"),
     ];
 
-    // An outer filter runs before the inner using scope is unwound. The two
-    // predicates give both a matching and a nonmatching catch on the grid.
     private static readonly ImmutableArray<(string Name, string Body)> s_disposalCases =
     [
         ("using-declaration-return", "{ using var d = new ObservableDisposal(x, false); if (x == 0) return x; x++; }"),
@@ -305,7 +289,6 @@ public sealed class ControlFlowLongFuzzTests
         var canContinue = false;
         foreach (var wrapper in wrappers)
         {
-            // A local function cannot break or continue an enclosing wrapper.
             if (wrapper == 25)
             {
                 break;
@@ -512,8 +495,6 @@ public sealed class ControlFlowLongFuzzTests
         }
         else if (claimResult.Outcome == WorkerClaimOutcome.Refuted && truthViolation is null)
         {
-            // The input grid is sparse (17 values), so a refutation without
-            // a grid witness is counted for review rather than reported.
             session.Count("refuted-unwitnessed");
         }
     }
@@ -526,8 +507,6 @@ public sealed class ControlFlowLongFuzzTests
 
     internal static string Runtime(string body)
     {
-        // The generated lock wrapper always locks a fresh object. Count a
-        // reached lock only in the CLR copy; verification keeps the original.
         ArgumentNullException.ThrowIfNull(body);
         return body.Replace("%%", "R.F();", StringComparison.Ordinal)
             .Replace("lock (new object())", "lock (R.TrackLock(new object()))", StringComparison.Ordinal);
@@ -562,9 +541,6 @@ public sealed class ControlFlowLongFuzzTests
             return body;
         }
 
-        // Keep the generated source positions while making loop-fuel markers
-        // parseable. Only returns from Target need a different return type;
-        // nested local functions and lambdas keep their own return types.
         const string prefix = "class C { static int Target(int x) { ";
         var parseable = body.Replace("%%", "; ", StringComparison.Ordinal);
         var root = await CSharpSyntaxTree
@@ -623,7 +599,6 @@ public sealed class ControlFlowLongFuzzTests
 
     private sealed record RunResult(int X, Type? ExceptionType, int Result, int State, int StateWrites, int LockEntries);
 
-    // Returns null when an input does not terminate within the loop fuel.
     private static ImmutableArray<RunResult>? Run(CSharpCompilation compilation)
     {
         using var stream = new MemoryStream();
@@ -675,7 +650,6 @@ public sealed class ControlFlowLongFuzzTests
                     waited += 10;
                     if ((bool)exhausted.GetValue(null)! || waited > 30000)
                     {
-                        // Loop fuel was exhausted, so this candidate does not terminate.
                         return null;
                     }
                 }

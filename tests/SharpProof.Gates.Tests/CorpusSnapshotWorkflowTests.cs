@@ -30,12 +30,6 @@ public sealed class CorpusSnapshotWorkflowTests
                 && item["path"]!.GetValue<string>() == method["path"]!.GetValue<string>()
             )!;
         var source = file["content"]!.GetValue<string>();
-        // In this private fixture, a pragma replaces the blank line before
-        // the namespace and suppresses GJEraCalculator.ValidateEra's
-        // only diagnostic, an SP0002 purity reason; lines and the
-        // declaration are unchanged.
-        // The reviewed corpus itself remains untouched and has no silent
-        // Unknown.
         const string blankBeforeNamespace = "using NodaTime.Utility;\n\nnamespace NodaTime.Calendars;";
 
         Assert.That(source, Does.Contain(blankBeforeNamespace));

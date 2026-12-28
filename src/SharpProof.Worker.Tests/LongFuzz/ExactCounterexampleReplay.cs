@@ -21,9 +21,6 @@ internal sealed record ExactReplayResult(ExactReplayStatus Status, string Detail
     public string Detail { get; init; } = Detail ?? throw new ArgumentNullException(nameof(Detail));
 }
 
-// This decoder deliberately accepts only losslessly represented entry values
-// for the generator's static Target(int, int, int[]?, string?) signature.
-// Opaque heap displays and effect witnesses cannot supply executable inputs.
 internal static class ExactCounterexampleReplay
 {
     internal static ExactReplayResult Run(string source, string mode, ImmutableArray<WorkerModelValue> model)
@@ -94,8 +91,6 @@ internal static class ExactCounterexampleReplay
         }
         else if (text.Kind == "String" && text.Value is { } encoded && TryDecodeString(encoded, out textValue))
         {
-            // Decode the protocol display directly: both unpaired surrogates
-            // and literal Unicode line separators must retain their code units.
         }
         else
         {

@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An awaited source Task callee whose frame cannot be prepared, such as a recursive call, is an unknown call and its await an
-// unknown await. A claim is proved only by what the caller does without that call, and is never refuted by the callee.
 [TestFixture]
 public sealed class AwaitedTaskCalleeTests
 {
@@ -19,7 +17,6 @@ public sealed class AwaitedTaskCalleeTests
         }
         """;
 
-    // The awaited call is on a path no input takes.
     [TestCase(
         "[EnforcePure] public static async Task<int> M(int x) { if (x > 0) { return x; } if (x <= 0) { return 0; } return await M(x - 1); }",
         "Proven"
@@ -28,10 +25,8 @@ public sealed class AwaitedTaskCalleeTests
         "[DoesNotThrow] public static async Task<int> M(ArraySegment<int> s, int x) { if (x > 0) { return x; } if (x <= 0) { return 0; } return await Gen.Size(s); }",
         "Proven"
     )]
-    // The call is reached: it may do and throw anything, and no replay shows what the callee does.
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return x > 0 ? await M(x - 1) : 0; }", "Unknown")]
     [TestCase("[DoesNotThrow] public static async Task<int> M(ArraySegment<int> s) { return await Gen.Size(s); }", "Unknown")]
-    // A callee with an entry clause is not run as an unknown call, so its caller is not lowered.
     [TestCase(
         "[DoesNotThrow] public static async Task<int> M(ArraySegment<int> s, int x) { if (x > 0) { return x; } if (x <= 0) { return 0; } return await Gen.Positive(s, x); }",
         "Unknown"

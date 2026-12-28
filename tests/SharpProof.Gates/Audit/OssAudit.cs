@@ -16,29 +16,14 @@ using SharpProof.Worker;
 
 namespace SharpProof.Gates.Audit;
 
-// Audit the recorded compile inputs and resolved references for each repository.
-// This gate recompiles those inputs, asks the advisory lowering why each method is
-// not lowered exactly, and reports what the analyzer cannot account for. It
-// publishes no verdict: the output is a backlog of analyzer gaps, ranked by how
-// many methods each gap blocks.
 internal static class OssAudit
 {
-    // Test, benchmark, sample, example, demo and documentation projects are not
-    // product code. A project is excluded when a segment of its path, directory or file
-    // name has one of these words as a dotted component: tests/ by directory, and
-    // Quartz.Tests.AspNetCore or Quartz.Examples.Worker by name. The gate applies this
-    // rule; the audit step copies the inputs of every project it builds.
     private static readonly Regex NonProductSegment = new(
         @"(^|\.)(tests?|unittests?|integrationtests?|performancetests?|benchmarks?|samples?|demos?|examples?|docs?)(\.|$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
-    // Classification of one method is cancelled after this long and recorded as a
-    // finding. A per-repository timeout would discard a whole repository over a few
-    // methods; the per-method limit keeps every other result.
     private static readonly TimeSpan MethodTimeLimit = TimeSpan.FromSeconds(10);
 
-    // Set to 1 to audit one target framework of each project, the newest, as a rough check while
-    // working. Each framework compiles different code, so its totals are not the corpus figures.
     private const string OneFrameworkVariable = "SHARPPROOF_OSS_AUDIT_ONE_FRAMEWORK";
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
@@ -75,15 +60,11 @@ internal static class OssAudit
 
         var auditRoot = Environment.GetEnvironmentVariable("SHARPPROOF_OSS_AUDIT_INPUT_ROOT")
             is { Length: > 0 } inputRoot ? inputRoot : Path.Combine(root, "artifacts", "oss-audit");
-        // A missing extraction is an error, not an empty audit. Checking every selected
-        // repository before the report files are opened keeps a partial run from
-        // overwriting the report with zero totals.
         foreach (var id in selected)
         {
             RequireExtraction(id, Path.Combine(auditRoot, id));
         }
 
-        // A baseline is an earlier report copied next to the extractions.
         var baselineRoot = Path.Combine(Path.GetDirectoryName(auditRoot)!, "oss-audit-baseline");
         if (Directory.Exists(baselineRoot) && !File.Exists(Path.Combine(baselineRoot, "methods.jsonl")))
         {
@@ -92,7 +73,6 @@ internal static class OssAudit
 
         var reportRoot = Path.Combine(root, "artifacts", "oss-audit-report");
         _ = Directory.CreateDirectory(reportRoot);
-        // A comparison left by an earlier run does not describe this one.
         File.Delete(Path.Combine(reportRoot, "comparison.md"));
         var oneFramework = Environment.GetEnvironmentVariable(OneFrameworkVariable) == "1";
         var repositories = new List<RepositorySummary>(selected.Length);
@@ -128,8 +108,6 @@ internal static class OssAudit
             : 0;
     }
 
-    // Writes comparison.md and fails the run when an entry the baseline lowers
-    // exactly no longer does.
     private static async Task<int> CompareWithBaselineAsync(
         string baselineRoot, string reportRoot, IReadOnlyCollection<string> repositories, IReadOnlySet<(string, string)>? projects,
         RepositoryLogger log, CancellationToken cancellationToken)
@@ -212,8 +190,6 @@ internal static class OssAudit
                 continue;
             }
 
-            // A custom SDK can use .csproj for another language. Dropping the foreign
-            // files would change the project's symbol binding, so skip the whole target.
             if (dump.Compile.FirstOrDefault(IsUnsupportedSource) is { } unsupportedSource)
             {
                 var reason = $"unsupported source language in '{RelativePath(unsupportedSource)}'";
@@ -222,8 +198,6 @@ internal static class OssAudit
                 continue;
             }
 
-            // A language version the audit compiler cannot represent is reported, not
-            // audited under a substituted version.
             if (!LanguageVersionFacts.TryParse(dump.LanguageVersion, out _))
             {
                 unaudited.Add($"{dump.DisplayName}: language version '{dump.LanguageVersion}' is not supported by the audit compiler");
@@ -265,7 +239,6 @@ internal static class OssAudit
         };
     }
 
-    // One dump of each project file, for the newest framework it builds, in the order of the dumps.
     internal static IEnumerable<ProjectDump> OnePerProject(IReadOnlyList<ProjectDump> dumps)
     {
         ArgumentNullException.ThrowIfNull(dumps);
@@ -275,8 +248,6 @@ internal static class OssAudit
         return dumps.Where(chosen.Contains);
     }
 
-    // .NET ranks above .NET Core, .NET Standard and then .NET Framework; within one, the higher
-    // version. A platform suffix such as -windows does not change the rank.
     private static (int Family, Version Version) FrameworkRank(string framework)
     {
         var name = framework.Split('-')[0];
@@ -284,7 +255,6 @@ internal static class OssAudit
             : name.StartsWith("netcoreapp", StringComparison.Ordinal) ? (2, name["netcoreapp".Length..])
             : name.StartsWith("net", StringComparison.Ordinal) ? (name.Contains('.', StringComparison.Ordinal) ? 3 : 0, name["net".Length..])
             : (0, string.Empty);
-        // A .NET Framework moniker writes its version without dots: net461 is 4.6.1.
         var dotted = number.Contains('.', StringComparison.Ordinal) ? number : string.Join('.', number.ToCharArray());
         return (family, Version.TryParse(dotted, out var version) ? version : new Version(0, 0));
     }
@@ -314,7 +284,6 @@ internal static class OssAudit
         var compileErrors = errors.Length;
         var errorCodes = errors.GroupBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)
             .ToImmutableSortedDictionary(static group => group.Key, static group => group.Count(), StringComparer.Ordinal);
-        // Two examples per code, so the report shows what is missing rather than only counts.
         var errorSamples = errors.GroupBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)
             .SelectMany(static group => group.Take(2))
             .Select(static diagnostic => DescribeDiagnostic(diagnostic))
@@ -414,13 +383,10 @@ internal static class OssAudit
         };
     }
 
-    // The entries of one file, or null when it is generated.
     private static FileResult? AuditFile(
         string id, ProjectDump dump, CSharpCompilation compilation, SyntaxTree tree, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // Generated code is not authored code, and generated migrations are half of
-        // the classification time in the first pass; it is counted, not classified.
         if (IsGenerated(compilation, tree, cancellationToken))
         {
             return null;
@@ -443,8 +409,6 @@ internal static class OssAudit
             }
         }
 
-        // Non-method callables go through the same classifier, but their
-        // results stay apart from the method totals and labels.
         var relativePath = RelativePath(tree.FilePath);
         file.Others.EnsureCapacity(entries.Count);
         file.Methods.EnsureCapacity(declarations.Count);
@@ -501,7 +465,6 @@ internal static class OssAudit
         return $"{diagnostic.Id} {location}: {diagnostic.GetMessage(CultureInfo.InvariantCulture)}";
     }
 
-    // A `generated_code` setting in the project's analyzer config decides first.
     internal static bool IsGenerated(Compilation compilation, SyntaxTree tree, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compilation);
@@ -514,8 +477,6 @@ internal static class OssAudit
         };
     }
 
-    // Generated code: audit-captured generator output, files the compiler marks
-    // as generated, or files named by common generators and EF Core tooling.
     internal static bool IsGenerated(SyntaxTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
@@ -534,9 +495,6 @@ internal static class OssAudit
         return prefix.Contains("<auto-generated", StringComparison.OrdinalIgnoreCase);
     }
 
-    // Cancellation is cooperative. A classifier that does not poll the token can finish
-    // after the limit; its labels are then not a result within the limit, so the method
-    // is recorded as a timeout, the same as a cancelled one.
     internal static ImmutableArray<string> WithinTimeLimit(
         ImmutableArray<string> labels,
         TimeSpan elapsed)
@@ -549,8 +507,6 @@ internal static class OssAudit
         return [$"AuditTimeout: {MethodTimeLimit.TotalSeconds:F0}s"];
     }
 
-    // The audit compiles C# sources. An F# or Visual Basic project's inputs are not C#,
-    // so the project is reported as not audited rather than compiled as C#.
     internal static bool IsCSharpProject(string projectPath)
     {
         ArgumentNullException.ThrowIfNull(projectPath);
@@ -563,8 +519,6 @@ internal static class OssAudit
         return Path.GetExtension(path).ToUpperInvariant() is ".GS" or ".FS" or ".FSI" or ".FSX" or ".VB";
     }
 
-    // Reuses one CancellationTokenSource per file across all entries, avoiding
-    // allocating a linked CTS and parent-token registration on every method.
     private sealed class MethodTimeBudget : IDisposable
     {
         private readonly CancellationToken _outer;
@@ -603,8 +557,6 @@ internal static class OssAudit
         }
     }
 
-    // The analyzer's verdict for one method, as the census names it. An exception
-    // is itself an audit finding, so it is recorded as a label rather than aborting.
     private static ImmutableArray<string> Classify(
         CSharpCompilation compilation, SyntaxNode declaration, MethodTimeBudget budget, CancellationToken cancellationToken, out string? detail)
     {
@@ -624,7 +576,6 @@ internal static class OssAudit
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            // The first lines of the exception and its frames show where the analyzer failed.
             var text = exception.ToString();
             detail = text.Length > 1500 ? text[..1500] : text;
             return [$"AnalyzerException: {exception.GetType().Name}"];
@@ -649,7 +600,6 @@ internal static class OssAudit
             documentationMode: DocumentationMode.None,
             preprocessorSymbols: dump.Defines)
             .WithFeatures(dump.Features);
-        // A compile input the copy step did not capture is counted, not silently dropped.
         var missingInputs = 0;
         var compileCount = dump.Compile.Count;
         var treeBuilder = ImmutableArray.CreateBuilder<SyntaxTree>(compileCount);
@@ -681,8 +631,6 @@ internal static class OssAudit
                     continue;
                 }
 
-                // The copy is named by a hash of the path, so the reference family of a framework assembly, which the API specs read from the path
-                // (the reference pack, the shared runtime), is recovered from the path the build recorded.
                 reference = AssemblyMetadata.CreateFromFile(file).GetReference(filePath: path);
                 references[file] = reference;
             }
@@ -691,19 +639,13 @@ internal static class OssAudit
             metadata.Add(aliases.IsDefaultOrEmpty ? reference : reference.WithAliases(aliases));
         }
 
-        // Use the portable contract API for the legacy compilations in the audit.
         metadata.Add(ContractAttributesReference());
-        // SharpProof.Attributes targets netstandard2.0. Older .NET Framework
-        // and .NET Standard compilations can need its type forwards resolved
-        // even when their own source never referenced netstandard. Keep the
-        // facade out of the global namespace and use an otherwise unused alias.
         var frameworkTarget = IsFrameworkTarget(dump.TargetFramework);
         if ((frameworkTarget || IsEarlyNetStandardTarget(dump.TargetFramework)) && !metadata.Any(IsNetStandardReference))
         {
             var facade = frameworkTarget ? FrameworkFacade.Value : RuntimeFacade.Value;
             metadata.Add(facade.WithAliases([UnusedFrameworkFacadeAlias(treeBuilder, metadata)]));
         }
-        // NoWarn lists numbers (1591) while compiler diagnostics are named (CS1591).
         var suppressed = dump.NoWarn.ToImmutableDictionary(
             code => code.All(char.IsDigit) ? "CS" + code : code,
             static _ => ReportDiagnostic.Suppress,
@@ -713,11 +655,8 @@ internal static class OssAudit
             allowUnsafe: dump.AllowUnsafe,
             checkOverflow: dump.CheckOverflow,
             nullableContextOptions: dump.Nullable,
-            // Match csc's default binding policy, including portable references
-            // to retargetable mscorlib in .NET Framework builds.
             assemblyIdentityComparer: DesktopAssemblyIdentityComparer.Default)
             .WithSpecificDiagnosticOptions(suppressed);
-        // Analyzer config files set per-file severities and mark generated code.
         var configs = new List<AnalyzerConfig>();
         foreach (var path in dump.AnalyzerConfigs)
         {
@@ -735,16 +674,10 @@ internal static class OssAudit
         {
             options = options.WithSyntaxTreeOptionsProvider(new AuditTreeOptions(AnalyzerConfigSet.Create(configs)));
         }
-        // An executable names its entry point, so the compiler does not have to find a single Main.
         if (dump.StartupObject.Length > 0)
         {
             options = options.WithMainTypeName(dump.StartupObject);
         }
-        // Friend access is granted by strong-named identity, so the audit compiles under the
-        // project's own assembly name and carries the project's public key. Public signing
-        // needs only the public part of the key and no signing support, which the audit host
-        // (Linux) does not have. The key is copied with the inputs; a key the dump names but
-        // the audit lacks is counted as a missing input rather than compiled unsigned.
         if (dump.KeyFile.Length > 0)
         {
             var keyFile = HashedPath(auditDirectory, "files", dump.KeyFile);
@@ -817,7 +750,6 @@ internal static class OssAudit
         var used = references.SelectMany(static reference => reference.Properties.Aliases).ToHashSet(StringComparer.Ordinal);
         foreach (var tree in trees)
         {
-            // Extern aliases occur only at compilation-unit or namespace scope.
             foreach (var directive in tree.GetRoot().DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
                 .OfType<ExternAliasDirectiveSyntax>())
             { used.Add(directive.Identifier.ValueText); }
@@ -857,10 +789,6 @@ internal static class OssAudit
         return ContractAttributes.Value;
     }
 
-    // The language version is recorded as the MSBuild LangVersion value: a number such as
-    // "13" or "7.3", or a keyword such as "latest", "preview" or "default". The compiler's
-    // own parser reads every form MSBuild writes. A value it does not recognize is never
-    // replaced by a default; the caller reports the project as not audited.
     private static LanguageVersion ParseLanguageVersion(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -897,8 +825,6 @@ internal static class OssAudit
         return Path.Combine(auditDirectory, folder, Convert.ToHexStringLower(hashBytes));
     }
 
-    // The compiler sees the inputs under the build's root; the report names them
-    // relative to the repository's checkout.
     private static string RelativePath(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -929,8 +855,6 @@ internal static class OssAudit
             var separator = line.IndexOf('=', StringComparison.Ordinal);
             if (separator < 0)
             {
-                // MSBuild writes long NoWarn and DefineConstants lists across several lines, and the
-                // continuation lines carry no key. Join each one to the list it continues.
                 var continuation = line.Trim();
                 if (continuation.Length == 0)
                 {
@@ -970,7 +894,6 @@ internal static class OssAudit
                     dump.KeyFile = value;
                     break;
                 case "LANG":
-                    // An empty LangVersion is the compiler's default.
                     dump.LanguageVersion = value.Length == 0 ? "default" : value;
                     break;
                 case "NULLABLE":
@@ -1042,7 +965,6 @@ internal static class OssAudit
         { throw new InvalidDataException($"Audit dump {path} has an incomplete reference-alias list."); }
         dump.References = references;
         dump.ReferenceAliases = referenceAliases;
-        // Dumps from before the ASSEMBLY line named the compilation after the project file.
         if (dump.AssemblyName.Length == 0)
         {
             dump.AssemblyName = dump.Name;
@@ -1051,8 +973,6 @@ internal static class OssAudit
         return dump;
     }
 
-    // Reads MSBuild's Features property, a comma-separated list of key or key=value entries, and
-    // the Interceptors namespace properties, which the SDK passes as their own compiler features.
     internal static ImmutableArray<KeyValuePair<string, string>> ParseFeatures(
         string features, string interceptors, string interceptorsPreview)
     {
@@ -1068,10 +988,6 @@ internal static class OssAudit
                 : new KeyValuePair<string, string>(entry[..separator], entry[(separator + 1)..]));
         }
 
-        // The namespace lists are ';'-separated in the compiler, and the dump writes them with ','
-        // and a leading comma when the property starts with whitespace. Empty entries are dropped.
-        // Generators such as the ASP.NET Core request-delegate generator list their namespaces only as
-        // preview. The compiler still requires them under InterceptorsNamespaces, so both lists feed it.
         AddNamespaceFeature(builder, "InterceptorsNamespaces", interceptors + "," + interceptorsPreview);
         AddNamespaceFeature(builder, "InterceptorsPreviewNamespaces", interceptorsPreview);
 
@@ -1089,7 +1005,6 @@ internal static class OssAudit
         }
     }
 
-    // The compilation kind the project builds, so an executable compiles as a console application.
     internal static OutputKind OutputKindOf(string outputType)
     {
         ArgumentNullException.ThrowIfNull(outputType);
@@ -1160,8 +1075,6 @@ internal static class OssAudit
         };
     }
 
-    // Groups a label by its reason family: the text before any colon or parenthesis.
-    // A label that is only a parenthetical, such as "(lowers exactly)", is its own family.
     internal static string Family(string label)
     {
         ArgumentNullException.ThrowIfNull(label);
@@ -1205,9 +1118,6 @@ internal static class OssAudit
         _ = builder.AppendLine().AppendLine("## Totals").AppendLine();
         _ = builder.AppendLine(CultureInfo.InvariantCulture,
             $"Projects {total.Projects}, methods {total.Methods}, exact {total.Exact}, not exact {total.Methods - total.Exact}.");
-        // The all-entry scope adds every non-method callable (constructors, accessors,
-        // operators, conversions, local functions, lambdas, and the rest), each run
-        // through the same classifier. The method line above is unchanged.
         var nonMethods = total.NonCallable.Values.Sum();
         var nonMethodExact = total.NonMethodExact.Values.Sum();
         _ = builder.AppendLine(CultureInfo.InvariantCulture,
@@ -1296,15 +1206,12 @@ internal static class OssAudit
 
         public string Name => Path.GetFileNameWithoutExtension(Project);
 
-        // A multi-targeted project is audited once per framework, so each framework is its own entry.
         public string DisplayName => TargetFramework.Length == 0 ? Name : $"{Name} [{TargetFramework}]";
 
         public string TargetFramework { get; set; } = string.Empty;
 
-        // The compiled assembly name. Friend access matches it, so it is not the project file name.
         public string AssemblyName { get; set; } = string.Empty;
 
-        // The strong-name key the project signs with, when it signs.
         public string KeyFile { get; set; } = string.Empty;
 
         public string LanguageVersion { get; set; } = "default";
@@ -1319,24 +1226,18 @@ internal static class OssAudit
 
         public IReadOnlyList<string> Compile { get; set; } = [];
 
-        // The .editorconfig and global analyzer config files the compiler read.
         public IReadOnlyList<string> AnalyzerConfigs { get; set; } = [];
 
         public IReadOnlyList<string> References { get; set; } = [];
 
-        // Entries line up with References; an empty list means an older dump.
         public IReadOnlyList<ImmutableArray<string>> ReferenceAliases { get; set; } = [];
 
-        // Diagnostic IDs the project suppresses (NoWarn), as MSBuild lists them.
         public ImmutableArray<string> NoWarn { get; set; } = [];
 
-        // The project's OutputType (Exe, WinExe, Module or Library), as MSBuild names it.
         public string OutputType { get; set; } = string.Empty;
 
-        // The project's StartupObject: the type whose Main is the entry point, when it names one.
         public string StartupObject { get; set; } = string.Empty;
 
-        // Compiler features the project passes to the SDK compiler, as key and value pairs.
         public ImmutableArray<KeyValuePair<string, string>> Features { get; set; } = [];
     }
 
@@ -1361,7 +1262,6 @@ internal static class OssAudit
 
         public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
-        // Non-method entries that lower exactly, by kind, and their reasons otherwise.
         public ImmutableSortedDictionary<string, int> NonMethodExact { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableSortedDictionary<string, int> NonMethodLabels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
@@ -1411,7 +1311,6 @@ internal static class OssAudit
 
         public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
-        // Non-method entries that lower exactly, by kind, and their reasons otherwise.
         public ImmutableSortedDictionary<string, int> NonMethodExact { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableSortedDictionary<string, int> NonMethodLabels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
@@ -1465,7 +1364,6 @@ internal static class OssAudit
 
         public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
-        // Non-method entries that lower exactly, by kind, and their reasons otherwise.
         public ImmutableSortedDictionary<string, int> NonMethodExact { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableSortedDictionary<string, int> NonMethodLabels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
@@ -1508,7 +1406,6 @@ internal static class OssAudit
 
         public string Method { get; init; } = string.Empty;
 
-        // The kind of a non-method entry; a method record has none.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Kind { get; init; }
 

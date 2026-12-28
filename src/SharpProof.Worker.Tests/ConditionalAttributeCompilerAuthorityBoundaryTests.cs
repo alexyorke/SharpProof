@@ -401,7 +401,6 @@ public sealed class ConditionalAttributeCompilerAuthorityBoundaryTests
         Assert.That(assignment.Value.ConstantValue.Value, Is.EqualTo(1));
         await ObserveEmissionAsync(directory, producerBytes, priorBytes, callerBytes, settings, log.OriginalDefinition.MetadataToken);
 
-        // All actual compiler, PE and typed CLR qualifiers precede the policy oracle.
         Assert.That(actualElided, Is.EqualTo(settings.Elided));
     }
 

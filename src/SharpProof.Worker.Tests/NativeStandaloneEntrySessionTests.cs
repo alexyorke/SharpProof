@@ -29,8 +29,6 @@ public sealed class NativeStandaloneEntrySessionTests
         {
             var type = context.LoadFromStream(image).GetType("InstanceEntry")!;
             var instance = Activator.CreateInstance(type)!;
-            // Normal CLR elision executes the body; contradictory Requires is
-            // still an empty declared entry domain, not an unconditional fact.
             Assert.That(type.GetMethod("Target")!.Invoke(instance, [1]), Is.EqualTo(1));
         }
         finally

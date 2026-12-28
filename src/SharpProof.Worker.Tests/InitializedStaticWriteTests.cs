@@ -3,12 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A store, compound assignment or increment of a mutable static of a type
-// whose initializer only fills in its own statics with fresh values. The
-// store runs that initializer, which no body can observe, then writes the
-// static as in a type with no initializer: a write of static state. A
-// readonly static cannot be stored, every later read is an unknown value,
-// and an effectful initializer still refuses the store.
 [TestFixture]
 public sealed class InitializedStaticWriteTests
 {
@@ -60,9 +54,6 @@ public sealed class InitializedStaticWriteTests
     [TestCase("public static int M(int x) { " + Bounded + "Cache.Count = x; Cache.Count++; return x + 1; }")]
     [TestCase("public static int M(int x) { " + Bounded + "var old = Cache.Hits++; return x + 1; }")]
     [TestCase("public static int M(int x) { " + Bounded + "Plain.Count += x; return x + 1; }")]
-    // A static field write or mutation on a type with an explicit static
-    // constructor runs that constructor as an unknown call at the access, so
-    // an independent postcondition holds.
     [TestCase("public static int M(int x) { " + Bounded + "Loud.Count = x; return x + 1; }")]
     [TestCase("public static int M(int x) { " + Bounded + "Loud.Count++; return x + 1; }")]
     [TestCase("public static int M(int x) { " + Bounded + "Loud.Count += x; return x + 1; }")]
@@ -75,10 +66,6 @@ public sealed class InitializedStaticWriteTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The store, and a discarded int increment, is a write of static state.
-    // Any other increment or compound assignment also reads static state,
-    // which replay does not reproduce, so its refutation stays Unknown, as
-    // in a type with no initializer.
     [TestCase("[EnforcePure] public static void M(int x) { Cache.Hits = x; }", true)]
     [TestCase("[EnforcePure] public static void M(int x) { Cache.Count = x; }", true)]
     [TestCase("[EnforcePure] public static void M() { Cache.Last = null; }", true)]
@@ -99,10 +86,6 @@ public sealed class InitializedStaticWriteTests
         );
     }
 
-    // A later read does not see the initializer's value, nor a known value
-    // of the readonly static past the store; the stored value is not
-    // remembered either, since a static read is an unknown value. An
-    // effectful initializer is not admitted.
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 5); Cache.Total = x; return Cache.Hits; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); Cache.Hits = x; return Cache.Hits; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 6); Cache.Hits++; return Cache.Hits; }")]
@@ -110,8 +93,6 @@ public sealed class InitializedStaticWriteTests
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 0); return Tally.Hits; }")]
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); Tally.Hits = x; return Tally.Hits; }")]
     [TestCase("public static int M(int x) { " + Bounded + "Seeded.Hits = x; return x + 1; }")]
-    // An explicit static constructor runs as an opaque call with all effects,
-    // so effect claims and heap-preservation claims stay conservative.
     [TestCase("[DoesNotThrow] public static void M(int x) { Loud.Count = x; }")]
     [TestCase("[EnforcePure] public static void M(int x) { Loud.Count = x; }")]
     [TestCase("[ZeroAllocations] public static void M(int x) { Loud.Count = x; }")]
@@ -132,9 +113,6 @@ public sealed class InitializedStaticWriteTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A read-modify-write through a property runs its getter. A C# 14
-    // `field`-backed property whose setter is automatic but whose getter
-    // has a body is not read as its backing field, static or instance.
     [TestCase("[DoesNotThrow] public static void M() { Guarded.Count++; }")]
     [TestCase("[DoesNotThrow] public static void M(int x) { Guarded.Count += x; }")]
     [TestCase("[DoesNotThrow] public static void M(Box b) { if (b != null) { b.Count++; } }")]
@@ -175,9 +153,6 @@ public sealed class InitializedStaticWriteTests
         Assert.That(result.Outcome, Is.AnyOf(WorkerClaimOutcome.Unknown, WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // A readonly static's initialized value is still known after a body
-    // stores another static of its type: the store cannot reach it, and
-    // the initialization stores no static a body can write.
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return Tally.Edge == 120; }")]
     [TestCase("public static bool M(long x) { Contract.Ensures(Contract.Result<bool>()); Tally.Hits = x; return Tally.Edge == 120; }")]
     [TestCase("public static bool M(long x) { Contract.Ensures(Contract.Result<bool>()); Tally.Hits += x; return Tally.Edge == 120; }")]

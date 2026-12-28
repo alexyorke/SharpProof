@@ -180,7 +180,6 @@ public sealed class IdeEditingResilienceTests
                 }
                 catch (OperationCanceledException)
                 {
-                    // Expected standard Roslyn cancellation path.
                 }
             }
         }

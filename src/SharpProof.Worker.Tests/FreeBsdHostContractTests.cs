@@ -139,13 +139,11 @@ public sealed class FreeBsdHostContractTests
         var nativeSha = Convert.ToHexStringLower(SHA256.HashData(nativeBytes));
         var toolchainJson = BuildToolchainJson(managedBytes.Length, managedSha, nativeBytes.Length, nativeSha);
 
-        // Missing toolchain stream
         await Assert.ThatAsync(
             async () => await new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, assemblyPath, () => null).ValidateRequiredAsync(TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidDataException>()
         );
 
-        // Invalid pin digest / size
         var badPinJson = BuildToolchainJson(managedBytes.Length, managedSha, 0, nativeSha);
 
         await Assert.ThatAsync(
@@ -166,7 +164,6 @@ public sealed class FreeBsdHostContractTests
             Throws.TypeOf<InvalidDataException>()
         );
 
-        // Rootless assembly path & outside tools closure
         await Assert.ThatAsync(
             async () =>
                 await new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, "/", () =>
@@ -186,7 +183,6 @@ public sealed class FreeBsdHostContractTests
             Throws.TypeOf<InvalidDataException>()
         );
 
-        // Missing native file
         var validContract = new FreeBsdHostContract(true, Architecture.X64, Architecture.X64, assemblyPath, () =>
             new MemoryStream(Encoding.UTF8.GetBytes(toolchainJson))
         );
@@ -196,7 +192,6 @@ public sealed class FreeBsdHostContractTests
             Throws.TypeOf<InvalidDataException>()
         );
 
-        // Missing managed file when native is valid
         await File.WriteAllBytesAsync(nativePath, nativeBytes, TestContext.CurrentContext.CancellationToken);
 
         await Assert.ThatAsync(
@@ -204,7 +199,6 @@ public sealed class FreeBsdHostContractTests
             Throws.TypeOf<InvalidDataException>()
         );
 
-        // Tampered managed file (wrong size and wrong digest) when native is valid
         await File.WriteAllBytesAsync(managedPath, Encoding.UTF8.GetBytes("short"), TestContext.CurrentContext.CancellationToken);
 
         await Assert.ThatAsync(
@@ -221,7 +215,6 @@ public sealed class FreeBsdHostContractTests
             Throws.TypeOf<InvalidDataException>().With.Message.Contains("pinned digest")
         );
 
-        // Tampered native file
         await File.WriteAllBytesAsync(nativePath, Encoding.UTF8.GetBytes("tampered"), TestContext.CurrentContext.CancellationToken);
         await File.WriteAllBytesAsync(managedPath, managedBytes, TestContext.CurrentContext.CancellationToken);
 
@@ -230,7 +223,6 @@ public sealed class FreeBsdHostContractTests
             Throws.TypeOf<InvalidDataException>()
         );
 
-        // Missing directory
         Directory.Delete(nativeDirectory, recursive: true);
 
         await Assert.ThatAsync(

@@ -20,8 +20,6 @@ public sealed class RepeatedIteratorAdmissionCoverageTests
         var lowering = subject.LowerSourceCalls();
 
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
-        // Calling an iterator runs none of its body: each call only
-        // allocates the enumerator it returns.
         Assert.That(lowering.IsExact, Is.True);
 
         var execution = subject.Execute(lowering, []);

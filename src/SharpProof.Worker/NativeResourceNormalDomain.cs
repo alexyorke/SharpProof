@@ -2,10 +2,6 @@ using System.Numerics;
 
 namespace SharpProof.Worker;
 
-// The validated compiler envelope binds this IR to the checked resource program.
-// Rank arithmetic supplies progress in the unbounded counter extension; this
-// checker separately rejects operations which could prevent normal completion.
-// Allocation success is an explicit part of the domain, not a claim about OOM.
 internal static class NativeResourceNormalDomain
 {
     internal const string ModelId = WorkerResourceModels.NormalDomain;
@@ -48,8 +44,6 @@ internal static class NativeResourceNormalDomain
             foreach (var child in region.Children)
             { regions.Push(child); }
         }
-        // Only immutable single-definition snapshots supply constants. A value
-        // assigned on a loop backedge must never become a global constant.
         var definitions = new Dictionary<IrVarId, IrTerm>();
         var repeated = new HashSet<IrVarId>();
         foreach (var block in ir.Blocks)
@@ -80,8 +74,6 @@ internal static class NativeResourceNormalDomain
             { return "ResourceNormalDomainBudgetExceeded"; }
             if (AllocationSuccessContinuation(ir, block, ref remaining, cancellation) is { } continuation)
             {
-                // This closed compiler-emitted choice models only the array
-                // size-limit failure excluded by the declared ideal allocation.
                 pending.Push(continuation);
                 continue;
             }

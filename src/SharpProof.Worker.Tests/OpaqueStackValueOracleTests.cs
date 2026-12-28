@@ -50,8 +50,6 @@ public sealed class OpaqueStackValueOracleTests
             var parameter = total.Parameters[ordinal].Entry;
             var parameterType = factory.GetVariableInfo(parameter).Type;
             var value = ordinal == 0 ? first : second;
-            // Each opaque value is an abstract atom. Struct payloads are never
-            // interpreted as fields or numbers by this differential execution.
             inputBuilder[parameter] =
                 !type.IsValueType && value == null
                     ? factory.CreateNullValue(parameterType)

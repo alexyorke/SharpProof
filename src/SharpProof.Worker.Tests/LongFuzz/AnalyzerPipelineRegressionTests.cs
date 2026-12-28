@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Finite regression controls run in the ordinary Worker suite. The generated
-// campaign remains explicit in AnalyzerPipelineLongFuzzTests.
 [TestFixture]
 public sealed class AnalyzerPipelineRegressionTests
 {

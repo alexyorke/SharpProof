@@ -92,7 +92,6 @@ public sealed class PartialReferenceReturnEditingRecoveryTests
         var factory = new IrFactory();
         var result = new TotalContractBinder(compilation, factory).BindTotal(new TotalLoweringContext(factory, target));
 
-        // The Total binder rejects constructed partial targets outright.
         Assert.That(result.IsSuccess, Is.False);
     }
 }

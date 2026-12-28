@@ -1,8 +1,5 @@
 namespace SharpProof.Internal;
 
-// Shared by optional developer tooling. Value types have no null state; this
-// boundary also works for inferred Roslyn callback parameters without imposing
-// restrictions on their otherwise valid numeric or enum domains.
 #if SHARPPROOF_EDITOR_INPUTS
 internal static class CodeFixInputValidation
 #else

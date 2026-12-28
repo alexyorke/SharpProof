@@ -55,14 +55,12 @@ internal static class ToolProcess
         using var process = new Process { StartInfo = start };
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(deadline);
-        // Direct execution starts a fresh process or throws; shell reuse is disabled.
         process.Start();
         var output = ReadOutputAsync(process.StandardOutput, timeout.Token);
         var errors = DrainAsync(process.StandardError, timeout.Token);
         var exit = process.WaitForExitAsync(timeout.Token);
         try
         {
-            // Observe a failed reader immediately, even when the child is still running.
             var pending = new List<Task> { output, errors, exit };
             while (pending.Count > 0)
             {
@@ -85,7 +83,6 @@ internal static class ToolProcess
         }
         finally
         {
-            // Cancel and join all owned operations before disposing their streams.
             await timeout.CancelAsync().ConfigureAwait(false);
             try
             { await Task.WhenAll(output, errors, exit).ConfigureAwait(false); }
@@ -98,10 +95,8 @@ internal static class ToolProcess
         ArgumentNullException.ThrowIfNull(process);
         if (!process.HasExited)
         {
-            // .NET's tree-kill implementation tolerates a concurrent process exit.
             process.Kill(entireProcessTree: true);
         }
-        // Cleanup outlives caller cancellation, but still has a five-second limit.
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
         {
@@ -127,7 +122,6 @@ internal static class ToolProcess
 
     private static async Task DrainAsync(StreamReader reader, CancellationToken cancellationToken)
     {
-        // Diagnostics are not returned to callers; do not retain a second unbounded string.
         var buffer = new char[4096];
         while (await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false) != 0)
         { }

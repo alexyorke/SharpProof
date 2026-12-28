@@ -83,7 +83,6 @@ internal sealed class IrTypeInfo
 
     public IrTypeId? ElementType { get; }
 
-    // Width zero is the temporary legacy integer semantics used during shadow rollout.
     public int Width { get; }
 
     public bool Signed { get; }
@@ -161,7 +160,6 @@ internal sealed class IrOperationInfo
 
     internal IrOperationLabel Label { get; }
 
-    // The label's text, interned when it is read.
     public IrStringId? Description => Label.Text is { } text ? _factory.InternString(text) : null;
 
     public IrSourceSpan? SourceSpan { get; }

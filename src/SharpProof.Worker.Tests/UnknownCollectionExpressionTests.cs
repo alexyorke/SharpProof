@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A collection expression the exact models do not cover runs its elements in order and builds a value the model does not
-// know. A claim that does not depend on the value is proven; nothing is proven about what it holds, reads, writes or runs.
-// A callee holding one stays an unknown call, and one that returns it under a branch leaves the run complete.
 [TestFixture]
 public sealed class UnknownCollectionExpressionTests
 {
@@ -91,7 +88,6 @@ public sealed class UnknownCollectionExpressionTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The callee returns the collection under a branch and the claim is false on that path: the run completes.
     [TestCase("IEnumerable<string>", "[s]")]
     [TestCase("IReadOnlyList<string>", "[s, s]")]
     [TestCase("IList<string>", "[s]")]
@@ -115,8 +111,6 @@ public sealed class UnknownCollectionExpressionTests
         Assert.That(effect.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), effect.Reason.ToString());
     }
 
-    // The body being verified builds the collection, hands it to a callee that returns it under a branch, and the claim
-    // is false on that path.
     [TestCase("IEnumerable<string>", "[s]")]
     [TestCase("string[]", "[s]")]
     [TestCase("IEnumerable<string>", "[.. new[] { s }]")]

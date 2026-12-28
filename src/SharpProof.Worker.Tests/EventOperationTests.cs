@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A read of a field-like event is an unconstrained, possibly null delegate, and `+=` or `-=` is an unknown call to the
-// event's accessor. A claim that depends on the delegate, or on state an accessor or a subscriber could change, is never
-// Proven. A tautology is proved even for a body that does not lower, so each case first adds a path that returns the
-// default and proves that it does: that needs the whole member to lower, so a member that stops lowering cannot pass the
-// refusals by being Unknown.
 [TestFixture]
 public sealed class EventOperationTests
 {
@@ -58,7 +53,6 @@ public sealed class EventOperationTests
         }
     }
 
-    // The null receiver of an instance event faults, and so may the invocation of the delegate read from it.
     [TestCase("public int Run(Box other, System.Action h) { other.E += h; return 1; }")]
     [TestCase("public int Run(Box other) { var h = other.E; return 1; }")]
     [TestCase("public int Run() { E(); return 1; }")]
@@ -76,7 +70,6 @@ public sealed class EventOperationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A read whose receiver does not lower (a struct method group), and a read of a struct's event, keep their refusal.
     [TestCase(
         "public struct Holder { public Box Self() { return new Box(); } } public class Box { public event System.Action E; ",
         "public bool Has() { Holder h = default; return ((System.Func<Box>)h.Self)().E != null; }"
@@ -89,7 +82,6 @@ public sealed class EventOperationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The member gets a `probe` parameter, the claim, and a path that returns the default when `probe` is set.
     private static string Probed(string member, string claim, string type = Box)
     {
         ArgumentNullException.ThrowIfNull(member);

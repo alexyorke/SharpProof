@@ -3,8 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP0027 reports a call whose callee precondition is false in every state the
-// advisory interpreter reaches it with; a call it cannot decide stays silent.
 [TestFixture]
 public sealed class AdvisoryRequiresDiagnosticsTests
 {
@@ -92,20 +90,14 @@ public sealed class AdvisoryRequiresDiagnosticsTests
     [TestCase("var x = -3; return Need(x + 1);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return Need(1);", null)]
     [TestCase("return Need(input);", null)]
-    // Source callees run as written, so Unknown() is known to return -1.
     [TestCase("return Need(Unknown());", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return input > 0 ? Need(input) : 0;", null)]
-    // A local function that captures nothing runs as written, like a static
-    // method, so its call site is reached with the caller's argument.
     [TestCase("return Twice(0); static int Twice(int y) => Need(y) * 2;", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return Twice(1); static int Twice(int y) => Need(y) * 2;", null)]
     [TestCase("return Local(); static int Local() => Need(0);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return Bounded(11);", "Call to 'Bounded' violates precondition '[InRange(0, 10)] value'")]
     [TestCase("return new Box(-1).Value;", "Call to '.ctor' violates precondition 'value > 0'")]
     [TestCase("return new Box(2).Value;", null)]
-    // The callee is the call the marker belongs to, not whatever symbol the
-    // call-site syntax binds to: an implicit collection-initializer Add sits
-    // on its argument, and an accessor call sits on a property reference.
     [TestCase("return new Bag { -1 }.Count;", "Call to 'Add' violates precondition 'value > 0'")]
     [TestCase("return new Bag { 1 }.Count;", null)]
     [TestCase("return new Grid()[-1];", "Call to 'get_Item' violates precondition 'index >= 0'")]

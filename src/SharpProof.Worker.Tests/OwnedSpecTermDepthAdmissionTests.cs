@@ -46,8 +46,6 @@ public sealed class OwnedSpecTermDepthAdmissionTests
         {
             runtime.Unload();
         }
-        // The analysis image intentionally emits conditional contract calls. Replay
-        // the identical source with only that runtime contract symbol omitted.
         var tree = compilation.SyntaxTrees.Single();
         var analysisOptions = (CSharpParseOptions)tree.Options;
 
@@ -96,7 +94,6 @@ public sealed class OwnedSpecTermDepthAdmissionTests
         {
             declaration = new SpecUnaryDeclaration(IrUnaryOperator.Not, declaration, IrTypeKind.Boolean);
         }
-        // Raw public declaration admission, with no metadata target/spec-pack identity or proof enrollment.
         if (unaryCount == 256)
         {
             Action reject = () => CompilerTotalSpecTermInstantiator.Instantiate(factory, declaration, [], factory.IntegerType, 0);

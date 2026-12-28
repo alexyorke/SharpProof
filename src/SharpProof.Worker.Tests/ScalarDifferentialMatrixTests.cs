@@ -17,7 +17,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class ScalarDifferentialMatrixTests
 {
-    // SP-CORR-0002: a Roslyn-unreachable right arm must not abstract the live body.
     [Test]
     public async Task ShortCircuitedRefCallDoesNotInvalidateProof()
     {

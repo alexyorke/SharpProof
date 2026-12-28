@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Calls inside an async body are call-precondition roots like calls in any
-// other method. A
-// call reached before any suspension, or after an await whose effects are
-// known, is checked exactly. After an unknown await, memory may have changed.
 [TestFixture]
 public sealed class AsyncCallPreconditionTests
 {
@@ -23,9 +19,6 @@ public sealed class AsyncCallPreconditionTests
 
     [TestCase("public static async Task<int> Caller() { return Parse(\"\"); }", "Refuted")]
     [TestCase("public static async Task<int> Caller(int x) { await Next(x); return Parse(\"\"); }", "Refuted")]
-    // After an unknown call, a violation's replay depends on that call
-    // returning normally, an approximation: Unknown, as for the synchronous
-    // `s.Flush(); return Parse("");`.
     [TestCase(
         "public static async Task<int> Caller(System.IO.Stream s) { await s.FlushAsync().ConfigureAwait(false); return Parse(\"\"); }",
         "Unknown"

@@ -20,7 +20,6 @@ internal static class Program
             var command = args.Length == 0 ? "corpus" : args[0];
             if (command is "exception-oracle" or "allocation-oracle" or "purity-oracle" or "capability-oracle" or "effectcontract-oracle")
             {
-                // --source widens one pinned source to every method it declares.
                 var wholeSource = args.Length == 3 && args[1] == "--source" ? args[2] : null;
                 var maximumMethods = args.Length == 1 || wholeSource != null ? 0 : args.Length == 3 && args[1] == "--limit"
                     ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture)
@@ -31,7 +30,6 @@ internal static class Program
                     summary: command == "effectcontract-oracle", wholeSource: wholeSource).ConfigureAwait(false);
                 if (wholeSource != null)
                 {
-                    // Thousands of rows would bury the summary.
                     result = result with { Rows = [.. result.Rows.Where(static row => row.RuntimeOracle == "Contradiction")] };
                 }
                 Log.Info(JsonSerializer.Serialize(result, SharpProofJsonDefaults.Indented));
@@ -60,7 +58,6 @@ internal static class Program
             }
             if (command == "library-build")
             {
-                // library-build --source <source-id> --feed <directory> [--output <directory>]
                 string? Option(string name)
                 {
                     var index = Array.IndexOf(args, name);
@@ -75,7 +72,6 @@ internal static class Program
             }
             if (command == "oss-audit")
             {
-                // Optional repository ids from tests/oss-corpus/sources.json; none audits every repository.
                 return await OssAudit.RunAsync(root, args.Skip(1).ToArray(), Log, cancellation.Token).ConfigureAwait(false);
             }
             if (command is "blocker-census" or "effect-census" or "oss-census")

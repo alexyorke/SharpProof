@@ -51,8 +51,6 @@ public sealed class NativeLoopCallObligationTests
             factory.Binary(IrBinaryOperator.GreaterThanOrEqual, factory.Variable(parameter.Entry), factory.Integer(0)),
             factory.Binary(IrBinaryOperator.LessThanOrEqual, factory.Variable(parameter.Entry), factory.Integer(3))
         );
-        // Entry bounds are a module precondition; the natural SCC contains
-        // only assignments and control flow, with an actual owned call marker.
         var candidate = new PassiveCallableCandidate(
             "owned-loop-call-obligation",
             builder.Build(),

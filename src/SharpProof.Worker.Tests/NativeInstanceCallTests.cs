@@ -7,8 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Nonvirtual source members inline on a reference receiver, which is checked
-// for null after the arguments. Inside the callee, `this` is never null.
 [TestFixture]
 internal sealed class NativeInstanceCallTests
 {
@@ -64,8 +62,6 @@ internal sealed class NativeInstanceCallTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>(), purity.Reason.ToString());
-            // The downcast may fail, allocating its exception, but whether it
-            // does is not concrete.
             foreach (var result in ImmutableArray.Create(allocations, exceptions))
             {
                 Assert.That(result.Outcome, Is.Null);
@@ -148,8 +144,6 @@ internal sealed class NativeInstanceCallTests
         Assert.That(result.Outcome, Is.TypeOf(outcome), result.Reason.ToString());
     }
 
-    // A setter takes the assigned value as its final parameter, and the
-    // assignment's value is the assigned one.
     [TestCase("return counter.Value = value;", "value")]
     [TestCase("return counter[value];", "value * 2")]
     [TestCase("counter[value] = 3; return counter[value];", "value * 2")]
@@ -204,7 +198,6 @@ internal sealed class NativeInstanceCallTests
     [Test]
     public async Task VirtualMembersAreOpaqueCalls()
     {
-        // Any override may run, so the call is opaque rather than inlined.
         var preparation = Prepare(
             "public static class C { [DoesNotThrow] public static int Target(Counter counter) { "
                 + "Contract.Requires(counter != null); return counter.Dispatched(1); } }"

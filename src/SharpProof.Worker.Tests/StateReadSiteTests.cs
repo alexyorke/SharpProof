@@ -6,8 +6,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
-// The editor and the verifier each decide which approximations read state. A
-// site only one of them counts is a claim the other proves or reports wrongly.
 [TestFixture]
 internal sealed class StateReadSiteTests
 {
@@ -51,7 +49,6 @@ internal sealed class StateReadSiteTests
             Is.True,
             failure.ToString()
         );
-        // With only reads forbidden, the goal is trivial unless the plan holds one.
         var goal = plan!.EffectSiteQuery(static (_, _) => false, true, false, static _ => false).Goal.Predicate;
         return (editor.Sites.Any(static site => site.Kind == AdvisoryEffectSiteKind.Read), goal != factory.Boolean(true));
     }

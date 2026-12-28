@@ -19,11 +19,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Each seed generates one method with one claim and runs it through the
-// shipped analyzer, the final-compilation collector, the worker and the CLR.
-// Findings: escaped analyzer exceptions (AD0001/SP0049/SP0025), invalid
-// manifests or worker responses, analyzer/worker disagreement, a Proven claim
-// that the CLR falsifies, and a Refuted claim that no tested input witnesses.
 [TestFixture]
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
@@ -35,7 +30,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
     private static readonly ImmutableArray<int[]?> s_arrays = [null, [], [3, -1, 0]];
     private static readonly ImmutableArray<string?> s_strings = [null, "", "ab", "abc"];
 
-    // A few missing boundaries extend coverage without multiplying the Cartesian grid.
     private static readonly ImmutableArray<(int X, int Y, int[]? Array, string? Text)> s_boundaryInputs =
     [
         (0, -2, null, null),
@@ -202,8 +196,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     .ToImmutableArray();
                 if (claims.Length == 1)
                 {
-                    // The former array copy rejected a default protocol model here,
-                    // inside the worker-error capture and before publishing an outcome.
                     if (claims[0].Model.IsDefault)
                     {
                         throw new InvalidDataException("The reported entry model is uninitialized.");
@@ -252,8 +244,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
         var runtime = "";
         if (outcome is WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted)
         {
-            // Most refutations that the grid misses need a particular value or
-            // length, so a refuted claim also gets a large sample of inputs.
             var observation = RuntimeOracle.Observe(
                 source,
                 mode,
@@ -284,10 +274,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
         return new CaseResult(outcome?.ToString() ?? "None", reason, runtime, problems.ToImmutable());
     }
 
-    // Constructing a framework exception with its default message reads a
-    // resource string under a lock, which the worker reports as an
-    // EnforcePure violation. The oracle cannot see the lock, so it watches for
-    // the exception itself, including one the method catches.
     private static string? ResourceLockException(string? witness)
     {
         if (witness?.StartsWith(IrOpaqueCallSite.ExceptionResourceLockPrefix, StringComparison.Ordinal) != true)
@@ -300,9 +286,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
 
     internal sealed record Observation(string? Violation, string? Error, int Inputs);
 
-    // Executes the Release-compiled method on a fixed input grid. EnforcePure
-    // tracks direct State writes through a property and supported ref-alias
-    // assignments after their stores, so net-zero writes remain observable.
     internal static class RuntimeOracle
     {
         private const string TrackedState =
@@ -354,9 +337,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
             }
             if (mode == ContractClaimProgramGenerator.ZeroAllocations)
             {
-                // The optimizing JIT removes allocations whose object never
-                // escapes, such as new int[n].Length. The claim is about the
-                // compiled program, so measure the method unoptimized.
                 runtimeSource = runtimeSource.Replace(
                     TargetDeclaration,
                     "[System.Runtime.CompilerServices.MethodImpl("
@@ -512,8 +492,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     .ToImmutableArray();
                 if (local.RefKind == RefKind.Ref && refType.ReadOnlyKeyword.IsKind(SyntaxKind.None))
                 {
-                    // Switch labels own a statement list without an intervening block.
-                    // Require the store in that same list, never across case sections.
                     var statements = localStatement.Parent is BlockSyntax block
                         ? block.Statements
                         : ((SwitchSectionSyntax)localStatement.Parent).Statements;
@@ -566,8 +544,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
                 changes.Add(new TextChange(alias.Reference.Expression.Span, "s_state"));
                 if (alias.Write != null)
                 {
-                    // Increment only after the assignment completed. If evaluating
-                    // its RHS throws, execution never reaches this inserted count.
                     changes.Add(new TextChange(new TextSpan(alias.Write.Span.End, 0), " StateWrites++;"));
                 }
             }
@@ -641,8 +617,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
                 {
                     continue;
                 }
-                // Keep allocations within the existing text sample size. Adjacent
-                // lengths exercise both sides of ordinary relational boundaries.
                 for (var length = (long)value - 1; length <= (long)value + 1; length++)
                 {
                     if (length >= 0 && length <= maximumLength)
@@ -863,9 +837,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
             return new(null, null, inputs);
         }
 
-        // A fixed-seed sample that stops at the first violation: small values,
-        // values near the overflow boundaries, and arrays and strings long
-        // enough for the generator's length conditions, often as long as x or y.
         private static IEnumerable<(int X, int Y, int[]? Array, string? Text)> SampledInputs()
         {
             const int Samples = 100_000;
@@ -945,8 +916,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
             {
                 yield return boundary;
             }
-            // Match actual source constants without expanding the Cartesian grid.
-            // Each additional integer is exercised independently in both parameters.
             foreach (var value in sourceIntegers.Where(static value => !s_ints.Contains(value)))
             {
                 if (!s_boundaryInputs.Contains((value, 0, null, null)))
@@ -1015,8 +984,6 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     }
                     return null;
                 case ContractClaimProgramGenerator.ZeroAllocations:
-                    // Throwing allocates the exception object, so an escaping
-                    // exception is an allocation witness on its own.
                     if (thrown != null)
                     {
                         return "threw " + thrown.GetType().Name + " (exception object allocated) on " + input;

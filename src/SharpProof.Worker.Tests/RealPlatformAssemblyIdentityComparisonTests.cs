@@ -76,8 +76,6 @@ public sealed class RealPlatformAssemblyIdentityComparisonTests
         Assert.That(CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(reader, handle, consoleIdentity, out var actual), Is.True);
         Assert.That(actual, Is.EqualTo(consoleIdentity));
 
-        // This is rejected input to the explicit comparison validator. The
-        // production provider is never given this different expected identity.
         Assert.That(CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(reader, handle, coreIdentity, out var rejected), Is.False);
         Assert.That(rejected, Is.Null);
     }

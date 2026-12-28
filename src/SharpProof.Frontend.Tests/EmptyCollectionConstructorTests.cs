@@ -5,8 +5,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Only an empty `[]` whose target class has a parameterless constructor
-// stands for `new T()`.
 [TestFixture]
 public sealed class EmptyCollectionConstructorTests
 {

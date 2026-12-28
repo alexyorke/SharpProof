@@ -4,7 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// The shape and display of a type are computed once per symbol and shared by every method that maps it.
 [TestFixture]
 public sealed class RoslynTypeShapeTests
 {

@@ -59,14 +59,12 @@ public sealed class OutOfProcessTaskBridgeTests
             var req = Path.Combine(root, "req.txt");
             var res = Path.Combine(root, "res.txt");
 
-            // Unknown task throws
             await File.WriteAllTextAsync(req, "\ninvalidline\nKey=Val\n", new UTF8Encoding(false), ct);
             await Assert.ThatAsync(
                 async () => await OutOfProcessTaskBridge.RunAsync("UnknownTask", req, res, ct),
                 Throws.TypeOf<ArgumentException>()
             );
 
-            // StampContractsExport (CaptureCompleted=false -> succeeds and deletes stale output)
             var staleOut = Path.Combine(root, "contracts-export.json");
             await File.WriteAllTextAsync(staleOut, "{}", ct);
             await File.WriteAllLinesAsync(
@@ -87,7 +85,6 @@ public sealed class OutOfProcessTaskBridgeTests
             Assert.That(File.Exists(staleOut), Is.False);
             Assert.That(await File.ReadAllTextAsync(res, ct), Does.Contain("SUCCEEDED=true"));
 
-            // Launcher --msbuild-task dispatch
             var launcherRes = Path.Combine(root, "launcher-res.txt");
             var launcherCode = await SharpProof.Worker.Launcher.Program.RunMain(
                 ImmutableArray.Create("--msbuild-task", nameof(StampContractsExport), req, launcherRes),
@@ -98,7 +95,6 @@ public sealed class OutOfProcessTaskBridgeTests
             Assert.That(launcherCode, Is.Zero);
             Assert.That(await File.ReadAllTextAsync(launcherRes, ct), Does.Contain("SUCCEEDED=true"));
 
-            // ValidatePublishedVerificationResult (missing files -> logs error and returns 1)
             await File.WriteAllLinesAsync(
                 req,
                 [
@@ -113,7 +109,6 @@ public sealed class OutOfProcessTaskBridgeTests
             Assert.That(await OutOfProcessTaskBridge.RunAsync(nameof(ValidatePublishedVerificationResult), req, res, ct), Is.EqualTo(1));
             Assert.That(await File.ReadAllTextAsync(res, ct), Does.Contain("SUCCEEDED=false").And.Contain("ERR\t"));
 
-            // ResetPublishedVerification
             await File.WriteAllLinesAsync(
                 req,
                 [
@@ -127,7 +122,6 @@ public sealed class OutOfProcessTaskBridgeTests
             );
             Assert.That(await OutOfProcessTaskBridge.RunAsync(nameof(ResetPublishedVerification), req, res, ct), Is.Zero);
 
-            // InvalidatePublishedResult (exercises ITEM: list parsing with 2 items)
             await File.WriteAllLinesAsync(
                 req,
                 [
@@ -146,7 +140,6 @@ public sealed class OutOfProcessTaskBridgeTests
             _ = await OutOfProcessTaskBridge.RunAsync(nameof(InvalidatePublishedResult), req, res, ct);
             Assert.That(File.Exists(res), Is.True);
 
-            // RunVerifier (custom wall/grace + default fallback)
             await File.WriteAllLinesAsync(
                 req,
                 [

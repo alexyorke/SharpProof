@@ -31,7 +31,6 @@ internal static class DeveloperCommands
                 return 0;
             }
 
-            // Commands with repeatable options parse their own arguments.
             if (args[0] == "conformance")
             {
                 return await ConformanceCommand.RunAsync(args, output, cancellationToken).ConfigureAwait(false);

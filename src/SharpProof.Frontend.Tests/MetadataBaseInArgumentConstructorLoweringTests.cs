@@ -4,10 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A declared constructor of a source class whose base class is not a source class runs as an unknown call. Its `in`
-// arguments are admitted as those of an unknown constructor of a generic class, and of any other unknown call, are:
-// places that nothing writes while the call runs. A `ref` or `out` argument, and a place that something may write,
-// keep the refusal they had.
 [TestFixture]
 public sealed class MetadataBaseInArgumentConstructorLoweringTests
 {
@@ -50,10 +46,8 @@ public sealed class MetadataBaseInArgumentConstructorLoweringTests
         Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
     }
 
-    // A struct the IR models, and one it does not, are passed the same way.
     [TestCase(Plain, "object Target(S s) => new P(s);")]
     [TestCase(Unmodeled, "object Target(S s) => new P(s);")]
-    // The method's own `in` parameter.
     [TestCase(Counter, "object Target(in int x) => new P(x);")]
     public void AStructOrAnInParameterReachesAnUnknownConstructor(string declaration, string member)
     {
@@ -70,8 +64,6 @@ public sealed class MetadataBaseInArgumentConstructorLoweringTests
         );
     }
 
-    // A `ref` argument, a place that something may write while the call runs, and a call in a protected region keep
-    // their refusal.
     [TestCase(Counter + " public static class Holder { public static int F; }", "object Target() => new P(Holder.F);")]
     [TestCase(Counter, "object Target(int[] a) => new P(a[0]);")]
     [TestCase(Counter, "object Target(int x) { try { return new P(x); } catch (System.Exception) { return null!; } }")]
@@ -90,7 +82,6 @@ public sealed class MetadataBaseInArgumentConstructorLoweringTests
         Assert.That(lowering.IsExact, Is.False);
     }
 
-    // The same arguments to a constructor that is a direct object constructor lower through its body, as before.
     [Test]
     public void ADirectConstructorStillRunsItsBody()
     {

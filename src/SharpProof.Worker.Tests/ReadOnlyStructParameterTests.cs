@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An `in` parameter of a struct or type parameter is the caller's storage,
-// which may be a field or element that other references can write.
 [TestFixture]
 public sealed class ReadOnlyStructParameterTests
 {

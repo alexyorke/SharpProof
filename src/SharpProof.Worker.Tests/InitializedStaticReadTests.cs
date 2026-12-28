@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A static of a type whose initializer only fills in its own statics with
-// fresh values. The read runs that initializer, which no body can observe,
-// then reads the static as in a type with no initializer: an unknown value
-// and a read of static state. An effectful initializer still refuses it.
 [TestFixture]
 public sealed class InitializedStaticReadTests
 {
@@ -72,10 +68,6 @@ public sealed class InitializedStaticReadTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The value is not known, the read is a read of static state, the
-    // initializer allocates, an explicit static constructor runs as an unknown
-    // call (so its effects and heap mutations stay unknown), and a
-    // beforefieldinit effectful initializer is not admitted.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 5); return Cache.Hits; }")]
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() != null); return Cache.Items; }")]
     [TestCase("[EnforcePure] public static int M() { return Cache.Hits; }")]

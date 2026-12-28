@@ -113,8 +113,6 @@ public sealed class SourceInitializerNaturalBudgetCoverageTests
         );
         Assert.That(large.StaticConstructors, Is.Empty);
 
-        // Enter is the normal root-session operation; declarations spend the default budget.
-        // Neither a supplied budget nor a manual Spend call is used.
         var exhausted = new TotalSourceCallSession(subject.Compilation, null, null, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(exhausted.Enter(subject.Context.Target), Is.True);

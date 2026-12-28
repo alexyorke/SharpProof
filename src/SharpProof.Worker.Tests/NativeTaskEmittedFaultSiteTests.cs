@@ -405,8 +405,6 @@ internal sealed class NativeTaskEmittedFaultSiteTests
                 .Range(0, lastLocal + 1)
                 .Select(static index => "int local" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "=0;")
         );
-        // Debug emission retains all initialized locals, forcing the final
-        // local's read and write to use the unsigned 16-bit slot encoding.
         var code = CompileProbe(OptimizationLevel.Debug, "public static int Probe(int n){" + declarations + "local256=n;return local256;}");
         var independent = DecodeIndependently(code);
         var expected = independent
@@ -738,8 +736,6 @@ internal sealed class NativeTaskEmittedFaultSiteTests
 
     private sealed record IndependentInstruction(int Offset, int OpCode, int NextOffset, int TargetOffset);
 
-    // Reflection.Emit's ECMA operand metadata supplies an independent decoder;
-    // this does not call either production scanner or the collector's decoder.
     private static ImmutableArray<IndependentInstruction> DecodeIndependently(ImmutableArray<byte> code)
     {
         if (code.IsDefault)

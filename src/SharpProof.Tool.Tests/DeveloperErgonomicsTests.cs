@@ -219,7 +219,6 @@ public sealed class DeveloperErgonomicsTests
         Assert.Throws<ArgumentException>(() => DeveloperCommands.ResolveExportClaimId(response, null, null));
         Assert.Throws<ArgumentException>(() => DeveloperCommands.ResolveExportClaimId(response, null, "NonExistent"));
 
-        // Multiple refuted claims matching --method should report ambiguity
         var twoRefuted = response with
         {
             ClaimResults = [.. response.ClaimResults.Select(static c => c with { Outcome = WorkerClaimOutcome.Refuted })],

@@ -3,8 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// An awaited source Task callee whose frame cannot be prepared, such as a recursive call, runs as an unknown call whose task
-// is awaited as an unknown call.
 [TestFixture]
 public sealed class AwaitedTaskCalleeLoweringTests
 {
@@ -23,7 +21,6 @@ public sealed class AwaitedTaskCalleeLoweringTests
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
 
-        // The call to the callee and the await of its task are two unknown calls.
         var calls = lowering
             .Program.Blocks.SelectMany(static block => block.Instructions)
             .OfType<IrCallInstruction>()

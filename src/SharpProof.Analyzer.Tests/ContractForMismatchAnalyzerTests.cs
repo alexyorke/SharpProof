@@ -3,13 +3,11 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// Companions that name a target they cannot map onto one for one.
 [TestFixture]
 public sealed class ContractForMismatchAnalyzerTests
 {
     private static readonly ImmutableArray<string> DiagnosticIds = ["SPCF0001", "SPCF0004", "SPCF0005", "SPCF0006", "SPCF0008"];
 
-    // The static member and the instance member take the same companion form.
     [Test]
     public async Task ACompanionMemberThatMapsTwoTargetsIsAmbiguous()
     {

@@ -5,13 +5,11 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Source calls and delegate constructions that stay closed.
 [TestFixture]
 public sealed class SourceCallShapeBoundaryTests
 {
     private const string Types = "public sealed class V { public static V operator +(V left, V right) => left; }";
 
-    // An operand that does not lower; and a detached call whose faults a caller's filter could not see.
     [TestCase("int Target(int x) { var r = new V() + Make((int)(double?)x); return 0; } static V Make(int i) => new V();")]
     [TestCase(
         "int Target(int x) { try { Fire(); } catch (System.Exception) when (x > 0) { return 1; } return 0; } "
@@ -24,8 +22,6 @@ public sealed class SourceCallShapeBoundaryTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
-    // A delegate's constructor takes an object and a native integer; a
-    // referenced assembly that says otherwise does not construct one.
     [TestCase(false, true)]
     [TestCase(true, false)]
     public void AReferencedDelegateNeedsTheRuntimeConstructor(bool damaged, bool safe)
@@ -36,7 +32,6 @@ public sealed class SourceCallShapeBoundaryTests
         Assert.That(library.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken).Success, Is.True);
 
         var bytes = image.ToArray();
-        // HASTHIS, two parameters, void, object, native int.
         var at = bytes.AsSpan().IndexOf(new byte[] { 0x20, 0x02, 0x01, 0x1C, 0x18 });
 
         Assert.That(at, Is.GreaterThanOrEqualTo(0));

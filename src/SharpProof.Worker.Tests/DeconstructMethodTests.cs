@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `var (a, b) = value` through a `Deconstruct` method, also once per element of a foreach, runs the method as an
-// unknown call: whatever it may write or throw stays possible, and each target it stores is unknown.
 [TestFixture]
 public sealed class DeconstructMethodTests
 {

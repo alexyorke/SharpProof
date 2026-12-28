@@ -1,7 +1,5 @@
 namespace SharpProof.Frontend;
 
-// Build-time, immutable decoded implementation evidence. Only its translated
-// original IR is serialized; these instructions never become a worker language.
 internal sealed class TotalIlInstruction(int offset, string code, long operand,
     int target = -1, IMethodSymbol? method = null)
 {
@@ -29,8 +27,6 @@ internal sealed class TotalIlBody(IMethodSymbol method, string imageSha256, stri
     internal TotalMetadataImage Image => new(Method, ImageSha256, Module, ModuleMvid, ParameterAttributes);
 }
 
-// The hashed reference image a metadata callee's closed parameter attributes
-// were read from. It carries no body: a reference assembly qualifies.
 internal sealed class TotalMetadataImage(IMethodSymbol method, string imageSha256, string module, string moduleMvid,
     ImmutableArray<TotalIlClosedAttribute> parameterAttributes)
 {

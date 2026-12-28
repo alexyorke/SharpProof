@@ -9,8 +9,6 @@ internal sealed partial class NativeSpecifiedCallTests
     [TestCase(99, WorkerClaimOutcome.Refuted)]
     public async Task DictionaryCallerProofDoesNotVerifyOrImportHelperEnsures(int expected, WorkerClaimOutcome outcome)
     {
-        // The helper's deliberately false Ensures must neither be trusted by
-        // the caller nor be mistaken for a specialized postcondition proof.
         await CheckDictionaryContractTargetAsync(
             "using SharpProof.Attributes; public static class C { public static int Target() { "
                 + "Contract.Ensures(Contract.Result<int>() == "

@@ -32,7 +32,6 @@ internal static class WorkerResultAssembler
                 Budgets = CloneBudgets(budgets),
                 Versions = versions,
                 ElapsedMilliseconds = Math.Max(0, elapsedMilliseconds),
-                // A cache hit replays results; nothing was verified, so nothing was measured.
                 Costs = cacheStatus == WorkerCacheStatus.Hit ? null : response.Summary.Costs
             }
         };
@@ -90,7 +89,6 @@ internal static class WorkerResultAssembler
         return WorkerProtocolJson.CanonicalizeCopy(response);
     }
 
-    // Cache envelopes must retain their stored shapes until admission validates them.
     internal static WorkerVerifyResponse CreateCached(
         string inputHash, WorkerClaimManifest manifest,
         ImmutableArray<WorkerCallableResult> callableResults, ImmutableArray<WorkerClaimResult> claimResults, WorkerBudgets budgets)
@@ -192,9 +190,6 @@ internal static class WorkerResultAssembler
                 EffectCertainty = claim.Kind == WorkerClaimKind.Effect
                     ? WorkerEffectEvidenceCertainty.Unavailable
                     : WorkerEffectEvidenceCertainty.Unspecified,
-                // This runs on the failure path, where the manifest may already be
-                // malformed. A claim naming an absent callable must not turn a
-                // reported failure into an unhandled exception.
                 Assumptions = string.IsNullOrWhiteSpace(claim.CallableId) ||
                     !assumptionsByCallable.TryGetValue(
                         claim.CallableId,
@@ -379,8 +374,6 @@ internal static class WorkerResultAssembler
         if (owned.Length == 0 &&
             !(runStatus == WorkerRunStatus.Failed && hasErrors))
         {
-            // With no protocol errors, Classify already accounted for these
-            // interruptions. A stronger failure on another callable can win.
             if (callable.Coverage == WorkerCallableCoverage.Incomplete &&
                 ((!hasErrors && callable.Reason == WorkerCallableCoverageReason.MethodTimeout) ||
                  (callable.Reason == WorkerCallableCoverageReason.ProjectTimeout && (!hasErrors || runStatus == WorkerRunStatus.TimedOut)) ||

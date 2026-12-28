@@ -2,7 +2,6 @@ using System.Reflection.Metadata;
 
 namespace SharpProof.CompilerCollector;
 
-// The metadata and identity facts supplied by a loaded module or its backing image.
 internal sealed record CompilerReferenceModuleEvidence(MetadataReader Reader, string Name, GuidHandle Mvid)
 {
     public MetadataReader Reader { get; init; } = Reader ?? throw new System.ArgumentNullException(nameof(Reader));

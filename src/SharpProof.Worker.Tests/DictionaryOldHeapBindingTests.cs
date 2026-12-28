@@ -12,9 +12,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class DictionaryOldHeapBindingTests
 {
-    // This supplies the provenance of a specialized source frame explicitly.
-    // It tests lowering and snapshot evaluation, not worker verification of a
-    // source callee's postconditions or support for arbitrary incoming receivers.
     [Test]
     public async Task SpecializedDictionaryOldReadsEntryHeapWhileOrdinaryReadsSeeUpdates()
     {
@@ -51,8 +48,6 @@ public sealed class DictionaryOldHeapBindingTests
         );
 
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-        // Choosing the normal initializer path is still approximation evidence.
-        // This test grants no concrete replay authority for that choice.
         Assert.That(execution.ConsumedApproximation, Is.True);
         Assert.That(execution.Heap, Is.Not.Null);
 

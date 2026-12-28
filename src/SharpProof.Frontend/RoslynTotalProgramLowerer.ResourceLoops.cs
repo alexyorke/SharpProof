@@ -21,9 +21,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { syntax = parent; }
         var sourceGuard = syntax.Parent is ForStatementSyntax increasing && increasing.Condition?.Span == syntax.Span ||
             syntax.Parent is WhileStatementSyntax decreasing && decreasing.Condition.Span == syntax.Span;
-        // Roslyn splits a short-circuit OR loop guard into leaf branches.
-        // Either direct leaf's true edge enters the body exactly once; the
-        // right leaf is evaluated only when the left leaf was false.
         if (!sourceGuard && syntax.Parent is BinaryExpressionSyntax disjunction &&
             disjunction.IsKind(SyntaxKind.LogicalOrExpression))
         {

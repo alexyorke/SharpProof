@@ -62,7 +62,6 @@ internal static class TrustedChildEnvironment
                 throw new InvalidOperationException(
                     "SharpProof child runtime must use a validated absolute dotnet muxer.");
             }
-            // A fully qualified muxer path has a directory root.
             dotNetRoot = Path.GetDirectoryName(validatedDotNetHostPath) ?? throw new InvalidOperationException(
                 "SharpProof child runtime must use a validated absolute dotnet muxer.");
         }
@@ -112,6 +111,5 @@ internal static class TrustedChildEnvironment
 
 internal static class LinuxProcessControlConstants
 {
-    // Match GNU timeout's conventional status codes at process boundaries.
     internal const int TimeoutExitCode = 124;
 }

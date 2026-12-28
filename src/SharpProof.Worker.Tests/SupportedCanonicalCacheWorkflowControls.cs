@@ -50,7 +50,6 @@ public sealed class SupportedCanonicalCacheWorkflowControls
                 }
             }
             """;
-        // A replay cannot instantiate a user-defined comparer in the worker.
         await CheckRuntimeAndProofAsync(source, negate, symbolicComparer: true);
     }
 

@@ -18,8 +18,6 @@ internal readonly struct TotalScalarRule(IrTerm value, ImmutableArray<TotalThrow
     internal FrontendSubsetClassification Classification { get; } = classification;
 }
 
-// Body and clauses use these same scalar values and local C# faults.
-// Resolved Roslyn conversions determine promotions before an operator is applied.
 internal static partial class CSharpOperationSemantics
 {
     internal static bool IsScalar(ITypeSymbol? type)
@@ -27,18 +25,12 @@ internal static partial class CSharpOperationSemantics
         return type != null && (type.SpecialType == SpecialType.System_Boolean || TryGetScalarInteger(ScalarSpecialType(type), out _));
     }
 
-    // An enum value is its underlying integer: comparisons, bitwise operators
-    // and conversions act on that integer. Boxing (a boxed enum is not a boxed
-    // integer), enum arithmetic and increments are refused where they occur.
     internal static SpecialType ScalarSpecialType(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return type is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } ? underlying.SpecialType : type.SpecialType;
     }
 
-    // `E + U`, `U + E`, `E - U` and `E - E` over an int, uint, long or ulong
-    // underlying type: `(E)((U)x + y)` is the underlying arithmetic at that
-    // width, checked or not as the context is.
     internal static bool IsWideEnumArithmetic(BinaryOperatorKind kind, ITypeSymbol? left, ITypeSymbol? right)
     {
         if (kind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract) || left == null || right == null ||
@@ -102,9 +94,6 @@ internal static partial class CSharpOperationSemantics
             {
                 return Fail(factory, FrontendAbstention.UserDefinedOperator);
             }
-            // Roslyn reports IsChecked for numeric conversions only. An
-            // enumeration conversion converts the underlying integers and
-            // faults like them in a checked context.
             if (IsEnum(conversion.Type) || IsEnum(conversion.Operand.Type))
             {
                 return CheckedContext(conversion, checkOverflow ?? conversion.SemanticModel?.Compilation.Options.CheckOverflow) is { } isChecked
@@ -120,10 +109,7 @@ internal static partial class CSharpOperationSemantics
             }
             if (IsEnum(unary.Operand.Type))
             {
-                // `~e` is `(E)~(U)e`: the complement at the underlying width,
-                // also for a byte, sbyte, short or ushort enum.
                 var info = factory.GetTypeInfo(value.Type);
-                // No other unary operator is defined on an enumeration.
                 return unary.OperatorKind == UnaryOperatorKind.BitwiseNegation && value.Type == target && info.Kind == IrTypeKind.Integer
                     ? Exact(factory.Binary(IrBinaryOperator.BitwiseXor, value,
                         factory.IntegerBits(value.Type, info.Width == 64 ? ulong.MaxValue : (1UL << info.Width) - 1)))
@@ -140,8 +126,6 @@ internal static partial class CSharpOperationSemantics
             return Fail(factory, binary.IsLifted ? FrontendAbstention.LiftedOperator : FrontendAbstention.UserDefinedOperator);
         }
         var right = operands[1];
-        // Enum addition and subtraction are modeled only at a 32- or 64-bit
-        // underlying width, where no promotion or narrowing intervenes.
         if ((IsEnum(binary.LeftOperand.Type) || IsEnum(binary.RightOperand.Type)) &&
             binary.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.LessThan or
                 BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or
@@ -151,8 +135,6 @@ internal static partial class CSharpOperationSemantics
         return ApplyBinaryScalar(factory, binary.OperatorKind, binary.IsChecked, value, right);
     }
 
-    // A built-in binary operator on two scalar values of its operand type;
-    // lifted operators apply it to the underlying values.
     internal static TotalScalarRule ApplyBinaryScalar(IrFactory factory, BinaryOperatorKind operatorKind, bool isChecked, IrTerm value, IrTerm right)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -173,7 +155,6 @@ internal static partial class CSharpOperationSemantics
         return new(factory.Binary(kind, value, right), [], FrontendSubsetClassification.Exact);
     }
 
-    // Applies the owned scalar unary algebra after compiler-shape admission.
     internal static TotalScalarRule ApplyUnaryScalar(
         IrFactory factory, UnaryOperatorKind kind, bool isChecked, IrTerm value, IrTypeId target)
     {

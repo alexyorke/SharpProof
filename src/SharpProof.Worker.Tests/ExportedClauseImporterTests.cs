@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
-// What an exported clause may carry into a caller's factory. Anything else is
-// refused, so the call stays unchecked.
 [TestFixture]
 public sealed class ExportedClauseImporterTests
 {
@@ -42,7 +40,6 @@ public sealed class ExportedClauseImporterTests
         }
     }
 
-    // Text that is not a stamped export of this version is not one, and an origin it lacks has no digest.
     [TestCase("{")]
     [TestCase(null)]
     public void AnUnreadableExportIsRejected(string? text)

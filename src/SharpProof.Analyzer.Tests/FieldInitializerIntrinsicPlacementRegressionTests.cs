@@ -45,7 +45,6 @@ public sealed class FieldInitializerIntrinsicPlacementRegressionTests
         {
             operationRoot = operationRoot.Parent;
         }
-        // An auto-property initializer is enclosed by the implicit backing field.
         const SymbolKind expectedOwnerKind = SymbolKind.Field;
         var expectedRootKind = property ? OperationKind.PropertyInitializer : OperationKind.FieldInitializer;
 

@@ -7,8 +7,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class NativeLoopAdmissionContractTests
 {
-    // Admission policy: assumptions within a cyclic component cannot be
-    // treated as independently justified loop invariant premises.
     [TestCase(false)]
     [TestCase(true)]
     public void CyclicAssumptionIsRejectedBeforeInvariantCandidates(bool containsAssumption)

@@ -122,8 +122,6 @@ internal sealed class NativeTaskCarrierOwnershipGapTests
         Assert.That(complete.TrueUpper!.ToDisplayString(), Is.EqualTo("7"));
         Assert.That(complete.ExpectedUpper!.ToDisplayString(), Is.EqualTo("4"));
 
-        // Project accepts nullable typed checks. The current production caller passes Verify directly,
-        // which returns complete costs or a reason; these record copies exercise Project's component boundary.
         var input = missing switch
         {
             "none" => complete,

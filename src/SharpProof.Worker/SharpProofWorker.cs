@@ -10,9 +10,6 @@ internal sealed class SharpProofWorker : IDisposable
     private readonly uint? _configuredQueryRlimit;
     private readonly Func<long>? _readConsumedResourceCount;
     private bool _disposed;
-    // An injected backend cannot be renewed after interruption.  Once a run
-    // has timed out or been cancelled, fail closed rather than handing the
-    // potentially poisoned instance to a later request.
     private bool _injectedBackendPoisoned;
     public SharpProofWorker(ISmtBackend backend) : this(
         backend, ReadResources(backend))
@@ -100,13 +97,17 @@ internal sealed class SharpProofWorker : IDisposable
         using var projectBoundary =
             CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken);
-        var remainingProjectMilliseconds =
-            request.Budgets.ProjectWallTimeMilliseconds - Elapsed(started);
-        var projectDeadlineExpired = remainingProjectMilliseconds <= 0;
-        if (!projectDeadlineExpired)
+        var projectDeadlineExpired = false;
+        if (request.Budgets.ProjectWallTimeMilliseconds > 0)
         {
-            projectBoundary.CancelAfter(
-                checked((int)remainingProjectMilliseconds));
+            var remainingProjectMilliseconds =
+                request.Budgets.ProjectWallTimeMilliseconds - Elapsed(started);
+            projectDeadlineExpired = remainingProjectMilliseconds <= 0;
+            if (!projectDeadlineExpired)
+            {
+                projectBoundary.CancelAfter(
+                    checked((int)remainingProjectMilliseconds));
+            }
         }
         void ThrowIfProjectInterrupted()
         {
@@ -318,7 +319,6 @@ internal sealed class SharpProofWorker : IDisposable
                     ElapsedMilliseconds = clock.ElapsedMilliseconds
                 });
 
-                // A timed-out native context cannot be used for the next callable.
                 if ((result.Callable.Reason == WorkerCallableCoverageReason.MethodTimeout ||
                      result.Claims.Any(static claim => claim.Reason == WorkerClaimReason.MethodTimeout)) &&
                     !projectBoundary.IsCancellationRequested)
@@ -442,7 +442,6 @@ internal sealed class SharpProofWorker : IDisposable
             requestHash, versions);
     }
 
-    // Names the error's source site, so a failed run points at what to fix.
     internal static string CompilerDiagnosticMessage(CompilerDiagnosticArtifact diagnostic)
     {
         System.ArgumentNullException.ThrowIfNull(diagnostic);
@@ -465,7 +464,7 @@ internal sealed class SharpProofWorker : IDisposable
     private static void ThrowIfProjectDeadlineInterrupted(long elapsedMilliseconds,
         int projectWallTimeMilliseconds, CancellationTokenSource projectBoundary)
     {
-        if (elapsedMilliseconds >= projectWallTimeMilliseconds)
+        if (projectWallTimeMilliseconds > 0 && elapsedMilliseconds >= projectWallTimeMilliseconds)
         {
             projectBoundary.Cancel();
         }
@@ -529,7 +528,6 @@ internal sealed class SharpProofWorker : IDisposable
         }
     }
 
-    // Check explicit obligations before spending the remaining budget on discovered calls.
     internal static ImmutableArray<int> VerificationOrder(ImmutableArray<CompilerCallablePreparation> targets)
     {
         RepositoryParameterGuard.RequireInitialized(targets.IsDefault, nameof(targets), "Array must be initialized.");
@@ -540,8 +538,6 @@ internal sealed class SharpProofWorker : IDisposable
     internal static bool CanVerifyTarget(CompilerCallablePreparation target)
     { return target.IsSuccess || target.Total != null || target.TotalEntry != null && target.FailureReason != WorkerClaimReason.UnsupportedCallable; }
 
-    // Raw final response admission. Actual output from another owner is a
-    // negative validation input; it never becomes evidence for this snapshot.
     internal static (WorkerVerifyResponse Response, bool IsValid) CompleteResponse(
         WorkerVerifyResponse response, WorkerInputSnapshot snapshot, WorkerBudgets budgets,
         string requestHash, long started, CancellationTokenSource projectBoundary)
@@ -554,7 +550,6 @@ internal sealed class SharpProofWorker : IDisposable
         if (responseValidation.IsValid)
         { return (response, true); }
         var malformedProjection = ProjectMalformedResults(snapshot.Callables);
-        // Use the same deadline enforcement as every verification stage.
         ThrowIfProjectDeadlineInterrupted(Elapsed(started), budgets.ProjectWallTimeMilliseconds, projectBoundary);
         var malformed = WorkerResultAssembler.Create(snapshot.InputHash, snapshot.CompilerManifest.Manifest,
             WorkerRunStatus.Failed, WorkerRunFailureReason.MalformedResult, malformedProjection.Callables,
@@ -606,7 +601,6 @@ internal sealed class SharpProofWorker : IDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException and
             not OperationCanceledException and not AggregateException)
         {
-            // Cleanup must not replace an already completed response.
         }
     }
 }

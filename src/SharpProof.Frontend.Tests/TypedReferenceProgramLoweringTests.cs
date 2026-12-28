@@ -512,9 +512,6 @@ public sealed class TypedReferenceProgramLoweringTests
         {
             return shared;
         }
-        // String controls observe only null and UTF-16 length. A valid
-        // same-length representative covers malformed UTF-16 inputs without
-        // claiming that the IR string contains the original code units.
         var value = info.Kind switch
         {
             IrTypeKind.String when input is string text => factory.CreateStringValue(new string('\0', text.Length)),

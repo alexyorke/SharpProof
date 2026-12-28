@@ -88,9 +88,6 @@ public sealed class GenericFixedTestedTypeControlAuditTests
                             + $"native={observation.Outcome}/{observation.Reason}"
                     );
                 }
-                // A T whose class implements IDynamicInterfaceCastable runs
-                // its own code for an interface test, so those stay unproven
-                // although the sampled inputs allocate nothing.
                 if (observation.Boundary != "fixed-object")
                 {
                     Assert.That(observation.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), observation.Boundary);

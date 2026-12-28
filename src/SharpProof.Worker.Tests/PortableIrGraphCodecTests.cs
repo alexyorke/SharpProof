@@ -1683,8 +1683,6 @@ public sealed class PortableIrGraphCodecTests
             factory.Cast(factory.ObjectType, boxTerm),
             factory.Length(sequenceTerm),
             factory.SequenceAccess(sequenceTerm, numberTerm),
-            // Runtime types appear only in the allocation fixture, which keeps
-            // the canonical wire golden unchanged.
             .. (includeAllocation ? [factory.TypeTest(boxTerm, boxTerm.Type, exact: false)] : ImmutableArray<IrTerm>.Empty),
         ];
 
@@ -1704,7 +1702,6 @@ public sealed class PortableIrGraphCodecTests
         if (includeAllocation)
         {
             builder.Allocate(entry, factory.CreateOperation("allocate"), factory.ObjectType);
-            // An allocation that records its runtime type, with one conversion.
             factory.RegisterRuntimeType(boxTerm.Type);
             factory.RegisterRuntimeConversion(boxTerm.Type, boxTerm.Type, converts: true);
             var typed = factory.CreateOperation("allocate-typed");

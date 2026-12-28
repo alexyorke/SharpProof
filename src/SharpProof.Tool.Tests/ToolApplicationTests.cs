@@ -42,13 +42,11 @@ public sealed class ToolApplicationTests
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
             disposal = Task.Run(scope.Dispose);
             await disposal.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CurrentContext.CancellationToken);
-            // A captured late event must be ignored even while the first callback is still active.
             Assert.DoesNotThrow(() => handler(null, eventArgs));
             Assert.DoesNotThrow((Action)scope.Dispose);
         }
         finally
         {
-            // Release before joining either task so the old blocking implementation fails boundedly.
             release.Set();
             await (disposal is null ? cancel : Task.WhenAll(cancel, disposal)).WaitAsync(TimeSpan.FromSeconds(10));
         }
@@ -409,7 +407,6 @@ public sealed class ToolApplicationTests
         }
     }
 
-    // A claim about a call names the callee, its clause, and where the clause came from.
     [TestCase(false, false, false, "")]
     [TestCase(false, true, false, "callerDeclared=true")]
     [TestCase(false, false, true, "exportedBy=RemoteLibrary")]

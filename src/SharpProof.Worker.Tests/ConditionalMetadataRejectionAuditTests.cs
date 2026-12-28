@@ -681,7 +681,6 @@ public sealed class ConditionalMetadataRejectionAuditTests
         Assert.That(((IParameterReferenceOperation)assignment.Target).Parameter.Ordinal, Is.Zero);
         Assert.That(assignment.Value.ConstantValue.Value, Is.EqualTo(1));
         await ObserveEmissionAsync(output, producerBytes, markerBytes, callerBytes, logToken, retained);
-        // Compiler/PE/typed CLR observations and qualifiers precede policy evaluation.
         var actualElided = new CSharpInvocationEmissionPolicy(compilation).IsElided(invocation);
         await SaveAsync(
             output,

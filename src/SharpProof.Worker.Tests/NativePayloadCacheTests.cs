@@ -143,7 +143,6 @@ public sealed class NativePayloadCacheTests
             Assert.That(File.GetUnixFileMode(cachedPath), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserExecute));
         }
 
-        // Second call hits the SHA-256 cache directly.
         await using (
             var second = await NativePayloadCache.OpenVerifiedNativeLibraryAsync(
                 nativePath,
@@ -161,7 +160,6 @@ public sealed class NativePayloadCacheTests
             Assert.That(second.Name, Is.EqualTo(cachedPath));
         }
 
-        // Windows extraction path skips Unix chmod and still verifies.
         var winCacheRoot = Path.Combine(directory.FullName, "win-cache");
         await using (
             var winStream = await NativePayloadCache.OpenVerifiedNativeLibraryAsync(
@@ -180,7 +178,6 @@ public sealed class NativePayloadCacheTests
             Assert.That(winStream.Name, Is.EqualTo(Path.Combine(winCacheRoot, digest, "libz3.so")));
         }
 
-        // Corrupted cache entries (wrong size, wrong bytes, or unreadable) auto-heal.
         File.SetUnixFileMode(cachedPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         await File.WriteAllBytesAsync(cachedPath, [1, 2], TestContext.CurrentContext.CancellationToken);
         await using (
@@ -255,7 +252,6 @@ public sealed class NativePayloadCacheTests
         var cacheRoot = Path.Combine(directory.FullName, "cache");
         var tempRoot = Path.Combine(directory.FullName, "temp");
 
-        // Invalid pins fail immediately.
         await Assert.ThatAsync(
             async () => await NativePayloadCache.OpenVerifiedNativeLibraryAsync("/unused", 0, digest, "missing", "mismatch", cancellationToken: TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidDataException>()
@@ -265,7 +261,6 @@ public sealed class NativePayloadCacheTests
             Throws.TypeOf<InvalidDataException>()
         );
 
-        // Direct missing file helper.
         await Assert.ThatAsync(
             async () =>
                 await NativePayloadCache.OpenVerifiedFileAsync(
@@ -279,7 +274,6 @@ public sealed class NativePayloadCacheTests
             Throws.TypeOf<InvalidDataException>().With.InnerException.TypeOf<FileNotFoundException>()
         );
 
-        // Oversized Brotli stream (exceeds expectedBytes) is aborted during bounded read.
         var oversizedPath = Path.Combine(directory.FullName, "oversized", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(oversizedPath)!);
         await WriteBrotliAsync(oversizedPath + ".br", [.. payloadBytes, 1, 2, 3]);
@@ -301,7 +295,6 @@ public sealed class NativePayloadCacheTests
         );
         Assert.That(Directory.EnumerateFiles(Path.Combine(cacheRoot, digest), "*.tmp"), Is.Empty);
 
-        // Truncated Brotli output (fewer bytes than expectedBytes) is rejected.
         var truncatedPath = Path.Combine(directory.FullName, "truncated", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(truncatedPath)!);
         await WriteBrotliAsync(truncatedPath + ".br", payloadBytes[..5]);
@@ -322,7 +315,6 @@ public sealed class NativePayloadCacheTests
             Throws.TypeOf<InvalidDataException>()
         );
 
-        // Wrong digest with exact byte count is rejected.
         var wrongDigestPath = Path.Combine(directory.FullName, "wrong-digest", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(wrongDigestPath)!);
         var altered = (byte[])payloadBytes.Clone();
@@ -345,7 +337,6 @@ public sealed class NativePayloadCacheTests
             Throws.TypeOf<InvalidDataException>()
         );
 
-        // Corrupt Brotli framing fails closed.
         var corruptPath = Path.Combine(directory.FullName, "corrupt", "libz3.so");
         Directory.CreateDirectory(Path.GetDirectoryName(corruptPath)!);
         await File.WriteAllBytesAsync(corruptPath + ".br", [0xff, 0xff, 0xff, 0xff], TestContext.CurrentContext.CancellationToken);
@@ -377,7 +368,6 @@ public sealed class NativePayloadCacheTests
         Directory.CreateDirectory(Path.GetDirectoryName(nativePath)!);
         await WriteBrotliAsync(nativePath + ".br", payloadBytes);
 
-        // Parallel extractions converge cleanly.
         var parallelCache = Path.Combine(directory.FullName, "parallel-cache");
         var parallelTemp = Path.Combine(directory.FullName, "parallel-temp");
         var token = TestContext.CurrentContext.CancellationToken;
@@ -407,7 +397,6 @@ public sealed class NativePayloadCacheTests
 
         Assert.That(results, Is.All.EqualTo(payloadBytes));
 
-        // Simulated concurrent File.Move race where winner already populated the destination.
         var raceCache = Path.Combine(directory.FullName, "race-cache");
         await using (
             var recovered = await NativePayloadCache.OpenVerifiedNativeLibraryAsync(
@@ -431,7 +420,6 @@ public sealed class NativePayloadCacheTests
             Assert.That(recovered.Name, Is.EqualTo(Path.Combine(raceCache, digest, "libz3.so")));
         }
 
-        // Simulated File.Move failure with no winner falls back to temp root.
         var failedMovePrimary = Path.Combine(directory.FullName, "failed-move-primary");
         var failedMoveFallback = Path.Combine(directory.FullName, "failed-move-temp");
         var moveAttempts = 0;
@@ -461,7 +449,6 @@ public sealed class NativePayloadCacheTests
             Assert.That(movedToFallback.Name, Is.EqualTo(Path.Combine(failedMoveFallback, "sharpproof-native", digest, "libz3.so")));
         }
 
-        // Unwritable primary cache falls back to temp; all unwritable fails closed.
         var readOnlyPrimary = Path.Combine(directory.FullName, "readonly-primary");
         var readOnlyTemp = Path.Combine(directory.FullName, "readonly-temp");
         Directory.CreateDirectory(readOnlyPrimary);
@@ -625,7 +612,6 @@ public sealed class NativePayloadCacheTests
             Assert.That(PackageAssemblyResolver.ResolveManagedZ3Path(tools, "net10"), Is.EqualTo(Path.Combine(net10, "Microsoft.Z3.dll")));
         }
 
-        // Emit a fresh assembly not present in AssemblyLoadContext.Default so Resolving is exercised.
         var sharedProbe = Path.Combine(sharedNetStandard, "SharpProof.ResolverProbe.Test.dll");
         var sharedZ3 = Path.Combine(sharedWorker, "Microsoft.Z3.dll");
         var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
@@ -651,9 +637,7 @@ public sealed class NativePayloadCacheTests
         var context = new CollectibleContext();
         try
         {
-            // Non-package path does not register.
             PackageAssemblyResolver.Register(context, Path.Combine(directory.FullName, "other", "SharpProof.Host.dll"));
-            // Valid package path registers once; duplicate registration is idempotent.
             var hostPath = Path.Combine(net10, "SharpProof.Host.dll");
             PackageAssemblyResolver.Register(context, hostPath);
             PackageAssemblyResolver.Register(context, hostPath);

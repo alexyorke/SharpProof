@@ -19,8 +19,6 @@ public sealed class NativeConstructionAdmissionTests
         var enlarged = CreateCandidate(dimension, PassiveCallableVcBuilder.MaximumSteps + 1);
         foreach (var candidate in ImmutableArray.Create(bounded, enlarged))
         {
-            // The public builder accepts both owned programs, and their entry
-            // executes normally. Size admission does not imply malformed IR.
             var actual = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program);
             using (Assert.EnterMultipleScope())
             {

@@ -190,7 +190,6 @@ internal sealed class ProofKernelTests
             )
         ).VerifyAsync(new VerificationQuery(factory, [], goal, [text]), TestContext.CurrentContext.CancellationToken);
 
-        // Total replay evaluates string models, so that counterexample replays.
         Assert.That(unsupported, Is.TypeOf<RefutedOutcome>());
 
         ImmutableArray<ProofOutcome> outcomes = [missing, wrongType];
@@ -272,7 +271,6 @@ internal sealed class ProofKernelTests
         var divisor = factory.CreateVariable("divisor", factory.IntegerType);
         var boxType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Box");
         var read = factory.GetOrCreateMember(factory.CreateIdentity(), boxType, "Read", factory.IntegerType, isStatic: false);
-        // A read through a null receiver faults even in Total IR.
         var predicate = factory.Binary(IrBinaryOperator.Equal, factory.PureOpaque(read, factory.Null(boxType)), factory.Variable(divisor));
         var query = new VerificationQuery(factory, [], new Goal(factory, predicate, diagnosticKind, new SourceLocationId(0)), [divisor]);
         var model = new BackendModel([KeyValuePair.Create(divisor, factory.CreateIntegerValue(0))]);

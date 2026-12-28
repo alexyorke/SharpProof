@@ -2,14 +2,9 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// The lowering of a body that is not exact tries its callees again with the newest
-// features refused. A try that refuses nothing the first one consulted does what the
-// first one did, so its result is reused and the lowering is not run a second time.
 [TestFixture]
 public sealed class ReusedAttemptTests
 {
-    // The body abstains at a `__makeref` and consults no callee feature, so the
-    // second attempt would repeat the first, and the first abstention is reported once.
     [Test]
     public void ABodyThatConsultedNoNewFeatureIsLoweredOnce()
     {
@@ -32,8 +27,6 @@ public sealed class ReusedAttemptTests
         }
     }
 
-    // Count the metadata probe before the failure. A pass that stops at
-    // the first failure would never reach Join, but would repeat the probe.
     [Test]
     public void ALoweringThatWouldReachTheSameAbstentionIsNotRun()
     {

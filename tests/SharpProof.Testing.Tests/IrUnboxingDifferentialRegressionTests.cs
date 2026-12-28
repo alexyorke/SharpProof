@@ -23,7 +23,6 @@ public sealed class IrUnboxingDifferentialRegressionTests
 
         using (Assert.EnterMultipleScope())
         {
-            // Total unboxing reads the target default; C# faults.
             Assert.That(results["null integer"].Value!.Integer, Is.Zero);
             Assert.That(results["null boolean"].Value!.Boolean, Is.False);
             Assert.That(results["wrong integer box"].Value!.Integer, Is.Zero);

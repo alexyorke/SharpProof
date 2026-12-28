@@ -1,8 +1,5 @@
 namespace SharpProof.Frontend;
 
-// A numeric conversion that may change the value: the result is an unknown
-// value of the target type, about which nothing is assumed, and where the
-// conversion can overflow it may also throw OverflowException.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? ValueChangingConversion(IConversionOperation conversion, IrBlockId block)

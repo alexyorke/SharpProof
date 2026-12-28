@@ -26,7 +26,6 @@ public sealed class StringEncodingRecoveryTests
             factory.Binary(IrBinaryOperator.Equal, input, right),
             new SmtQueryResourceMeter(10_000, TestContext.CurrentContext.CancellationToken)
         );
-        // A variable keeps this comparison from folding to a Boolean literal.
         var sameText = factory.Binary(IrBinaryOperator.StringEquals, input, left);
 
         Assert.Throws<SmtResourceLimitException>(

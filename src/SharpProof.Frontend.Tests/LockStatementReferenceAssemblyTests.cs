@@ -7,8 +7,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// A project compiled against reference assemblies finds Monitor in System.Threading, apart from the assembly that defines object.
-// The lock statement must lower there as it does against the runtime's own assemblies.
 [TestFixture]
 public sealed class LockStatementReferenceAssemblyTests
 {
@@ -35,7 +33,6 @@ public sealed class LockStatementReferenceAssemblyTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // A callee's lock statement is found through the reference assemblies.
     [Test]
     public async Task ACalleesLockStatementBinds()
     {
@@ -57,8 +54,6 @@ public sealed class LockStatementReferenceAssemblyTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // Callees whose lock statements bind can together need more work than there
-    // is: the rest then run as unknown calls.
     [Test]
     public async Task ABodyWhoseCalleesLocksExceedTheWorkStillLowers()
     {
@@ -85,8 +80,6 @@ public sealed class LockStatementReferenceAssemblyTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // A source Monitor is not the framework's, so the flag the compiler declares
-    // for it is an unexplained local.
     [Test]
     public async Task ALockOverASourceMonitorIsNotLowered()
     {
@@ -123,7 +116,6 @@ public sealed class LockStatementReferenceAssemblyTests
     [Test]
     public void TheMonitorIsFoundInAnAssemblyApartFromObject()
     {
-        // The case this guards against: object and Monitor come from different assemblies.
         var compilation = CSharpCompilation.Create(
             "Check",
             [CSharpSyntaxTree.ParseText("class C { void M(object o) { lock (o) { } } }")],

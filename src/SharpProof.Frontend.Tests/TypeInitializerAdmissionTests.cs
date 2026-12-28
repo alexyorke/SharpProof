@@ -4,9 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// The initializer shapes the 16-source census found most often behind
-// static reads and source calls, classified directly. Near misses that can
-// throw, read ambient state or load another assembly stay Effectful.
 [TestFixture]
 internal sealed class TypeInitializerAdmissionTests
 {
@@ -380,10 +377,6 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(expected));
     }
 
-    // A culture comparer reads the ambient culture; a mutable static is an
-    // ambient read; a non-constant span and a culture object read state; a
-    // type of another assembly may fail to load; a type parameter is not a
-    // fixed type; and another type's initializer must itself be admitted.
     [TestCase("private static readonly System.StringComparer Comparer = System.StringComparer.CurrentCulture;")]
     [TestCase("private static readonly System.StringComparer Comparer = System.StringComparer.InvariantCulture;")]
     [TestCase("private static readonly int[] Copy = Settable.Mutable;")]
@@ -408,8 +401,6 @@ internal sealed class TypeInitializerAdmissionTests
     )]
     [TestCase("private static readonly System.Collections.Generic.HashSet<object> Keys = new() { typeof(int) };")]
     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentQueue<int> Queue = new(new[] { 1 });")]
-    // A factory outside the range of its unit throws, NaN is refused, and a
-    // value the program can change is not a constant.
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(1e7);")]
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(double.NaN);")]
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(double.PositiveInfinity);")]
@@ -417,9 +408,6 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static int seconds = 3; private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(seconds);")]
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromTicks(5);")]
     [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.Parse(\"00:00:05\");")]
-    // A semaphore refuses a negative or too large count and a maximum below
-    // one; a mode outside the enumeration throws; a factory that is a
-    // static's value, not a lambda or a static method, may be anything.
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(-1);")]
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(2, 1);")]
     [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(0, 0);")]
@@ -429,8 +417,6 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static bool flag = true; private static readonly System.Lazy<int> Size = new(() => 4, flag);")]
     [TestCase("private static readonly System.Lazy<int> Size = new();")]
     [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new(Ambient.Name.Length > 0);")]
-    // A version component below zero, a date or time out of range, a second of 60, ticks out of range, a kind that is not
-    // one of the three, a millisecond overload and a constructor that parses are not admitted.
     [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(-1, 0);")]
     [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(0, -1, 0);")]
     [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(0, 0, 0, -5);")]
@@ -452,8 +438,6 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(1L, (System.DateTimeKind)3);")]
     [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(NotConstant, 1, 1);")]
     [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(NotConstant);")]
-    // A millisecond out of range, a version text that is not two to four numbers an int holds, an HTTP method that is not a token,
-    // a null key, and a result or type name that is not a constant or a type that loads are not admitted.
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 0, 0, 0, 1000);")]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 0, 0, 0, -1);")]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 0, 0, 0, 1000, System.DateTimeKind.Utc);")]
@@ -520,7 +504,6 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase(
         "private static System.TimeSpan limit = System.TimeSpan.FromSeconds(1); private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, limit);"
     )]
-    // A type argument that may not load is not admitted.
     [TestCase("private static readonly System.Threading.AsyncLocal<System.Uri> Current = new();")]
     [TestCase("private static readonly System.Lazy<System.Uri> Address = new(() => null);")]
     [TestCase("private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.CurrentCulture;")]
@@ -582,7 +565,6 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
-    // A collection past the largest size the model admits could fail with OutOfMemoryException.
     [TestCase(16, InitializationEffect.FreshValues)]
     [TestCase(65537, InitializationEffect.Effectful)]
     public void AnInitializerCollectionIsBoundedInSize(int count, InitializationEffect expected)
@@ -598,8 +580,6 @@ internal sealed class TypeInitializerAdmissionTests
         );
     }
 
-    // An initializer of framework values that only store their arguments is
-    // admitted.
     [TestCase("System.TimeSpan Wait = System.TimeSpan.FromSeconds(30);")]
     [TestCase("System.DateTimeOffset Epoch = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.Zero);")]
     [TestCase("System.Threading.AsyncLocal<int> Current = new();")]
@@ -628,7 +608,6 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(session.HasNoTypeInitialization(box!), Is.True);
     }
 
-    // So is one with a constant Regex.
     [Test]
     public void ATypeWithAConstantRegexIsAdmitted()
     {
@@ -652,7 +631,6 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(session.HasNoTypeInitialization(box!), Is.True);
     }
 
-    // The framework encodings only make fresh objects.
     [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8;")]
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.ASCII;")]
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Unicode;")]
@@ -670,7 +648,6 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.FreshValues));
     }
 
-    // This project's runtime has no System.Threading.Lock, so it is bound against a later one's reference assemblies.
     [Test]
     public void TheFrameworkLockIsFresh()
     {
@@ -696,7 +673,6 @@ internal sealed class TypeInitializerAdmissionTests
         );
     }
 
-    // An ambient encoding, a call on an admitted one and an encoding that is not listed stay effects.
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Default;")]
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.GetEncoding(\"utf-8\");")]
     [TestCase("private static readonly string Text = System.Text.Encoding.UTF8.WebName;")]
@@ -710,7 +686,6 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
-    // And one with a framework encoding.
     [Test]
     public void ATypeWithAFrameworkEncodingIsAdmitted()
     {
@@ -734,8 +709,6 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(session.HasNoTypeInitialization(box!), Is.True);
     }
 
-    // Read takes a reference, so it has no unknown call to run as. It is expanded, and what it calls runs
-    // unexpanded where there is no room.
     [Test]
     public void ALargeAdmittedCalleeUnderAReferenceCalleeStillLowers()
     {
@@ -766,8 +739,6 @@ internal sealed class TypeInitializerAdmissionTests
         );
     }
 
-    // The runtime has loaded a type's own type arguments before any of its code runs, so `typeof(T)` runs
-    // no loader. A type built from T, a type parameter of another type and a collection key do not share that argument.
     [TestCase("public static class C<T> { private static readonly System.Type Key = typeof(T); }", "C`1", InitializationEffect.FreshValues)]
     [TestCase(
         "public static class C<T, U> { private static readonly System.Type Key = typeof(U); }",
@@ -823,15 +794,12 @@ internal sealed class TypeInitializerAdmissionTests
         }
         """;
 
-    // Humanizer's ByteSize bounds: floating-point arithmetic, an unchecked
-    // conversion to long and Math.Ceiling never throw, so the run finishes.
     [Test]
     public void FloatingPointClosedComputationIsAdmitted()
     {
         Assert.That(Classify(Size, "Size"), Is.EqualTo(InitializationEffect.None));
     }
 
-    // A checked conversion out of range, and a conversion to decimal, throw.
     [TestCase("(long)System.Math.Ceiling(bytes * 8)", "checked((long)System.Math.Ceiling(bytes * 8))")]
     [TestCase("Bytes = bytes;", "Bytes = (double)(decimal)bytes;")]
     [TestCase("(long)System.Math.Ceiling(bytes * 8)", "(long)System.Math.Log(bytes)")]
@@ -949,9 +917,6 @@ internal sealed class TypeInitializerAdmissionTests
         );
     }
 
-    // A type the runtime may refuse to load: an explicit layout, directly,
-    // in a field, an element or type argument, or an enclosing type; and a
-    // violated generic constraint. A sequential struct loads.
     [TestCase("typeof(BadLayout)")]
     [TestCase("typeof(BadLayout[])")]
     [TestCase("typeof(Holder)")]
@@ -994,8 +959,6 @@ internal sealed class TypeInitializerAdmissionTests
         );
     }
 
-    // A synchronized getter takes a lock, so its read is not a field read.
-    // Both the structural rules and a closed computation must see the lock.
     [TestCase("System.Array.Empty<int>()")]
     [TestCase("new int[2]")]
     public void SynchronizedGetterStaysEffectful(string value)
@@ -1012,8 +975,6 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
-    // A referenced assembly's own System.Math or System.Environment is not
-    // the framework's, even when an extern alias names it unambiguously.
     [TestCase(
         "public static class C { private static readonly double Scale = 2.0; private static readonly long Bits = (long)Fake::System.Math.Ceiling(Scale); }"
     )]

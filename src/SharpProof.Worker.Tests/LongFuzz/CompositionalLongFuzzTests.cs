@@ -12,11 +12,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Each seed composes a typed int expression with a cleanup/control-flow scope.
-// The CLR evaluates return, exception and state on a boundary grid before the
-// same source with one claim is sent to the worker. Every 41 consecutive seeds
-// cover all 25 pairs; the 16 pairs with concrete pilot verdicts run twice.
-// Odd cycles also recover exceptions after the scope's cleanup has run.
 [TestFixture]
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
@@ -55,8 +50,6 @@ public sealed class CompositionalLongFuzzTests
         new("checked-byte", "checked((byte)y)", 256),
     ];
 
-    // @@ is always an int expression over y. Each scope contains a return,
-    // so every operation/scope pair is syntactically valid C#.
     private static readonly ImmutableArray<Scope> s_scopes =
     [
         new("pure-finally", "int y = x; try { return @@; } finally { _ = y; }", "Auto"),

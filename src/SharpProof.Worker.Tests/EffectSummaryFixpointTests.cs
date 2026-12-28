@@ -174,8 +174,6 @@ public sealed class EffectSummaryFixpointTests
     public void MaximumDepthGraphsUseAnIterativeBoundedTraversal(bool cycle)
     {
         var leaf = Graph("[ZeroAllocations] public static int Root() => 1;").Bodies.Single();
-        // Exercise the algorithm's graph bound independently of compilation;
-        // the same already validated, effect-free local IR is reused.
         var bodies = Enumerable
             .Range(0, 4096)
             .Select(index => new CompilerSourceBodyArtifact

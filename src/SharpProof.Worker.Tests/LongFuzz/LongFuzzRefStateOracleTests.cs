@@ -26,7 +26,6 @@ public sealed class LongFuzzRefStateOracleTests
     [Test]
     public void SwitchSectionRefAliasIsAdmittedBeforeUnsatisfiablePrecondition()
     {
-        // Retained RuntimeHarness seed 1442402408: admission precedes Pre.
         var observation = Observe(
             """
             x = checked(y * 2 + 1);

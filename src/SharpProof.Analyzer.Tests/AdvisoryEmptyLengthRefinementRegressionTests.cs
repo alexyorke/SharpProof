@@ -3,7 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP-LEN-002: an empty-array branch gives Length the exact value zero.
 [TestFixture]
 public sealed class AdvisoryEmptyLengthRefinementRegressionTests
 {

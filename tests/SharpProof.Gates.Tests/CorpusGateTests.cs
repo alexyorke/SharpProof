@@ -1465,7 +1465,6 @@ public sealed class IndependentPinnedRequiresCensusTests
 
         Assert.That(document.Methods, Has.Length.EqualTo(500));
 
-        // Each pinned source is its own assembly.
         var probes = OpenSourceCorpusRunner.PrepareExceptionProbes(document, TestContext.CurrentContext.CancellationToken, purity: true);
 
         Assert.That(probes, Has.Length.EqualTo(document.Sources.Length));

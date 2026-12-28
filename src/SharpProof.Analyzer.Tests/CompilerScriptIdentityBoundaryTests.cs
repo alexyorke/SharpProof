@@ -9,7 +9,6 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
-// Independent SDK identity boundary; script admission to the collector is not claimed.
 [TestFixture]
 public sealed class CompilerScriptIdentityBoundaryTests
 {

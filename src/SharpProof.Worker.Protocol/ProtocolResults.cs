@@ -275,8 +275,6 @@ internal sealed record WorkerVerificationSummary
     public WorkerBudgets Budgets { get; init; } = new();
     [JsonRequired]
     public long ElapsedMilliseconds { get; init; }
-    // Measured solver work and time for each callable verified in this run.
-    // Absent on cache hits, where no callable was verified.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkerCostReport? Costs { get; init; }
 }
@@ -292,7 +290,6 @@ internal sealed record WorkerCallableCost
 {
     [JsonRequired]
     public string CallableId { get; init; } = string.Empty;
-    // Z3 resource units: deterministic for a fixed solver build and input.
     [JsonRequired]
     public long ConsumedRlimit { get; init; }
     [JsonRequired]

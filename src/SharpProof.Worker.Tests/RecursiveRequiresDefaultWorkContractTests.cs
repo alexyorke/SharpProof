@@ -16,8 +16,6 @@ namespace SharpProof.Worker.Test;
 public sealed class RecursiveRequiresDefaultWorkContractTests
 {
     [TestCase(1, false)]
-    // 400 clauses ran out of the default work and lower with the enlarged work of the retry; a block of
-    // more than 4096 instructions is past the limit that stays.
     [TestCase(400, false)]
     [TestCase(4200, true)]
     public async Task ActiveRecursiveRequiresRetainTheDefaultWorkBoundary(int clauses, bool limited)
@@ -147,8 +145,6 @@ public sealed class RecursiveRequiresDefaultWorkContractTests
         Assert.That(TotalBodyLowering.MaximumWork, Is.EqualTo(4096));
         Assert.That(RoslynTotalProgramLowerer.MaximumRegionSteps, Is.EqualTo(4096));
 
-        // The production callback creates the active recursive contract-only
-        // frame. No test callback or work-limit override participates.
         var lowered = TotalBodyLowering.Lower(compilation, graph, context, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
 
         Assert.That(context.Compilation, Is.SameAs(compilation));
@@ -175,7 +171,5 @@ public sealed class RecursiveRequiresDefaultWorkContractTests
                 Is.True
             );
         }
-        // The source compiles, but the recursive CLR method and opaque IR are
-        // deliberately not executed: neither has a completion guarantee.
     }
 }

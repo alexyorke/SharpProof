@@ -233,8 +233,6 @@ internal sealed class NativeTaskCarrierAdmissionGapTests
         }
 
         Assert.That(ownsStoreBeforeTry, Is.True, "The real constructor must write its owned field outside the protected region.");
-        // These are component body checks on real constructors, not generated
-        // MoveNext ownership or a task-root runtime bound.
         Assert.That(
             CompilerTaskCarrierCollector.ValidateExceptionBoundary(
                 image,

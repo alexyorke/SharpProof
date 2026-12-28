@@ -343,8 +343,6 @@ public sealed class ResourceAnalysisCompilerSemanticsCoverageTests
     }
 }
 
-// A malformed detached compiler projection still delegates all unmodified
-// facts to a real Roslyn binding, keeping admission failures narrowly scoped.
 public class ResourceAnalysisSemanticProjection : DispatchProxy
 {
     private static readonly ConditionalWeakTable<ResourceAnalysisSemanticProjection, ProjectionState> States = new();

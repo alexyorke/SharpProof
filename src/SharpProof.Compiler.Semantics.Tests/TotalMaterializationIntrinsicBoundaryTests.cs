@@ -109,7 +109,6 @@ internal sealed class TotalMaterializationIntrinsicBoundaryTests
         }
     }
 
-    // The violations are kept with the inventory, and each question still filters them for itself.
     [Test]
     public void KeptViolationsAnswerBothQuestions()
     {

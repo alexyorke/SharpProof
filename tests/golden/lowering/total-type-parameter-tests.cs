@@ -1,4 +1,3 @@
-// golden-mode: Total
 public static class C
 {
     public static bool Target<T>(T value)

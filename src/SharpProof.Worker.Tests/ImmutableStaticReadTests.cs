@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A readonly static that only its admitted initializer stores, and that holds
-// an object no code can change (a boxed constant, a constant string, null or
-// `new object()`), reads as an unknown reference. The read runs that
-// initializer, which has no effect a body can observe, so it is not an
-// ambient read. Any other static read stays Unknown.
 [TestFixture]
 public sealed class ImmutableStaticReadTests
 {
@@ -144,8 +139,6 @@ public sealed class ImmutableStaticReadTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    // Newtonsoft's boxed-integer cache, Scriban's boxed Booleans, and the
-    // other admitted shapes.
     [TestCase(
         "private static readonly object Zero = 0L; private static readonly object One = 1L; "
             + "[EnforcePure] public static object M(long v) { return v switch { 0 => Zero, 1 => One, _ => null }; }"
@@ -202,18 +195,14 @@ public sealed class ImmutableStaticReadTests
         "private static readonly System.Threading.Tasks.Task<int> Done = System.Threading.Tasks.Task.FromResult(0); "
             + "[EnforcePure] public static System.Threading.Tasks.Task<int> M() { return Done; }"
     )]
-    // The static constructor stores something else into it.
     [TestCase(
         "private static readonly object Zero = 0L; static C() { Zero = new int[1]; } [EnforcePure] public static object M() { return Zero; }"
     )]
-    // Another initializer of the type stores something else into it.
     [TestCase(
         "private static readonly object Zero = 0L; private static readonly object Copy = Zero = new int[1]; "
             + "[EnforcePure] public static object M() { return Zero; }"
     )]
-    // A read in another type runs its fresh-values initializer, which allocates.
     [TestCase("[ZeroAllocations] public static object M() { return Other.Zero; }")]
-    // The object is not modeled, so neither its type nor its contents are known.
     [TestCase("private static readonly object Zero = 0L; [DoesNotThrow] public static long M() { return (long)Zero; }")]
     [TestCase(
         "private static readonly object Zero = 0L; "

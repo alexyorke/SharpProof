@@ -128,7 +128,6 @@ internal sealed class PackagedProductFeed
     private static async Task<PackagedPackage> ReadPackageAsync(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        // A single canceled test must not cancel the feed shared by the rest of the suite.
         var document = await PackageNuspecReader.ReadAsync(path, CancellationToken.None);
         var metadata = document.Root?.Elements().Single(element => element.Name.LocalName == "metadata")
             ?? throw new InvalidDataException("Package nuspec metadata was not found: " + path);

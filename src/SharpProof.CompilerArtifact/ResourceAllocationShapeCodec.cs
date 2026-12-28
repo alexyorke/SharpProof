@@ -4,7 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.CompilerArtifact;
 
-// Transports storage facts, never computed byte bounds or runtime assertions.
 internal static class ResourceAllocationShapeCodec
 {
     internal const int MaximumPayloadBytes = CompilerArtifactLimits.MaximumPayloadBytes;
@@ -53,7 +52,6 @@ internal static class ResourceAllocationShapeCodec
             { throw new InvalidDataException("Allocation shape model is unsupported."); }
             var kind = (ResourceAllocationKind)Integer(root.GetProperty("kind"));
             var storage = (ResourceStorageKind)Integer(root.GetProperty("storage"));
-            // Kind admission is centralized in the exhaustive dispatch below.
             if (!Enum.IsDefined(typeof(ResourceStorageKind), storage))
             { throw new InvalidDataException("Allocation shape kind is undefined."); }
             var encodedExtent = root.GetProperty("extent");

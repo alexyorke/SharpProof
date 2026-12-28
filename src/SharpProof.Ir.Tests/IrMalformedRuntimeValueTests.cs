@@ -2,9 +2,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Ir.Test;
 
-// Matches the established IrKernelTests negative immutable-value boundary.
-// Malformed values only enter rejection tests; they never create owned IR
-// terms, programs, solver witnesses, or proof evidence.
 [TestFixture]
 internal sealed class IrMalformedRuntimeValueTests
 {

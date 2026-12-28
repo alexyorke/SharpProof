@@ -59,7 +59,6 @@ internal sealed partial class WorkerTests
 
         Assert.That(proof.Core, Is.Not.Empty);
 
-        // These are presentation inputs only; the native proof and owned plan are unchanged.
         var labels = ImmutableDictionaryCapture.Create(
             proof
                 .Core.Distinct()

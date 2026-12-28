@@ -9,9 +9,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `new Derived(args)` for an exception constructor that only forwards its
-// parameters to a core base constructor allocates a Derived and runs that
-// base constructor; any other source exception stays an unknown call.
 [TestFixture]
 internal sealed class ForwardingExceptionConstructorTests
 {
@@ -20,13 +17,11 @@ internal sealed class ForwardingExceptionConstructorTests
         + "public Failure(string message, System.Exception inner) : base(message, inner) { } } ";
 
     [TestCase("[EnforcePure]", "if (x < 0) { throw new Failure(\"negative\"); } return x;", WorkerClaimOutcome.Proven)]
-    // A caught Failure is a Failure at run time.
     [TestCase(
         "[DoesNotThrow]",
         "try { if (x < 0) { throw new Failure(\"negative\"); } return x; } catch (Failure) { return 0; }",
         WorkerClaimOutcome.Proven
     )]
-    // An unrelated handler does not catch it; the replayed witness escapes.
     [TestCase(
         "[DoesNotThrow]",
         "try { if (x < 0) { throw new Failure(\"negative\"); } return x; } catch (System.ArgumentException) { return 0; }",
@@ -39,8 +34,6 @@ internal sealed class ForwardingExceptionConstructorTests
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
-    // The base constructor's own effects carry over: ArgumentNullException(paramName)
-    // looks its message up in runtime resources, which enters a lock.
     [Test]
     public async Task TheBaseConstructorsResourceLookupCarriesOver()
     {
@@ -53,8 +46,6 @@ internal sealed class ForwardingExceptionConstructorTests
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // AggregateException(string, Exception) throws for a null inner exception;
-    // forwarding to it keeps that guard.
     [Test]
     public async Task ForwardingToAggregateExceptionKeepsTheNullInnerGuard()
     {
@@ -67,8 +58,6 @@ internal sealed class ForwardingExceptionConstructorTests
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // A member that could run during construction, a field, a reordered or
-    // changed argument and a body each keep the construction unknown.
     [TestCase(
         "public sealed class Failure : System.Exception { public Failure(string message) : base(message) { } public override string Message => \"m\"; } "
     )]

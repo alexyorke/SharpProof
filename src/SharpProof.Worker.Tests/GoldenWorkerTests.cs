@@ -907,8 +907,6 @@ public sealed class GoldenWorkerTests
             output.AppendLine("unknown: " + results.Values.Count(result => result.Outcome == WorkerClaimOutcome.Unknown));
             output.AppendLine("proven: " + results.Values.Count(result => result.Outcome == WorkerClaimOutcome.Proven));
             output.AppendLine("refuted: " + results.Values.Count(result => result.Outcome == WorkerClaimOutcome.Refuted));
-            // Artifact claim hashes can include temporary metadata document paths.
-            // Callable identity and source ordinal give every fixture stable ordering.
             var ordered = claims.OrderBy(claim => claim.CallableId, StringComparer.Ordinal).ThenBy(claim => claim.Ordinal);
             foreach (var claim in ordered)
             {
@@ -983,8 +981,6 @@ public sealed class GoldenWorkerTests
         if (source.Contains("// golden-mutation: void-call-return", StringComparison.Ordinal))
         {
             var graph = reachable.Bodies.Single(body => body.IsCallSkeleton).Graph!;
-            // Keep the first void member unchanged so canonical graph closure
-            // cannot mask the second member's invalid return signature.
             var member = graph.Members.Single(value => value.Name.Contains("Helper", StringComparison.Ordinal));
             (member, graph) = graph.ChangeRow(
                 member,

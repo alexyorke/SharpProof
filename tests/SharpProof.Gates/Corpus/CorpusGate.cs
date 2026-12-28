@@ -43,7 +43,6 @@ internal sealed record CorpusGateResult(
     public ImmutableArray<string> AllowedDegradations { get; init; } = AllowedDegradations.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(AllowedDegradations)) : AllowedDegradations;
     public ImmutableArray<string> Failures { get; init; } = Failures.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Failures)) : Failures;
 
-    // Supported methods and observed verdicts for each pinned source.
     public ImmutableArray<CorpusSourceCoverage> OpenSourceCoverage { get; init; } = [];
 }
 
@@ -144,8 +143,6 @@ internal static class CorpusGate
         }
         var seen = ImmutableHashSet.CreateBuilder<ContractCoverageKey>();
         var matched = ImmutableHashSet.CreateBuilder<ContractCoverageKey>();
-        // Maintained callers supply C#-lowered or validated decoded bodies.
-        // Both producers bind every call precondition to an owned assignment.
         foreach (var body in bodies)
         {
             var instructions = ImmutableDictionaryCapture.Create(body.Program.Blocks.SelectMany(static block => block.Instructions)
@@ -607,8 +604,6 @@ internal static class CorpusGate
         return Observe(item, analysis, nativeOutcome);
     }
 
-    // The worker's verdict on the case's public callable, or null when it
-    // declares no claim the worker decides.
     private static async Task<WorkerClaimOutcome?> NativeOutcomeAsync(
         CorpusCase item,
         CSharpCompilation compilation,
@@ -774,8 +769,6 @@ internal static class CorpusGate
         return result.ToImmutable();
     }
 
-    // The worker decides every claim it verifies; the analyzer decides only
-    // call-site preconditions and trusted boundaries.
     internal static CorpusVerdict ToVerdict(
         AnalyzerSemanticOutcome semanticOutcome,
         WorkerClaimOutcome? nativeOutcome,
@@ -837,8 +830,6 @@ internal static class CorpusGate
             return "none";
         }
 
-        // Open-source trees carry source-qualified relative paths
-        // (source-id/path), so same-named files in different sources differ.
         var lineSpan = location.GetMappedLineSpan();
         var path = lineSpan.Path.Replace('\\', '/');
         var start = lineSpan.StartLinePosition;

@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A source callee with ref or out parameters is inlined when each such
-// argument is a local or parameter of the caller passed once, outside any
-// try region of the caller: the variable takes the callee's last assignment
-// on normal return, and an exception that leaves the caller ends it.
 [TestFixture]
 public sealed class RefOutSourceCalleeTests
 {
@@ -45,10 +41,7 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("[EnforcePure] public static int M(int x) { var y = x; T.Bump(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Keep(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 7); T.Set(out var y); return y; }")]
-    // The callee reads a ref argument when it is entered, after later
-    // arguments have run.
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = 1; T.Keep(ref y, y = x); return y; }")]
-    // A heap write in the callee does not forget a copy-backed ref parameter.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 7); var y = 0; T.SetAndCount(ref y); return y; }")]
     public async Task ReferenceArgumentsAreModeled(string member)
     {
@@ -62,7 +55,6 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Bump(ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x / 2); return T.TryHalf(x, out var h) ? h : -1; }")]
     [TestCase("[EnforcePure] public static int M(int x) { var y = x; T.Noisy(ref y); return y; }")]
-    // A postcondition reads a parameter's value at exit, which the call changed.
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); T.Bump(ref x); return x; }")]
     public async Task WrongClaimsAreNotProven(string member)
     {
@@ -71,8 +63,6 @@ public sealed class RefOutSourceCalleeTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // Static fields and repeated variables stay unmodeled. Inside a try
-    // the unknown call may change the variable even when it throws.
     [TestCase(
         "public static int F; public static int M() { Contract.Ensures(Contract.Result<int>() == 1); F = 0; T.Bump(ref F); return F; }"
     )]

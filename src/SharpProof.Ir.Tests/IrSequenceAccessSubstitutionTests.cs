@@ -5,8 +5,6 @@ namespace SharpProof.Ir.Test;
 [TestFixture]
 internal sealed class IrSequenceAccessSubstitutionTests
 {
-    // Substituting into a sequence access rebuilds it from its replaced operands, and an access the
-    // variable does not occur in comes back as the same term.
     [Test]
     public void SubstitutingIntoASequenceAccessRebuildsItFromTheReplacedOperands()
     {

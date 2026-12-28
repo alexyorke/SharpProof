@@ -44,8 +44,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             insertIndex++;
         }
 
-        // An intervening statement can change a parameter or return without
-        // reaching this guard. Only cross other entry guards.
         var guardIndex = block.Statements.IndexOf(statement);
         for (var index = insertIndex; index < guardIndex; index++)
         {
@@ -73,7 +71,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         statement = statement ?? throw new ArgumentNullException(nameof(statement));
         model = model ?? throw new ArgumentNullException(nameof(model));
 
-        // Mirroring across a conditional directive can make a guard unconditional.
         if (statement.ContainsDirectives)
         { return null; }
 
@@ -83,8 +80,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             SymbolEqualityComparer.Default.Equals(method.ContainingAssembly,
                 model.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly))
         {
-            // A named paramName can run before the value is read and mutate
-            // the storage of a ref parameter through an alias.
             var guarded = call.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 0);
             if (guarded?.Syntax is not ArgumentSyntax argument ||
                 model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is not IParameterSymbol parameter ||
@@ -98,7 +93,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             var secondArg = TryGetSecondaryGuardOperand(call, model, cancellationToken);
             return (method.ContainingType.Name, method.Name) switch
             {
-                // ThrowIfNull tests identity even when the parameter overloads !=.
                 ("ArgumentNullException", "ThrowIfNull") when parameter.Type.SpecialType != SpecialType.System_String &&
                     model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp9 } =>
                     SyntaxFactory.IsPatternExpression(cleanArg, SyntaxFactory.UnaryPattern(
@@ -108,8 +102,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
                         parameter.Type.SpecialType == SpecialType.System_String ? cleanArg :
                             SyntaxFactory.CastExpression(SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword)), cleanArg),
                         SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)),
-                // IsNegative distinguishes signed zero. Both decimal zeros
-                // fail the strictly positive guard, and decimal has no NaN.
                 ("ArgumentOutOfRangeException", "ThrowIfNegative") when IsIntegral(parameter.Type, method.ContainingAssembly) =>
                     SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanOrEqualExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
                 ("ArgumentOutOfRangeException", "ThrowIfNegativeOrZero") when
@@ -152,8 +144,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
                 return null;
             }
 
-            // Negating a truthy value could bind a user-defined ! instead of
-            // negating the Boolean that the original condition tested.
             if (model.GetTypeInfo(ifStatement.Condition, cancellationToken).Type?.SpecialType != SpecialType.System_Boolean ||
                 model.GetOperation(ifStatement, cancellationToken) is not IConditionalOperation conditional ||
                 !CanRepeatGuard(conditional.Condition.DescendantsAndSelf(),
@@ -166,8 +156,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         return null;
     }
 
-    // Apply the same rule to the selected guard and the guards it crosses.
-    // Data flow alone cannot see writes made by an indexer, operator or helper.
     private static bool CanRepeatGuard(IEnumerable<IOperation> parts, IAssemblySymbol core)
     {
         return parts.All(part => part.Type?.TypeKind != TypeKind.Dynamic &&
@@ -175,12 +163,10 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
                 IFieldReferenceOperation { Field.IsConst: true } or IArrayElementReferenceOperation or
                 IParenthesizedOperation or IDefaultValueOperation or INameOfOperation or ITypeOfOperation or
                 IConditionalOperation { ConstantValue.HasValue: true } or
-                // Interface tests and casts can invoke IDynamicInterfaceCastable.
                 IIsTypeOperation { TypeOperand.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } or
                 ITypePatternOperation { MatchedType.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } or
                 IIsPatternOperation or IConstantPatternOperation or
                 INegatedPatternOperation or IBinaryPatternOperation or IRelationalPatternOperation or
-                // Even built-in string concatenation can invoke an object's ToString.
                 IBinaryOperation { OperatorMethod: null, Type.SpecialType: not SpecialType.System_String } or
                 IUnaryOperation { OperatorMethod: null } or
                 IConversionOperation { OperatorMethod: null, Type.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } ||
@@ -200,8 +186,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         SemanticModel model,
         CancellationToken cancellationToken)
     {
-        // Generic numeric guards may round both arguments before comparing.
-        // A direct integral comparison would describe a different constraint.
         if (call.TargetMethod.Parameters.Length != 3 ||
             call.TargetMethod.Parameters[0].Type.SpecialType is SpecialType.System_Single or SpecialType.System_Double ||
             call.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 1) is not { Syntax: ArgumentSyntax argument } ||
@@ -210,8 +194,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         { return null; }
 
         var operand = argument.Expression.WithoutTrivia();
-        // A binary or conditional constant can bind less tightly than the
-        // generated comparison when the formatted document is parsed again.
         return operand is BinaryExpressionSyntax or ConditionalExpressionSyntax or IsPatternExpressionSyntax
             ? SyntaxFactory.ParenthesizedExpression(operand)
             : operand;
@@ -235,8 +217,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
 
     private static ExpressionSyntax NegateCondition(ExpressionSyntax condition, SemanticModel model, CancellationToken cancellationToken)
     {
-        // Opposite relational operators can both be false for null or NaN.
-        // Check the promoted operand type and never assume overloaded operators are complements.
         if (condition is BinaryExpressionSyntax binary &&
             model.GetOperation(binary, cancellationToken) is IBinaryOperation { OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean } operation &&
             (operation.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals ||

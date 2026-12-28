@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A member of a class or struct with a primary constructor reads a captured delegate parameter from the type's own storage:
-// an unconstrained reference, possibly null, that the member may invoke as an unknown call. A claim that depends on the
-// delegate, on its result, or on two reads agreeing is never Proven; a claim true for every delegate is. Each case also
-// proves what an added early return of the default gives, which holds only if the body lowers: a tautology such as
-// `Result == Result` is Proven even when it does not.
 [TestFixture]
 public sealed class CapturedDelegateParameterTests
 {
@@ -46,7 +41,6 @@ public sealed class CapturedDelegateParameterTests
         }
     }
 
-    // Creating a delegate from a method group and comparing delegates with `==` do not lower, so their controls are not Proven.
     [TestCase("public int Run() { return ((System.Func<int>)limit.GetHashCode)(); }", "int")]
     [TestCase("public bool Run() { return source == source; }", "bool")]
     public async Task AMemberThatDoesNotLowerFailsItsControl(string member, string returns)
@@ -58,7 +52,6 @@ public sealed class CapturedDelegateParameterTests
         Assert.That(control.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), control.Reason.ToString());
     }
 
-    // The member gets a `probe` parameter, the claim, and a path that returns the default when `probe` is set.
     private static string Probed(string member, string claim)
     {
         ArgumentNullException.ThrowIfNull(member);

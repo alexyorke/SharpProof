@@ -2,8 +2,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// A plain store into a field of a struct the heap model does not hold lowers only when the object that holds the struct
-// and the stored value do.
 [TestFixture]
 public sealed class UnmodeledStructFieldStoreLoweringTests
 {

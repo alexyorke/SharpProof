@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A store whose right-hand side branches has its target captured before the
-// branches run, so the object it names is the one evaluated first.
 [TestFixture]
 public sealed class CapturedStoreReceiverLoweringTests
 {
@@ -31,7 +29,6 @@ public sealed class CapturedStoreReceiverLoweringTests
         RunsLikeTheCompiledCode(body, opaqueCalls: false);
     }
 
-    // An indexer's receiver and index are evaluated before the value.
     [TestCase(
         "var a = new K(); var c = new K(); var p = a; int i = 1; p[i++] = ((p = c) != null && i++ > 0) ? 7 : 8; return a[0] * 1000 + c[0] * 10 + i;"
     )]
@@ -87,32 +84,24 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(object[] a, bool x) { a[0] = x ? \"a\" : \"b\"; }", false)]
     [TestCase("void Target(K[] a, bool x, K k) { a[0] = x ? k : null; }", false)]
     [TestCase("void Target(K k, K c, bool x) { var p = k; p.Q = ((p = c) != null && x) ? 1 : 2; }", true)]
-    // A receiver that does not lower leaves the store refused, as a static
-    // whose beforefieldinit type runs an initializer the body cannot see does.
-    // A static on a type with an explicit static constructor runs it at the read.
     [TestCase("void Target(bool x) { Held.I.Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(bool x) { Held.I.Z = x ? 1 : 2; }", true)]
     [TestCase("void Target(bool x) { BeforeFieldInitHeld.I.Q = x ? 1 : 2; }", false)]
     [TestCase("void Target(bool x) { BeforeFieldInitHeld.I.Z = x ? 1 : 2; }", false)]
-    // An unknown call that returns it is held where it ran.
     [TestCase("void Target(System.Func<K> f, bool x) { f().Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(System.Func<K> f, bool x) { f().Z = x ? 1 : 2; }", true)]
     [TestCase("void Target(K k, K j, bool x, bool y) { (x ? k : j).Q = y ? 1 : 2; }", true)]
-    // A struct receiver is a place, so a held value would store to a copy.
     [TestCase("void Target(Sv s, bool x) { s.N = x ? 1 : 2; }", false)]
-    // An indexer of an object holds its receiver and arguments.
     [TestCase("void Target(System.Collections.Generic.Dictionary<string, K> d, string k, K j, bool x) { d[k] = x ? j : null; }", true)]
     [TestCase("void Target(System.Collections.Generic.IDictionary<string, K> d, string k, K j) { d[k] = j ?? d[k]; }", true)]
     [TestCase("void Target(System.Collections.Generic.List<K> d, int i, K j, bool x) { d[i + 1] = x ? j : null; }", true)]
     [TestCase("void Target(System.Collections.Generic.Dictionary<string, K> d, string k, K j) { d[k] ??= j; }", true)]
     [TestCase("void Target(System.ArraySegment<K> s, K j, bool x) { s[0] = x ? j : null; }", false)]
-    // A receiver or an index that does not lower leaves the store refused.
     [TestCase("void Target(bool x) { BeforeFieldInitHeld.I[0] = x ? 1 : 2; }", false)]
     [TestCase(
         "void Target(System.Collections.Generic.Dictionary<K, K> d, K j, bool x) { d[BeforeFieldInitHeld.I] = x ? j : null; }",
         false
     )]
-    // An operation that reads the target as well as storing it is not a plain store.
     [TestCase("void Target(K k, bool x) { k.Q += x ? 1 : 2; }", false)]
     public void AReceiverOfABranchingStoreLowersOnlyWhenItHoldsAReference(string member, bool admitted)
     {
@@ -136,7 +125,6 @@ public sealed class CapturedStoreReceiverLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
-    // A callee's store through an explicit receiver is expanded.
     [Test]
     public void ACalleesStoreBinds()
     {
@@ -159,8 +147,6 @@ public sealed class CapturedStoreReceiverLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // Callees whose stores bind can together need more work than there is: the
-    // rest then run as unknown calls.
     [Test]
     public void ABodyWhoseCalleesStoresExceedTheWorkStillLowers()
     {
@@ -186,7 +172,6 @@ public sealed class CapturedStoreReceiverLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // The same for callees that are awaited.
     [Test]
     public void AwaitedCalleesHoldingStoresStillLowerWhenTheyExceedTheWork()
     {

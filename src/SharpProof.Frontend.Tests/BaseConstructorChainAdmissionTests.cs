@@ -7,10 +7,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Which constructors the lowerer may run as part of a `: base(...)` chain:
-// every base class down to object is a plain source class, an implicit
-// `base()` binds one parameterless constructor, and a base constructor that
-// dispatches a virtual member of `this` is refused.
 [TestFixture]
 public sealed class BaseConstructorChainAdmissionTests
 {

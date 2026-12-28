@@ -168,8 +168,6 @@ internal sealed partial class IrAllocationInstruction : IrInstruction
     public ImmutableArray<IrTerm> InitialValues { get; }
 }
 
-// A synchronization attempt is an explicit effect and a concrete replay
-// barrier. It does not claim acquisition, release, completion or exception facts.
 internal sealed partial class IrLockInstruction : IrInstruction
 {
     internal IrLockInstruction(IrInstructionId id, OperationId operation, IrTerm receiver)
@@ -194,8 +192,6 @@ internal sealed partial class IrWriteInstruction : IrInstruction
         Region = region;
     }
 
-    // A write that names its array or object but omits the stored value.
-    // Memory is forgotten as for a bare write. The target preserves ownership.
     internal IrWriteInstruction(IrInstructionId id, OperationId operation, IrWriteRegion region, IrTerm target)
         : base(id, IrInstructionKind.Write, operation)
     {
@@ -238,11 +234,8 @@ internal sealed partial class IrWriteInstruction : IrInstruction
     }
 
     public IrWriteRegion Region { get; }
-    // A store names its array and index, or its object, field and optional key, and the
-    // stored value; other writes are effect sites only.
     public IrTerm? Target { get; }
     public IrTerm? Index { get; }
-    // A half-open range [Index, Index + Length); absent for a single cell.
     public IrTerm? Length { get; }
     public IrMemberId? Field { get; }
     public IrTerm? Value { get; }

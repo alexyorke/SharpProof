@@ -1,4 +1,3 @@
-// golden-scenario: typed-il-artifact
 using SharpProof.Attributes;
 public static class Subject
 {
@@ -8,7 +7,6 @@ public static class Subject
         return Library.Target(x);
     }
 }
-// metadata-library
 public static class Library
 {
     public static ulong Target(ulong value) { return unchecked(value + 1UL); }

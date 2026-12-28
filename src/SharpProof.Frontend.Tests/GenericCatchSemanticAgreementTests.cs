@@ -129,8 +129,6 @@ public sealed class GenericCatchSemanticAgreementTests
         );
         if (!lowering.IsExact)
         {
-            // A declaration-frame catch type that cannot be modeled is rejected;
-            // this negative result is never replayed as an executable program.
             Assert.That(generic, Is.True);
             Assert.That(actualHelper.IsExact, Is.False);
             Assert.That(actualHelper.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));

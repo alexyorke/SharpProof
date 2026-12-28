@@ -4,9 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// The forms a Contract.Requires clause or an integral attribute can take. A reviewer's
-// claim of 0 through 1000 is compared with what the declaration admits, so the message
-// shows the declared set. A clause the reader does not understand stays silent.
 [TestFixture]
 public sealed class DocumentedValidationDeclaredFormTests
 {
@@ -159,7 +156,6 @@ public sealed class DocumentedValidationDeclaredFormTests
         );
     }
 
-    // The name parameter's documentation is reviewed as a non-null claim.
     private static Task<ImmutableArray<Diagnostic>> AnalyzeNameAsync(string source)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(

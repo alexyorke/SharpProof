@@ -161,7 +161,6 @@ internal sealed class ContractApiTests
         {
             var allowed = new AllowedExceptionsAttribute(exceptions);
             Assert.That(allowed.ExceptionTypes, Is.EqualTo(exceptions).And.Not.SameAs(exceptions));
-            // Neither the caller's array nor a returned one reaches the stored value.
             exceptions[0] = typeof(object);
             allowed.ExceptionTypes[0] = typeof(string);
             Assert.That(allowed.ExceptionTypes[0], Is.Not.EqualTo(typeof(object)).And.Not.EqualTo(typeof(string)));
@@ -205,7 +204,6 @@ internal sealed class ContractApiTests
         Assert.That(contract.ThrownExceptions, Is.EqualTo(new[] { typeof(IOException) }));
     }
 
-    // Every declared member is accepted, so the masks cannot fall behind the enums.
     [Test]
     public void EveryDeclaredEffectAndCapabilityIsAccepted()
     {
@@ -257,8 +255,6 @@ internal sealed class ContractApiTests
     [Test]
     public void PublicAttributesDoNotShareNamesWithCommonlyImportedAttributes()
     {
-        // A consumer that imports one of these namespaces alongside SharpProof.Attributes
-        // gets CS0104 for any attribute simple name both declare.
         var imported = ImmutableArray
             .Create(
                 (typeof(System.Diagnostics.CodeAnalysis.NotNullAttribute).Assembly, "System.Diagnostics.CodeAnalysis"),

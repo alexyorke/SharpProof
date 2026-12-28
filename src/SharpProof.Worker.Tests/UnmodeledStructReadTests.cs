@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A field or auto-property of a struct the heap model does not hold reads as an
-// unknown value: nothing read from one copy says anything about another.
 [TestFixture]
 public sealed class UnmodeledStructReadTests
 {
@@ -54,7 +52,6 @@ public sealed class UnmodeledStructReadTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // The receiver still runs, and may throw.
     [TestCase("Holder h", "[DoesNotThrow]", "var x = h.P.X;")]
     [TestCase("Pair[] p", "[DoesNotThrow]", "var x = p[0].X;")]
     [TestCase("Holder h", "[DoesNotThrow]", "var p = (1, h.P.X);")]
@@ -83,7 +80,6 @@ public sealed class UnmodeledStructReadTests
         Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A write is still refused, so no claim about the body is proven.
     [TestCase("this.X = 5;")]
     [TestCase("X++;")]
     [TestCase("X += 2;")]
@@ -108,8 +104,6 @@ public sealed class UnmodeledStructReadTests
         Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // The controls for the two tests above: without the write, and without a
-    // receiver that can fault, the claim is proven.
     [TestCase("public struct Subject { public int X; [EnforcePure] public void Target() { var before = X; } }")]
     [TestCase(
         "public struct S { public int X; } public static class Subject { [DoesNotThrow] public static void Target(S p) { var x = p.X; } }"
@@ -126,8 +120,6 @@ public sealed class UnmodeledStructReadTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A precondition over such a read cannot be established, and is not a
-    // violation either.
     [TestCase("Positive(p.Y);")]
     [TestCase("var t = (A: 1, B: 2); Positive(t.A);")]
     [TestCase("if (p.X > 0) { Positive(p.X); }")]

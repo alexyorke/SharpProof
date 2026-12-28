@@ -86,7 +86,6 @@ internal sealed class IrKernelTests
             Assert.That(Evaluate(equal, nil, nil), Is.True);
             Assert.That(Evaluate(equal, text, nil), Is.False);
             Assert.That(Evaluate(equal, nil, text), Is.False);
-            // Total equality on strings is reference identity.
             Assert.That(Evaluate(reference, text, copy), Is.False);
             Assert.That(
                 factory.Binary(IrBinaryOperator.StringEquals, factory.String("ab"), factory.String("ab")),
@@ -122,7 +121,6 @@ internal sealed class IrKernelTests
 
         Assert.That(equal, Is.TypeOf<IrBinaryTerm>());
         Assert.That(notEqual, Is.TypeOf<IrBinaryTerm>());
-        // Total division by zero is defined, so both comparisons evaluate.
         Assert.That(equalResult.Value!.Boolean, Is.True);
         Assert.That(notEqualResult.Value!.Boolean, Is.False);
     }
@@ -715,7 +713,6 @@ internal sealed class IrKernelTests
             )
         );
 
-        // Division is total: faults are separate guarded terms.
         Assert.That(divideByZero.Value!.Integer, Is.EqualTo(-1));
         Assert.That(overflow.Value!.Integer, Is.EqualTo(int.MinValue));
         Assert.That(remainder.Value!.Integer, Is.Zero);
@@ -793,7 +790,6 @@ internal sealed class IrKernelTests
             global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(sequence, values)
         );
 
-        // Term access is total: an invalid access reads the element default.
         Assert.That(found.Value!.Integer, Is.EqualTo(8));
         Assert.That(outside.Value!.Integer, Is.Zero);
         Assert.That(nullAccess.Value!.Integer, Is.Zero);
@@ -820,7 +816,6 @@ internal sealed class IrKernelTests
         );
         var nullCast = interpreter.Evaluate(factory.Cast(targetType, factory.Null(sourceType)));
 
-        // A class cast keeps the reference; its type test is a separate guard.
         Assert.That(unsupported.Status, Is.EqualTo(IrEvaluationStatus.Value));
         Assert.That(unsupported.Value!.Type, Is.EqualTo(targetType));
         Assert.That(nullCast.Status, Is.EqualTo(IrEvaluationStatus.Value));
@@ -1165,8 +1160,6 @@ internal sealed class IrKernelTests
         var factory = new IrFactory();
         var value = factory.CreateVariable("value", factory.IntegerType);
 
-        // A variable operand keeps the factory from constant-folding the chain
-        // away, so the term really is 512 levels deep.
         var variableTerm = (IrTerm)factory.Variable(value);
         var term = BuildAdditionChain(factory, variableTerm, variableTerm, 512);
 
@@ -1176,8 +1169,6 @@ internal sealed class IrKernelTests
         );
         var result = new IrInterpreter(factory).Evaluate(term, environment);
 
-        // StackOverflowException is uncatchable, so the interpreter has to
-        // refuse the term rather than try to evaluate it.
         Assert.That(result.Status, Is.EqualTo(IrEvaluationStatus.Unsupported));
         Assert.That(result.Unsupported!.Reason, Is.EqualTo(IrUnsupportedReason.UnsupportedOperation));
     }

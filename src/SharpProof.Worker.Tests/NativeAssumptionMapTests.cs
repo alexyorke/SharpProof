@@ -76,7 +76,6 @@ public sealed class NativeAssumptionMapTests
         var ownedIds = ImmutableDictionary<ProofJustification, string>.Empty.Add(justification, clause.AssumptionId!);
 
         Assert.That(CallableProofCore.AssumptionIds(core, ownedIds), Is.EqualTo(ImmutableArray.Create(clause.AssumptionId)));
-        // An absent raw map entry contributes no ID; it grants no claim or proof publication.
         Assert.That(CallableProofCore.AssumptionIds(core, ImmutableDictionary<ProofJustification, string>.Empty), Is.Empty);
     }
 }

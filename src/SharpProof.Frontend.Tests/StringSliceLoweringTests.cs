@@ -54,8 +54,6 @@ public sealed class StringSliceLoweringTests
         Assert.That(Lower(callee).IsExact, Is.True);
     }
 
-    // The order the lowering assumes is the compiler's: the receiver is read
-    // before the operands, and the operands run before the receiver is checked.
     [Test]
     public void TheCompilerChecksTheReceiverAfterTheOperands()
     {

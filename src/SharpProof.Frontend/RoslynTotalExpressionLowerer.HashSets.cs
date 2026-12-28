@@ -25,16 +25,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return Failed(operation, receiver.Classification.Abstention); }
         var owner = AsObject(receiver.Value);
         var safe = And(receiver.SafeCondition, Not(_factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type))));
-        // Contains may initialize primitive comparer/runtime caches. Its body
-        // retains those effects; it is not admitted as a pure logical clause.
         return new(HashSetCount(owner), safe, FrontendSubsetClassification.Exact);
     }
 
     private IrOpaqueTerm HashSetCount(IrTerm owner)
     {
-        // Reentrant equality callbacks can corrupt even an API-constructed set's
-        // internal free count. Preserve the signed observable getter; only exact
-        // modeled transitions from known construction establish nonnegativity.
         return _factory.PureOpaque(HashSetField("count", _factory.IntegerType), owner);
     }
 
@@ -44,7 +39,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (ShadowCallSkeleton)
         { return null; }
         var creation = operation as IObjectCreationOperation;
-        // An empty `[]` is a construction without arguments.
         var emptyCollection = CSharpOperationSemantics.EmptyCollectionConstructor(operation);
         var created = creation != null || emptyCollection != null;
         var invocation = operation as IInvocationOperation;
@@ -89,9 +83,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var element = _context.KnownValueType(method.ContainingType.TypeArguments[0]) ?? method.ContainingType.TypeArguments[0];
             if (!CSharpOperationSemantics.IsHashSetPrimitiveElement(element))
             {
-                // An unobserved generic comparer/runtime initializer receives no
-                // caller-heap preservation certificate. Its result is unpublished,
-                // so establish empty state only after its normal continuation.
                 block = EmitOpaqueCall(operation, method, values, block, null, IrOpaqueCallEffects.All).Continuation;
             }
             var allocated = AllocateValue(operation, block);
@@ -103,9 +94,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         block = CheckReceiver(operation, receiver.Value.Value, block);
         if (isCount)
         { return new(HashSetCount(owner), block, FrontendSubsetClassification.Exact); }
-        // Lineage identifies default construction, but an unknown writer can
-        // invalidate comparer and membership facts. Never infer a comparer merely
-        // from a HashSet-typed incoming value or a custom-comparer constructor.
         var primitive = _builder!.CreateBlock("hash-set:default-comparer");
         var custom = _builder.CreateBlock("hash-set:unknown-comparer");
         var done = _builder.CreateBlock("hash-set:comparer-joined");
@@ -125,13 +113,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue DefaultHashSetState(IOperation operation, IMethodSymbol method, IrTerm owner, IrTerm key, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        // Even primitive equality can require framework initialization. Preserve
-        // allocation, static writes and failure instead of granting unconditional
-        // no-throw/no-allocation facts to a membership operation.
         block = ListRuntimeEffects(operation, method, [owner, key], _factory.Boolean(false), block, initialization: true);
-        // Keyed heap fields accept integer/reference keys. Boolean equality has
-        // the injective integer representation false=0, true=1; keep the original
-        // argument for calls and effects instead of changing the IR key contract.
         var lookup = key.Type == _factory.BooleanType ? _factory.Conditional(key, _factory.Integer(1), _factory.Integer(0)) : key;
         var membership = HashSetField("present", _factory.BooleanType, lookup.Type);
         var present = _factory.PureOpaque(membership, owner, lookup);

@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A conversion to or from a type parameter may box or unbox. Nothing is known of the result except that a conversion between
-// reference types keeps the object.
 [TestFixture]
 public sealed class TypeParameterConversionTests
 {
@@ -39,7 +37,6 @@ public sealed class TypeParameterConversionTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A claim the early return breaks, over a body holding the conversions: the body was analysed.
     [TestCase(
         "public static int M<T>(T x, bool probe) { Contract.Ensures(Contract.Result<int>() == 1); if (probe) { return 0; } object o = x; var y = (T)o; return 1; }"
     )]
@@ -50,14 +47,12 @@ public sealed class TypeParameterConversionTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // A null type-parameter value takes the other branch of `??`, and a value type never does.
     [TestCase(
         "public static int M<T>(T x) { Contract.Ensures(Contract.Result<int>() == 0); try { var v = x ?? throw new ArgumentNullException(); return 0; } catch (ArgumentNullException) { return 1; } }"
     )]
     [TestCase(
         "public static int M<T>(T x) { Contract.Ensures(Contract.Result<int>() == 1); try { var v = x ?? throw new ArgumentNullException(); return 0; } catch (ArgumentNullException) { return 1; } }"
     )]
-    // The cast may fail, a box may or may not be allocated, and two boxes may or may not be one object.
     [TestCase("[DoesNotThrow] public static int M<T>(object o) { var v = (T)o; return 1; }")]
     [TestCase("[DoesNotThrow] public static int M<T>(object o) where T : class { var v = (T)o; return 1; }")]
     [TestCase("[ZeroAllocations] public static int M<T>(T x) { object o = x; return 1; }")]
@@ -75,7 +70,6 @@ public sealed class TypeParameterConversionTests
     [TestCase(
         "public static int M<T>(object o) where T : struct { Contract.Ensures(Contract.Result<int>() == 1); try { var v = (T?)o; return 1; } catch (InvalidCastException) { return 0; } }"
     )]
-    // A callee holding the conversion, under a branch.
     [TestCase(
         "public static bool M(object o) { Contract.Ensures(Contract.Result<bool>()); return Pick<string>(o) != null; } static T Pick<T>(object o) { if (o != null) { return (T)o; } return default; }"
     )]

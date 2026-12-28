@@ -230,7 +230,6 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
                 + $"COMPlus_TieredCompilation={Environment.GetEnvironmentVariable("COMPlus_TieredCompilation") ?? "<unset>"}\n"
         );
 
-        // Native proof and the optimized CLR oracle use the same compilation.
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -298,8 +297,6 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
                 "A positive warmed CLR allocation witness cannot receive a valid allocation-free proof. " + observation
             );
         }
-        // Zero bytes at these finite inputs do not materialize an opaque native
-        // counterexample or justify a universal no-allocation/refutation claim.
     }
 
     private static (long Bytes, int Result) Measure(Func<decimal, object, int> target, decimal value, object sentinel)

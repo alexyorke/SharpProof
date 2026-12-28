@@ -1,4 +1,3 @@
-// Retires the legacy normal-completion-domain regression through typed public verification.
 using SharpProof.Attributes;
 public static class Subject
 {

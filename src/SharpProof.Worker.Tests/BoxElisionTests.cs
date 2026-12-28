@@ -5,8 +5,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// The compiler emits no `box` for a boxing conversion whose value nothing
-// reads, so ZeroAllocations is not refuted for one.
 [TestFixture]
 public sealed class BoxElisionTests
 {
@@ -27,7 +25,6 @@ public sealed class BoxElisionTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    // A Debug build keeps the local, and so the box.
     [Test]
     public async Task ABoxInAnUnreadDebugLocalAllocates()
     {

@@ -426,13 +426,11 @@ internal sealed class LauncherArgumentTests
                 {
                     writer.WriteByte((byte)'{');
                 }
-                // Release a regressed blocking FIFO read and verify its cleanup deadline.
                 await validation.WaitAsync(TimeSpan.FromSeconds(5));
             }
         }
         finally
         {
-            // Always join the operation before disposing the directory it reads.
             await validation;
         }
 

@@ -92,7 +92,6 @@ public sealed class ActualNativeProjectionAdmissionTests
         Assert.That(actualEntry.LockWitness, Is.Null);
         Assert.That(actualEntry.WriteWitness, Is.Null);
 
-        // Wrong semantic family at the raw projection boundary: never effect evidence.
         var rejected = NativeEffectClaims.Project(target, claim.ClaimId, actualEntry);
 
         Assert.That(rejected.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
@@ -106,7 +105,6 @@ public sealed class ActualNativeProjectionAdmissionTests
     [Test]
     public async Task EntryProjectionRejectsRealBodyProofWithDisjointInputCore()
     {
-        // Existing source-backed sealed-input proof; the native result is not an entry contradiction.
         using var project = await CreateProjectAsync(NativeAliasingBoundaryTests.DistinctSealedSource, "EntryProjectionAdmission");
         var target = project.Snapshot.Callables.Single();
         var candidate = PassiveCallableArtifactAdapter.Enroll(target);
@@ -158,7 +156,6 @@ public sealed class ActualNativeProjectionAdmissionTests
         Assert.That(actualBody.Reason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(actualBody.Core.Any(label => label.StartsWith("input:disjoint:", StringComparison.Ordinal)), Is.True);
 
-        // Wrong semantic family: reject the actual body proof rather than enrolling it as an entry proof.
         var rejected = TotalCallableVerifier.ProjectEntry(actualBody, requires);
 
         Assert.That(rejected.Kind, Is.EqualTo(CallableEntryFeasibilityKind.Unknown));

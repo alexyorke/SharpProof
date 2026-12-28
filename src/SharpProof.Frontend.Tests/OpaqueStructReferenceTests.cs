@@ -6,11 +6,8 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class OpaqueStructReferenceTests
 {
-    // Generic source structs are not in the modeled-field domain.
     private const string OpaqueCell = "public struct Cell<T> { public int Number; }";
 
-    // The caller may have passed ref holder.Cell.Number. Replacing the
-    // entire struct can change that int even though the heap has no Cell slot.
     [Test]
     public void ReplacingAnOpaqueFieldInvalidatesAReferenceIntoIt()
     {
@@ -26,8 +23,6 @@ public sealed class OpaqueStructReferenceTests
         var instructions = lowering.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
         var write = instructions.OfType<IrWriteInstruction>().Single();
 
-        // The unmodeled value still has an identifiable object receiver.
-        // A write through holder is distinct from a write to a ref parameter.
         Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Field));
         Assert.That(write.Target, Is.InstanceOf<IrVariableTerm>());
 
@@ -152,7 +147,6 @@ public sealed class OpaqueStructReferenceTests
         );
     }
 
-    // A non-generic source struct of scalar fields is a modeled struct.
     private const string ModeledCell =
         "public struct Cell { public int Number; public Cell(int number) { Number = number; } public readonly int Get() => Number; public void Bump() { Number++; } }";
 
@@ -206,16 +200,10 @@ public sealed class OpaqueStructReferenceTests
         );
     }
 
-    // The caller's storage is not a copy, so a member called on it is not
-    // inlined on one. A nonvirtual source member is not an opaque call either,
-    // so a call on the reference abstains, readonly or not, as does a field store.
     [TestCase("int Target(ref Cell value) => value.Get();")]
     [TestCase("void Target(ref Cell value) => value.Bump();")]
     [TestCase("void Target(ref Cell value) { value.Number = 1; }")]
-    // A ref local is another name for the caller's storage; it is not lowered.
     [TestCase("int Target(ref Cell value) { ref Cell alias = ref value; return alias.Get(); }")]
-    // An `out` struct assigned one field at a time, or used after it is
-    // assigned, is the same caller storage.
     [TestCase("void Target(out Cell value) { value.Number = 1; }")]
     [TestCase("void Target(out Cell value) { value = default; value.Number++; }")]
     [TestCase("int Target(out Cell value) { value = default; return value.Get(); }")]
@@ -240,8 +228,6 @@ public sealed class OpaqueStructReferenceTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // Rebinding, taking the alias's address, a branch Roslyn captures it
-    // across and a referent other than a scalar element stay closed.
     [TestCase("int Target(int[] a) { ref int r = ref a[0]; r = ref a[1]; return r; }")]
     [TestCase("int Target(int[] a) { ref int r = ref a[0]; Set(ref r); return r; } static void Set(ref int v) => v = 1;")]
     [TestCase("int Target(int[] a) { ref int r = ref a[0]; return Read(in r); } static int Read(in int v) => v;")]
@@ -257,8 +243,6 @@ public sealed class OpaqueStructReferenceTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // An `in` parameter of a struct or type parameter is read-only: the body
-    // reads its caller's value until a write that may alias it.
     [TestCase("int Target(in Cell value) => value.Number;", ModeledCell)]
     [TestCase("Cell<int> Target(in Cell<int> value) => value;", OpaqueCell)]
     [TestCase("T Target<T>(in T value) => value;", "")]
@@ -300,8 +284,6 @@ public sealed class OpaqueStructReferenceTests
         );
     }
 
-    // A readonly member would read the caller's storage live, and C# calls any
-    // other on a copy.
     [TestCase("int Target(in Cell value) => value.Get();")]
     [TestCase("void Target(in Cell value) => value.Bump();")]
     public void MembersOnAReadOnlyStructReferenceAbstain(string member)
@@ -335,7 +317,6 @@ public sealed class OpaqueStructReferenceTests
         Assert.That(stores.Any(write => write.Region == IrWriteRegion.Parameter), Is.EqualTo(writes));
     }
 
-    // Nullable structs and reference returns need separate alias analysis.
     [TestCase("ref Cell Target(ref Cell value) => ref value;", ModeledCell)]
     [TestCase("void Target(ref Cell? value) { value = null; }", ModeledCell)]
     [TestCase("void Target(out Cell? value) { value = default; }", ModeledCell)]

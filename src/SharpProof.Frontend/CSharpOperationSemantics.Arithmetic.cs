@@ -44,8 +44,6 @@ internal static partial class CSharpOperationSemantics
         if (operation.IsLifted || operation.OperatorMethod != null || factory.GetTypeInfo(value.Type).Kind != IrTypeKind.Integer ||
             IsEnum(operation.Type) && !IsWideEnum(operation.Type))
         { return Fail(factory, FrontendAbstention.UnsupportedMutation); }
-        // Built-in ++/-- converts the promoted arithmetic result back to the storage
-        // type. Its wrap value and checked range fault are exactly this one-unit step.
         return IntegerArithmetic(factory, operation.Kind == OperationKind.Increment ? IrBinaryOperator.Add : IrBinaryOperator.Subtract,
             value, factory.Integer(value.Type, 1L), operation.IsChecked);
     }
@@ -55,10 +53,6 @@ internal static partial class CSharpOperationSemantics
         return kind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.UnsignedRightShift;
     }
 
-    // Built-in shifts take an int count and an int, uint, long or ulong value.
-    // The CLR uses only the low five (32-bit) or six (64-bit) count bits; >>
-    // is arithmetic for signed values and >>> is always logical. Shifts never
-    // overflow, including in a checked context.
     internal static TotalScalarRule Shift(IrFactory factory, BinaryOperatorKind kind, IrTerm value, IrTerm count)
     {
         count = RepositoryParameterGuard.NotNull(count, nameof(count));
@@ -71,7 +65,6 @@ internal static partial class CSharpOperationSemantics
         { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
         var operand = kind == BinaryOperatorKind.UnsignedRightShift && info.Signed
             ? factory.Cast(factory.GetOrCreateIntegerType(info.Width, false), value) : value;
-        // Widening or reinterpreting the count preserves its low six bits.
         var mask = count.Type == operand.Type ? count : factory.Cast(operand.Type, count);
         var shifted = factory.Binary(kind == BinaryOperatorKind.LeftShift ? IrBinaryOperator.ShiftLeft : IrBinaryOperator.ShiftRight,
             operand, mask);
@@ -83,9 +76,6 @@ internal static partial class CSharpOperationSemantics
         return kind is IrBinaryOperator.BitwiseAnd or IrBinaryOperator.BitwiseOr or IrBinaryOperator.BitwiseXor;
     }
 
-    // Built-in &, | and ^ apply to promoted integer operands of one type and to
-    // bool operands, never overflow, and evaluate both operands. On bool values
-    // they are the logical and, or and inequality of the two operand values.
     internal static TotalScalarRule Bitwise(IrFactory factory, IrBinaryOperator kind, IrTerm left, IrTerm right)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -104,7 +94,6 @@ internal static partial class CSharpOperationSemantics
         }, left, right));
     }
 
-    // Built-in ~ takes a promoted int, uint, long or ulong operand: ~x == x ^ all-ones.
     internal static TotalScalarRule Complement(IrFactory factory, IrTerm value, IrTypeId target)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -115,7 +104,6 @@ internal static partial class CSharpOperationSemantics
         return Exact(factory.Binary(IrBinaryOperator.BitwiseXor, value, factory.IntegerBits(value.Type, ones)));
     }
 
-    // checkOverflow is the compilation's default overflow context, or null when unknown.
     internal static TotalScalarRule Compound(IrFactory factory, ICompoundAssignmentOperation operation, IrTerm left, IrTerm right,
         bool? checkOverflow)
     {
@@ -129,7 +117,6 @@ internal static partial class CSharpOperationSemantics
         { return Fail(factory, FrontendAbstention.UnsupportedMutation); }
         var first = factory.GetTypeInfo(left.Type);
         var second = factory.GetTypeInfo(right.Type);
-        // bool &=, |= and ^= combine two bool values without conversions.
         if (first.Kind == IrTypeKind.Boolean && left.Type == right.Type && IsBitwise(kind))
         {
             var logical = Bitwise(factory, kind, left, right);
@@ -137,8 +124,6 @@ internal static partial class CSharpOperationSemantics
         }
         if (first.Kind != IrTypeKind.Integer || second.Kind != IrTypeKind.Integer)
         { return Fail(factory, FrontendAbstention.UnsupportedMutation); }
-        // Roslyn has already applied RHS conversions, including constant conversions.
-        // Numeric binary promotion then chooses the operator type before OutConversion.
         var promoted = first.Width == 64 && !first.Signed || second.Width == 64 && !second.Signed
             ? factory.GetOrCreateIntegerType(64, false)
             : first.Width == 64 || second.Width == 64 || (first.Width == 32 && !first.Signed && second.Signed && second.Width == 32) ||
@@ -208,21 +193,16 @@ internal static partial class CSharpOperationSemantics
         if (operation.IsLifted || operation.OperatorMethod != null || operation.InConversion.IsUserDefined ||
             operation.OutConversion.IsUserDefined || info.Kind != IrTypeKind.Integer)
         { return Fail(factory, FrontendAbstention.UnsupportedMutation); }
-        // Narrow storage is promoted to int, shifted, then narrowed again.
         var promoted = PromoteCompoundShiftValue(factory, left, info.Width);
         var rule = Shift(factory, operation.OperatorKind, promoted, right);
         if (!rule.Classification.IsExact)
         { return Fail(factory, FrontendAbstention.UnsupportedMutation); }
         if (operation.Language == LanguageNames.VisualBasic && info.Width < 32)
         {
-            // VB masks a narrow shift by its storage width and always wraps the
-            // storage result. Validate the original count before constructing its mask.
             var count = factory.Binary(IrBinaryOperator.BitwiseAnd, right, factory.Integer(right.Type, info.Width - 1));
             rule = Shift(factory, operation.OperatorKind, promoted, count);
             return FinishCompoundShiftStorage(factory, rule, left, false);
         }
-        // The narrowing storage conversion follows the enclosing checked context
-        // even though the shift itself is never checked.
         var isChecked = info.Width < 32 ? CheckedContext(operation, checkOverflow) : false;
         return FinishCompoundShiftStorage(factory, rule, left, isChecked);
     }

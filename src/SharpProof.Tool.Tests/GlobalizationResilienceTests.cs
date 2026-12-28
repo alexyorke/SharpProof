@@ -38,7 +38,6 @@ public sealed class GlobalizationResilienceTests
                 continue;
             }
 
-            // Varying CurrentCulture with invariant UI culture must produce byte-for-byte identical output.
             var formattingActual = await RunUnderCultureAsync(culture, CultureInfo.InvariantCulture, () =>
                 RunToolSuiteWithUnicodePathAsync(ct)
             );
@@ -64,8 +63,6 @@ public sealed class GlobalizationResilienceTests
                 $"verify exit code differed under CurrentCulture '{cultureName}'."
             );
 
-            // Varying both CurrentCulture and CurrentUICulture may localize human-readable prose
-            // (e.g., Turkish 'tr' or German 'de' resources) while keeping machine-readable fields invariant.
             var localizedActual = await RunUnderCultureAsync(culture, culture, () => RunToolSuiteWithUnicodePathAsync(ct));
 
             Assert.That(
@@ -218,7 +215,6 @@ public sealed class GlobalizationResilienceTests
                         Assert.That(args, Does.Contain(projectPath));
                         if (args.Length > 0 && string.Equals(args[0], "msbuild", StringComparison.Ordinal))
                         {
-                            // --no-restore requires the verifier targets to have been imported.
                             Assert.That(args, Has.Some.Contains("_SharpProofToolsDirectory"));
                             return Task.FromResult(
                                 (

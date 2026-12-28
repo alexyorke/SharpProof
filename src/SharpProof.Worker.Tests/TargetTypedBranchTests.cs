@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A target-typed `switch` or `?:` over references with no common type keeps
-// the chosen reference: each arm converts to the target type, and the merged
-// value is converted to that same type again.
 [TestFixture]
 public sealed class TargetTypedBranchTests
 {

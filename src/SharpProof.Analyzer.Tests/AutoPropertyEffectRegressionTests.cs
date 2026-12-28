@@ -38,7 +38,6 @@ public sealed class AutoPropertyEffectRegressionTests
         Assert.That(diagnostics, Is.Empty);
     }
 
-    // A C# 14 `field` getter with a body runs that body.
     [Test]
     public async Task AFieldGetterWithABodyKeepsItsEffects()
     {

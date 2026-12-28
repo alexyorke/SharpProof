@@ -1,7 +1,5 @@
 namespace SharpProof.CompilerCollector;
 
-// Collect potential source calls lazily from claim roots. Each method owns one
-// factory and is lowered once. This shadow graph does not publish proof results.
 internal static class CompilerReachableSourceCollector
 {
     internal static CompilerReachableSourceArtifact Collect(CSharpCompilation compilation,
@@ -71,8 +69,6 @@ internal static class CompilerReachableSourceCollector
                     if (--remaining < 0)
                     { body = UpdateRegisteredBody(body with { CallsComplete = false }); complete = false; break; }
                     var current = operationStack.Pop();
-                    // Deferred bodies belong to their own invocation, not to
-                    // the enclosing method's execution.
                     if (current is INameOfOperation or IAnonymousFunctionOperation ||
                         current is ILocalFunctionOperation && !ReferenceEquals(current, operation))
                     { continue; }
@@ -100,7 +96,6 @@ internal static class CompilerReachableSourceCollector
                 }
             }
             body = UpdateRegisteredBody(body with { Callees = [.. calls.OrderBy(id => id, StringComparer.Ordinal)] });
-            // Calls stay as shadow boundaries rather than expanding bodies.
             if (syntax is MethodDeclarationSyntax declaration && method.IsStatic && !method.IsGenericMethod &&
                 !method.ContainingType.IsGenericType &&
                 !method.ContainingType.StaticConstructors.Any(constructor => !constructor.IsImplicitlyDeclared) &&
@@ -147,8 +142,6 @@ internal static class CompilerReachableSourceCollector
                 }
             }
         }
-        // The compiler CFG can omit statically unreachable calls. Retain only
-        // bodies connected by the final IR edges (or an incomplete boundary).
         var retained = new HashSet<string>(StringComparer.Ordinal);
         var reachable = new Stack<string>();
         foreach (var root in roots)

@@ -109,8 +109,6 @@ public sealed class OrdinarySummaryWriteInvocationReportTests
         Assert.That(report.Passed, Is.True);
     }
 
-    // A store that stays unsupported on a type whose initializer is not
-    // admitted keeps its body abstraction visible and stays Unknown.
     [Test]
     public async Task ActualSameOwnerInitializationKeepsItsUnsupportedBodyVisible()
     {

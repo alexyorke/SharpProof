@@ -7,9 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An EffectContract summary must cover every effect of the body. A field
-// store needs its own region flag when its owner is known; unknown field and
-// element stores may reach any state and need every flag of their kind.
 [TestFixture]
 public sealed class NativeEffectContractTests
 {
@@ -150,7 +147,6 @@ public sealed class NativeEffectContractTests
         "Contract.Requires(cell != null); cell.Value = value; return 0;",
         typeof(ProvenOutcome)
     )]
-    // Creating the object allocates, which the summary does not declare.
     [TestCase(Writes, "var other = new Cell(); other.Value = value; return 0;", typeof(RefutedOutcome))]
     [TestCase("SharpProofEffect.None", "var box = new object(); return 0;", typeof(RefutedOutcome))]
     [TestCase("SharpProofEffect.Allocates", "var box = new object(); return 0;", typeof(ProvenOutcome))]
@@ -171,8 +167,6 @@ public sealed class NativeEffectContractTests
         }
     }
 
-    // A thrown exception needs Throws and a listed type; creating it allocates.
-    // Default resource-message construction additionally synchronizes.
     [TestCase(
         "SharpProofEffect.Throws | SharpProofEffect.Allocates, ThrownExceptions = new[] { typeof(System.InvalidOperationException) }",
         typeof(RefutedOutcome),
@@ -214,8 +208,6 @@ public sealed class NativeEffectContractTests
         }
     }
 
-    // Reading the length or an element of an argument's sequence reads
-    // argument state; reading a sequence the body created does not.
     [TestCase("SharpProofEffect.None", "return values.Length;", false)]
     [TestCase("SharpProofEffect.None", "return text.Length > 0 ? text[0] : 0;", false)]
     [TestCase(Reads, "return values.Length;", true)]

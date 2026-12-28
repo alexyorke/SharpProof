@@ -4,9 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// The receiver of an instance member of a C# 14 extension block is a by-value
-// parameter of the block, so a call may pass null and the member is verified
-// with it as one more input, not as `this`, which the worker assumes is not null.
 [TestFixture]
 public sealed class ExtensionBlockRootTests
 {
@@ -14,7 +11,6 @@ public sealed class ExtensionBlockRootTests
         "public sealed class Box { public int N; } public struct Pt { public int X; public int Y; } "
         + "public interface ICounted<T> { int Count(); } ";
 
-    // A claim about the receiver's fields or length.
     [TestCase("Box b", "public int Get() { Contract.Ensures(Contract.Result<int>() == 7); return b.N; }", "Refuted")]
     [TestCase("Box b", "public int Get() { Contract.Ensures(Contract.Result<int>() == b.N); return b.N; }", "Proven")]
     [TestCase("Box b", "public int Get() { Contract.Ensures(Contract.Result<int>() >= 0); return b.N * b.N; }", "Refuted")]
@@ -34,9 +30,6 @@ public sealed class ExtensionBlockRootTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    // `((Box)null).IsNull()` is a legal call, so a claim that the receiver is
-    // not null is refuted and so is its negation; a store through the receiver
-    // faults when it is null, so a postcondition is vacuous on that path.
     [TestCase("Box b", "public bool IsNull() { Contract.Ensures(Contract.Result<bool>() == false); return b == null; }", "Refuted")]
     [TestCase("Box b", "public bool IsNull() { Contract.Ensures(Contract.Result<bool>() == true); return b == null; }", "Refuted")]
     [TestCase("string s", "public bool IsNull() { Contract.Ensures(Contract.Result<bool>() == false); return s == null; }", "Refuted")]
@@ -58,7 +51,6 @@ public sealed class ExtensionBlockRootTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    // The receiver and a reference parameter of the same type may be one object.
     [TestCase("Box b", "public int Get(Box c) { Contract.Ensures(Contract.Result<int>() == 1); b.N = 1; c.N = 2; return b.N; }", "Refuted")]
     [TestCase("Box b", "public int Get(Box c) { Contract.Ensures(Contract.Result<int>() == 2); b.N = 1; c.N = 2; return c.N; }", "Proven")]
     [TestCase(
@@ -73,9 +65,6 @@ public sealed class ExtensionBlockRootTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    // A block's own type parameter is opaque: the receiver may be null, a
-    // claim that holds for every value is proved, and one about what a call on
-    // the receiver returns is not.
     [TestCase(
         "<T>",
         "System.Collections.Generic.IEnumerable<T> xs",
@@ -116,7 +105,6 @@ public sealed class ExtensionBlockRootTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
-    // These receivers, and a body that does not lower, keep their claims Unknown.
     [TestCase("in Pt p", "public int Sum() { Contract.Ensures(Contract.Result<int>() == p.X); return p.X; }")]
     [TestCase("ref Pt p", "public int Sum() { Contract.Ensures(Contract.Result<int>() == p.X); return p.X; }")]
     [TestCase("Box b", "public double Root() { Contract.Ensures(Contract.Result<double>() >= 0); return System.Math.Sqrt(b.N); }")]
@@ -139,7 +127,6 @@ public sealed class ExtensionBlockRootTests
         Assert.That(claim.Presentation!.ParameterNames, Is.EqualTo(System.Collections.Immutable.ImmutableArray.Create("other", "value")));
     }
 
-    // A static member of the block takes no receiver.
     [Test]
     public async Task AStaticMemberOfAnExtensionBlockIsVerifiedWithoutAReceiver()
     {

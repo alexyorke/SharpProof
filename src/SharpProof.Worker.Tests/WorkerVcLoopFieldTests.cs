@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A loop that stores only to fields of fixed objects, and to array elements,
-// forgets just those at its header, and invariants may relate the fields to
-// the loop's counters and to their entry values.
 [TestFixture]
 public sealed class WorkerVcLoopFieldTests
 {
@@ -73,9 +70,6 @@ public sealed class WorkerVcLoopFieldTests
     {
         using var project = await WorkerTests.TestProject.CreateAsync(Source);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
-        // These tests ask whether the loop proofs succeed, not how fast. A
-        // loaded CI runner took FillAndAdd past the default 10 s wall clock;
-        // the resource limits still bound the search.
         request.Budgets.MethodWallTimeMilliseconds = 60000;
         using var worker = SharpProofWorker.Create(request.Budgets);
         s_response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);

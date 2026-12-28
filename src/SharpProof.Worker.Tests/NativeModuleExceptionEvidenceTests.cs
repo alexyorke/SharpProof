@@ -24,7 +24,6 @@ public sealed class NativeModuleExceptionEvidenceTests
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock();
         var exit = builder.CreateBlock();
-        // An ordinary owned operation is legal IR without compiler type metadata.
         var site = factory.CreateOperation("module-throw");
         var kind = thrown == "explicit" ? IrExceptionKind.Explicit : IrExceptionKind.Overflow;
         builder.Throw(block, site, kind, exit);

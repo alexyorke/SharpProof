@@ -3,7 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP-RANGE-001: a captured scalar comparison can bound a call argument.
 [TestFixture]
 public sealed class AdvisoryCapturedScalarBoundRegressionTests
 {

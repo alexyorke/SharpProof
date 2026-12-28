@@ -21,7 +21,6 @@ public sealed class FuzzTotalSourceCompletionControls
     public async Task ActualCorrectCompletionKeepsItsOwnedTotalSourceAndNativeBoundary(bool fault, bool opaque)
     {
         const string parameters = "bool value";
-        // The Total lowerer models string length, so the fault stays in the formula.
         var targetBody = fault ? "((string)null!).Length == 0" : "value";
         var completionBody = opaque
             ? fault
@@ -119,7 +118,6 @@ public sealed class FuzzTotalSourceCompletionControls
             : returned == true ? PartialTermSemanticOutcome.DefinedTrue
             : PartialTermSemanticOutcome.DefinedFalse;
         var interpreter = new IrInterpreter(factory);
-        // The Total lowerer keeps the fault in the formula's safe condition.
         var formulaSafe = interpreter.Evaluate(formula.SafeCondition, bindings);
 
         Assert.That(formulaSafe.Status, Is.EqualTo(IrEvaluationStatus.Value));
@@ -157,8 +155,6 @@ public sealed class FuzzTotalSourceCompletionControls
         Assert.That(campaign.FrontendAgreements, Is.EqualTo(1));
         Assert.That(campaign.SmtAgreements, Is.EqualTo(1));
 
-        // The backend cannot encode an opaque completion, but a faulting target
-        // already refutes normal completion and decides the scenario.
         var abstains = opaque && !fault;
 
         Assert.That(campaign.PartialSmtAgreements, Is.EqualTo(abstains ? 0 : 1));

@@ -52,7 +52,6 @@ internal sealed class WorkerCacheIdentity(
     string apiSpecIdentity, string apiSpecVersion, string apiSpecContentSha256)
 {
     internal const string CurrentToolIdentity = "SharpProof.Worker";
-    // One caller's cancellation must not invalidate the identity used by later runs.
     private static readonly Lazy<Task<WorkerCacheIdentity>> Current = new(CreateCurrentAsync);
 
     internal static Task<WorkerCacheIdentity> GetCurrentAsync() => Current.Value;

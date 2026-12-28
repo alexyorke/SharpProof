@@ -84,7 +84,6 @@ internal sealed class SetupInitializerFiles
                 staged.Add((temporary, change.Key, backup));
                 if (backup != null)
                 {
-                    // Reserve a private recovery path before replacing the original file.
                     await using var backupStream = CreateStage(backup, change.Key).ConfigureAwait(false);
                 }
                 var stream = CreateStage(temporary, change.Key);
@@ -97,7 +96,6 @@ internal sealed class SetupInitializerFiles
             await stagedCallback(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             await VerifyObservedAsync().ConfigureAwait(false);
-            // Recheck after staging and at each commit; never overwrite a newly created target.
             foreach (var file in staged)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -108,7 +106,6 @@ internal sealed class SetupInitializerFiles
                     committed.Add((file.Target, file.Backup));
                     if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                     {
-                        // New generated configuration is credential-free and readable by the container user.
                         File.SetUnixFileMode(file.Target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
                     }
                 }
@@ -135,7 +132,6 @@ internal sealed class SetupInitializerFiles
                 var file = committed[index];
                 try
                 {
-                    // Recovery must finish after cancellation, without overwriting a later edit.
                     var current = await ReadCurrentAsync(file.Target, CancellationToken.None).ConfigureAwait(false);
                     if (!string.Equals(current, _changes[file.Target], StringComparison.Ordinal))
                     { throw new IOException("A committed initializer file changed before rollback: " + file.Target); }
@@ -183,7 +179,6 @@ internal sealed class SetupInitializerFiles
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, Options = FileOptions.Asynchronous };
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         { options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite; }
-        // ReplaceFile preserves the DACL, but the staged file must already have the original owner.
         return OperatingSystem.IsWindows() && _observed[target] != null
             ? new FileInfo(temporary).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None, 4096, FileOptions.Asynchronous,
                 new FileInfo(target).GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner))

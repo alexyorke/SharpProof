@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A member of a class with a primary constructor reads a captured parameter from storage the compiler adds. The read is an unconstrained
-// value; a write to the parameter, or a reference to it, still abstains.
 [TestFixture]
 public sealed class CapturedPrimaryParameterLoweringTests
 {
@@ -78,7 +76,6 @@ public sealed class CapturedPrimaryParameterLoweringTests
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
 
         Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.True);
-        // An assumption in a lowered program belongs to the user, so none is added.
         Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
     }
 
@@ -100,7 +97,6 @@ public sealed class CapturedPrimaryParameterLoweringTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.True);
     }
 
-    // A delegate parameter is a reference like any other; invoking what the read yields is an unknown call.
     [TestCase(
         "int Target(Box box) { return box.Call(); } public sealed class Box(System.Func<int> source) { public int Call() { return source(); } }"
     )]
@@ -124,7 +120,6 @@ public sealed class CapturedPrimaryParameterLoweringTests
         Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
     }
 
-    // A write, a reference or any other use that could change what the next read yields is not a read.
     [TestCase(
         "void Target(Box box) { box.Reset(); } public sealed class Box(Dep dep) { public void Reset() { dep = null; } }" + Dependencies
     )]
@@ -181,8 +176,6 @@ public sealed class CapturedPrimaryParameterLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    // A struct's members read the parameter from the struct's own storage, which a copy of the struct carries. The read is an
-    // unconstrained value there too, and a write to the parameter still abstains.
     [TestCase(
         "int Target(Box box) { return box.Read(); } public readonly struct Box(Dep dep) { public int Read() { return dep.Value; } }"
             + Dependencies
@@ -231,8 +224,6 @@ public sealed class CapturedPrimaryParameterLoweringTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
-    // Callees can together need more work than there is: the rest then run as
-    // unknown calls.
     [TestCase(150)]
     public void CalleeReadsThatExceedTheWorkBudgetStillLower(int increments)
     {

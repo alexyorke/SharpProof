@@ -12,7 +12,6 @@ public sealed class IrInputSnapshotTests
         var factory = new IrFactory();
         var first = factory.CreateVariable("first", factory.IntegerType);
         var second = factory.CreateVariable("second", factory.IntegerType);
-        // The mutable input dictionary is the ownership boundary under test.
         var variables = new Dictionary<IrVarId, IrValue>
         {
             [first] = factory.CreateIntegerValue(10),
@@ -47,7 +46,6 @@ public sealed class IrInputSnapshotTests
         var factory = new IrFactory();
         var first = factory.CreateVariable("first", factory.IntegerType);
         var second = factory.CreateVariable("second", factory.IntegerType);
-        // Mutating this backing input during observation is the subject under test.
         var backing = new Dictionary<IrVarId, IrValue>
         {
             [first] = factory.CreateIntegerValue(10),
@@ -88,7 +86,6 @@ public sealed class IrInputSnapshotTests
             (left, right) => left.Value == right.Value,
             variable => variable.Value.GetHashCode()
         );
-        // A mutable dictionary with custom equality is the input contract under test.
         var variables = new Dictionary<IrVarId, IrValue>(comparer) { [other] = factory.CreateIntegerValue(17) };
 
         var result = new IrInterpreter(factory).Evaluate(

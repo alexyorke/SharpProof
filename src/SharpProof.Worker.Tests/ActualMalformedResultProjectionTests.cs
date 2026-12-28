@@ -34,8 +34,6 @@ public sealed class ActualMalformedResultProjectionTests
 
         var actualJson = WorkerProtocolJson.SerializeCanonicalResponse(actual);
         var otherHash = other.Bind().InputHash;
-        // Actual output of a different owned project is only a raw negative validation input.
-        // Neither response is mutated or enrolled as evidence for the other target.
         var rejected = WorkerProtocolJson.Validate(actual, otherHash, other.Snapshot.CompilerManifest.Manifest);
 
         Assert.That(rejected.IsValid, Is.False);
@@ -100,7 +98,6 @@ public sealed class ActualMalformedResultProjectionTests
 
         Assert.That(WorkerProtocolJson.Validate(roundTrip, otherHash, other.Snapshot.CompilerManifest.Manifest).IsValid, Is.True);
         Assert.That(WorkerProtocolJson.SerializeCanonicalResponse(roundTrip), Is.EqualTo(json));
-        // This exercises the maintained projection API; it does not claim the outer worker guard executed.
     }
 
     private static async Task<ShadowTestProject> CreateProjectAsync(string typeName, string assemblyName)
@@ -130,8 +127,8 @@ public sealed class ActualMalformedResultProjectionTests
         Assert.That(project.Request.Budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(project.Request.Budgets.MethodRlimit, Is.EqualTo(20_000_000));
         Assert.That(project.Request.Budgets.MaximumExpressionDepth, Is.EqualTo(64));
-        Assert.That(project.Request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
-        Assert.That(project.Request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
+        Assert.That(project.Request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+        Assert.That(project.Request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
         return project;
     }
 }

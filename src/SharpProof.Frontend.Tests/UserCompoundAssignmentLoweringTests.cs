@@ -4,9 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// `x op= y` with a user-defined static operator is `x = op(x, y)`: x is read
-// before y runs, the operator is called like the binary one and its result is
-// stored. Only a local or a by-value parameter is admitted as x.
 [TestFixture]
 public sealed class UserCompoundAssignmentLoweringTests
 {
@@ -24,7 +21,6 @@ public sealed class UserCompoundAssignmentLoweringTests
 
     [TestCase("int Target(int x) { var r = new R(x); r += new R(2); return r.V; }")]
     [TestCase("int Target(int x) { var r = new R(x); r += r; return r.V; }")]
-    // The operator reads the value x had before the right-hand side assigned it.
     [TestCase("int Target(int x) { var r = new R(x); r += (r = new R(7)); return r.V; }")]
     [TestCase("int Target(int x) { var r = new R(x); r += x > 0 ? new R(1) : new R(2); return r.V; }")]
     [TestCase("int Target(int x) { return Add(new R(x)); } static int Add(R r) { r += new R(4); return r.V; }")]
@@ -59,8 +55,6 @@ public sealed class UserCompoundAssignmentLoweringTests
         Assert.That(subject.Execute(lowering, [int.MinValue]).Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
     }
 
-    // A by-reference operand could observe the right-hand side's writes, and a
-    // conversion around the call is another call or a numeric conversion.
     [TestCase("int Target(int x) { var i = new In(x); i += 1; return i.V; }")]
     [TestCase("int Target(int x) { var w = new Widened(x); w -= 1; return w.V; }")]
     public void AnotherOperatorShapeStaysUnsupported(string members)
@@ -73,8 +67,6 @@ public sealed class UserCompoundAssignmentLoweringTests
         Assert.That(lowering.IsExact, Is.False);
     }
 
-    // No claim checks a precondition at a compound assignment, so an operator
-    // whose preconditions cannot be shown to be none is not inlined.
     [Test]
     public void AnOperatorThatMayDeclareAPreconditionStaysUnsupported()
     {

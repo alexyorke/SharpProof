@@ -5,14 +5,9 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Reference-valued captured storage is either never read after the first
-// function conversion or forgotten after what may write. These cases check that
-// both keep every fact a callback can invalidate out of a proof.
 [TestFixture]
 public sealed class AnonymousFunctionReferenceExposureTests
 {
-    // Each body ends after an unknown call that receives a delegate over the
-    // frame; the callee can invoke it or replace its fields by reflection.
     [TestCase(
         "var items = new System.Collections.Generic.List<int>(); var copy = items; System.Action a = () => items.Add(1); hook(a); return copy.Count;"
     )]
@@ -66,8 +61,6 @@ public sealed class AnonymousFunctionReferenceExposureTests
         }
     }
 
-    // Reads of the captured reference finish before any delegate exists, so
-    // the result does not depend on the frame after the unknown call.
     [TestCase("if (f == null) { return 0; } System.Action a = () => f(1); hook(a); return 0;")]
     [TestCase(
         "var box = new Box(); box.Value = 0; var read = box.Value; System.Action a = () => System.GC.KeepAlive(box); hook(a); return read;"

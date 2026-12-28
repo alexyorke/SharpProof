@@ -367,8 +367,6 @@ public sealed class RequiresAndControlTests
                 false,
                 "SP0024"
             ),
-            // The variable-on-the-right branch used to evaluate the other operand
-            // against an empty environment rather than the live one.
             RequiresCase(
                 "ReversedPreconditionsRefineAgainstCallSiteFacts",
                 """

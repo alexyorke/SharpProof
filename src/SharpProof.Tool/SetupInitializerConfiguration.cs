@@ -66,13 +66,9 @@ internal static class SetupInitializerConfiguration
                 return ((string?)element.Attribute("value"))?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
             }))
             { throw new InvalidOperationException($"The {name} source is explicitly disabled."); }
-            // Name each source locally even when user settings provide it, so a
-            // project with <clear /> above it still restores SharpProof.
             if (source == null)
             { SetupInitializerFiles.Append(sources, new XElement("add", new XAttribute("key", name), new XAttribute("value", location))); }
         }
-        // Read an existing mapping without creating one: a section added and
-        // then removed would leave whitespace behind and break repeat runs.
         var mappingSections = root.Elements("packageSourceMapping").ToArray();
         if (mappingSections.Length > 1)
         { throw new InvalidOperationException("Repeated NuGet configuration sections require manual initialization."); }
@@ -88,8 +84,6 @@ internal static class SetupInitializerConfiguration
             }))
             { throw new InvalidOperationException("SharpProof packages are already mapped to another package source."); }
         }
-        // Resolve inheritance with NuGet's reader, including user/machine settings,
-        // clear/remove entries and disabled sources. Never write those settings.
         using var settingsContext = new NuGet.Configuration.SettingsLoadingContext();
         var settings = await LoadFeedSettingsAsync(files, directory,
             NuGet.Common.NuGetEnvironment.GetFolderPath(NuGet.Common.NuGetFolderPath.UserSettingsDirectory), settingsContext).ConfigureAwait(false);
@@ -119,7 +113,6 @@ internal static class SetupInitializerConfiguration
                 }))
             { throw new InvalidOperationException("SharpProof packages are already mapped to another package source."); }
         }
-        // Without source mapping, NuGet already searches all enabled sources.
         if (effectiveMapping.IsEnabled)
         {
             var mapping = existingMapping ?? Section(root, "packageSourceMapping");
@@ -133,8 +126,6 @@ internal static class SetupInitializerConfiguration
             if (!targetMapping.Elements("package").Any(static package =>
             {
                 ArgumentNullException.ThrowIfNull(package);
-                // Not "*": NuGet prefers a longer prefix such as Sharp* mapped
-                // elsewhere, and only an explicit SharpProof* outranks it.
                 return (string?)package.Attribute("pattern") == "SharpProof*";
             }))
             { SetupInitializerFiles.Append(targetMapping, new XElement("package", new XAttribute("pattern", "SharpProof*"))); }
@@ -149,8 +140,6 @@ internal static class SetupInitializerConfiguration
         ArgumentException.ThrowIfNullOrEmpty(directory);
         ArgumentException.ThrowIfNullOrEmpty(userDirectory);
         ArgumentNullException.ThrowIfNull(settingsContext);
-        // LoadDefaultSettings can create the user config. Discover existing files
-        // explicitly and use the immutable reader so preview never writes it.
         var paths = new List<string>();
         for (var current = new DirectoryInfo(directory); current != null; current = current.Parent)
         {

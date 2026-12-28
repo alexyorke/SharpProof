@@ -1,9 +1,5 @@
-// This lowerer runs only in the build-time compiler collector.
 namespace SharpProof.CompilerCollector;
 
-// Classifies a discovered callable and lowers its Total programs. The reason
-// says why a callable cannot be verified; a body the Total IR cannot lower is
-// UnsupportedBody.
 internal sealed class CompilerCallableLowerer
 {
     private readonly CSharpCompilation _compilation;
@@ -161,7 +157,6 @@ internal sealed class CompilerCallableLowerer
             return WorkerClaimReason.UnsupportedContract;
         }
 
-        // An effect-only callable without clauses needs no body admission.
         return contracts.Clauses.IsDefaultOrEmpty || hasTotal ? WorkerClaimReason.None : WorkerClaimReason.UnsupportedBody;
     }
 

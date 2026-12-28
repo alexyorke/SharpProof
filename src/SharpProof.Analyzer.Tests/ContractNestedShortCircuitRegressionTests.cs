@@ -3,7 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP-REQ-002: a nested decisive Boolean must keep an unreachable helper out of a clause.
 [TestFixture]
 public sealed class ContractNestedShortCircuitRegressionTests
 {

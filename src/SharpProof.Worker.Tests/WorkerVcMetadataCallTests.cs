@@ -124,8 +124,6 @@ public sealed class WorkerVcMetadataCallTests
         }
         """;
 
-    // A nested expanded call splits the caller's block before the next argument stops the outer call being
-    // expanded. Nothing may then be lowered into the block that was split.
     [Test]
     public async Task AnArgumentThatStopsAnExpansionAfterTheBlockSplitDoesNotCrash()
     {

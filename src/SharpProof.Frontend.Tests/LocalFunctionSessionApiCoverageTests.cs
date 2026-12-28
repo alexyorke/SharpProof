@@ -89,9 +89,6 @@ public sealed class LocalFunctionSessionApiCoverageTests
         Assert.That(invocation.Arguments[0].ArgumentKind, Is.EqualTo(ArgumentKind.Explicit));
         Assert.That(invocation.Arguments[0].Value.ConstantValue.Value, Is.EqualTo(1));
         Assert.That(SymbolEqualityComparer.Default.Equals(model.GetDeclaredSymbol(local), invocation.TargetMethod), Is.True);
-        // On its own, a capturing local function has no graph; called from its
-        // owner, which it only reads, the session admits it over the owner's
-        // variables.
         Assert.That(SourceBodyGraphs.CreateGraph(local, invocation.TargetMethod, model, default) == null, Is.EqualTo(captures));
         Assert.That(
             !SourceBodyGraphs.SharedOwnerStorage(local, invocation.TargetMethod, subject.Context.Target, model, default).IsDefault,

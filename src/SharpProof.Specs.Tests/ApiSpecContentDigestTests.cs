@@ -11,8 +11,6 @@ public sealed class ApiSpecContentDigestTests
     [Test]
     public void ValidatedTraversalPreservesPublishedDefaultCatalogDigest()
     {
-        // Version 13 adds List and Dictionary Clear and CompareOrdinal.
-        // Internal representation changes must preserve this semantic identity.
         using (Assert.EnterMultipleScope())
         {
             Assert.That(ApiSpecTable.DefaultTableVersion, Is.EqualTo("13"));

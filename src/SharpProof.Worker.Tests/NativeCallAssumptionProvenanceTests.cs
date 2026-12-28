@@ -34,7 +34,6 @@ public sealed class NativeCallAssumptionProvenanceTests
         var target = factory.CreateVariable("call-marker", factory.BooleanType);
         builder.Assign(block, structural, first.Current, factory.Variable(first.Entry));
         builder.Assign(block, structural, second.Current, factory.Variable(second.Entry));
-        // Reverse emission order makes the canonical provenance ordering explicit.
         if (assumed)
         {
             builder.Assume(block, secondSite, factory.Variable(second.Current));
@@ -44,8 +43,6 @@ public sealed class NativeCallAssumptionProvenanceTests
         var safe = factory.Boolean(true);
         var marker = builder.Assign(block, site, target, factory.Binary(IrBinaryOperator.AndAlso, safe, value));
         builder.Return(block, structural);
-        // This internal module obligation owns the actual guarded assignment.
-        // Assumed proofs are conditional evidence, with no compiler publication claim.
         var candidate = new PassiveCallableCandidate(
             "conditional-call",
             builder.Build(),

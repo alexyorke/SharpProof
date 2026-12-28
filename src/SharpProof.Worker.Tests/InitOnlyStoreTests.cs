@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An `init` accessor of an auto-property stores its backing field, as a `set` does, so what the object initializer
-// stored is what the property holds.
 [TestFixture]
 public sealed class InitOnlyStoreTests
 {

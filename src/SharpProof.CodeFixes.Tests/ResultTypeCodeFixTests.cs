@@ -144,7 +144,6 @@ public sealed class ResultTypeCodeFixTests
             .DescendantNodes()
             .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
             .First(static node => node.Expression.ToString().StartsWith("Contract.Result", StringComparison.Ordinal));
-        // Even a stale/misassigned diagnostic must not offer an unrelated repair.
         var descriptor = new DiagnosticDescriptor("SP0024", "Usage", "Usage", "Usage", DiagnosticSeverity.Error, true);
         var fixes = await GetFixesAsync(
             document,

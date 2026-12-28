@@ -1,6 +1,5 @@
 namespace SharpProof.Compiler.Semantics;
 
-// Keeps specialization failure atomic while callers retain their failure result.
 internal static class ContractSpecializationPolicy
 {
     internal static bool TrySpecialize<TState, TResult>(

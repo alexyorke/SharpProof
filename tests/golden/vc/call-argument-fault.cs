@@ -1,4 +1,3 @@
-// Retires the legacy call-argument-fault regression through typed public verification.
 using SharpProof.Attributes;
 public static class Subject
 {

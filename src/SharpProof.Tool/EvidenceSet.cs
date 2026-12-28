@@ -20,7 +20,6 @@ internal sealed class EvidenceSet
     internal WorkerVerifyResponse Response { get; }
     internal WorkerVerifyRequest Request { get; }
     internal CompilerManifestArtifact Artifact { get; }
-    // Explain accepts a standalone stored result when no sibling evidence exists.
     internal static async Task<WorkerVerifyResponse> LoadExplainableAsync(string resultPath, string? requestPath, string? manifestPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resultPath);

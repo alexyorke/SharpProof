@@ -138,8 +138,6 @@ public sealed class ActualOwnedSessionEntryReservationTests
                     factory.Binary(IrBinaryOperator.NotEqual, x, factory.Integer(x.Type, p)),
                     factory.Binary(IrBinaryOperator.NotEqual, x, factory.Integer(x.Type, q))
                 );
-                // Manually constructed IR/Smt API lemmas use compiler-decoded
-                // bindings. They are not compiler-produced contract clauses.
                 var assumptions = domain.AddRange(
                     constraints.Select(predicate => new Assumption(factory, predicate, new LoweredJustification(factory.CreateOperation())))
                 );

@@ -31,9 +31,6 @@ public sealed class ContractForCycleAnalyzerTests
             """,
             []
         );
-        // ContractFor targets classes only, so the excluded tree must carry a
-        // second attribute on the partial class; if it were counted, the
-        // companion would have two attributes and be rejected.
         var excluded = CSharpSyntaxTree.ParseText(
             """
             using SharpProof.Attributes;

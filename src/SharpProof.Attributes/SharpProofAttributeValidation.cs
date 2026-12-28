@@ -2,8 +2,6 @@ namespace SharpProof.Attributes;
 
 internal static class SharpProofAttributeValidation
 {
-    // The masks are the union of the declared enum members, so a new member
-    // is accepted everywhere without a second list to update.
 #if NET8_0_OR_GREATER
     private static readonly long s_knownEffects = Union<SharpProofEffect>();
     private static readonly long s_knownCapabilities = Union<SharpProofCapability>();
@@ -28,8 +26,6 @@ internal static class SharpProofAttributeValidation
             : capabilities;
     }
 
-    // Callers get their own array: the stored one cannot be changed through
-    // a value handed in or out.
     internal static Type[] Copy(Type[] types,
         string parameterName)
     {

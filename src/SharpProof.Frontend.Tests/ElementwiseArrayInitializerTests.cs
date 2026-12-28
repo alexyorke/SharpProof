@@ -4,9 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// An initializer of a bool, integer or enum array runs its elements in order,
-// after the array is allocated. Each case runs the compiled method and replays
-// its lowering on the same inputs.
 [TestFixture]
 public sealed class ElementwiseArrayInitializerTests
 {
@@ -42,8 +39,6 @@ public sealed class ElementwiseArrayInitializerTests
         }
     }
 
-    // A spread enumerates another collection, so it is not lowered this way.
-    // Reference elements have their own lowering (ReferenceArrayInitializerLoweringTests).
     [TestCase("int Target(int a) { var s = new int[2]; int[] x = [a, .. s]; return x.Length; }")]
     public void SpreadsStayIncomplete(string member)
     {

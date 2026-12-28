@@ -3,8 +3,6 @@ using System.IO;
 
 namespace SharpProof.Worker;
 
-// Preserve the command-line tools' stdout/stderr protocol while keeping
-// terminal writes behind one logging boundary.
 internal sealed class RepositoryLogger
 {
     private readonly TextWriter output;

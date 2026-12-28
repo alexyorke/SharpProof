@@ -1,4 +1,3 @@
-// Retires the legacy nested-reassignment regression through typed public verification.
 using SharpProof.Attributes;
 public static class Subject
 {

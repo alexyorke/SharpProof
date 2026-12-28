@@ -6,8 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A C# 14 `field` getter can compute with the field that backs it, so a read of
-// the property is not a read of the field.
 [TestFixture]
 public sealed class FieldBackedPropertyTests
 {
@@ -41,8 +39,6 @@ public sealed class FieldBackedPropertyTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // This getter's body does not lower (it passes a lambda), so it runs as an
-    // unknown call: nothing is known about its value or what it changed.
     private const string Unexpanded =
         "public sealed class Box { public static int N; public string S => "
         + "field ??= string.Concat(System.Linq.Enumerable.Select(new[] { 1 }, item => (N++).ToString())); }";
@@ -67,8 +63,6 @@ public sealed class FieldBackedPropertyTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // A type with an initializer refuses an expanded call into it, but not the
-    // unknown call, which covers the initializer running.
     [TestCase("var n = c.P; return n == n;", true)]
     [TestCase("int before = Other.N; var n = c.P; return Other.N == before;", false)]
     public async Task AGetterInAnInitializedTypeStillLowers(string body, bool proven)

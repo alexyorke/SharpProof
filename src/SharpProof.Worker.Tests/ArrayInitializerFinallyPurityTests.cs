@@ -11,8 +11,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Compositional LongFuzz seed 1077: a nonconstant array initializer precedes
-// a finally write on both the normal return and the index-throwing path.
 [TestFixture]
 internal sealed class ArrayInitializerFinallyPurityTests
 {
@@ -127,7 +125,6 @@ internal sealed class ArrayInitializerFinallyPurityTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
-    // The first element stores the old value and the second reads the new one.
     [TestCase("a[0]", "Contract.Old(x)", 7, WorkerClaimOutcome.Proven)]
     [TestCase("a[1]", "unchecked(Contract.Old(x) + 1)", 8, WorkerClaimOutcome.Proven)]
     [TestCase("a[1]", "Contract.Old(x)", 8, WorkerClaimOutcome.Refuted)]
@@ -160,7 +157,6 @@ internal sealed class ArrayInitializerFinallyPurityTests
         Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
-    // A returned value array holds exactly the elements it was built from.
     [TestCase("new[] { x, 2 }", "Contract.Result<int[]>().Length == 2", WorkerClaimOutcome.Proven)]
     [TestCase("new[] { x, 2 }", "Contract.Result<int[]>()[0] == Contract.Old(x)", WorkerClaimOutcome.Proven)]
     [TestCase("new[] { x, 2 }", "Contract.Result<int[]>()[0] == 0", WorkerClaimOutcome.Refuted)]

@@ -10,8 +10,6 @@ namespace SharpProof.Worker.Test;
 
 internal static class WorkerResponseClaims
 {
-    // The claims a test source declares, without the call preconditions its
-    // callers also carry.
     internal static ImmutableArray<WorkerClaimResult> DeclaredClaims(this WorkerVerifyResponse response)
     {
         ArgumentNullException.ThrowIfNull(response);
@@ -23,8 +21,6 @@ internal static class WorkerResponseClaims
     }
 }
 
-// Requires creates an obligation at each modeled call: a caller that violates
-// it fails with a replayed site, and a caller that satisfies it is proven.
 [TestFixture]
 public sealed class CallPreconditionClaimTests
 {
@@ -506,8 +502,6 @@ public sealed class CallPreconditionClaimTests
         Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
     }
 
-    // A callee in the caller's own type runs under the initializer the caller
-    // already answers for, so its Requires is checked at the call.
     [Test]
     public async Task CallToASameTypeCalleeUnderAnInitializerIsChecked()
     {
@@ -525,16 +519,11 @@ public sealed class CallPreconditionClaimTests
 
         using (Assert.EnterMultipleScope())
         {
-            // A refutation needs an entry free of initializer effects, and
-            // this initializer allocates, so the violation is not reported
-            // as definite. It is never Proven.
             Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
             Assert.That(SingleCallClaim(response, "C.Fine").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         }
     }
 
-    // A callee in another type whose initializer only makes fresh values is
-    // checked at the call too, with the same reporting as above.
     [Test]
     public async Task CallToACalleeUnderAFreshValueInitializerIsChecked()
     {
@@ -630,7 +619,6 @@ public sealed class CallPreconditionClaimTests
         Assert.That(ClaimId("2.0.0.0"), Is.EqualTo(ClaimId("1.0.0.0")));
     }
 
-    // A real build leaves SHARPPROOF_CONTRACTS undefined, so clauses are not emitted.
     private static CSharpCompilation ConsumerCompilation(string name, string path, string source, params MetadataReference[] references)
     {
         ArgumentNullException.ThrowIfNull(name);

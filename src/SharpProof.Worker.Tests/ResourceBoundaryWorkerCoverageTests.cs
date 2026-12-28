@@ -279,8 +279,6 @@ public sealed class ResourceBoundaryWorkerCoverageTests
         builder.Goto(allocation, factory.CreateOperation(), use);
         builder.Return(use, factory.CreateOperation(), factory.Variable(variable));
 
-        // Return and exceptional exit have no edge to the disconnected use;
-        // all other shapes have a path that bypasses the allocation.
         Assert.That(
             NativeResourceMemoryEnvelope.Admits(Owner(builder.Build()), TestContext.CurrentContext.CancellationToken),
             Is.EqualTo(admitted)

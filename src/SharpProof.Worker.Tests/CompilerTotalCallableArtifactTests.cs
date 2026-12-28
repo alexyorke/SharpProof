@@ -708,7 +708,6 @@ public sealed class CompilerTotalCallableArtifactTests
     {
         var artifact = CreateArtifact((await GoldenTest.LoadAsync("worker", "reachable-call-precondition-artifact")).Source);
         var callable = artifact.Callables.Single(static owner => owner.Total is { Clauses.Length: 0, CallPreconditions.Length: 2 });
-        // A shadow body has no manifest, so it cannot own a claim.
         var total = callable.Total! with
         {
             CallPreconditions = [.. callable.Total!.CallPreconditions.Select(static row => row with { ClaimId = null })],
@@ -1788,7 +1787,6 @@ public sealed class CompilerTotalCallableArtifactTests
             Is.True,
             failure.ToString()
         );
-        // Mutating the wire DTO after decoding cannot alter the owned program.
         {
             roundTrip = roundTrip with
             {
@@ -2411,8 +2409,6 @@ public sealed class CompilerTotalCallableArtifactTests
         );
     }
 
-    // A metadata body that supplies no evidence is either abstracted or an
-    // opaque call: in neither case does its IL reach the program.
     internal static bool IsAbstractOrOpaque(CompilerTotalCallableArtifact total)
     {
         ArgumentNullException.ThrowIfNull(total);
@@ -2420,8 +2416,6 @@ public sealed class CompilerTotalCallableArtifactTests
             || total.Graph.Blocks.SelectMany(block => block.Instructions).Any(instruction => instruction.Kind == IrInstructionKind.Call);
     }
 
-    // Pass implementationReferences for a source whose verdict depends on a
-    // framework method body, which reference assemblies do not have.
     internal static CompilerManifestArtifact CreateArtifact(
         string source,
         int maximumExpressionDepth = WorkerBudgets.DefaultMaximumExpressionDepth,

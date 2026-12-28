@@ -28,7 +28,6 @@ public sealed class ValueChangingConversionLoweringTests
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
-    // A native integer and an operand that does not lower stay refused.
     [TestCase("int Target(nint x) => (int)x;")]
     [TestCase("int Target(nint x) => (int)(x + 1);")]
     public void OtherConversionsStayUnsupported(string member)

@@ -8,15 +8,9 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Callers selected only for their calls must not stop a build on their own:
-// past a size cap they leave the artifact, and a call claim that runs out of
-// time does not fail require-proven. Either way the call counts as unchecked.
-// Not parallel: the timing test measures wall-clock budgets.
 [TestFixture]
 public sealed class CallPreconditionLimitTests
 {
-    // Each group has one declared claim and two callers selected only for
-    // their calls, one of them with a loop.
     private static string Groups(int groups)
     {
         var text = new StringBuilder(
@@ -74,7 +68,6 @@ public sealed class CallPreconditionLimitTests
 
         using (Assert.EnterMultipleScope())
         {
-            // Without the cap this project fails with SP0049.
             Assert.That(
                 JsonSerializer.SerializeToUtf8Bytes(uncapped, WorkerProtocolJson.SharedOptions).Length,
                 Is.GreaterThan(CompilerManifestArtifactFile.MaximumBytes)
@@ -105,10 +98,6 @@ public sealed class CallPreconditionLimitTests
         }
     }
 
-    // Each group has one declared claim and one caller selected only for its
-    // call. The argument is positive only if 32-bit multiplication distributes
-    // over addition. That is true, so the claim cannot be refuted, and it takes
-    // a solver far longer than the budget below to bit-blast.
     private static string SlowCalls(int groups)
     {
         var text = new StringBuilder(
@@ -126,10 +115,6 @@ public sealed class CallPreconditionLimitTests
         return text.ToString();
     }
 
-    // Each slow call claim runs out of its method's wall-clock budget, which is
-    // generous so that the trivial methods finish within it on a slow or busy
-    // machine. The work limits are lifted so only the clock stops a query. Those
-    // claims fail require-proven only if a declared claim is also Unknown.
     [Test]
     public async Task TimedOutCallClaimsDoNotFailRequireProven()
     {

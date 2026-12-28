@@ -1,4 +1,3 @@
-// golden-scenario: vc-shadow-completed-boundary
 using SharpProof.Attributes;
 public static class Subject
 {

@@ -2,8 +2,6 @@ using System.Collections.Concurrent;
 
 namespace SharpProof.Compiler.Semantics;
 
-// Classifies a callable's contract clauses (kinds, evidence and failures)
-// without lowering their conditions. TotalContractBinder lowers them to IR.
 internal sealed class ContractBinder
 {
     private readonly ContractApiSymbols? _api;
@@ -265,8 +263,6 @@ internal sealed class ContractBinder
             clause.Placement != ContractClausePlacement.NestedCallable);
     }
 
-    // Classifies the valid contract invocations without lowering their
-    // conditions; the Total binder owns expression semantics.
     private ContractBindingFailure ClassifyInvocations(
         EffectiveContractSourceResolution resolution,
         bool requiresOnly,
@@ -288,7 +284,6 @@ internal sealed class ContractBinder
             : inventory.IntrinsicFailure(_intrinsics, requiresOnly);
         var selected = inventory.Clauses.Where(occurrence => occurrence is { IsValid: true } &&
             (!requiresOnly || occurrence.Kind == BoundContractKind.Requires)).ToImmutableArray();
-        // The intrinsic these resolved as takes one Boolean, so any other shape is not that intrinsic.
         failure = failure != ContractBindingFailure.None || selected.All(static occurrence =>
                 occurrence.Invocation.Arguments.Length == 1 &&
                 occurrence.Invocation.Arguments[0].Value.Type?.SpecialType == SpecialType.System_Boolean)

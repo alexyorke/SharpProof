@@ -9,8 +9,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Accessors and operators carry effect claims like methods do, and a call to a
-// trusted bodyless boundary has only the effects its contract declares.
 [TestFixture]
 public sealed class NativeCallableKindTests
 {
@@ -71,8 +69,6 @@ public sealed class NativeCallableKindTests
         Assert.That(result.Outcome, Is.TypeOf(outcome), result.Reason.ToString());
     }
 
-    // A boundary's declared contract stands for its implementation, even one
-    // whose metadata body does less.
     [TestCase("SharpProofCapability.Clock", false, typeof(ProvenOutcome))]
     [TestCase("SharpProofCapability.None", false, null)]
     [TestCase("SharpProofCapability.Clock", true, typeof(ProvenOutcome))]
@@ -97,7 +93,6 @@ public sealed class NativeCallableKindTests
         }
     }
 
-    // The boundary reads a clock: it allocates nothing but is not pure.
     [Test]
     public async Task TrustedBoundaryCallsUseTheirDeclaredEffects()
     {
@@ -178,15 +173,12 @@ public sealed class NativeCallableKindTests
         return preparations.Single(preparation => preparation.EffectClaims.Length != 0);
     }
 
-    // A constructor initializes an object no caller observes until `this`
-    // escapes. Its member initializers also contribute their own effects.
     [TestCase("int _x; [EnforcePure, DoesNotThrow, ZeroAllocations] public C(int x) { _x = x; }", "proven")]
     [TestCase("int _x; [ZeroAllocations] public C() { var box = new object(); _x = 1; }", "refuted")]
     [TestCase("int _x; int _y = 1; [EnforcePure] public C(int x) { _x = x; }", "proven")]
     [TestCase("object _value = new object(); [ZeroAllocations] public C() { }", "refuted")]
     [TestCase("int _x = 1; [EnforcePure] public C() { Keep(this); _x = 2; } static void Keep(C c) { }", "unknown")]
     [TestCase("int _x; [EnforcePure] public C(int x) { _x = x; Keep(this); } static void Keep(C c) { }", "unknown")]
-    // `new C(...)` allocates, then runs a plain source constructor as written.
     [TestCase(
         "int _x; public C(int x) { _x = x; } [ZeroAllocations] public static int Make(int y) { var c = new C(y); return y; }",
         "refuted"
@@ -195,7 +187,6 @@ public sealed class NativeCallableKindTests
         "int _x; public C(int x) { _x = 10 / x; } [EnforcePure] public static int Make(int y) { var c = new C(y); return y; }",
         "proven"
     )]
-    // A local function that captures nothing runs from its parameters alone.
     [TestCase("public static int Target(int x) { return Twice(x); [ZeroAllocations] static int Twice(int y) => y * 2; }", "proven")]
     [TestCase("public static int Target(int x) { return Times(x); [ZeroAllocations] int Times(int y) => y * x; }", "unknown")]
     public async Task ConstructorsAndLocalFunctionsAreLowered(string members, string expected)
@@ -251,8 +242,6 @@ public sealed class NativeCallableKindTests
         );
     }
 
-    // A static read runs no code when the type has no initializer, but it reads
-    // ambient state, which observable purity excludes.
     [Test]
     public async Task StaticReadsAreSafeButNotPure()
     {
@@ -285,7 +274,6 @@ public sealed class NativeCallableKindTests
         }
     }
 
-    // A call that reads ambient state or is nondeterministic is not pure.
     [TestCase("System.DateTime.Now.Ticks")]
     [TestCase("System.Environment.TickCount")]
     public async Task AmbientCallsAreNotPure(string expression)

@@ -66,8 +66,6 @@ public sealed class OrdinaryRepeatedAnalyzerWorkflowTests
         {
             ArgumentNullException.ThrowIfNull(method);
             RecordCount++;
-            // Separate Roslyn analyzer runs own separate symbol instances. Resolve
-            // their unchanged source declarations through the original compiler model.
             var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
             var canonical = (IMethodSymbol)_guarded_compilation.GetSemanticModel(declaration.SyntaxTree).GetDeclaredSymbol(declaration)!;
             var location = method.Locations.Single(static location => location.IsInSource);

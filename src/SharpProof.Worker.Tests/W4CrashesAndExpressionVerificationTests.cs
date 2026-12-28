@@ -6,9 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// End-to-end verification tests for generic-inlining crash fixes and expression
-// lowerings: proving valid claims, refuting invalid ones, and keeping unmodeled
-// effects/values unknown without false proofs or false refutations.
 [TestFixture]
 public sealed class W4CrashesAndExpressionVerificationTests
 {
@@ -62,12 +59,10 @@ public sealed class W4CrashesAndExpressionVerificationTests
         public sealed class ActionTarget { public static void StaticRun() { } }
         """;
 
-    // P0 Crash 1 & 2: Worker runs cleanly with 0 AnalyzerExceptions / crashes.
     [TestCase(
         "[DoesNotThrow] public static int M<T>(TreeViewItem<T> item) { Contract.Requires(item != null); return item.OnItemClicked(); }"
     )]
     [TestCase("public static void M<T>(HeaderCell<T> cell) { Contract.Requires(cell != null); cell.ApplyFilter(); }", true)]
-    // Nullables: pure, non-throwing, zero-allocation proofs.
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static bool M(Guid? g) => g == null || g != null;")]
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static bool M(DateTime? d) => d != null;")]
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static double? M(double? a, double? b) => -a + b;")]
@@ -79,7 +74,6 @@ public sealed class W4CrashesAndExpressionVerificationTests
         "public static int M(int? x) { Contract.Ensures(x.HasValue ? Contract.Result<int>() == x.Value : Contract.Result<int>() == -1); if (x is not { } v) return -1; return v; }"
     )]
     [TestCase("public static int M(DayOfWeek d) { Contract.Ensures(Contract.Result<int>() == (int)d); int? n = (int?)d; return n ?? -1; }")]
-    // Dynamic casts, arrays, delegates, object constant patterns, boxing.
     [TestCase("[DoesNotThrow] public static int M(object o) { var a = o as int[]; return a != null ? a.Length : 0; }")]
     [TestCase("[DoesNotThrow] public static int M() { object o = new int[2]; var a = (int[])o; return a.Length; }")]
     [TestCase(
@@ -90,7 +84,6 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object o = new object(); return o is \"abc\"; }")]
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static bool M(object o) => o is true or false || o is \"x\";")]
     [TestCase("[EnforcePure] [DoesNotThrow] public static object M(Guid g) => (object)g;")]
-    // Type parameters.
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static bool M<T>(object o) where T : struct => o is T;")]
     [TestCase("public static bool M<T>() { Contract.Ensures(!Contract.Result<bool>()); object? o = null; return o is T; }")]
     [TestCase(
@@ -107,7 +100,6 @@ public sealed class W4CrashesAndExpressionVerificationTests
     [TestCase("[DoesNotThrow] public static int M<T>(T value) => value is string s ? s.Length : 0;")]
     [TestCase("[DoesNotThrow] public static int M<T>(T value) => value is int[] a ? a.Length : 0;")]
     [TestCase("[DoesNotThrow] public static object M<T>(T value) => value is object o and not string ? o : null;")]
-    // Standalone expressions: sizeof, UTF-8 string, Range, ^n, array range slice, source conversion.
     [TestCase(
         "[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static int M() { Contract.Ensures(Contract.Result<int>() == 4); return sizeof(int); }"
     )]
@@ -131,7 +123,6 @@ public sealed class W4CrashesAndExpressionVerificationTests
         }
     }
 
-    // Invalid claims must be concretely refuted.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 8); return sizeof(int); }")]
     [TestCase("[DoesNotThrow] public static int M() => \"é\"u8[2];")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return \"é\"u8.Length; }")]
@@ -153,7 +144,6 @@ public sealed class W4CrashesAndExpressionVerificationTests
         Assert.That(claim!.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
-    // Unmodeled effects & values MUST stay Unknown (zero false proofs, zero false refutations).
     [TestCase("[EnforcePure] public static T M<T>() where T : new() => new T();")]
     [TestCase("[DoesNotThrow] public static T M<T>() where T : new() => new T();")]
     [TestCase("[ZeroAllocations] public static T M<T>() where T : new() => new T();")]

@@ -80,8 +80,6 @@ internal static partial class CSharpOperationSemantics
         new(SpecialType.System_UInt64, false, 64)
     ];
 
-    // The old advisory range domain uses signed long bounds. Total lowering
-    // consumes the full catalogue, including UInt64, through IntegerLookup.
     private static readonly ImmutableArray<CSharpIntegerSemantics> LegacyIntegers =
         [.. Integers.Where(static integer => integer.SpecialType != SpecialType.System_UInt64)];
 

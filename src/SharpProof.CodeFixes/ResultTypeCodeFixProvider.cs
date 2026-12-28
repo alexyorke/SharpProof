@@ -38,8 +38,6 @@ public sealed class ResultTypeCodeFixProvider : CodeFixProvider
             if (action == null)
             { return null; }
 
-            // Two individually legal corrections can jointly change overload
-            // resolution or invalidate an operator in the enclosing expression.
             var token = fixAllContext.CancellationToken;
             var operations = await action.GetOperationsAsync(token).ConfigureAwait(false);
             foreach (var edit in operations.OfType<ApplyChangesOperation>())
@@ -58,8 +56,6 @@ public sealed class ResultTypeCodeFixProvider : CodeFixProvider
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
         var document = context.Document ?? throw new ArgumentException("A code-fix document is required.", nameof(context));
-        // This provider is exported only for C# source documents, whose language
-        // services supply both a syntax tree and a compilation semantic model.
         var root = (await document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false))!;
         var model = (await document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
 
@@ -84,7 +80,6 @@ public sealed class ResultTypeCodeFixProvider : CodeFixProvider
                 continue;
             }
 
-            // Do not repair unrelated placement/nesting errors or move any contract clause.
             var enclosingInvocation = invocation.Ancestors().OfType<InvocationExpressionSyntax>().FirstOrDefault();
             if (enclosingInvocation == null ||
                 model.GetSymbolInfo(enclosingInvocation, context.CancellationToken).Symbol is not IMethodSymbol clause ||
@@ -93,14 +88,10 @@ public sealed class ResultTypeCodeFixProvider : CodeFixProvider
                 continue;
             }
 
-            // Result has no value arguments from which to infer T. A bound
-            // invocation therefore spells its generic name directly or as a member.
             var name = invocation.Expression is GenericNameSyntax direct
                 ? direct
                 : (GenericNameSyntax)((MemberAccessExpressionSyntax)invocation.Expression).Name;
             var argumentType = name.TypeArgumentList.Arguments[0];
-            // Directives inside a compound type can pair with trivia outside it.
-            // Exterior trivia alone cannot safely preserve that conditional text.
             if (argumentType.ContainsDirectives ||
                 invocation.Ancestors().FirstOrDefault(static node => node is MethodDeclarationSyntax or LocalFunctionStatementSyntax) is { } method &&
                 CompanionScaffolding.HasConditionalSignature(method, model, context.CancellationToken))
@@ -113,8 +104,6 @@ public sealed class ResultTypeCodeFixProvider : CodeFixProvider
             var changedDocument = document.WithSyntaxRoot(root.ReplaceNode(enclosingInvocation, updatedClause));
             if (await CodeFixCompilationValidation.HasNewErrorsAsync(document.Project, changedDocument.Project, context.CancellationToken).ConfigureAwait(false))
             { continue; }
-            // A dynamic result (including an indexed dynamic element) can turn
-            // a conditional Ensures call into a runtime invocation with only a warning.
             var updatedModel = (await changedDocument.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
             var updatedRoot = await updatedModel.SyntaxTree.GetRootAsync(context.CancellationToken).ConfigureAwait(false);
             var updatedCall = updatedRoot.GetAnnotatedNodes(marker).Single();

@@ -544,8 +544,6 @@ internal sealed partial class WorkerTests
             Assert.That(allocation.EffectWitness?.Kind, Is.EqualTo("managed-allocation"));
             Assert.That(allocation.EffectWitness?.Effects, Is.EqualTo(WorkerEffectSet.Allocates));
             Assert.That(throwing.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-            // A null exception throws a runtime NullReferenceException, which
-            // allocates; Allocates is not declared.
             Assert.That(throwing.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
             Assert.That(throwing.EffectCertainty, Is.EqualTo(WorkerEffectEvidenceCertainty.Unavailable));
             Assert.That(throwing.ProofCore, Is.Empty);
@@ -603,7 +601,6 @@ internal sealed partial class WorkerTests
 
         using (Assert.EnterMultipleScope())
         {
-            // `throw null` raises NullReferenceException, which is not allowed.
             Assert.That(maybeNull.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
             Assert.That(maybeNull.EffectCertainty, Is.EqualTo(WorkerEffectEvidenceCertainty.DefiniteViolation));
             Assert.That(maybeNull.EffectWitness?.Detail, Is.EqualTo("System.NullReferenceException"));
@@ -760,8 +757,6 @@ internal sealed partial class WorkerTests
 
         using (Assert.EnterMultipleScope())
         {
-            // Z3 refutes purity at the field store; the capability claim keeps
-            // its replayed compiler violation.
             Assert.That(results.Select(static result => result.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Refuted), responseJson);
             Assert.That(
                 results.Select(static result => result.EffectCertainty),
@@ -908,7 +903,6 @@ internal sealed partial class WorkerTests
         using (Assert.EnterMultipleScope())
         {
             AssertOutcome(lockObject, "LockObjectThenReturn", WorkerClaimOutcome.Refuted);
-            // A typeof receiver has no concrete value in the IR.
             AssertOutcome(lockType, "LockTypeThenContinue", WorkerClaimOutcome.Unknown);
             AssertOutcome(allocateObject, "AllocateObjectThenReturn", WorkerClaimOutcome.Refuted);
             AssertOutcome(lockArray, "LockArrayThenReturn", WorkerClaimOutcome.Refuted);
@@ -963,8 +957,6 @@ internal sealed partial class WorkerTests
         }
     }
 
-    // A trusted complete boundary establishes every other effect claim its
-    // contract satisfies; one it does not satisfy stays unknown.
     [TestCase("SharpProofEffect.None", WorkerClaimOutcome.Proven)]
     [TestCase(
         "SharpProofEffect.Throws | SharpProofEffect.Allocates, ThrownExceptions = new[] { typeof(System.InvalidOperationException) }",
@@ -1184,7 +1176,6 @@ internal sealed partial class WorkerTests
 
         using (Assert.EnterMultipleScope())
         {
-            // The opaque async void builder prevents a replayable witness.
             Assert.That(response.ClaimResults, Has.Length.EqualTo(3));
             foreach (var result in response.ClaimResults)
             {
@@ -1260,7 +1251,6 @@ internal sealed partial class WorkerTests
             Assert.That(factoryCalls, Is.Zero);
             Assert.That(CacheFiles(project), Is.Empty);
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
-            // The failure names each error's source site, not just its text.
             var diagnostic = authoritative.CompilerDiagnostics.First(static item => item.IsSource);
             Assert.That(
                 response.Errors,
@@ -2265,7 +2255,6 @@ internal sealed partial class WorkerTests
             string.Join(Environment.NewLine, response.Errors.Select(error => error.Code + ": " + error.Message))
         );
 
-        // Enumerable.Empty is an opaque call: its result is unknown.
         var record = AssertClaimVerdict(response, WorkerClaimOutcome.Unknown, WorkerClaimReason.CounterexampleNotReplayable);
 
         Assert.That(record.ProofCore, Is.Empty);
@@ -2330,8 +2319,6 @@ internal sealed partial class WorkerTests
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
-        // The callee is inlined with its ref argument written back, so the
-        // null it stores refutes the claim; the array summary proves nothing.
         Assert.That(response.Errors, Is.Empty);
         AssertClaimVerdict(response, WorkerClaimOutcome.Refuted, WorkerClaimReason.None);
     }
@@ -2583,7 +2570,6 @@ internal sealed partial class WorkerTests
         }
     }
 
-    // The body is never expanded; its call stays opaque.
     [Test]
     public async Task ImplementationIlRejectsStackDepthBeyondDeclaredMaximum()
     {
@@ -3385,7 +3371,6 @@ internal sealed partial class WorkerTests
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
         Assert.That(response.Errors, Is.Empty);
-        // Math.Sign is opaque; the modeled Math.Abs alone proves the result.
         AssertClaimVerdict(response, WorkerClaimOutcome.Proven, WorkerClaimReason.None);
     }
 
@@ -3894,7 +3879,6 @@ internal sealed partial class WorkerTests
 
         Assert.That(response.Errors, Is.Empty);
         Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
-        // A null value concatenates as "", which is not null.
         Assert.That(response.ClaimResults.Select(static record => record.Outcome), Is.All.EqualTo(WorkerClaimOutcome.Refuted));
     }
 

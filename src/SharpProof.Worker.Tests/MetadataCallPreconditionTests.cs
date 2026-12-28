@@ -9,10 +9,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A call into another assembly checks the clauses the calling compilation can
-// see: closed parameter attributes in the referenced image, and the Requires of
-// a companion the calling project declares. A clause that is not checked stays
-// in the unchecked count; none is assumed after the call.
 [TestFixture]
 public sealed class MetadataCallPreconditionTests
 {
@@ -68,7 +64,6 @@ public sealed class MetadataCallPreconditionTests
         var options = referenceAssembly ? new EmitOptions(metadataOnly: true) : new EmitOptions();
         using (var stream = File.Create(path))
         {
-            // A reference assembly keeps signatures and attributes; its bodies only throw.
             var library = referenceAssembly
                 ? source.Replace(
                     "using SharpProof.Attributes;",
@@ -531,7 +526,6 @@ public sealed class MetadataCallPreconditionTests
         }
     }
 
-    // A clause of the callee that cannot be bound leaves the whole call unchecked.
     [TestCase("public static int Takes<T>([Positive] int n, T value) => n;", "", "Remote.Takes(0, \"x\")")]
     [TestCase("public static int Takes([Positive] string text) => 0;", "", "Remote.Takes(\"x\")")]
     [TestCase(
@@ -563,8 +557,6 @@ public sealed class MetadataCallPreconditionTests
         }
     }
 
-    // Every field of a metadata target is checked against the captured
-    // evidence, so a resealed manifest cannot relabel what was proved.
     [TestCase("assembly")]
     [TestCase("attribute")]
     [TestCase("member")]

@@ -13,8 +13,6 @@ internal enum CompilerSupport
 
 internal static class RoslynVersionCompatibility
 {
-    // A runtime interceptor can replace the bound target. Without the owning
-    // compilation we can only rule that out if interception is disabled.
     internal static CompilerSupport CheckDispatch(IOperation operation, Compilation? compilation)
     {
         ArgumentNullGuard.NotNull(operation, nameof(operation));
@@ -31,8 +29,6 @@ internal static class RoslynVersionCompatibility
         return model.GetInterceptorMethod(syntax) == null ? CompilerSupport.Supported : CompilerSupport.Unsupported;
     }
 
-    // Only the experimental overload can disable flow annotations while
-    // preserving the original compilation's symbol identities for lock graphs.
     private static readonly Func<SemanticModel, SemanticModel?>? LockModel = BindLockModel();
 
     internal static (CompilerSupport Support, SemanticModel? Model) GetLockModel(SemanticModel model)

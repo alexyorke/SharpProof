@@ -104,7 +104,6 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
-    // With only `class`, T may be an interface, and adding it asks the object.
     [TestCase("class", WorkerClaimOutcome.Unknown)]
     [TestCase("System.Exception", WorkerClaimOutcome.Proven)]
     public async Task ExactListSourceParametersRetainClassConstrainedCallerTypes(string constraint, WorkerClaimOutcome expected)

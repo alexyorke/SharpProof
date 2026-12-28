@@ -29,10 +29,6 @@ internal static class TestMetadataReferences
     internal static ImmutableArray<MetadataReference> CoreLibraryOnly { get; } =
     [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)];
 
-    // The running runtime's reference pack and SharpProof.Attributes, which is
-    // what a real build references. The compiler collector compares every
-    // referenced file on each capture, and the pack is less than a tenth of the
-    // size of the loaded implementation assemblies.
     internal static ImmutableArray<MetadataReference> ReferencePackWithSharpProof => s_referencePack.Value;
 
     private static readonly Lazy<ImmutableArray<MetadataReference>> s_referencePack = new(CreateReferencePack);

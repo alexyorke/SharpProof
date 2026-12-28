@@ -3,9 +3,6 @@ namespace SharpProof.Worker;
 internal sealed record NativeTaskRuntimePremiseBindingCheck(NativeTaskRuntimeCostInputs? Inputs,
     WorkerResourceTaskRuntimePremiseEvidence? Evidence, string? UnknownReason);
 
-// A declaration is a reported user premise, never runtime detection. Compiler
-// ownership, reference identity and manifest declarations must all bind before
-// any quantity can enter the conditional arithmetic or result evidence.
 internal static class NativeResourceTaskRuntimeBinding
 {
     internal static NativeTaskRuntimePremiseBindingCheck Bind(CompilerCallablePreparation target, CancellationToken cancellation)

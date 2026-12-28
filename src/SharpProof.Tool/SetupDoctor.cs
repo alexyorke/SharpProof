@@ -75,8 +75,6 @@ internal static class SetupDoctor
             if (framework == null && Property("TargetFrameworks").Length > 0)
             {
                 await output.WriteLineAsync(("WARN Multitarget project: repeat qualification for every target framework.").AsMemory(), cancellationToken).ConfigureAwait(false);
-                // The outer build can have no package references or imported
-                // defaults even when all inner builds are configured correctly.
                 if (Property("TargetFramework").Length == 0)
                 {
                     var targets = Property("TargetFrameworks").Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);

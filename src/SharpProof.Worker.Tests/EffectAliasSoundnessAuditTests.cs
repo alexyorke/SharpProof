@@ -475,8 +475,6 @@ internal sealed class EffectAliasSoundnessAuditTests
                 TestContext.CurrentContext.CancellationToken
             )
         ).Single();
-        // Replay cannot certify an "as" test on an input without a concrete
-        // runtime type tag. Such a model must never justify a proof.
         if (!writesReceiver)
         {
             Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());

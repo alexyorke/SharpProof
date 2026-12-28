@@ -5,14 +5,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// A `stackalloc` that becomes a Span<T> or a ReadOnlySpan<T>, in the verified
-// body. Roslyn gives it no operation of its own, only one without a public
-// kind over the length and the initializer elements. Those evaluate in order.
-// The result is an unknown span over memory the IR does not model, so no
-// length or element is known, and a store through it may change any memory.
-// It allocates nothing on the heap. A length that is not a constant may be
-// negative, which may throw. A `stackalloc` that becomes a pointer stays
-// unsupported.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? StackAllocation(IOperation operation, IrBlockId block, int depth)
@@ -24,8 +16,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var length = size is OmittedArraySizeExpressionSyntax ? null : size;
         var children = operation.ChildOperations.ToArray();
         var lengthValue = length == null ? null : ChildFor(children, length);
-        // Only a span has a named type here: a pointer does not. Every written
-        // expression must be a child, or its effects would be lost.
         if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
             operation is not
             {

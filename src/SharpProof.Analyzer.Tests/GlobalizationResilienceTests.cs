@@ -20,11 +20,11 @@ public sealed class GlobalizationResilienceTests
 
     private static readonly ImmutableArray<string> TestedCultures =
     [
-        string.Empty, // CultureInfo.InvariantCulture
-        "tr-TR", // Turkish dotted/dotless I
-        "de-DE", // Comma decimal separator
-        "ar-SA", // Non-Gregorian UmAlQuraCalendar / RTL
-        "th-TH", // Non-Gregorian ThaiBuddhistCalendar
+        string.Empty,
+        "tr-TR",
+        "de-DE",
+        "ar-SA",
+        "th-TH",
     ];
 
     private const string MultiFeatureSource = """
@@ -141,7 +141,6 @@ public sealed class GlobalizationResilienceTests
 
         var enabledIds = ImmutableArray.Create("SP0002", "SP0025");
 
-        // Exercise Turkish dotted/dotless 'I' / 'i' in option keywords ("STRICT", "ADVISORY", "INVALID").
         var validBaseline = await RunUnderCultureAsync(CultureInfo.InvariantCulture, () =>
             AnalyzeSnapshotAsync(simpleSource, enabledIds, UnicodeFilePath, profile: "STRICT", features: "ALL")
         );

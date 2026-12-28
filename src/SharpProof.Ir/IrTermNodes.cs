@@ -370,10 +370,7 @@ internal sealed class IrStringEqualsBinaryOperatorInfo : IrBinaryOperatorInfo
 
 internal sealed class IrBinaryTerm : IrTerm
 {
-    // Nonzero for a concatenation that stands for one evaluation, whose object
-    // need not be that of another with the same operands.
     internal long Allocation { get; init; }
-    // For such a concatenation, the term for its text, which all share.
     internal IrTerm? Content { get; init; }
 
     private readonly IrBinaryOperatorInfo _operatorInfo;
@@ -487,10 +484,6 @@ internal sealed class IrLengthTerm : IrTerm
     public IrTerm Value { get; }
 }
 
-// Whether a reference's runtime type is exactly Tested (Exact) or converts
-// to Tested at run time, as the CLR's isinst decides. Null is never an
-// instance. Runtime types are known only for objects whose allocation
-// records one; for any other object the answer is not known.
 internal sealed class IrTypeTestTerm : IrTerm
 {
     internal override TResult Accept<TState, TResult>(IIrTermVisitor<TState, TResult> visitor, TState state)

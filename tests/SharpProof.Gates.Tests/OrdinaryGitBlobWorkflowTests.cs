@@ -107,7 +107,6 @@ public sealed class OrdinaryGitBlobWorkflowTests
                 }
                 catch (IOException)
                 {
-                    // Unrelated Git processes can exit while the inventory is read.
                 }
             }
         }

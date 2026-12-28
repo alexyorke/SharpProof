@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A generic source callee whose parameter is a constructed delegate type
-// (`Func<T, bool>` called with a `Func<int, bool>`) is inlined like one whose
-// parameter is a constructed class: both are references, so the declaration
-// receives the caller's reference unchanged. Invoking the delegate stays an
-// unknown call.
 [TestFixture]
 public sealed class GenericDelegateParameterCallTests
 {
@@ -57,8 +52,6 @@ public sealed class GenericDelegateParameterCallTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // Delegate equality compares invocation lists; the frontend cannot yet
-    // derive that value from the references passed into the source callee.
     [TestCase("public static int M(Func<int, bool> f) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, f); }")]
     [TestCase(
         "public static int M(Func<int, bool> f, Func<int, bool> g) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, g); }"
@@ -72,7 +65,6 @@ public sealed class GenericDelegateParameterCallTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // The delegate's target is unknown, so what invoking it does is too.
     [TestCase("[DoesNotThrow] public static int M(Func<int, int> f) { Contract.Requires(f != null); return H.Call(f, 1); }")]
     [TestCase("[EnforcePure] public static int M(Func<int, int> f) { Contract.Requires(f != null); return H.Call(f, 1); }")]
     [TestCase(

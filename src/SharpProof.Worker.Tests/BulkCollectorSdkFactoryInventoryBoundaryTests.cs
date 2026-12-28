@@ -8,8 +8,6 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Worker.Test;
 
-// Actual SDK syntax/model input at the optional inventory rejection boundary.
-// The missing-header compilation is never admitted as a valid artifact or proof.
 [TestFixture]
 public sealed class BulkCollectorSdkFactoryInventoryBoundaryTests
 {

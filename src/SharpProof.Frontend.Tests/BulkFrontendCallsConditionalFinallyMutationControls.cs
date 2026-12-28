@@ -60,7 +60,6 @@ public sealed class BulkFrontendCallsConditionalFinallyMutationControls
         {
             image.Position = 0;
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
-            // Establish both compiled outcomes before asserting CFG geometry.
             foreach (var flag in ImmutableArray.Create(false, true))
             {
                 Assert.That(

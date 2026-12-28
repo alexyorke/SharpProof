@@ -19,7 +19,6 @@ public sealed class ImmutableDictionaryCaptureTests
         Assert.That(map.Count, Is.EqualTo(1));
         Assert.That(map[key], Is.EqualTo(value));
 
-        // Failure must leave the owned construction builder unchanged.
         var builder = ImmutableDictionary.CreateBuilder<string, int>();
         builder.AddUnique(key, value);
 

@@ -16,8 +16,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { unwind = RepositoryParameterGuard.NotNull(unwind, nameof(unwind)); RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site)); return _guarded_search(kind, site, unwind); }
     }
 
-    // A shadow call records an effect boundary, not executable Total semantics.
-    // In particular, it supplies no exception edge or completion guarantee.
     private TotalBodyValue? PreserveSourceCall(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -94,8 +92,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return _expressions.LowerScalarCall(invocation, model, block, depth); }
         if (_preserveSourceCall != null)
         { return PreserveSourceCall(invocation, block, depth); }
-        // Claim lowering takes a metadata body it cannot expand as an opaque
-        // call, rather than giving up on the caller's whole body.
         if (invocation.TargetMethod.DeclaringSyntaxReferences.IsEmpty && _calls?.PrepareIl(invocation.TargetMethod) is { } body &&
             (!_expressions.AllowOpaqueCalls || TotalIlStack.TryValidate(body, _calls.Spend, out _)))
         { return InlineMetadataCall(invocation, body, block, depth); }
@@ -106,9 +102,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return InlineSourceMember(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth);
     }
 
-    // After body expansion, use the signature to decide whether an unknown
-    // metadata call can account for all of the caller's storage. No result,
-    // completion, purity or absence of writes follows from this decision.
     private TotalBodyValue? InlineMetadataReferenceCall(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
@@ -122,8 +115,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             (invocation.Instance == null) != method.IsStatic)
         { return null; }
 
-        // A mutable struct receiver is another output. Only expose storage
-        // we can identify, and never treat a stack-only cursor as an ordinary struct.
         IrVarId? mutatedReceiver = null;
         if (invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true })
         {
@@ -139,7 +130,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
         }
 
-        // The sequence variable cannot be replaced, but its buffers can change.
         if (IsReadOnlySequenceCall(method))
         {
             return _expressions.MetadataCallee?.Invoke(method) == null
@@ -151,9 +141,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             "System.Collections.Immutable.ImmutableInterlocked", _context.Compilation);
         if (outOnly)
         {
-            // An ordinary output cannot retain a managed pointer. A span
-            // passed by value can expose its backing memory, never the span
-            // variable. Reject other stack-only inputs and all stack-only outputs.
             if (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
                 mutatedReceiver == null && OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null ||
                 !method.Parameters.All(IsOrdinaryOutputOrInput))
@@ -182,8 +169,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 CSharpOperationSemantics.IsBoundFrameworkType(parameter.Type, "System.ReadOnlySpan`1", _context.Compilation));
     }
 
-    // A scoped reference cannot escape the call. For older unscoped
-    // signatures keep the existing framework boundaries for address lifetimes.
     private bool SupportsWritableReferences(IMethodSymbol method, IInvocationOperation invocation, bool immutable)
     {
         if (!method.IsStatic || invocation.IsVirtual)
@@ -204,8 +189,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Monitor", _context.Compilation);
     }
 
-    // The cursor is the only stack-only argument. Expose both it and
-    // any outputs to the call on normal and exceptional exits.
     private bool IsReaderCall(IMethodSymbol method)
     {
         if (method.Parameters[0] is not { RefKind: RefKind.Ref, Type.IsRefLikeType: true } reader ||
@@ -222,8 +205,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonElement", _context.Compilation));
     }
 
-    // The input is an unmanaged value, passed by reference. The write can
-    // affect the bytes behind the span, but no reference escapes in a result.
     private bool IsMemoryWrite(IMethodSymbol method)
     {
         return method is
@@ -239,9 +220,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             SymbolEqualityComparer.Default.Equals(value, method.TypeArguments[0]);
     }
 
-    // The two framework extension containers accept an in-sequence and
-    // by-value arguments. Treat the sequence as an input even when the
-    // receiver is an expression rather than an addressable variable.
     private bool IsReadOnlySequenceCall(IMethodSymbol method)
     {
         return method.IsStatic &&
@@ -253,18 +231,11 @@ internal sealed partial class RoslynTotalProgramLowerer
                     CSharpOperationSemantics.IsBoundFrameworkType(parameter.Type, "System.Buffers.ReadOnlySequence`1", _context.Compilation));
     }
 
-    // A constructor body whose `this` is only an unobserved receiver: every
-    // use reads or writes one of its fields, calls object's constructor, or
-    // chains with `: this(...)` or `: base(...)` to a constructor that does
-    // the same. An implicitly declared class constructor runs initializers,
-    // which cannot read `this`, then its base class's constructor.
     internal static bool KeepsConstructedReceiver(IOperation body, Compilation? compilation, int depth, CancellationToken cancellationToken)
     {
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
         return body.Descendants().OfType<IInstanceReferenceOperation>().All(receiver =>
             receiver.Parent is IFieldReferenceOperation field && field.Instance == receiver ||
-            // A get-only auto-property names its backing field, as an
-            // auto-property of a mutable modeled struct does.
             receiver.Parent is IPropertyReferenceOperation property && property.Instance == receiver &&
                 (CSharpOperationSemantics.GetOnlyAutoPropertyField(property.Property) != null ||
                     CSharpOperationSemantics.StructAutoPropertyField(property.Property) != null) ||
@@ -293,12 +264,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
-    // The body a dispatched call runs when the program text fixes it: a base
-    // call, a sealed override or a member of a sealed type, or a receiver
-    // whose static type is sealed, whose runtime type is then exactly that
-    // type (its final override along the base types). Null for any other
-    // virtual, abstract or interface member, and for a nonvirtual one, which
-    // needs no resolution.
     internal static IMethodSymbol? ExactVirtualTarget(IMethodSymbol method, IOperation? instance, bool baseCall)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -311,7 +276,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return method; }
         if (instance.Type is not INamedTypeSymbol { IsSealed: true, TypeKind: TypeKind.Class or TypeKind.Struct } receiver)
         { return null; }
-        // The receiver's own chain reaches the declaring type, so an override or the method itself is found.
         var chain = new List<INamedTypeSymbol>();
         for (INamedTypeSymbol? type = receiver; type != null; type = type.BaseType)
         { chain.Add(type); }
@@ -328,28 +292,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         return overridden != null;
     }
 
-    // `left + right` with an operator declared in source calls it like a
-    // static method of its parameters, left to right.
     private TotalBodyValue? InlineSourceOperator(IOperation operation, IMethodSymbol method, ImmutableArray<IOperation> operands,
         IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(operands.IsDefault, nameof(operands), "Array must be initialized.");
-        // No claim checks a precondition at a compound assignment.
         if (_preserveSourceCall != null ||
             operation is ICompoundAssignmentOperation && _calls?.HasNoPreconditions(_context, method) != true)
         { return null; }
         return InlineSourceMember(operation, method, null, [], block, depth, operands: operands);
     }
 
-    // `new C(arguments)` evaluates the arguments, allocates the object and
-    // runs instance initializers, the constructor body, then object initializers.
-    // A body CFG does not contain the separate field/property initializers.
-    // A class with source base classes runs its own initializers before the
-    // base constructor, which the body graph calls first. Any other declared
-    // class constructor runs as an unknown call after its preconditions. So
-    // does a declared constructor of a struct whose fields the IR does not
-    // model, and the struct it builds is an unknown value.
     private TotalBodyValue? InlineSourceConstruction(IObjectCreationOperation creation, IrBlockId block, int depth)
     {
         if (_preserveSourceCall != null || creation.Constructor is not { } constructor)
@@ -385,8 +338,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 })
             { return null; }
         }
-        // An unmodeled struct or an unverified explicit-.cctor construction has
-        // no pre-allocated fields to initialize before the opaque call runs.
         ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers = [];
         if (opaqueStruct || unknownInitializerConstructor)
         {
@@ -398,9 +349,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (!canCallOpaque)
             { return null; }
-            // A declared constructor whose class's instance initializers
-            // cannot be separated from its body or lowered in place runs as an
-            // unknown call with its initializers.
             directConstructor = false;
             opaqueConstructor = true;
             initializers = [];
@@ -429,15 +377,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             var allocated = _expressions.AllocateValue(creation, current);
             created = allocated.Value;
             current = allocated.Continuation;
-            // CLR zero initialization precedes source initializers and constructor
-            // execution. Materialize each certified slot with its scoped field ID.
             if (initializeDefaults && creation.Type is INamedTypeSymbol owner)
             {
                 StoreConstructionDefaults(owner, created, creation, current);
             }
-            // An object of a class with source base classes starts with every
-            // field of every class zeroed too. A field whose storage is not
-            // modeled is left unknown, which covers its zero.
             else if (directConstructor && !valueStruct &&
                 creation.Type is INamedTypeSymbol { BaseType.SpecialType: not SpecialType.System_Object } derived)
             {
@@ -453,7 +396,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                     }
                 }
             }
-            // An initializer cannot read `this`, so the object is still unseen.
             return StoreConstructionInitializers(initializers, created, current, depth, fresh: true);
         }
         TotalBodyValue Complete(IrBlockId current)
@@ -484,8 +426,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 block = Allocate(block);
                 return Complete(block);
             }
-            // The implicit constructor of a class with a source base class runs
-            // this class's initializers, then the base class's constructor.
             var baseInitializers = ImmutableArray<(IFieldSymbol Field, IOperation Value)>.Empty;
             if (!CSharpOperationSemantics.TryImplicitBaseConstructor(constructor.ContainingType, _cancellationToken, out var baseConstructor) ||
                 baseConstructor == null ||
@@ -517,7 +457,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return null; }
         if (created == null)
         {
-            // The constructor abstained before allocating; its value is unknown.
             var unknown = _context.Temporary(_context.Type(creation.Type));
             _builder.Havoc(body.Continuation, _context.Site(creation), IrHavocKind.Variables, IrHavocOrigin.Approximation, unknown);
             created = _context.Factory.Variable(unknown);
@@ -525,14 +464,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return body.Classification.IsExact ? Complete(body.Continuation) : new(created, body.Continuation, body.Classification);
     }
 
-    // Fallback for constructors that the exact/source-frame path does not lower:
-    // 1. Metadata class or non-ref-like struct constructors taking `in` or
-    //    `ref readonly` arguments outside protected regions.
-    // 2. Declared source struct constructors (including record structs, primary
-    //    constructors, generic structs, safe ref structs, `in`/`params` structs,
-    //    and modeled structs whose body did not inline) and declared source
-    //    class constructors (including nested types inside the caller's own
-    //    enclosing type chain) that carry no preconditions.
     private TotalBodyValue? LowerOpaqueConstructionFallback(IObjectCreationOperation creation, IMethodSymbol constructor,
         IrBlockId block, int depth)
     {
@@ -581,8 +512,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: true, readOnly: readOnly);
     }
 
-    // The conditions `new T()` meets to run a declared constructor of a class as
-    // an unknown call. An implicit constructor stays refused.
     private bool AdmitsSourceCollectionConstruction(IMethodSymbol constructor)
     {
         return _preserveSourceCall == null && _calls != null && !constructor.IsImplicitlyDeclared &&
@@ -608,11 +537,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return true;
     }
 
-    // Whether constructing `constructedType` runs no type initializer beyond
-    // what the caller's own entry classification already covers: walking up from
-    // `constructedType` reaches the caller's containing type (or one of its
-    // enclosing types, matched as constructed symbols) with no static
-    // constructor declared on any type strictly below that point.
     private bool IsWithinCallerTypeInitialization(INamedTypeSymbol constructedType)
     {
         if (_context.UncheckedTypeInitialization)
@@ -630,8 +554,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return false;
     }
 
-    // Whether constructing `type` cannot silently reach an unverified
-    // beforefieldinit source base class initializer.
     private bool HasNoUncheckedBeforeFieldInitBase(INamedTypeSymbol type)
     {
         for (var baseType = type.BaseType; baseType != null && baseType.SpecialType != SpecialType.System_Object; baseType = baseType.BaseType)
@@ -642,24 +564,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         return true;
     }
-    // `: this(arguments)` evaluates its arguments, then runs the other
-    // constructor on the object under construction: its instance
-    // initializers, unless it chains on, and its body. The object was
-    // allocated and zeroed when the outermost constructor was entered. The
-    // implicit parameterless constructor of a struct only zeroes it.
-    //
-    // `: base(arguments)`, written or implicit, to a source base class runs
-    // the same way: C# has already run this class's initializers, then
-    // evaluates the arguments and runs the base constructor on the object:
-    // the base class's initializers, its own base constructor, then its
-    // body. This constructor's body follows. The object's runtime type may
-    // be a more derived class, whose override a virtual call on `this`
-    // would run, so a base constructor that makes one is refused.
     private TotalBodyValue? InlineChainedConstruction(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var constructor = invocation.TargetMethod;
-        // Without a receiver there is no object for the chained constructor to build.
         var receiver = _preserveSourceCall == null ? _context.ReceiverValue() : null;
         var baseChain = !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, _context.Target.ContainingType);
         if (constructor.IsImplicitlyDeclared)
@@ -683,10 +591,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             constructedReceiver: () => receiver);
     }
 
-    // An implicitly declared class constructor runs its class's instance
-    // initializers on the object, then its base class's parameterless
-    // constructor, down to object's, which does nothing. Every implicit
-    // level is checked before any of them emits a store.
     private TotalBodyValue? InlineImplicitConstruction(IOperation site, INamedTypeSymbol type, Func<IrTerm?> constructedReceiver,
         IrBlockId block, int depth, bool fresh, Func<IrBlockId, IrBlockId>? allocate = null,
         ImmutableArray<(IFieldSymbol Field, IOperation Value)> derivedInitializers = default)
@@ -744,8 +648,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
-    // A declared base class constructor the lowerer runs on an object of a
-    // derived class, and the initializers it runs first.
     private bool TryDeclaredBaseInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers)
     {
         initializers = [];
@@ -754,9 +656,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             TryConstructionInitializers(constructor, out initializers);
     }
 
-    // Checks whether instance initializers can all be lowered and stored into
-    // the object without mutating the caller's builder. Used only when an
-    // opaque construction fallback is available.
     private bool CanLowerConstructionInitializers(ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
         ITypeSymbol receiverType, int depth)
     {
@@ -831,9 +730,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return false; }
     }
 
-    // Construction and constructor chaining already execute the callee's
-    // initializers in the caller. A directly analyzed constructor has no
-    // such caller, so run them on its input receiver before the CFG.
     private IrBlockId LowerRootConstructionInitializers(IrBlockId entry, IOperation body)
     {
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
@@ -841,8 +737,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         var target = _context.Target;
         if (target.MethodKind != MethodKind.Constructor || !IsRootBody())
         { return entry; }
-        // The graph already includes the base call. When the derived type
-        // has no initializers, even a partial type needs no separate inventory.
         if (!TryConstructionInitializers(target, out var initializers, allowSourceBase: true))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
         if (initializers.IsEmpty)
@@ -871,8 +765,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
-    // Instance initializers store into the object in declaration order. They
-    // cannot read `this`.
     private IrBlockId StoreConstructionInitializers(ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers, IrTerm receiver,
         IrBlockId current, int depth, bool fresh)
     {
@@ -955,8 +847,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return TryConsumeConstructionInitializerValues(type, candidates, cancellationToken, out initializers);
     }
 
-    // Consume one compiler candidate at a time, validating before MoveNext can
-    // spend on or query another declaration. Publish only the complete inventory.
     internal static bool TryConsumeConstructionInitializerValues(INamedTypeSymbol type,
         IEnumerable<(bool IsField, IOperation? Operation, IPropertySymbol? Property)> candidates,
         CancellationToken cancellationToken, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers)
@@ -1005,12 +895,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         return true;
     }
-    // A static whose type's initialization ran to completion at analysis
-    // time holds the value it left, when that initialization never runs the
-    // callable being lowered: the callable, and everything it calls, then
-    // reaches the static only after the initialization has finished. A
-    // callable the initialization does run may see the static before it is
-    // set.
     private InitializedValue? InitializedStaticValue(IFieldSymbol field)
     {
         if (_preserveSourceCall != null || _calls == null || _context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation ||
@@ -1021,9 +905,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return initialized.Value;
     }
 
-    // A readonly static of a type whose initializer is admitted, holding an
-    // object no code can change. The read runs that initializer, which has no
-    // effect a body can observe, and then always yields the same object.
     private bool HoldsImmutableStatic(IFieldSymbol field)
     {
         return _preserveSourceCall == null && _calls != null &&
@@ -1042,9 +923,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             : InlineSourceMember(property, getter, property.Instance, property.Arguments, block, depth);
     }
 
-    // `target[arguments] = value` evaluates the receiver, the arguments and the
-    // value, then runs the setter; the expression's value is the assigned one.
-    // A compound assignment or an increment runs it with the value it computed.
     private TotalBodyValue? InlineSourceSetter(IOperation store, IPropertyReferenceOperation property, IOperation assigned, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -1060,9 +938,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         Func<IrBlockId, IrBlockId>? prelude, Func<IrTerm?>? constructedReceiver, ImmutableArray<IOperation> operands,
         bool exactTarget, bool opaqueConstructor, bool awaited, bool expansionFailed, bool opaqueTask = false)
     {
-        // An awaited async callee runs its body; its value is the task's result.
         awaited = awaited && method.IsAsync;
-        // An async callee whose task is not awaited runs detached from it.
         var detached = !awaited && method.IsAsync;
         var shared = new HashSet<int>();
         var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls,
@@ -1088,8 +964,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             else if (!TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
             {
-                // An inlined body cannot write a change back into a field or
-                // an element. An unknown call covers one a getter makes there.
                 return IsMutatingGetterOnHeapStruct(method, instance)
                     ? BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
                         constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true)
@@ -1098,11 +972,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             else
             { mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance); }
         }
-        // For a readonly field on a class, a struct implementation runs
-        // on a defensive copy. A reference implementation can change the
-        // object, which is covered by the call's unknown heap effects.
-        // A delegate type is sealed, but Invoke still calls an unknown
-        // list of targets. Never bind it to a single implementation.
         var dispatchedReferences = (!exactTarget || method.MethodKind == MethodKind.DelegateInvoke) &&
             (references != null || readOnly != null) &&
             invocation is IInvocationOperation { IsVirtual: true } &&
@@ -1113,13 +982,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                     Field.IsStatic: false, Type: ITypeParameterSymbol { AllowsRefLikeType: false }
                 } fieldReceiver &&
                 (fieldReceiver.Field is { IsReadOnly: true, ContainingType.TypeKind: TypeKind.Class } && IsUnchangingPlace(instance) ||
-                    // The call can change a field of an unmodeled struct.
-                    // Each read of that field already produces a new unknown.
                     fieldReceiver.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
                     CSharpOperationSemantics.UnmodeledStructReadReceiver(fieldReceiver) != null &&
                     _context.Target.MethodKind == MethodKind.Ordinary && SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root)));
-        // An awaited ValueTask callee runs its body, and runs as an unknown call whose task is awaited as an unknown call only
-        // when that fails.
         var unexpanded = writeBack == null && _expressions.AllowOpaqueCalls && _calls != null &&
             (!protectedInputs || references == null && !method.IsExtern) &&
             (expansionFailed
@@ -1128,26 +993,14 @@ internal sealed partial class RoslynTotalProgramLowerer
                 : _calls.RunsUnexpanded(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences));
         if (expansionFailed && !unexpanded)
         { return null; }
-        // Both resolved and dispatched opaque calls forget outputs
-        // before a handler can observe a write followed by a throw.
         if (protectedOutputs && (!unexpanded || method.IsExtern && HasRefParameter(method.Parameters)))
         { return null; }
-        // Only a resolved opaque source call may take a heap address.
-        // It invalidates the storage and possible aliases on both exits.
         var referencesHeap = references != null && HasHeapReferenceArgument(callArguments);
         if (referencesHeap && (!unexpanded || dispatchedReferences || method.IsExtern))
         { return null; }
-        // A callee that runs can call a delegate that reads or writes a
-        // captured variable. The copy it would work on, and write back, is
-        // then not that variable, so only an unknown call, which forgets the
-        // variable, may take it by reference.
         if (!unexpanded && (references != null && HasCapturedReferenceArgument(callArguments, invocation) ||
             liveReceiver != null && IsCapturedVariable(instance, invocation)))
         { return null; }
-        // Dispatch can select an implementation with a different contract.
-        // Keep the call unchecked, with all effects and no inductive premise.
-        // Same-type dispatch and types with an explicit static constructor (no
-        // beforefieldinit) cannot trigger an earlier beforefieldinit initializer.
         if (unexpanded && dispatchedReferences)
         {
             var sameType = !_context.UncheckedTypeInitialization &&
@@ -1161,20 +1014,13 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation, references ?? readOnly!.Value, block, depth);
         }
-        // An unknown call could change the variable a mutating call is on,
-        // so only an expanded body may write it back.
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedArguments =
             references == null && readOnly == null || shared.Count == 0
                 ? []
                 : CollectSharedArguments(references, readOnly, shared);
-        // A class constructor that is not expanded, such as one of a class with
-        // a base class from another assembly, runs as an unknown call with its
-        // `in` arguments admitted as an unknown constructor of a generic class
-        // admits them: places that nothing writes while the call runs.
         var unknownConstructorReads = constructedReceiver != null && readOnly != null && !protectedInputs;
         TotalLoweringContext? frame;
         ControlFlowGraph? graph;
-        // Only consume a reference result where the caller takes a value.
         var copyResult = invocation is IInvocationOperation
         {
             Parent: ISimpleAssignmentOperation
@@ -1185,8 +1031,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, InConversion.IsIdentity: true
             }
         };
-        // The first binding of a call, which may scan the whole callee, is the
-        // callees' work.
         var poolMark = _calls?.ExpansionMark() ?? 0;
         using (expansionFailed ? default : _calls?.ChargeCallee() ?? default)
         {
@@ -1203,9 +1047,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                     _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
                         constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget,
                         readOnlyArguments: unknownConstructorReads, sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
-                    // The call runs an explicit static constructor that is not
-                    // admitted: it is an unknown call, at the point that
-                    // constructor runs.
                     _calls.MayRunUnknownInitializer(method.ContainingType) && (
                         constructedReceiver != null
                             ? opaqueConstructor && references == null && !awaited &&
@@ -1229,24 +1070,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return null; }
         callee.CopiesReceiver = copiesReceiver;
         var site = _context.Site(invocation);
-        // Nested lowering has its own region state. Capture the caller's lexical
-        // search/unwind context before expanding arguments or the callee body.
         var callerRegion = _regionGraph == null ? null : _regionSource.EnclosingRegion;
         var callerFilter = callerRegion == null ? null : EnclosingRegionFilter(callerRegion);
         var externalFilterSearch = _externalFilterSearch || callerFilter != null || HasEnclosingCatchFilter(callerRegion);
         var detachedSuspends = detached && graph != null && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken));
-        // An unexpanded opaque fallback for a beforefieldinit instance call
-        // must be decided before emitting receiver checks or arguments into
-        // `block`, so refusing it leaves the caller's block untouched.
         if (callee.UncheckedTypeInitialization && graph != null && (detachedSuspends || externalFilterSearch && awaited) &&
             (!_expressions.AllowOpaqueCalls || !_calls.HasNoBeforeFieldInitStaticAccess(callee.Target, callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken))))
         { return null; }
         var returned = callee.Result is { } result
             ? _context.Temporary(unexpanded || graph == null ? _context.Type(method.ReturnType) : _context.Factory.GetVariableInfo(result).Type)
             : (IrVarId?)null;
-        // A generic container's declaration types bridge to the caller's.
         var awaitedType = awaited ? TotalLoweringContext.ReturnedType(method) : null;
-        // A detached call can return a task or have no value at all.
         IrTerm marker = (detached || awaited && (unexpanded || graph == null)) && !method.ReturnsVoid ? _context.Factory.Null(_context.Type(method.ReturnType))
             : returned is { } resultStorage
             ? Bridge(_context.Factory.Variable(resultStorage), _context.Type(awaited ? awaitedType : method.ReturnType))
@@ -1259,9 +1093,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             callAncestry = _shadowAncestry.Add(new(CompilerIdentityBridge.CreateSymbolDisplay(_context.Target),
                 CompilerIdentityBridge.CreateSymbolDisplay(callee.Target), callSpan));
         }
-        // An isolated call that takes writable arguments is expanded before
-        // anything is emitted for it: if that fails, the call is bound again as
-        // an unknown call, which needs another frame.
         (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, IrInstructionMap Copy)? trial = null;
         if (!expansionFailed && graph != null && (writeBack == null || _calls.UnknownInitializerCalls) &&
             _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) && !detachedSuspends)
@@ -1295,13 +1126,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 !_calls.CalleeRanOut && !_calls.ConstructionLimitExceeded && !sawRecursion)
             {
                 _calls.MarkKnownUnlowerable(callee.Target, callee.Receiver != null);
-                // Keep total callee budget independent of whether this callee
-                // was already memoized by an earlier method or worker thread.
                 _calls.RestoreTotalSpent(totalBefore);
             }
-            // A callee under a caller's filter shares the caller's builder, so
-            // it cannot be discarded there: this trial decides, and the callee
-            // is lowered again into that builder. A detached one is refused.
             var discarded = externalFilterSearch && detached || !trial.Value.Result.IsExact || !HasRoomFor(trial.Value.Result.Program);
             if (discarded || externalFilterSearch)
             { _calls.DiscardExpansion(poolMark); }
@@ -1313,8 +1139,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return null; }
         }
         IrTerm? receiver = null;
-        // An unmodeled struct has no receiver binding. Its own this has no
-        // evaluation effects, but an explicit receiver may write or throw.
         var opaqueStructReceiver = instance != null && method.ContainingType.TypeKind == TypeKind.Struct && callee.Receiver == null;
         if (instance != null && !_expressions.IsImplicitThis(instance) && liveReceiver == null &&
             !(opaqueStructReceiver && instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
@@ -1325,12 +1149,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             receiver = lowered.Value;
             block = lowered.Continuation;
         }
-        // The callee's `this` is the receiver as evaluated before the
-        // arguments; an unmodeled caller `this` is unknown. A struct variable
-        // is passed by reference, so it is read once the arguments ran. A
-        // struct held elsewhere may be forgotten after them; see below.
-        // Construction binds its fresh receiver after argument evaluation and
-        // allocation below; it has no caller receiver to approximate here.
         if (constructedReceiver == null && liveReceiver == null && callee.Receiver is { } self)
         {
             if ((receiver ?? _context.ReceiverValue()) is { } value)
@@ -1340,8 +1158,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         if (returned is { } initialized)
         {
-            // A fault never reads a call result. Keeping its internal storage
-            // initialized preserves normal-only writes across shared finally.
             var type = _context.Factory.GetVariableInfo(initialized).Type;
             _builder.Assign(block, site, initialized, CSharpOperationSemantics.DefaultValue(_context.Factory, type));
         }
@@ -1361,8 +1177,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             SpendRegion();
             var parameter = argument.Parameter!;
-            // Taking a heap address evaluates the receiver and index
-            // now. A fault prevents all later arguments from running.
             if (referencesHeap && parameter.RefKind is RefKind.Ref or RefKind.Out &&
                 _expressions.HeapArgumentAddress(argument.Value, block, depth + 1) is { } address)
             {
@@ -1370,9 +1184,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { return address; }
                 block = address.Continuation;
             }
-            // An out argument's value is never read: the callee assigns it
-            // first. A ref argument passes the variable itself, so its value
-            // is read when the callee is entered, after every argument.
             if (parameter.RefKind == RefKind.Out && !shared.Contains(parameter.Ordinal))
             {
                 argumentBuffer[parameter.Ordinal] = CSharpOperationSemantics.DefaultValue(_context.Factory,
@@ -1409,8 +1220,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 opaqueParams = true;
                 continue;
             }
-            // Normal-form params calls supply the array directly. For object[]
-            // keep the new path to references and nulls that need no boxing.
             var explicitStringArray = method.MethodKind == MethodKind.Ordinary &&
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
@@ -1418,13 +1227,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Object } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation { Initializer: { } initializer } } &&
                 initializer.ElementValues.All(static element => element is not IConversionOperation || element.ConstantValue is { HasValue: true, Value: null });
-            // A composite disposable takes the fresh array as one argument.
-            // Lower the calls producing its entries before the constructor runs.
             var explicitDisposableArray = method.MethodKind == MethodKind.Constructor && !parameter.IsParams &&
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_IDisposable } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
-            // Result and options constructors can receive boxed scalar elements.
-            // Keep the boxing and store in the existing elementwise lowering.
             var boxedScalarArray = method.MethodKind == MethodKind.Constructor && !parameter.IsParams &&
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Object } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation { Initializer: { } values } } &&
@@ -1458,13 +1263,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                     _context.Factory.GetVariableInfo(callee.Parameters[callee.Parameters.Length - 1].Entry).Type);
             marker = value.Value;
         }
-        // A shared parameter's entry is its reference cell itself.
         foreach (var (ordinal, local) in references ?? [])
         {
             if (local == null && method.Parameters[ordinal].RefKind == RefKind.Ref)
             {
-                // Later arguments could have changed the location. No clause
-                // reads this input, and the call takes an unknown value.
                 var input = _context.Temporary(_context.Type(method.Parameters[ordinal].Type));
                 _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, input);
                 argumentBuffer[ordinal] = _context.Factory.Variable(input);
@@ -1486,10 +1288,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
         }
         var arguments = argumentBuffer.ToImmutable();
-        // A member of a struct that is not called on a copy gets the place that
-        // holds it: C# takes the place before the arguments, and the member
-        // reads it when it runs. The value read above is stale if an argument
-        // stored there, so it is forgotten unless no argument can store.
         if (receiver != null && !copiesReceiver && callee.Receiver is { } early &&
             CSharpOperationSemantics.IsModeledStruct(method.ContainingType) && !IsUnchangingPlace(instance!) &&
             !(AllArgumentsCannotStore(callArguments) && (assigned == null || CannotStore(assigned))))
@@ -1506,26 +1304,16 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (constructedReceiver?.Invoke() is { } freshReceiver && callee.Receiver is { } constructorReceiver)
         { _builder.Assign(block, site, constructorReceiver.Entry, Bridge(freshReceiver, _context.Factory.GetVariableInfo(constructorReceiver.Entry).Type)); }
         RecordCallPreconditions(callee, arguments, block, site, callAncestry);
-        // Neither an inlined body nor an inductive call may consume an array
-        // whose element values are absent.
         if (opaqueParams)
         { return Opaque(); }
-        // A recursive call checks its callee's preconditions, then runs the
-        // callee as an unknown call: it may do anything, throw included.
         if (graph == null)
         {
             var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver);
-            // The snapshot reads the inputs before the call changes any
-            // output. Forget the outputs before choosing either exit.
             if (!exposed.IsEmpty && (protectedOutputs || unexpanded && (protectedInputs || mutatedReceiver != null && !OutsideProtectedRegions())))
             {
                 return _expressions.EmitOpaqueCall(invocation, method, arguments, block, null, IrOpaqueCallEffects.All,
                     exposedOutputs: exposed);
             }
-            // No handler can observe a partial write. The opaque call
-            // invalidates shared references and their aliases on both exits.
-            // Forget exposed variables on normal return too, even for in
-            // arguments. Never assume purity by induction here.
             if ((unexpanded || unknownConstructorReads) && !exposed.IsEmpty)
             {
                 var called = Opaque();
@@ -1537,19 +1325,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 : Opaque(inductiveRoot: !opaqueStructReceiver && method.MethodKind != MethodKind.Conversion && !callee.BindsOpaqueAsyncCall && !callee.UsesCallSiteArguments &&
                     callee.SourceCallPreconditions.IsEmpty && _calls.IsRecursiveRootCall(method));
         }
-        // A detached callee that may suspend lets its caller go on while the
-        // rest of its body runs, or never ends: the caller does not wait for
-        // it, so its body is not inlined, and the call is an unknown call.
         if (detachedSuspends)
         { return _expressions.AllowOpaqueCalls ? Opaque() : new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
-        // A detached callee's exceptions fault its task, but a shared frame
-        // sends them to the caller's handlers.
         if (externalFilterSearch && detached)
         { return new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
-        // A shared frame searches the caller's filters before the callee's own
-        // finally blocks run. An awaited callee instead finishes unwinding and
-        // faults its task, which the await then rethrows, so it is not shared:
-        // the call and its await are unknown calls.
         if (externalFilterSearch && awaited)
         { return _expressions.AllowOpaqueCalls ? Opaque() : new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
         if (externalFilterSearch)
@@ -1601,13 +1380,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             Resumed(continued);
             return new(marker, continued, FrontendSubsetClassification.Exact);
         }
-        // A callee whose expansion runs out of work, or does not fit in what
-        // is left, runs as the same unknown call as one whose body does not
-        // lower: its preconditions were recorded above, and it may do
-        // anything, throw included. The abandoned work is given back, within
-        // the session's bounded allowance, so the caller's body can go on.
-        // Keep ref/out writebacks precise here. Only the separate reference
-        // retry may forget them. A mutating struct call still has no fallback.
         var fallback = _expressions.AllowOpaqueCalls && references == null && writeBack == null && !protectedInputs;
         var mark = _calls.Mark();
         var (expanded, lowering, copy) = trial ?? Expand(callee, graph!, externalFilterSearch, callAncestry);
@@ -1618,8 +1390,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 _calls.Refund(mark);
                 return Opaque();
             }
-            // With no unknown call to run it as, a callee out of work leaves
-            // the body out of work too.
             if (lowering.ConstructionLimitExceeded)
             {
                 _constructionLimitExceeded = true;
@@ -1634,7 +1404,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             _cancellationToken.ThrowIfCancellationRequested();
             instructionCount += source.Instructions.Length;
         }
-        // Counting the blocks costs one step each, as copying them does.
         _inlinedInstructions += instructionCount;
         if (!SpendOnCallee(2 * program.Blocks.Length + instructionCount + callee.Parameters.Length + 2))
         {
@@ -1708,8 +1477,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         Resumed(continuation);
         return new(detached ? DetachedTask(continuation) : marker, continuation, FrontendSubsetClassification.Exact);
 
-        // A detached call returns the callee's task, which this model does not
-        // represent: an unknown reference.
         IrTerm DetachedTask(IrBlockId continued)
         {
             var task = _context.Temporary(_context.Type(method.ReturnType));
@@ -1717,17 +1484,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             return _context.Factory.Variable(task);
         }
 
-        // The caller of an awaited callee that may have suspended resumes
-        // later; a detached callee that may have suspended runs the rest of its
-        // body alongside the caller's.
         void Resumed(IrBlockId continued)
         {
             if ((awaited || detached) && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)))
             { EmitAsyncResume(continued, invocation); }
         }
 
-        // On normal return a ref or out local holds what the callee last
-        // assigned to the parameter.
         void WriteBack(IrBlockId continued)
         {
             foreach (var (ordinal, local) in references ?? [])
@@ -1739,8 +1501,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 var write = _builder.Assign(continued, site, storage, value);
                 _builder.Write(continued, write.Operation, IrWriteRegion.Local);
             }
-            // So does the variable a mutating struct member was called on,
-            // with the callee's final `this`.
             if (writeBack is { } receiverStorage && callee.Receiver is { } mutated)
             {
                 var write = _builder.Assign(continued, site, receiverStorage,
@@ -1749,11 +1509,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
         }
 
-        // A recursive call into a root without preconditions is marked so
-        // that purity alone may assume it by induction; see
-        // IrOpaqueCallSite.InductiveRootCall.
-        // An awaited callee run as an unknown call returns an unknown task,
-        // which the await then awaits as an unknown call.
         TotalBodyValue Opaque(bool inductiveRoot = false)
         {
             var called = _expressions.EmitOpaqueCall(invocation, method, arguments, block, assigned != null ? marker : null,
@@ -1765,11 +1520,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             return method.ReturnsVoid && assigned == null ? new(marker, called.Continuation, called.Classification) : called;
         }
 
-        // A local function that runs unexpanded may replace any variable
-        // it captured, and keeps running beside the owner once it suspends.
-        // Forget every captured cell on both exits of the call, whatever its
-        // type: a postcondition reads a variable's final value. Heap objects
-        // reached through them are forgotten by the call's own effects.
         ImmutableArray<(int Ordinal, IrVarId? Local)> CapturedCells()
         {
             var captured = _context.OwnerCapturedStorage(null, _calls);
@@ -1789,8 +1539,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return true;
     }
 
-    // Whether the operation names a local or parameter that a function could
-    // capture while the call runs.
     private bool IsCapturedVariable(IOperation? value, IOperation call)
     {
         ISymbol? symbol = (value is IDeclarationExpressionOperation { Expression: var declared } ? declared : value) switch
@@ -1803,37 +1551,20 @@ internal sealed partial class RoslynTotalProgramLowerer
         return symbol != null && _calls?.MayBeCaptured(symbol, call.Syntax, SpendRegion) != false;
     }
 
-    // Each ref or out argument names a caller variable passed once, or
-    // an out discard. A writeback on normal return only works when no
-    // handler can observe a partial write. A separate source-call retry
-    // forgets ref and out variables before either exit. Return null if any
-    // argument is inadmissible or there are no reference arguments.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments)
     {
         return ReferenceArguments(arguments, null);
     }
 
-    // With `shared`, a source callee may also take the caller's own ref or
-    // out parameter that is the caller's caller's storage (a root's, or one
-    // an inlined caller itself shares); its ordinal is added to `shared`.
-    // The callee's parameter is then that same reference cell, not a copy:
-    // each store the callee makes to it is the caller's store, so the
-    // root's alias rules (a store is a write to argument state, and any
-    // write forgets every by-reference parameter) apply to it as they do to
-    // the root's own body, on every path out of the call. It is not
-    // written back.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
         bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false, bool allowImmutableArrayStorage = false,
         bool allowHeapOutputs = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
-        // Built only for the arguments found: most calls have none.
         ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? references = null;
         ImmutableHashSet<ISymbol>.Builder? variables = null;
         foreach (var argument in arguments)
         {
-            // A read-only reference is taken as a writable one: the unknown
-            // call that receives it forgets the variable all the same.
             if (argument.Parameter is not { } parameter ||
                 parameter.RefKind is not (RefKind.Ref or RefKind.Out) && !(includeReadOnly && parameter.RefKind is RefKind.In or RefKind.RefReadOnlyParameter))
             { continue; }
@@ -1845,9 +1576,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
-            // These scalar locations have no reference covariance check.
-            // Evaluate their address at the argument and forget heap contents
-            // on both exits, just as for other exposed storage.
             if (allowHeapOutputs && parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(parameter.Type) &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
                 (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } element &&
@@ -1873,9 +1601,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
-            // The root's own mutable field has no receiver evaluation or
-            // null check. A class field is in the heap. Reads of fields
-            // on an unmodeled struct already give unrelated unknowns.
             if (allowOpaqueStorage &&
                 value is IFieldReferenceOperation
                 {
@@ -1891,10 +1616,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
-            // A mutable static field names static state: no variable to
-            // forget, since every read of it is already unknown. Its type's
-            // initialization must be admitted as for a plain store into it,
-            // so taking the address runs no unaccounted code.
             if (allowStaticStorage &&
                 value is IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } stored } &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
@@ -1910,9 +1631,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 IParameterReferenceOperation owned => owned.Parameter,
                 _ => null
             };
-            // A root's own ref or out parameter may be a field, an element
-            // or another parameter's variable; a copy-backed callee would
-            // treat it as independent storage.
             if (symbol == null || !(variables ??= EmptySymbolSet.Default.ToBuilder()).Add(symbol) || !_expressions.TryReferenceArgumentStorage(value, out var storage))
             { return null; }
             if (symbol is IParameterSymbol callerReference && _context.IsCallerStorageReference(callerReference))
@@ -1936,36 +1654,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return false; }
         if (field.Type.TypeKind is TypeKind.Class or TypeKind.Interface)
         { return reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation; }
-        // An immutable array is a value stored in the heap field. Evaluate the
-        // receiver before the callback and invalidate heap reads on both exits.
         return allowImmutableArrayStorage &&
             reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation or
                 IFieldReferenceOperation { Instance: IInstanceReferenceOperation } &&
             CSharpOperationSemantics.IsBoundImmutableType(field.Type, "System.Collections.Immutable.ImmutableArray`1", _context.Compilation);
     }
 
-    // The `in` arguments of a call, with the caller variable whose value
-    // each one passes (none for a value read where the argument is). C#
-    // passes the place itself, which the callee cannot write, so the callee
-    // sees the place's value at each read; a copy is the same only for a
-    // place nothing can write while the call runs:
-    //  - a value that is not a variable, which C# copies into a temporary;
-    //  - a local or by-value parameter of the caller, not passed by
-    //    reference or as a struct receiver in the same call, which only the
-    //    caller writes (no anonymous or local function may write a variable
-    //    it captures); its value is read once the arguments ran, as a ref
-    //    argument's is;
-    //  - a readonly field of a class or a static readonly field, read
-    //    outside every constructor and init accessor, which no other code
-    //    can store into.
-    // The caller's own `in` parameter, or a parameter that is its caller's
-    // storage, is not copied but shared, as such a ref argument is (see
-    // ReferenceArguments): the context that owns it forgets its current
-    // value after any write that may alias it. One such variable is shared
-    // with at most one callee parameter. Any other place (a mutable
-    // field, an element, a ref local, `this` of a struct) may change through
-    // an alias the callee writes. Null when the call has no `in` argument or
-    // one is not admitted.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyArguments(ImmutableArray<IArgumentOperation> arguments,
         ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared, bool allowRefReadOnly = false)
     {
@@ -2000,10 +1694,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         return admitted?.ToImmutable();
     }
 
-    // A place that no code stores into while a call runs, so a copy taken
-    // before the call is as good as the place: a value that is not a variable,
-    // which C# copies into a temporary, or a readonly field of a class or a
-    // static readonly field, read outside every constructor and init accessor.
     private bool IsUnchangingPlace(IOperation value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
@@ -2012,9 +1702,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             _context.Target.MethodKind is not (MethodKind.Constructor or MethodKind.StaticConstructor) && !_context.Target.IsInitOnly ||
             !IsVariable(value);
 
-        // An operation that may name storage C# can pass by reference. An
-        // operation without a public kind, such as a pointer indirection,
-        // counts as one.
         static bool IsVariable(IOperation value)
         {
             return value.Kind == OperationKind.None || value is ILocalReferenceOperation or IParameterReferenceOperation or
@@ -2028,11 +1715,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
-    // For a call that the lowering models itself on a value-type receiver: a
-    // local or parameter is read once the arguments ran. The value read before
-    // them still holds when no code can store into its place or no argument can
-    // store. A branching argument leaves the receiver in a capture, so this
-    // looks at what the source wrote.
     private (IOperation? Variable, bool Unchanged) ReceiverAfterArguments(IInvocationOperation invocation)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
@@ -2047,15 +1729,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             : (null, IsUnchangingPlace(receiver) || written.Arguments.All(argument => CannotStore(argument.Value)));
     }
 
-    // Whether evaluating `value` stores nothing, because it only reads and
-    // applies the language's own operators. Anything that may run other code,
-    // such as a call or `new`, is taken to store.
     private bool CannotStore(IOperation value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         SpendRegion();
-        // An argument that branches, or precedes one that does, is read from a
-        // capture. Look at what the source wrote, with its conversions.
         if (value is IFlowCaptureReferenceOperation)
         {
             var written = _context.Compilation is { } compilation
@@ -2064,7 +1741,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             var applied = written?.Parent as IConversionOperation;
             while (applied is { OperatorMethod: null })
             { applied = applied.Parent as IConversionOperation; }
-            // A user-defined conversion around the written value runs its operator.
             return written is not (null or IFlowCaptureReferenceOperation) && applied == null && CannotStore(written);
         }
         if (value.ConstantValue.HasValue)
@@ -2078,7 +1754,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             IPropertyReferenceOperation read => OnlyReadsStorage(read.Property),
             IConversionOperation conversion => conversion.OperatorMethod == null,
             IUnaryOperation unary => unary.OperatorMethod == null,
-            // Concatenating anything but strings calls ToString.
             IBinaryOperation binary => binary.OperatorMethod == null && binary.Type?.SpecialType != SpecialType.System_String,
             ICoalesceOperation coalesce => coalesce.ValueConversion.MethodSymbol == null,
             _ => false
@@ -2096,17 +1771,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
-    // How `this` of an instance member of a modeled struct reaches the
-    // callee. C# passes a variable by reference, so the callee's `this` is
-    // read from it once the arguments ran (live). A member that is not
-    // readonly may change it: the callee gets a copy and, on normal return,
-    // the caller assigns the callee's final `this` to the variable (write
-    // back). Outside every try region an exception leaves the variable
-    // unread, as for a ref argument. On a value, such as a call result, a
-    // readonly local or `this` of a readonly member, C# itself calls on a
-    // copy, which a mutation changes unseen. False for a mutating call on any
-    // other place: a field of an object, an element, a ref local, or the
-    // caller's storage that a root struct member's `this` is.
     private bool TryStructReceiver(IMethodSymbol method, IOperation? instance, ImmutableArray<(int Ordinal, IrVarId? Local)>? references,
         out IrVarId? live, out IrVarId? writeBack, out bool copies)
     {
@@ -2121,10 +1785,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var mutating = CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
         if (_expressions.TryStructStorage(instance, out var storage))
         {
-            // The async state machine reads the receiver after argument
-            // evaluation and never writes its private copy back.
             var writesBack = mutating && !method.IsAsync;
-            // A ref argument naming the same variable would alias `this`.
             if (references?.Any(reference => reference.Local == storage) == true ||
                 writesBack && !OutsideProtectedRegions())
             { return false; }
@@ -2133,11 +1794,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             copies = true;
             return true;
         }
-        // A `ref` parameter of this root is the caller's storage, which a call
-        // inside the member can change through another alias. An inlined member
-        // would read a copy taken at the call, so it is not inlined. A readonly
-        // member is then an unknown call, and a mutating one is refused.
-        // C# has no operation for parentheses, so the instance is the place it names.
         var named = instance;
         ISymbol? namedSymbol = named switch
         {
@@ -2147,18 +1803,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         };
         if (namedSymbol is IParameterSymbol caller && _context.IsCallerStorageReference(caller))
         { return false; }
-        // So is an `in` parameter's storage, which a readonly member reads
-        // live. C# calls any other member on a copy, which is not modeled.
         if (namedSymbol is IParameterSymbol { RefKind: RefKind.In })
         { return false; }
-        // `this` of a readonly member is the caller's storage, which a call
-        // C# makes on a copy of it leaves alone.
         var copied = _expressions.IsCopiedStructReceiver(instance);
         copies = copied && (mutating || !_expressions.IsImplicitThis(instance));
-        // A member that cannot change `this` gets the caller's `this` by
-        // reference too, so it reads it once the arguments ran, which may
-        // have changed the storage it names. C# copies `this` for a mutating
-        // member before the arguments run.
         if (!mutating && _expressions.IsImplicitThis(instance) && _context.Receiver is { } self)
         { live = self.Current; }
         return copied || !mutating;
@@ -2175,12 +1823,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             ? storage : null;
     }
 
-    // For an unexpanded (opaque) struct instance call, determine whether the
-    // receiver's storage can be soundly invalidated: a mutable local or
-    // by-value parameter (or nested modeled struct field thereof) is returned
-    // as `mutatedReceiver` so the caller forgets it on both exits, while heap
-    // fields, array elements, `this`, and by-reference parameters are already
-    // invalidated by the opaque call's write effects.
     private bool TryOpaqueStructReceiver(IMethodSymbol method, IOperation? instance, out IrVarId? mutatedReceiver)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -2216,11 +1858,6 @@ internal sealed partial class RoslynTotalProgramLowerer
             _expressions.IsCopiedStructReceiver(root);
     }
 
-    // A getter that is not readonly, called on a mutable modeled struct that
-    // a field or an array element holds, possibly through nested struct
-    // fields. The unknown call's heap writes cover what it can change there.
-    // A local, a parameter or `this` holds a value the heap does not, and is
-    // not admitted here.
     private bool IsMutatingGetterOnHeapStruct(IMethodSymbol method, IOperation? instance)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -2281,8 +1918,6 @@ internal sealed partial class RoslynTotalProgramLowerer
                 _context.Factory.GetOperationInfo(site).SourceSpan,
                 _context.Factory.GetOperationInfo(clause.ClauseSite).SourceSpan, out var name))
             { throw new RegionIncompleteException(); }
-            // A false precondition is evidence, not a runtime branch or an
-            // imported assumption. The callee still executes normally.
             var marker = _builder.Assign(block, site, _context.Temporary(_context.Factory.BooleanType, name),
                 _context.Factory.Binary(IrBinaryOperator.AndAlso, safe, value));
             AddCallPrecondition(marker, new(identity, ordinal, clause.ClauseSite, value, safe, ancestry: ancestry));
@@ -2303,8 +1938,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         { _calls.Leave(_context.Target); }
     }
 
-    // Whether nothing but the program and its exception types has to be
-    // carried into the caller from this callee.
     internal bool CanBeCopied(FrontendProgramLoweringResult result, TotalLoweringContext frame)
     {
         result = RepositoryParameterGuard.NotNull(result, nameof(result));
@@ -2320,8 +1953,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         foreach (var entry in callee._explicitThrowTypes)
         {
             SpendRegion();
-            // Source frames use declaration symbols. An unresolved generic
-            // throw type cannot exclude a caller's constructed catch type.
             if (CompilerIdentityBridge.IsClosedReferenceType(entry.Value.Type, _cancellationToken))
             { (_explicitThrowTypes ??= [])[copy.Site(entry.Key)] = entry.Value; }
         }

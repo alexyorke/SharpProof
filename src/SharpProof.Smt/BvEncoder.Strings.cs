@@ -1,8 +1,5 @@
 namespace SharpProof.Smt;
 
-// String content is a sequence of UTF-16 code units, read through `text` from
-// a string reference. Content is encoded only once a query compares string
-// content; until then strings stay plain references.
 internal sealed partial class BvEncoder
 {
     private Sort? _codeUnitSort;
@@ -23,7 +20,6 @@ internal sealed partial class BvEncoder
             owner.Own(context.MkAnd(owner.Own(context.MkNot(rightNull)), sameText))));
     }
 
-    // The content of a non-null string; its length is the reference's length.
     private SeqExpr Text(Expr value, SmtQueryResourceMeter meter)
     {
         meter.Consume();
@@ -49,8 +45,6 @@ internal sealed partial class BvEncoder
             _textSort = context.MkSeqSort(_codeUnitSort);
             _text = context.MkFuncDecl("text", ReferenceSort, _textSort);
         }
-        // A query may exhaust its meter while adding facts. Resume only the
-        // unfinished entries when a later query uses this persistent encoder.
         _initializingText = true;
         try
         {
@@ -80,8 +74,6 @@ internal sealed partial class BvEncoder
     {
         var concatenation = (value, left, right);
         _concatenations.Add(concatenation);
-        // The length is the operands' total whether or not a query reads
-        // content, so a claim about the length alone has it too.
         var sum = LengthSum(left, right, meter);
         AddReferenceFact(owner.Own(context.MkImplies(ConcatenationFits(sum),
             owner.Own(context.MkEq(EncodeLength(value, meter), sum)))));
@@ -94,16 +86,11 @@ internal sealed partial class BvEncoder
         return (BitVecExpr)owner.Own(context.MkBVAdd((BitVecExpr)EncodeLength(left, meter), (BitVecExpr)EncodeLength(right, meter)));
     }
 
-    // An oversized concatenation has no representable result. Its term may
-    // belong to an untaken branch or an earlier, inactive query, so its
-    // result facts must never restrict the operands' entry lengths. Two
-    // nonnegative Int32 lengths cannot overflow the unsigned sum.
     private BoolExpr ConcatenationFits(BitVecExpr sum)
     {
         return (BoolExpr)owner.Own(context.MkBVULE(sum, (BitVecExpr)owner.Own(context.MkBV(int.MaxValue, 32))));
     }
 
-    // A null operand concatenates as the empty string.
     private void AddConcatenationText((Expr Value, Expr Left, Expr Right) concatenation, SmtQueryResourceMeter meter)
     {
         SeqExpr Operand(Expr operand)
@@ -124,9 +111,6 @@ internal sealed partial class BvEncoder
         return units.Length == 1 ? units[0] : (SeqExpr)owner.Own(context.MkConcat(units.ToArray()));
     }
 
-    // The model's content for a string, or null when no query read content.
-    // A reference whose content was never linked to its length may decode to
-    // content of another length; the caller then keeps the length.
     private string? DecodeText(Expr value, Model model, SmtQueryResourceMeter meter)
     {
         if (_text == null)

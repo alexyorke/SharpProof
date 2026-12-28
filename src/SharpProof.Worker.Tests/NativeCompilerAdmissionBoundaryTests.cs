@@ -97,8 +97,6 @@ public sealed class NativeCompilerAdmissionBoundaryTests
     [Test]
     public async Task ACompilerRejectedAssumptionCannotAuthorizeCapabilities()
     {
-        // The same unsupported assumption producer is exercised by
-        // CompilerTotalCallableArtifactTests.SourceAdmissionDistinguishesUnsupportedBodiesAndTypedAttributes.
         var preparation = Prepare(
             """
             using SharpProof.Attributes;
@@ -129,8 +127,6 @@ public sealed class NativeCompilerAdmissionBoundaryTests
     [TestCase(65)]
     public async Task ActualRequiresRespectsTheDefaultDepthBoundary(int depth)
     {
-        // A left-associated conjunction of a Boolean parameter has one IR
-        // level per operand. These are the two adjacent default-limit inputs.
         var predicate = string.Join(" & ", Enumerable.Repeat("x", depth));
         var preparation = Prepare(
             $$"""

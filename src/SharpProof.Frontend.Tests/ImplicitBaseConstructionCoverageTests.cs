@@ -4,9 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// `new D()` where D's constructor runs over a base class that declares no constructor, or reaches a declared one
-// through classes that declare none: every implicit level runs its initializers on the object before the declared
-// constructor, and the lowering agrees with the compiled program.
 [TestFixture]
 internal sealed class ImplicitBaseConstructionCoverageTests
 {

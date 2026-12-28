@@ -1,4 +1,3 @@
-// golden-mode: Total
 public sealed class Cell { public int Value; }
 public static class Subject
 {

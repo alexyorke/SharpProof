@@ -85,8 +85,8 @@ public sealed class NativeManifestDiagnosticHashTests
                 failure.Data["SharpProof.Corpus.WorkerFailure"],
                 Is.EqualTo(NativeCorpusVerifier.CaptureWorkerDiagnostics(response, request.Budgets))
             );
-            Assert.That(request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(10000));
-            Assert.That(request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300000));
+            Assert.That(request.Budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+            Assert.That(request.Budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
             Assert.That(ComputeSha256(await File.ReadAllBytesAsync(path)), Is.EqualTo(hash));
         }
     }

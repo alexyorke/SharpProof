@@ -9,8 +9,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A reviewed boundary that declares it writes argument state can rewrite the characters of a non-interned string it
-// receives. Equality with a literal read before and after that call must not be proven equal to the value read before.
 [TestFixture]
 internal sealed class StringStateTrustedBoundaryTests
 {
@@ -45,7 +43,6 @@ internal sealed class StringStateTrustedBoundaryTests
 
         Assert.That(external.Emit(path).Success, Is.True);
 
-        // The declared effect is realizable: the boundary really rewrites a non-interned string's characters.
         var runtime = System.Reflection.Assembly.Load(await File.ReadAllBytesAsync(path));
         var text = new string(['a', 'b', 'c']);
 
@@ -114,7 +111,6 @@ internal sealed class StringStateTrustedBoundaryTests
             )
         )
         {
-            // Declining the string observation after the write is sound: nothing is proven.
             Assert.That(reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
             return;
         }

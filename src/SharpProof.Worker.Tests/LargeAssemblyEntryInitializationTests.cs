@@ -4,10 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Entry initialization once walked at most 4,096 assembly symbols looking for
-// a module initializer and treated a truncated walk as one. Every callable of
-// a larger assembly (NodaTime has about 4,500) was then Unknown with no
-// reason the analyzer could name. The search is now exact.
 [TestFixture]
 internal sealed class LargeAssemblyEntryInitializationTests
 {
@@ -22,8 +18,6 @@ internal sealed class LargeAssemblyEntryInitializationTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // A module initializer past the old bound still makes entry effects
-    // incomplete.
     [Test]
     public async Task AModuleInitializerAfterManySymbolsStillBlocksPurity()
     {

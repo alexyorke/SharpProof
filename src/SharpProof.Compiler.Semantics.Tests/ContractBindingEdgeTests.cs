@@ -8,7 +8,6 @@ using SharpProof.Testing;
 
 namespace SharpProof.Compiler.Semantics.Test;
 
-// Contract shapes at the edge of what binding accepts.
 [TestFixture]
 public sealed class ContractBindingEdgeTests
 {
@@ -51,7 +50,6 @@ public sealed class ContractBindingEdgeTests
         Assert.That(classifications.Distinct().Count(), Is.EqualTo(3));
     }
 
-    // A clause may name a local its own condition declares.
     [Test]
     public void AClauseThatDeclaresALocalBinds()
     {
@@ -63,7 +61,6 @@ public sealed class ContractBindingEdgeTests
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
     }
 
-    // An attribute of the contract's name that this compilation declares itself is not the trusted one.
     [Test]
     public void ALookalikeClosedAttributeIsRejected()
     {
@@ -102,8 +99,6 @@ public sealed class ContractBindingEdgeTests
         Assert.That(text, Is.EqualTo("[condition exceeds the display limit]"));
     }
 
-    // A primary constructor with a contract attribute has no body that checks it, so it is not called.
-    // Ordinary non-contract attributes (such as serialization metadata) do not prevent calling it.
     [TestCase(
         "using SharpProof.Attributes; public sealed class C([Positive] int x) { public int X => x; } public static class Caller { public static C Make() => new C(1); }",
         false
@@ -136,8 +131,6 @@ public sealed class ContractBindingEdgeTests
         Assert.That(lowered.Program.Blocks, Is.Not.Empty);
     }
 
-    // The size of a callee's body is remembered, so every call of it gets the first call's answer:
-    // a body past the work limit is not expanded, and a small one is.
     [TestCase(1, true)]
     [TestCase(TotalBodyLowering.MaximumWork, false)]
     public async Task EveryCallOfACalleeSharesTheAnswerAboutItsSize(int statements, bool exact)
@@ -173,7 +166,6 @@ public sealed class ContractBindingEdgeTests
         }
     }
 
-    // A nested companion of an open generic type is specialized layer by layer, outer types first.
     [Test]
     public async Task ACompanionNestedInANonGenericTypeBinds()
     {
@@ -196,7 +188,6 @@ public sealed class ContractBindingEdgeTests
         Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
     }
 
-    // Without the contract API no companion can apply, and a callee without source has none written for it.
     [TestCase(false)]
     [TestCase(true)]
     public void ACalleeTheBinderCannotReadIsNotBound(bool source)
@@ -233,7 +224,6 @@ public sealed class ContractBindingEdgeTests
         var op = factory.CreateOperation("test", new IrSourceSpan("test.cs", 0, 1, 1, 1));
         var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "Opaque", factory.IntegerType, isStatic: true);
 
-        // MutatesElements + BodyTerms on pure, opaque-call, and write programs.
         var pureBuilder = new IrProgramBuilder(factory);
         var pureEntry = pureBuilder.CreateBlock("entry");
         pureBuilder.SetEntry(pureEntry);
@@ -262,7 +252,6 @@ public sealed class ContractBindingEdgeTests
             Assert.That(TotalBodyLowering.MutatesElements(writeBuilder.Build()), Is.True, region.ToString());
         }
 
-        // ReadsElements across every composite and leaf term kind.
         var intRead = factory.SequenceAccess(factory.Variable(intSeqVar), factory.Integer(0));
         var objRead = factory.SequenceAccess(factory.Variable(objSeqVar), factory.Integer(0));
         var opaque = factory.PureOpaque(member, receiver: null);

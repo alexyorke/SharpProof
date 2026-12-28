@@ -52,8 +52,6 @@ public sealed class IrCSharpDifferentialOracleTests
             GC.WaitForPendingFinalizers();
         }
 
-        // Earlier tests may leave unloaded-but-uncollected oracle assemblies that
-        // this collection also reclaims, so the count may only stay level or drop.
         Assert.That(CountGeneratedOracleAssemblies(), Is.LessThanOrEqualTo(before));
     }
 
@@ -194,7 +192,6 @@ public sealed class IrCSharpDifferentialOracleTests
         {
             Assert.That(value.Status, Is.EqualTo(DifferentialStatus.Agreement));
             Assert.That(value.Interpreted.Value!.Integer, Is.EqualTo(17));
-            // Total access reads the element default; C# faults.
             Assert.That(outOfRange.Status, Is.EqualTo(DifferentialStatus.Undefined));
             Assert.That(outOfRange.Interpreted.Value!.Integer, Is.Zero);
             Assert.That(nullReceiver.Status, Is.EqualTo(DifferentialStatus.Undefined));

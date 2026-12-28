@@ -4,10 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// FluentValidation rules a FastEndpoints endpoint enforces on its request. The rules of the request
-// type's validator are evidence of the values the request admits. A rule this reader does not read
-// leaves its property unknown, and a validator it cannot read at all leaves every property unknown,
-// so no comparison is made with it.
 [TestFixture]
 public sealed class DocumentedValidationFluentTests
 {
@@ -265,7 +261,6 @@ public sealed class DocumentedValidationFluentTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    // A startup that turns on FastEndpoints' DataAnnotations support.
     private const string EnableDataAnnotations = """
         public static class Startup
         {
@@ -276,8 +271,6 @@ public sealed class DocumentedValidationFluentTests
         }
         """;
 
-    // A validator replaces the request's DataAnnotations: FastEndpoints runs the validator alone, so the
-    // validator's bounds are what the endpoint admits even when the annotation is enabled.
     [Test]
     public async Task AValidatorReplacesTheRequestsDataAnnotations()
     {
@@ -293,7 +286,6 @@ public sealed class DocumentedValidationFluentTests
         );
     }
 
-    // Without a validator, FastEndpoints runs the annotation once DataAnnotations support is enabled.
     [Test]
     public async Task AnAnnotationIsEvidenceWhenFastEndpointsRunsDataAnnotations()
     {
@@ -309,7 +301,6 @@ public sealed class DocumentedValidationFluentTests
         );
     }
 
-    // Without a validator or the option, FastEndpoints does not run the annotation.
     [Test]
     public async Task AnAnnotationIsNotEvidenceWhenFastEndpointsDoesNotRunDataAnnotations()
     {
@@ -335,7 +326,6 @@ public sealed class DocumentedValidationFluentTests
             """.Replace("RULES", rules, StringComparison.Ordinal);
     }
 
-    // The OpenAPI document of the endpoint's request body, with the given property schemas.
     private static string OpenApi(string properties)
     {
         return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items\":{\"post\":{\"requestBody\":{\"content\":{\"application/json\":{"

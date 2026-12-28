@@ -129,9 +129,6 @@ public sealed class RepeatedRequiresDefaultWorkApiCoverageTests
                 Assert.That(replay.ConsumedApproximation, Is.False);
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(5000 + calls)));
             }
-            // The resource-limited result is never replayed. Every distinct
-            // real Requires and call participates in this raw importer API;
-            // the production4096 work allowance is unchanged.
         }
         finally
         {

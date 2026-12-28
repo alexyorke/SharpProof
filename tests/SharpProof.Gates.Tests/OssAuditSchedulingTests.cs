@@ -80,7 +80,6 @@ public sealed class OssAuditSchedulingTests
             Assert.That(second.Summary, Is.EqualTo(first.Summary), "summary.json");
         }
 
-        // Every project is in the report, repositories in order and each one's projects in the order of their dumps.
         var projects = first.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
 
         Assert.That(projects, Is.EqualTo(ProjectsInOrder));
@@ -127,7 +126,6 @@ public sealed class OssAuditSchedulingTests
         {
             Assert.That(quick.Exit, Is.Zero, quick.Log);
             Assert.That(projects, Is.EqualTo(NewestFrameworkProjects));
-            // The frameworks the run skipped are not reported as lost or removed.
             Assert.That(quick.Log, Does.Contain("Methods: 0 newly exact, 0 no longer exact, 0 added, 0 removed."));
             Assert.That(quick.Summary, Does.Contain("\"OneFrameworkPerProject\":true"));
             Assert.That(full.Summary, Does.Not.Contain("OneFrameworkPerProject"));
@@ -214,8 +212,6 @@ public sealed class OssAuditSchedulingTests
         {
             Environment.SetEnvironmentVariable(InputRootVariable, inputs);
             Environment.SetEnvironmentVariable(OneFrameworkVariable, oneFramework ? "1" : null);
-            // Projects finish on several threads and each logs a line. The gate passes
-            // Console.Out, which is synchronized; a bare StringWriter is not.
             using var log = TextWriter.Synchronized(output);
             var exit = await OssAudit.RunAsync(root, [], new RepositoryLogger(log, log), TestContext.CurrentContext.CancellationToken);
             var report = Path.Combine(root, "artifacts", "oss-audit-report");
@@ -235,7 +231,6 @@ public sealed class OssAuditSchedulingTests
         }
     }
 
-    // The times differ between runs; everything else must not.
     private static async Task<List<string>> LinesAsync(string path)
     {
         return
@@ -295,8 +290,6 @@ public sealed class OssAuditSchedulingTests
         );
     }
 
-    // Each project compiles its own files, so the repositories differ in what they report, and a
-    // project has several, whose results must be joined in their order.
     private static async Task WriteExtractionAsync(string inputs, string id, params (string Name, string Framework)[] projects)
     {
         var repository = Path.Combine(inputs, id);

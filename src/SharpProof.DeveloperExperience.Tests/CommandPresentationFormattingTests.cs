@@ -400,9 +400,6 @@ internal sealed class CommandPresentationFormattingTests
         Assert.That(witness.GetProperty("location").GetProperty("length").GetInt32(), Is.EqualTo(2));
     }
 
-    // A call-precondition claim names its callee without the assembly identity, which carries a
-    // version, and records where the clause came from: a source clause has no extra row, one read
-    // from metadata, declared by the caller or exported by another project each add their own.
     [Test]
     public async Task ExplainNamesTheCalleeAndWhereItsClauseCameFrom()
     {

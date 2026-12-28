@@ -8,15 +8,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Static field accesses whose type has an effectful initializer:
-// - Own-type reads, writes, compound mutations, flow-captured stores, volatile
-//   reads, and static field-like events are covered by the root's entry
-//   classification.
-// - Cross-type reads on a type with an explicit static constructor (no
-//   beforefieldinit) run that constructor as an opaque call at the read site
-//   when unknown initializer calls are admitted, marking initialization effects
-//   incomplete.
-// - Cross-type reads on beforefieldinit types remain refused.
 [TestFixture]
 public sealed class StaticFieldLoweringTests
 {

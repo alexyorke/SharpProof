@@ -3,8 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A cast, type test or array store that may ask an IDynamicInterfaceCastable
-// object for an interface runs that object's code.
 [TestFixture]
 public sealed class DynamicInterfaceCastLoweringTests
 {
@@ -47,7 +45,6 @@ public sealed class DynamicInterfaceCastLoweringTests
         "bool Target() => new Castable() is IFoo;",
     ];
 
-    // Each of these lowers only where an unknown call may stand for the check.
     private static readonly string[] AskingWithModels =
     [
         "void Target(IFoo f) { var a = new System.Collections.Generic.List<IFoo>(); a.Add(f); }",

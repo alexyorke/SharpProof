@@ -3,14 +3,10 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// `new { A = a, B = b }` evaluates its values in the order written, then allocates an object of the compiler's anonymous
-// class and stores them in it. The model does not know that class, so the storing is an unknown call that may write, and
-// the values are its arguments.
 [TestFixture]
 public sealed class AnonymousObjectCreationLoweringTests
 {
     [TestCase("var o = new { A = x, B = x + 1 }; return x * 10;", 3, 30)]
-    // An increment in one value reaches the next and the caller.
     [TestCase("var o = new { A = x++, B = x }; return x * 10;", 3, 40)]
     [TestCase("var o = new { A = new { B = x }, C = x }; return x;", 3, 3)]
     [TestCase("var o = new { x, Name = \"a\" }; return x + 1;", 3, 4)]
@@ -29,7 +25,6 @@ public sealed class AnonymousObjectCreationLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // A value that faults stops the creation before the object exists, and before the unknown call that stores it.
     [TestCase("var o = new { A = 10 / x }; return 1;")]
     [TestCase("var o = new { A = 1, B = 10 / x }; return 1;")]
     public void AFaultInAValueFaults(string body)
@@ -46,7 +41,6 @@ public sealed class AnonymousObjectCreationLoweringTests
         Assert.That(subject.Execute(lowering, [0]).Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
     }
 
-    // One allocation, then one unknown call that may write and nothing else: the constructor only stores its arguments.
     [Test]
     public void TheCreationAllocatesOnceAndStoresThroughAnUnknownCallThatMayWrite()
     {
@@ -67,7 +61,6 @@ public sealed class AnonymousObjectCreationLoweringTests
         }
     }
 
-    // A value that cannot be lowered leaves the creation unlowered.
     [Test]
     public void AValueTheModelCannotLowerLeavesTheCreationUnlowered()
     {
@@ -76,7 +69,6 @@ public sealed class AnonymousObjectCreationLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // A callee holding the creation is expanded.
     [Test]
     public void ACalleesCreationBinds()
     {

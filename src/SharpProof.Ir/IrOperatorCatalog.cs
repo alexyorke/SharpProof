@@ -31,17 +31,10 @@ internal enum IrBinaryOperator
     GreaterThan = 11,
     GreaterThanOrEqual = 12,
     StringConcat = 13,
-    // C# string ==: null-aware ordinal comparison of UTF-16 code units.
-    // Equal on strings is reference identity.
     StringEquals = 14,
     BitwiseAnd = 15,
-    // CLR shl/shr/shr.un on 32- or 64-bit operands of one type. The count
-    // operand has the shifted type and only its low five (32-bit) or six
-    // (64-bit) bits are used. ShiftRight is arithmetic for signed types and
-    // logical for unsigned types. Other widths are unsupported.
     ShiftLeft = 16,
     ShiftRight = 17,
-    // Bitwise or and exclusive or on integer operands of one type.
     BitwiseOr = 18,
     BitwiseXor = 19
 }

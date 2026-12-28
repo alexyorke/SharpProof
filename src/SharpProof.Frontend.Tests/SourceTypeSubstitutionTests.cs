@@ -156,8 +156,6 @@ public sealed class SourceTypeSubstitutionTests
         Assert.That(nested.Compilation, Is.Null);
     }
 
-    // Frames share their mappings, but an array a frame mapped before its type
-    // parameter got a meaning keeps its element, and no other frame's changes.
     [Test]
     public async Task FramesShareTypeMappingsUntilTheySpecialize()
     {

@@ -6,9 +6,6 @@ using Microsoft.Build.Utilities;
 
 namespace SharpProof.BuildTasks;
 
-// Executes the real .NET 8/10 MSBuild task out-of-process on behalf of the
-// net472 Visual Studio 2022 (MSBuild 17.x) task shim, preserving all host
-// security checks, publication leases, and structured diagnostic locations.
 public static class OutOfProcessTaskBridge
 {
     public static int Run(string taskName, string requestPath, string responsePath) =>

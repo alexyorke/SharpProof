@@ -22,8 +22,6 @@ public sealed class ResourceIrCoverageTests
     [Test]
     public void DetachedUnknownTypeCannotCertifyClosureStorage()
     {
-        // Public factories reject undefined type kinds. Exercise the detached
-        // record boundary without corrupting a shared built-in type singleton.
         var shapeConstructor = typeof(IrNullableTypeShape).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
         var shape = (IrTypeShape)shapeConstructor.Invoke([(IrTypeKind)999]);
         var factory = new IrFactory();
@@ -151,8 +149,6 @@ public sealed class ResourceIrCoverageTests
         Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.Complete(execution, Layout, TestContext.CurrentContext.CancellationToken).Verified, Is.True);
 
-        // Corrupt this fixture's owned metadata after observing the valid run.
-        // Existing concrete values must not supply a storage-width verdict.
         typeof(IrTypeInfo)
             .GetField("<Width>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(factory.GetTypeInfo(factory.IntegerType), 0);
@@ -257,8 +253,6 @@ public sealed class ResourceIrCoverageTests
         }
         else
         {
-            // 255 dead allocations plus the final return: one anchor and
-            // two events per allocation, or 511 events within the 1024 limit.
             Assert.That(check.UnknownReason, Is.Null);
             Assert.That(check.Bounds, Is.EqualTo(new ResourceMemoryBounds(allocations * 24, allocations * 24, 24, 24, 0, 0)));
         }

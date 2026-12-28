@@ -21,8 +21,6 @@ internal sealed record PassiveCallableFeasibility(PassiveCallableFeasibilityKind
     public PassiveCallableCheckResult EntryEvidence { get; init; } = EntryEvidence ?? throw new System.ArgumentNullException(nameof(EntryEvidence));
 }
 
-// One session per owned plan; the existing method meter reads the actual solver
-// consumption.
 internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
 {
     private readonly PassiveCallableVcPlan _plan;
@@ -37,7 +35,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
     private readonly ProofKernel _kernel;
     private PassiveCallableCheckResult? _timeout;
     private bool _entryFeasible;
-    // A normal return was found, but only through approximation havocs.
     private bool _approximateNormalReturn;
     private bool _invariantsSearched;
     private InvariantSet? _invariantPlan;
@@ -86,8 +83,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
     internal Task<PassiveCallableCheckResult> VerifyPurityAsync(CancellationToken cancellationToken)
     { return VerifySitesAsync(allocations: false, cancellationToken); }
 
-    // Only a concretely reached lock refutes a capability claim; a call's
-    // specified capabilities are may-effects.
     internal async Task<PassiveCallableCheckResult> VerifyCapabilitiesAsync(bool synchronizationAllowed,
         Func<IrOpaqueCallEffects, bool> callViolates, CancellationToken cancellationToken)
     {
@@ -115,8 +110,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
             new(null, WorkerClaimReason.CounterexampleNotReplayable, ImmutableDictionary<IrVarId, IrValue>.Empty, [], [], QueryCompleted: true);
     }
 
-    // A concretely reached violating write or lock refutes an effect summary;
-    // reads and call effects are may-effects.
     internal async Task<PassiveCallableCheckResult> VerifyEffectSitesAsync(Func<IrWriteRegion, bool, bool> writeViolates, bool readsViolate,
         bool locksViolate, Func<IrOpaqueCallEffects, bool> callViolates, CancellationToken cancellationToken)
     {
@@ -140,8 +133,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         return ReplayWriteSites(witness, writeViolates, locksViolate, cancellationToken);
     }
 
-    // A purity witness uses the same ownership rules, with the additional
-    // condition that the store must be visible outside this invocation.
     private PassiveCallableCheckResult ReplayWriteSites(PassiveCallableCheckResult witness,
         Func<IrWriteRegion, bool, bool>? writeViolates, bool locksViolate, CancellationToken cancellationToken)
     {
@@ -150,8 +141,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         var receiverWriteWitness = false;
         IrWriteRegion? writeRegion = null;
         OperationId? synchronization = null;
-        // A single source write can reach different owners. Follow only the
-        // assignments executed on this witness, including inlined parameters.
         var inputAliases = ImmutableDictionary.CreateBuilder<IrVarId, bool>();
         foreach (var parameter in _plan.Candidate.Parameters)
         {
@@ -182,8 +171,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
                 ? FromReceiver(instruction.Target) : null;
             var region = receiver == false && instruction.Region == IrWriteRegion.Field
                 ? IrWriteRegion.Parameter : instruction.Region;
-            // A bare parameter write denotes ref/out storage. A field
-            // without a traceable owner cannot refute a specific allowance.
             if (receiver == null && (instruction.Field != null || instruction.Region == IrWriteRegion.Field))
             {
                 if (writeViolates != null)
@@ -266,16 +253,12 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         return new(null, WorkerClaimReason.CounterexampleNotReplayable, ImmutableDictionary<IrVarId, IrValue>.Empty, [], [], QueryCompleted: true);
     }
 
-    // An explicit throw site is allowed when its static type derives from an
-    // allowed type. Its exception refutes the claim when the claim allows no
-    // exception, or when the site creates an exception of a disallowed type.
     internal async Task<PassiveCallableCheckResult> VerifyExceptionsAsync(ImmutableHashSet<IrExceptionKind> allowed,
         CancellationToken cancellationToken, bool allowsNoException = false,
         Func<OperationId, bool>? allowedSite = null, Func<OperationId, bool>? exactSite = null)
     {
         ArgumentNullGuard.NotNull(allowed, nameof(allowed));
         var query = _plan.ExceptionQuery(allowed, allowedSite);
-        // Postcondition call abstractions do not yet encode all callee effects.
         if (_plan.HasBodyAbstraction)
         { return new(null, WorkerClaimReason.UnsupportedBody, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
         var proof = await VerifyAsync(query, null, cancellationToken).ConfigureAwait(false);
@@ -357,8 +340,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         return await ProveCallPreconditionWithInvariantsAsync(ordinal, queries.Length, unresolved, cancellationToken).ConfigureAwait(false) ?? unresolved;
     }
 
-    // A call in a loop usually needs the loop's invariant. Every occurrence
-    // must hold under the same checked invariants, as Ensures does.
     private async Task<PassiveCallableCheckResult?> ProveCallPreconditionWithInvariantsAsync(int ordinal, int occurrences,
         PassiveCallableCheckResult witness, CancellationToken cancellationToken)
     {
@@ -394,13 +375,9 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         var witness = await VerifyAsync(search.EnsuresQuery(ordinal), search.Replay(ordinal), cancellationToken, search).ConfigureAwait(false);
         if (await ProveWithInvariantsAsync(witness, plan => plan.EnsuresQuery(ordinal, proofOnly: true), cancellationToken).ConfigureAwait(false) is { } proven)
         { return proven; }
-        // A cut model is never a refutation; finite search is never a proof.
         return witness.Outcome is RefutedOutcome or UnknownOutcome || witness.Outcome == null ? witness : Inconclusive();
     }
 
-    // Retries a goal the loop cut could not prove with the checked loop
-    // invariants assumed; null when they do not prove it. Spacer's proposals
-    // for this goal join the templates when those alone do not suffice.
     private async Task<PassiveCallableCheckResult?> ProveWithInvariantsAsync(PassiveCallableCheckResult witness,
         Func<PassiveCallableVcPlan, VerificationQuery> query, CancellationToken cancellationToken)
     {
@@ -413,8 +390,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
             if (proven.Outcome is ProvenOutcome)
             { return WithInvariantPremises(proven, invariants); }
         }
-        // Only the surviving templates join Spacer's proposals, which keeps
-        // the second search within the method's budget.
         var proposals = HornProposals(query, cancellationToken);
         if (proposals.IsEmpty ||
             await HoudiniAsync([.. invariants?.Invariants ?? [], .. proposals], cancellationToken).ConfigureAwait(false) is not { } extended)
@@ -423,7 +398,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         return result.Outcome is ProvenOutcome ? WithInvariantPremises(result, extended) : null;
     }
 
-    // A proof over assumed invariants also rests on the premises that proved them.
     private static PassiveCallableCheckResult WithInvariantPremises(PassiveCallableCheckResult proven, InvariantSet invariants)
     {
         return proven with
@@ -448,7 +422,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         return LoopInvariantCandidates.Generate(candidate, PassiveLoopCutter.Loops(candidate, cancellationToken), cancellationToken);
     }
 
-    // The template invariants that survive Houdini, searched once.
     private async Task<InvariantSet?> InvariantPlanAsync(CancellationToken cancellationToken)
     {
         if (_invariantsSearched)
@@ -457,15 +430,10 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         return _invariantPlan = await HoudiniAsync(Templates(cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
-    // The cut proof plan with the largest inductive set of candidate loop
-    // invariants (Houdini): a candidate whose checkpoint the kernel does not
-    // prove is dropped and the rest are checked again.
     private async Task<InvariantSet?> HoudiniAsync(ImmutableArray<PassiveLoopCutter.Invariant> active, CancellationToken cancellationToken)
     {
 
         var candidate = _plan.Candidate;
-        // A candidate the encoding cannot state (it reads a value undefined on
-        // an entry edge) is dropped before any check.
         var initialPlan = active.IsEmpty ? null : PassiveCallableVcBuilder.TryBuildWithInvariants(candidate, active, cancellationToken);
         if (!active.IsEmpty && initialPlan == null)
         { active = [.. active.Where(invariant => PassiveCallableVcBuilder.TryBuildWithInvariants(candidate, [invariant], cancellationToken) != null)]; }
@@ -477,8 +445,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
             if (plan == null)
             { return null; }
             await using var roundScope = EnterAuxiliarySession();
-            // Usually only the first round has failing candidates; a later one
-            // is one query.
             if (rechecking)
             {
                 var together = await VerifyAsync(plan.AllInvariantsQuery(), null, cancellationToken, plan).ConfigureAwait(false);
@@ -523,9 +489,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         return null;
     }
 
-    // Each loop's invariant is an unknown relation over the state it carries
-    // and the variables it reads; the checkpoints and the goal are Horn
-    // clauses over them, which Spacer solves. Its answers are only guesses.
     private ImmutableArray<PassiveLoopCutter.Invariant> HornProposals(Func<PassiveCallableVcPlan, VerificationQuery> query,
         CancellationToken cancellationToken)
     {
@@ -658,8 +621,6 @@ internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
         CallableReplayContext? replay, CancellationToken cancellationToken, PassiveCallableVcPlan? encoding = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // The worker renews interrupted lanes between callables. No further
-        // query in this callable may use the interrupted session.
         if (_timeout != null)
         { return _timeout; }
         if (!_budget.TryStartQuery(reserveResources: _session == null))

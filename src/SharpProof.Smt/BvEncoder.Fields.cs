@@ -1,8 +1,5 @@
 namespace SharpProof.Smt;
 
-// An instance field is a function from an object to the field's value as the
-// callable entered; stores are expressed over it by the verification
-// condition.
 internal sealed partial class BvEncoder
 {
     private readonly Dictionary<IrMemberId, FuncDecl> _fields = [];
@@ -46,7 +43,6 @@ internal sealed partial class BvEncoder
         return owner.Own(keyValue == null ? context.MkApp(field, receiver) : context.MkApp(field, receiver, keyValue));
     }
 
-    // Fills entry fields and only the keyed cells observed for this owner.
     private void FillObjectState(IrObjectState state, Expr reference, Model model, SmtQueryResourceMeter meter,
         Func<IrTypeId, Expr, IrValue?> decode)
     {
@@ -61,8 +57,6 @@ internal sealed partial class BvEncoder
                 if (observedOwner.Equals(reference))
                 { observations.Add(observed); }
             }
-            // Model completion does not establish a field on an unrelated owner.
-            // Leave unobserved entry storage unavailable to concrete replay.
             if (observations.Count == 0)
             { continue; }
             var member = factory.GetMemberInfo(field.Key);
@@ -72,9 +66,6 @@ internal sealed partial class BvEncoder
                 using var value = model.Evaluate(application, true);
                 if (decode(member.ReturnType, value) is { } decoded)
                 {
-                    // Charge witness size without narrowing universal proofs.
-                    // HashSet/Dictionary callback state can have negative Count;
-                    // bound its magnitude instead of masking away the sign bit.
                     if (observations.Count != 0 && decoded.Kind == IrValueKind.Integer && factory.GetString(member.Name) is IrFieldSites.Prefix + "list:count" or IrFieldSites.Prefix + "queue:count" or IrFieldSites.Prefix + "stack:count" or IrFieldSites.Prefix + "hash-set:count" or IrFieldSites.Prefix + "dictionary:count")
                     {
                         var size = factory.GetString(member.Name) is IrFieldSites.Prefix + "hash-set:count" or IrFieldSites.Prefix + "dictionary:count"
@@ -85,8 +76,6 @@ internal sealed partial class BvEncoder
                 }
                 continue;
             }
-            // Reconstruct only cells actually queried for this owner and key.
-            // An unobserved key remains unavailable to replay, never a default.
             foreach (var observed in observations)
             {
                 meter.Consume();

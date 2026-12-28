@@ -102,7 +102,7 @@ public sealed class OrdinaryNativeCancellationWorkflowTests
         using var diagnostics = JsonDocument.Parse(captured);
 
         Assert.That(diagnostics.RootElement.GetProperty("RunStatus").GetString(), Is.EqualTo(response.RunStatus.ToString()));
-        Assert.That(diagnostics.RootElement.GetProperty("Budgets").GetProperty("MethodWallTimeMilliseconds").GetInt32(), Is.EqualTo(10000));
+        Assert.That(diagnostics.RootElement.GetProperty("Budgets").GetProperty("MethodWallTimeMilliseconds").GetInt32(), Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
         await TestContext.Out.WriteLineAsync("actual-native-cancellation source-sha256=" + ComputeSha256(Encoding.UTF8.GetBytes(source)));
     }
 

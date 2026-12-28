@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `new S(arguments)` of a framework struct evaluates its arguments left to
-// right and runs the constructor as an unknown call. The struct it builds is
-// unknown, and the constructor may have changed memory the caller can see.
 [TestFixture]
 public sealed class MetadataStructCreationTests
 {
@@ -33,16 +30,13 @@ public sealed class MetadataStructCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The arguments run before the constructor, and each one once.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); int i = 0; var span = new System.TimeSpan(i++); return i; }"
     )]
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; var span = new System.TimeSpan(i++); return i; }"
     )]
-    // The value the constructor builds is unknown.
     [TestCase("public static long M(long n) { Contract.Ensures(Contract.Result<long>() == n); return new System.TimeSpan(n).Ticks; }")]
-    // The constructor may write to an object it is given, or to one it can reach.
     [TestCase(
         "public static int M(Box box) { Contract.Requires(box != null); Contract.Ensures(Contract.Result<int>() == 1); box.N = 1; var pair = new System.Collections.Generic.KeyValuePair<string, Box>(\"key\", box); return box.N; }"
     )]

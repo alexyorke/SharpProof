@@ -108,7 +108,6 @@ public sealed class FloatingPredicateApproximationControlAuditTests
             runtime.Unload();
         }
 
-        // The emitted CLR oracle and captured contract use this same compilation.
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

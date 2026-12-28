@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `o is A or B`, `o is not (A or B)` and `o is not null and not A` over a reference test the runtime type the
-// allocation recorded: an object the body allocated has a known type, so the claim is decided; a parameter has none, so
-// it is not.
 [TestFixture]
 public sealed class CombinedTypePatternTests
 {

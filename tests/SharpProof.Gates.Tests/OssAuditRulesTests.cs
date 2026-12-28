@@ -11,8 +11,6 @@ public sealed class OssAuditRulesTests
     [Test]
     public void MethodThatFinishesAfterTheLimitIsATimeoutEvenWithLabels()
     {
-        // Cancellation is cooperative: a classifier that never polls the token can return
-        // labels long after the limit. The result is then not within the limit.
         var labels = ImmutableArray.Create("UnsupportedType: example");
 
         var result = OssAudit.WithinTimeLimit(labels, TimeSpan.FromSeconds(41.6));

@@ -3,13 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A synchronous class method that returns the task of its own async local
-// function, directly and with no other work, runs that call as an unknown call.
-// The body runs until its first suspension before the owner returns, and
-// later continues beside the owner, so it may write anything it captures,
-// any heap location and any field, and may fault its task. The owner never
-// reads the captured storage afterwards, but a postcondition is evaluated on
-// return and must not rest on a value the local function could have replaced.
 [TestFixture]
 public sealed class AsyncLocalFunctionReturnTests
 {
@@ -19,8 +12,6 @@ public sealed class AsyncLocalFunctionReturnTests
         public sealed class Box { public int F; public int[] Items = new int[1]; }
         """;
 
-    // The local function replaces captured storage or changes the heap, so
-    // nothing read before the call, or its facts, holds on return.
     [TestCase(
         "public static Task<int> M(int[] a) { Contract.Requires(a != null); Contract.Ensures(a != null); return Core(); async Task<int> Core() { a = null; return 1; } }"
     )]
@@ -58,7 +49,6 @@ public sealed class AsyncLocalFunctionReturnTests
     [TestCase("[EnforcePure] public static Task<int> M(int[] a) { return Core(); async Task<int> Core() { a = null; return 1; } }")]
     [TestCase("[ZeroAllocations] public static Task<int> M(int[] a) { return Core(); async Task<int> Core() { a = null; return 1; } }")]
     [TestCase("[DoesNotThrow] public static Task<int> M(int[] a) { return Core(); async Task<int> Core() { a = null; return a.Length; } }")]
-    // Work before the call establishes facts that the call may then undo.
     [TestCase(
         "public static Task<int> M(int[] a) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(a[0] == 5); a[0] = 5; return Core(); async Task<int> Core() { a[0] = 1; return 1; } }"
     )]
@@ -83,8 +73,6 @@ public sealed class AsyncLocalFunctionReturnTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A fact the local function cannot change stays proven when the call is
-    // an unknown call, though its captures include a reference.
     [TestCase(
         "public static Task<int> M(int[] a, int n) { Contract.Requires(n > 0); Contract.Ensures(n > 0); return Core(); async Task<int> Core() { a = null; await Task.Yield(); return 1; } }"
     )]
@@ -97,7 +85,6 @@ public sealed class AsyncLocalFunctionReturnTests
     [TestCase(
         "public static Task<int> M(int[] a) { Contract.Ensures(true); return Core(); async Task<int> Core() { a = null; return 1; } }"
     )]
-    // Plain work before the call, even a write, leaves other facts alone.
     [TestCase(
         "public static Task<int> M(int[] a, int n) { Contract.Requires(n > 0); Contract.Ensures(n > 0); a[0]++; return Core(); async Task<int> Core() { a = null; return 1; } }"
     )]
@@ -116,8 +103,6 @@ public sealed class AsyncLocalFunctionReturnTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The same calls in a shape the direct return does not cover keep their
-    // earlier handling, a refusal where a captured reference is written.
     [TestCase(
         "public static Task<int> M(int[] a) { Contract.Requires(a != null); Contract.Ensures(a != null); var task = Core(); return task; async Task<int> Core() { a = null; return 1; } }"
     )]
@@ -145,7 +130,6 @@ public sealed class AsyncLocalFunctionReturnTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A precondition on the local function is never checked against its call.
     [TestCase(
         "public static Task<int> M(int[] a) { Contract.Ensures(true); return Core(); async Task<int> Core() { Contract.Requires(a != null); a = null; return 1; } }"
     )]

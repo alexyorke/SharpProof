@@ -2,8 +2,6 @@ using System.Text;
 
 namespace SharpProof.Gates.Corpus;
 
-// Read the pinned source and notices from Git objects. The extra sources are
-// only present in the in-memory census document used to produce the reports.
 internal static class CensusSourceLoader
 {
     internal static async Task<OpenSourceCorpusDocument> LoadAsync(

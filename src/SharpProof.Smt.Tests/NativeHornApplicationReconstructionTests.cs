@@ -204,8 +204,6 @@ public sealed class NativeHornApplicationReconstructionTests
         Assert.That(DecodeGround(factory, root), Is.Null);
     }
 
-    // The only supplied operands are recursively decoded from this very AST's Args.
-    // This closed-term component traversal has no state names or caller substitutes.
     private static IrTerm? DecodeGround(IrFactory factory, Expr expression)
     {
         ArgumentNullException.ThrowIfNull(expression);

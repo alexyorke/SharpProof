@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Converting a lambda to an expression tree is a call into the framework: an
-// unknown call that yields an unknown tree. What the lambda captures follows the
-// rules for a delegate's captures.
 [TestFixture]
 public sealed class ExpressionTreeConversionTests
 {
@@ -15,9 +12,6 @@ public sealed class ExpressionTreeConversionTests
         + "public static Expression<Func<int, bool>> Pick(bool b) { if (b) { return null; } return x => x > 0; } "
         + "public static Expression<Func<int, bool>> Over(bool b, int least) { if (b) { return null; } return x => x > least; } }\n";
 
-    // A source callee returns the tree under a branch. The branch that returns
-    // null is refuted by what the callee does without the tree; nothing is
-    // claimed of the tree itself.
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return Trees.Pick(true) != null; }", "Refuted")]
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return Trees.Pick(true) != null; }", "Proven")]
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return Trees.Pick(false) != null; }", "Unknown")]
@@ -28,7 +22,6 @@ public sealed class ExpressionTreeConversionTests
         "public static bool M(int n) { Contract.Ensures(!Contract.Result<bool>()); return Trees.Over(false, n) != null; }",
         "Unknown"
     )]
-    // Building the tree may do anything a callee can.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var before = Trees.Count; var tree = Trees.Pick(false); return Trees.Count - before; }",
         "Unknown"
@@ -36,8 +29,6 @@ public sealed class ExpressionTreeConversionTests
     [TestCase("[DoesNotThrow] public static object M() { return Trees.Pick(false); }", "Unknown")]
     [TestCase("[EnforcePure] public static object M() { return Trees.Pick(false); }", "Unknown")]
     [TestCase("[ZeroAllocations] public static object M() { return Trees.Pick(false); }", "Unknown")]
-    // A captured scalar is shared with the tree, and whatever holds the tree
-    // may change it, so nothing is known of it after a call that writes.
     [TestCase(
         "public static int M(int x) { Contract.Requires(x == 1); Contract.Ensures(Contract.Result<int>() == 1); Expression<Func<int, bool>> e = y => y > x; Trees.Keep(e); return x; }",
         "Unknown"

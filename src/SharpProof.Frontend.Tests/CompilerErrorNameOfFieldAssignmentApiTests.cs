@@ -104,8 +104,6 @@ public sealed class CompilerErrorNameOfFieldAssignmentApiTests
         Assert.That(assignment.Value.ConstantValue.HasValue, Is.True);
         Assert.That(assignment.Value.ConstantValue.Value, Is.EqualTo(1));
 
-        // This actual failed-method symbol owns only an expression API frame.
-        // No CFG, candidate program, preparation status or negative replay exists.
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method);
 
@@ -123,8 +121,6 @@ public sealed class CompilerErrorNameOfFieldAssignmentApiTests
         Assert.That(rejected.Value, Is.InstanceOf<IrVariableTerm>());
         Assert.That(rejected.Value.Type, Is.EqualTo(factory.IntegerType));
 
-        // Separate valid static store control: its scalar assignment result is
-        // observed; an IR write hint is not an equivalent heap-storage oracle.
         using var control = TypedProgramSubject.Create(
             "int Target() => Cell.Value = 1;",
             "public static class Cell { public static int Value; }"

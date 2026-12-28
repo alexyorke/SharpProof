@@ -36,8 +36,6 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The callback can mutate the string object that x refers to before the owner rewrites x, and the rewrite replaces
-    // only the reference. Literal comparisons are not exempt from the string rule.
     [Test]
     public async Task OwnerWriteAfterCallbackDoesNotProveTheWrittenContent()
     {
@@ -49,8 +47,6 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The restore variant stays so the write-after-callback path remains exercised by coverage. A rewrite does not
-    // restore the literal's contents, so neither variant is proven.
     [TestCase(false)]
     [TestCase(true)]
     public async Task PrimaryConstructorAndStringCaptureShareTheSameSoundnessBoundary(bool restore)
@@ -66,8 +62,6 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Contract.Old(n) on a string names the entry reference. The caller-supplied hook can mutate that object's
-    // contents, so the restored literal need not equal the old value at exit.
     [Test]
     public async Task OwnerWriteAndEntrySnapshotRemainDistinct()
     {
@@ -79,8 +73,6 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The copy and x share one string object, and the callback can mutate that object, so the copy's contents are not
-    // stable across the call even though the owner never rewrites either variable.
     [Test]
     public async Task CopiedStringValueIsNotStableAcrossACallbackThatCanMutateIt()
     {

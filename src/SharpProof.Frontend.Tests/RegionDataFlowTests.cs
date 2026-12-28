@@ -5,7 +5,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// A region's data-flow analysis is computed once per model and shared by every frame and attempt.
 [TestFixture]
 public sealed class RegionDataFlowTests
 {

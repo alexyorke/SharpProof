@@ -26,8 +26,6 @@ internal sealed partial class NativeResourceContractTests
         ).Single();
     }
 
-    // Each declared bound holds only if the analysis misses the shape's real
-    // cost, and the worker's Proven path does not check the program against IR.
     [TestCase(
         "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,0,nameof(n),2)]",
         "int i=1; for(int j=0;j<n;j++) { while(i>0) { i--; } i=m; }",

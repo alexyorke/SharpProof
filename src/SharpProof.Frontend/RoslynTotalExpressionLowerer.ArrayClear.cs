@@ -7,8 +7,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (ShadowCallSkeleton || !CSharpOperationSemantics.IsArrayClear(invocation.TargetMethod))
         { return null; }
-        // Array's general shape does not imply zero-based, single-dimensional
-        // storage. Peel only the actual compiler reference conversion from T[].
         if (CSharpOperationSemantics.TypedArrayClearReceiver(invocation) is not { Type: IArrayTypeSymbol arrayType } arrayOperation)
         { return null; }
         var valueBuilder = ImmutableArray.CreateBuilder<IrTerm>(invocation.Arguments.Length);
@@ -37,16 +35,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var valid = _builder.CreateBlock("array-clear:valid-range");
         var site = _context.Site(invocation);
         _builder.Branch(block, site, invalid, failed, valid);
-        // Failure diagnostics may allocate, access resources and invoke culture
-        // callbacks. Keep their exception identity and callback behavior opaque;
-        // no invalid range reaches the normal-return element-store model.
         failed = EmitOpaqueCall(invocation, invocation.TargetMethod, values, failed, null, IrOpaqueCallEffects.All).Continuation;
         var unreachable = ApplyRule(invocation, new TotalScalarRule(_factory.Boolean(false),
             [new(IrExceptionKind.Unknown, _factory.Boolean(true))], FrontendSubsetClassification.Exact), failed).Continuation;
         _builder.Goto(unreachable, site, valid);
-        // Null is valid for every reference array, including covariant views.
-        // Opaque structs keep an effect-only overapproximation: their default
-        // atom is not a CLR null reference and is not interpreted here.
         var nonempty = _builder.CreateBlock("array-clear:nonempty");
         var done = _builder.CreateBlock("array-clear:done");
         _builder.Branch(valid, site, _factory.Binary(IrBinaryOperator.Equal, length, _factory.Integer(0)), done, nonempty);

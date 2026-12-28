@@ -67,8 +67,6 @@ internal sealed class NativeEffectContractModuleTests
             admission.ToString()
         );
 
-        // These ordinary module bounds carry no compiler claim or preparation.
-        // A forbidden may-call has no invented concrete witness; a real lock does.
         var constraint = new CompilerEffectConstraintArtifact
         {
             AllowedEffects =

@@ -169,8 +169,6 @@ public sealed class WorkerResultAssemblerTests
         return new WorkerClaimManifest
         {
             Callables = callables,
-            // Duplicate claim IDs keep response canonicalization constant-time
-            // per row so this failure-path regression measures callable lookup.
             Claims =
             [
                 .. Enumerable

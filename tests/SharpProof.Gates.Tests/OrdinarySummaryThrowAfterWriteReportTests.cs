@@ -131,7 +131,6 @@ public sealed class OrdinarySummaryThrowAfterWriteReportTests
             instrumented.AttributeLists[0].Attributes.Single().ArgumentList!.Arguments.Single().Expression.ToString(),
             Is.EqualTo("global::SharpProof.Attributes.SharpProofEffect.None")
         );
-        // Restore the original source contract while preserving the actual corpus annotation.
         var restored = instrumented.WithAttributeLists(instrumented.AttributeLists.RemoveAt(0));
         Assert.That(OpenSourceCorpusRunner.CorpusMethodId(restored), Is.EqualTo("sample"));
         compilation = compilation.ReplaceSyntaxTree(

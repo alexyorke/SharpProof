@@ -4,9 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Type initializers the classification decides, one per shape: a user conversion, a static written through a ref, an
-// address, an increment or a deconstruction, a property or event of another type, a constructor without a body and a
-// base chain it cannot follow are Effectful; generic and constrained types and a base constructor it can follow admit.
 [TestFixture]
 internal sealed class TypeInitializationCoverageTests
 {
@@ -66,7 +63,6 @@ internal sealed class TypeInitializationCoverageTests
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
-    // A sealed object built from immutable inputs holds an immutable value only while nothing can alias its storage.
     [TestCase("", true)]
     [TestCase("void M() { int x = 0; ref int y = ref x; }", false)]
     [TestCase("void M() { int x; int.TryParse(\"1\", out x); }", false)]

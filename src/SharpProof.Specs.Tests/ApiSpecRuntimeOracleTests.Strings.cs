@@ -31,8 +31,6 @@ public sealed partial class ApiSpecRuntimeOracleTests
         );
     }
 
-    // The order is by UTF-16 code unit, so it does not depend on the culture:
-    // 'i' (0x69) sorts after 'I' (0x49) under every culture.
     private static bool ComparesOrdinally()
     {
         return !ReferenceEquals(EmbeddedNullLeft, EmbeddedNullRight)

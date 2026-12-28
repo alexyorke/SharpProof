@@ -9,9 +9,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Fuzz;
 
-// Lowers one expression-bodied method through the production Total lowerer.
-// A closed clause carries a placeholder value, so it is replaced with an
-// impure opaque term that no consumer can mistake for a model.
 internal static class FrontendTotalLowering
 {
     internal static FrontendTotalLoweringResult Lower(IrFactory factory, IOperation operation)
@@ -37,8 +34,6 @@ internal static class FrontendTotalLowering
         ArgumentNullException.ThrowIfNull(compilation);
         var context = new TotalLoweringContext(factory, method) { Compilation = compilation };
         var expression = new RoslynTotalExpressionLowerer(context).LowerClause(operation, TotalParameterState.Entry);
-        // Bind only the parameters the expression reads, matching the
-        // variables a model of this expression can mention.
         var referenced = operation.DescendantsAndSelf()
             .OfType<IParameterReferenceOperation>()
             .Select(static reference =>
@@ -47,7 +42,6 @@ internal static class FrontendTotalLowering
                 return reference.Parameter.Ordinal;
             })
             .ToImmutableHashSet();
-        // An opaque abstention mentions no variables.
         ImmutableArray<FrontendVariableBinding> variables = !expression.Classification.IsExact ? [] : context.Parameters
             .Where(parameter =>
             {
@@ -83,8 +77,6 @@ internal static class FrontendTotalLowering
     }
 }
 
-// A lowered expression and the condition under which evaluating it completes
-// normally; the Total lowerer keeps faults out of the value term.
 internal sealed class FrontendTotalLoweringResult(
     IrTerm term,
     IrTerm safeCondition,
@@ -99,8 +91,6 @@ internal sealed class FrontendTotalLoweringResult(
     public bool IsExact => Classification.IsExact;
 }
 
-// Lowers a whole method body through the production Total program lowerer,
-// which models casts, element reads and runtime faults with their C# meaning.
 internal sealed class FrontendTotalBody
 {
     private const int MaximumSteps = 100_000;
@@ -145,8 +135,6 @@ internal sealed class FrontendTotalBody
         var graph = ControlFlowGraph.Create(syntax, model, cancellationToken) ??
             throw new InvalidOperationException("The method has no control-flow graph.");
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context, cancellationToken);
-        // The program reads every parameter's entry variable, so each one is
-        // bound; the oracle gives the ones the body never reads a neutral value.
         var read = graph.OriginalOperation.DescendantsAndSelf()
             .OfType<IParameterReferenceOperation>()
             .Select(static reference =>

@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Two evaluations of a concatenation may or may not give one object, so no
-// claim may rest on either. Their text is equal, and a copy is the same object.
 [TestFixture]
 public sealed class StringAllocationIdentityTests
 {
@@ -52,8 +50,6 @@ public sealed class StringAllocationIdentityTests
         Assert.That(await OutcomeAsync(Inputs + body + " }"), Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // In a clause a term does not say which evaluation it is, so comparing two
-    // of its own concatenations by identity is refused.
     [TestCase("public static void M(string a) { Contract.Ensures((object)(a + a) == (object)(a + a)); }", false)]
     [TestCase("public static void M(string a) { Contract.Ensures((object)(a + a) != (object)(a + a)); }", false)]
     [TestCase("public static void M(string a) { Contract.Ensures(object.ReferenceEquals(a + a, a + a)); }", false)]

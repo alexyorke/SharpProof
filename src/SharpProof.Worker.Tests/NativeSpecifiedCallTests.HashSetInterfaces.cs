@@ -115,7 +115,6 @@ internal sealed partial class NativeSpecifiedCallTests
         const string body =
             "Contract.Ensures(Contract.Result<int>() == 0); "
             + "System.Collections.Generic.ICollection<int> data = choose ? new System.Collections.Generic.HashSet<int>() : null; ";
-        // An arbitrary ICollection<int> can return a different Count on each read.
         await CheckInterfaceArrayContractAsync(
             "bool choose, System.Collections.Generic.ICollection<int> incoming",
             body + "data ??= incoming; return data.Count - data.Count;",

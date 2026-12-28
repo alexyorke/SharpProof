@@ -11,9 +11,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// An explicit pilot, deliberately outside the scheduled LongFuzz category.
-// The same generated source is compiled for the CLR and for the worker. Pre
-// mirrors the conjunction of direct Requires clauses and defines admission.
 [TestFixture]
 [Explicit("Precondition/postcondition soundness pilot; run with TestCategory=PreconditionPilot.")]
 [Category("PreconditionPilot")]

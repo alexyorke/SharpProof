@@ -5,9 +5,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `x is null`, `x is { }` and `x is T v` over a nullable struct the model does not know run the operand and test parts
-// that are unknown, so the body is pure when nothing else in it is not; over an `int?` the answer is known, so a
-// claim about the value is decided.
 [TestFixture]
 public sealed class UnmodeledNullablePatternTests
 {
@@ -33,7 +30,6 @@ public sealed class UnmodeledNullablePatternTests
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
-    // The operand runs before the test, so an impure one is a violation whichever way the test goes.
     [TestCase(
         "[EnforcePure] public static int Target() => Read() is null ? 1 : 0; private static DateTime? Read() { s_mark = 1; return null; }"
     )]
@@ -48,7 +44,6 @@ public sealed class UnmodeledNullablePatternTests
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
     }
 
-    // A variable below `and` still blocks a recursive property pattern.
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { } v and { Year: 2020 } ? 1 : 0;")]
     public async Task APatternThatReadsAMemberOfTheValueStaysUnknown(string member)
     {
@@ -90,7 +85,6 @@ public sealed class UnmodeledNullablePatternTests
     [TestCase("Guid? d", Result + " == 0 || " + Result + " == 1", "return d is not { } ? 1 : 0;")]
     [TestCase("DateTime? d", Result + " == 1", "return d is null or { } ? 1 : 0;")]
     [TestCase("DateTime? d", Result + " == 7", "if (d is { } v) { return 7; } return 7;")]
-    // The operand runs exactly once, whichever way the test goes.
     [TestCase("DateTime? d", Result + " == 1", "int n = 0; return (n++ > 5 ? d : d) is null ? n : n;")]
     [TestCase("DateTime? d", Result + " == 1", "int n = 0; return (n++ > 5 ? d : d) is { } ? n : n;")]
     [TestCase("DateTime? d", Result + " == 1", "int n = 0; return (n++ > 5 ? d : d) is { Year: 2020 } ? n : n;")]
@@ -101,7 +95,6 @@ public sealed class UnmodeledNullablePatternTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Two tests of one variable are two unknown answers: no claim ties them together, and none needs a particular one.
     [TestCase("DateTime? d", Result + " == 1", "return d is null ? 1 : 0;")]
     [TestCase("DateTime? d", Result + " == 1", "return d is { Year: 2020 } ? 1 : 0;")]
     [TestCase("DateTime? d", Result + " == 0", "return d is null ? 1 : 0;")]

@@ -2,8 +2,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// The lowering of a string `+` with an operand that is not a string, and of a
-// string `+=`: see RoslynTotalExpressionLowerer.StringOperands.cs.
 [TestFixture]
 public sealed class StringOperandLoweringTests
 {
@@ -48,8 +46,6 @@ public sealed class StringOperandLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    // An operand whose ToString may run user code is refused before one it could
-    // change, or that a compiler may evaluate on either side of the call.
     [TestCase("string Target(object o, Box b) => \"a\" + o + b.F;")]
     [TestCase("string Target(object o, ref string s) => \"a\" + o + s;")]
     [TestCase("string Target(object o, string s) { System.Action a = () => s = null; return \"a\" + o + s; }")]
@@ -70,7 +66,6 @@ public sealed class StringOperandLoweringTests
         Assert.That(lowering.IsExact, Is.False);
     }
 
-    // A callee's formatted operand or `+=` is expanded.
     [TestCase("public System.IFormattable Make(int i) => $\"{i}\"; public string Run(string s, int i) { var f = Make(i); return s; }")]
     [TestCase("public string Run(string s, int i) => s + i;")]
     [TestCase("public string Run(string s, int i) { s += \"a\"; return s; }")]
@@ -118,7 +113,6 @@ public sealed class StringOperandLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // An interpolation converted to FormattableString has no string parts, so a concatenation never splices it.
     [Test]
     public void AFormattableStringHasNoInterpolationParts()
     {

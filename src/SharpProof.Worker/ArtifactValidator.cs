@@ -1,9 +1,6 @@
 using System.Collections.Immutable;
 namespace SharpProof.Worker;
 
-// The only file-to-prepared-callables boundary. The compiler artifact is
-// trusted build output; check its digest and semantic IR shape once, then
-// retain the prepared callables for verification and reporting.
 internal static class ArtifactValidator
 {
     internal static ValidatedArtifact Decode(

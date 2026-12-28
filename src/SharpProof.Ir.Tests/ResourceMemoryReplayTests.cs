@@ -231,8 +231,6 @@ public sealed class ResourceMemoryReplayTests
             Is.EqualTo(new ResourceMemoryBounds(bytes, bytes, bytes, bytes, 0, 0))
         );
 
-        // The real interpreter returns normally with no reference result. A
-        // substituted allocation observation must not change its numeric costs.
         var forged = text
             ? factory.CreateStringValue(new string('x', observedLength))
             : factory.CreateSequenceValue(type, Enumerable.Repeat(factory.CreateIntegerValue(0), observedLength));
@@ -687,8 +685,6 @@ public sealed class ResourceMemoryReplayTests
             {
                 return value;
             }
-            // Scalar observations deliberately violate the declared type/kind
-            // relation. They are adversarial witness data, not executed values.
             return mutation switch
             {
                 "valid" => value,

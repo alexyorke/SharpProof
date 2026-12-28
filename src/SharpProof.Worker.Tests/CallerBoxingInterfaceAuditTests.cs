@@ -243,7 +243,7 @@ public sealed class CallerBoxingInterfaceAuditTests
             var targetNullable = nullableMethod.CreateDelegate<Func<double?, IComparable?, IComparable?>>();
             var controlDouble = doubleControlMethod.CreateDelegate<Func<double, IComparable?, IComparable?>>();
             var controlNullable = nullableControlMethod.CreateDelegate<Func<double?, IComparable?, IComparable?>>();
-            IComparable sentinel = WitnessValue; // A preboxed typed control, outside every measurement.
+            IComparable sentinel = WitnessValue;
             for (var repeat = 0; repeat < WarmupIterations; repeat++)
             {
                 _escaped = echo(sentinel);
@@ -325,7 +325,6 @@ public sealed class CallerBoxingInterfaceAuditTests
                 + $"COMPlus_TieredCompilation={Environment.GetEnvironmentVariable("COMPlus_TieredCompilation") ?? "<unset>"}\n"
         );
 
-        // Both CLR subjects and all native claims come from this exact compilation.
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,
             "/project",
@@ -429,8 +428,6 @@ public sealed class CallerBoxingInterfaceAuditTests
                 );
             }
         }
-        // Zero bytes are finite observations. They do not prove universal absence
-        // or materialize an opaque native Refuted witness.
     }
 
     private static void MeasureCase<T>(

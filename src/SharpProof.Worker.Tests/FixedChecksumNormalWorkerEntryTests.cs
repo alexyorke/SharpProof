@@ -8,7 +8,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Same frozen source, actual default Worker route; only raw coverage may identify Solver361.
 [TestFixture]
 public sealed class FixedChecksumNormalWorkerEntryTests
 {
@@ -597,14 +596,12 @@ public sealed class FixedChecksumNormalWorkerEntryTests
                 Hash(Encoding.UTF8.GetBytes(Source).ToImmutableArray()),
                 Does.Match("^[0-9A-Fa-f]{64}$")
             );
-            // The same-head strict component retains all20 real CLR+IR controls.
-            // Do not repeat its48 construction probes before this normal invocation.
             var budgets = new WorkerBudgets();
             Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
             Assert.That(budgets.MethodRlimit, Is.EqualTo(20_000_000));
             Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
-            Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
-            Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
+            Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+            Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
             using var project = await WorkerTests.TestProject.CreateAsync(Source);
             Assert.That(
                 await File.ReadAllTextAsync(project.SourcePaths.Single(), TestContext.CurrentContext.CancellationToken),
@@ -700,7 +697,6 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             Assert.That(result.EffectWitness, Is.Null);
             if (result.Outcome == WorkerClaimOutcome.Proven)
             {
-                // Future genuine complete proof is an owned healthy success.
                 Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.None));
             }
             else
@@ -713,13 +709,9 @@ public sealed class FixedChecksumNormalWorkerEntryTests
                         (double)evidence["actualEndToEndMilliseconds"]!,
                         Is.GreaterThanOrEqualTo(budgets.MethodWallTimeMilliseconds)
                     );
-                    // A method deadline earns no native resource-path execution credit.
                 }
                 else
                 {
-                    // Observed full-joint failure can produce SolverIncomplete;
-                    // real native/query reservation exhaustion produces ResourceLimit.
-                    // Refuted, arbitraryUnknown, other timeouts and infrastructure fail.
                     Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.SolverIncomplete).Or.EqualTo(WorkerClaimReason.ResourceLimit));
                 }
                 Assert.That(result.ProofCore, Is.Empty);

@@ -167,7 +167,6 @@ public sealed class ContractApiPolicyBoundaryTests
     private static ContractApiShapeValidator ShapeValidator(Compilation compilation)
     {
         ArgumentNullException.ThrowIfNull(compilation);
-        // These fixtures resolve ConditionalAttribute from metadata, so no attributes-assembly reader is needed.
         return new(compilation.GetTypeByMetadataName(ContractApiMetadata.ConditionalAttribute), new ContractApiMetadataNameMatcher(), null);
     }
 

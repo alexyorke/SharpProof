@@ -4,13 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Standalone C# expression constructs:
-//   - downcasts, `as`, type patterns and property patterns to System.String
-//   - reference-element array initializers and collection expressions passed to
-//     opaque / unexpanded calls (including implicit boxing of opaque structs)
-//   - interpolated strings with char spans, nullable user structs, alignment/format
-//     on string/char/bool, CFG-hoisted spliced interpolations and metadata handlers
-//   - switch expression arms and recursive/positional/tuple/var/opaque-struct patterns.
 [TestFixture]
 public sealed class CSharpConstructLoweringTests
 {
@@ -141,7 +134,6 @@ public sealed class CSharpConstructLoweringTests
         Assert.That(lowered.IsExact, Is.True, string.Join(", ", lowered.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    // Unsupported edge cases stay cleanly refused.
     [TestCase("int Target(object o) => o is int[] { Length: 1 } ? 1 : 0;")]
     [TestCase("bool Target(OpaqueImpl s) => s is IHasValue { X: 1 };")]
     [TestCase("bool Target(ObjHolder h) => h is { Value: int[] { Length: 1 } };")]
@@ -176,7 +168,6 @@ public sealed class CSharpConstructLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    // Specialized type parameter targets in `o is T t` remain refused during inlining.
     [Test]
     public void InlinedSpecializedTypeParameterPatternStaysRefused()
     {
@@ -186,7 +177,6 @@ public sealed class CSharpConstructLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    // A captured spliced interpolation with more than 4 parts cannot defer its handler allocation.
     [Test]
     public void CapturedMultiPartSplicedInterpolationStaysRefused()
     {

@@ -256,10 +256,10 @@ internal static class WorkerProtocolMetadata
         new("rlimit", static value => value.QueryRlimit > 0),
         new("method_rlimit", static value => value.MethodRlimit > 0),
         new("rlimit_order", static value => value.QueryRlimit <= value.MethodRlimit),
-        new("method_wall", static value => value.MethodWallTimeMilliseconds > 0),
-        new("project_wall", static value => value.ProjectWallTimeMilliseconds > 0),
+        new("method_wall", static value => value.MethodWallTimeMilliseconds >= 0),
+        new("project_wall", static value => value.ProjectWallTimeMilliseconds >= 0),
         new("expression_depth", static value => value.MaximumExpressionDepth is >= 1 and <= WorkerBudgets.MaximumAllowedExpressionDepth),
-        new("wall_order", static value => value.MethodWallTimeMilliseconds <= value.ProjectWallTimeMilliseconds),
+        new("wall_order", static value => value.MethodWallTimeMilliseconds == 0 || value.ProjectWallTimeMilliseconds == 0 || value.MethodWallTimeMilliseconds <= value.ProjectWallTimeMilliseconds),
     ];
     internal static bool IsSourceLocationValid(WorkerSourceLocation value)
     {

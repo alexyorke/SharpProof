@@ -58,9 +58,6 @@ public sealed class CompilerReachableSourceTests
         }
         if (exceptionResources)
         {
-            // Math.Abs is exact on normal paths, but its overflow message can
-            // invoke arbitrary culture callbacks. A whole-body may summary
-            // includes that guarded resource boundary.
             Assert.That(summary.UnknownExceptions, Is.True);
             Assert.That(summary.MayDiverge, Is.True);
             Assert.That(summary.ExceptionKinds & (1 << (int)IrExceptionKind.Overflow), Is.Not.Zero);

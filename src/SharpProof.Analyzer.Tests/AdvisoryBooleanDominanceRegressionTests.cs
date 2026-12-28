@@ -7,7 +7,6 @@ using IrVarId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrVariableTag>;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP-BOOL-001: a decisive Boolean operand can refute a call precondition.
 [TestFixture]
 public sealed class AdvisoryBooleanDominanceRegressionTests
 {

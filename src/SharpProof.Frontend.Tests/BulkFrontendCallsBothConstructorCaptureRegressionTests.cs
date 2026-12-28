@@ -61,7 +61,6 @@ public sealed class BulkFrontendCallsBothConstructorCaptureRegressionTests
         {
             image.Position = 0;
             var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
-            // Freeze actual compiled behavior before checking the proposed CFG shape.
             foreach (var flag in ImmutableArray.Create(false, true))
             {
                 if (enabled)

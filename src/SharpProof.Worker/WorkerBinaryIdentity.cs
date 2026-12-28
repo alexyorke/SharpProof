@@ -4,9 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker;
 
-// Cache identity of the worker runtime: the SharpProof and Z3 managed
-// assemblies shipped beside the worker (and in its shared package folders)
-// plus the native Z3 library digest.
 internal static class WorkerBinaryIdentity
 {
     private static readonly ImmutableArray<string> SharedWorkerAssemblyNames =

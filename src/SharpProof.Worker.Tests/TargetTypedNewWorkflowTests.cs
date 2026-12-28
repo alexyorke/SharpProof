@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A target-typed `new(arguments)` is the same construction as
-// `new Box(arguments)`: the native verifier decides both alike. A failed
-// callee precondition is evidence, never an assumption making proofs vacuous.
 [TestFixture]
 public sealed class TargetTypedNewWorkflowTests
 {

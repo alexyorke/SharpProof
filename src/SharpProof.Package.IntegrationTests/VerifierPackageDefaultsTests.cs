@@ -171,8 +171,6 @@ public sealed class VerifierPackageDefaultsTests
         Assert.That(File.Exists(Path.Combine(directory.FullName, "obj", "Release", "net10.0", "SharpProof", "result.json")), Is.False);
     }
 
-    // Projects that reach SharpProof only through a library did not ask for
-    // verification, so the package's build files stay with the direct consumer.
     [Test]
     public async Task ProjectReferencingAVerifiedLibraryDoesNotInheritVerification()
     {
@@ -230,7 +228,6 @@ public sealed class VerifierPackageDefaultsTests
 
         Assert.That(restore.ExitCode, Is.Zero, restore.CombinedOutput);
 
-        // The contract runtime still flows; only the build integration stops.
         var assets = await File.ReadAllTextAsync(Path.Combine(application, "obj", "project.assets.json"));
 
         Assert.That(assets, Does.Contain("\"SharpProof.Attributes/"));
@@ -341,8 +338,6 @@ public sealed class VerifierPackageDefaultsTests
     private static async Task RestoreAsync(string root)
     {
         ArgumentNullException.ThrowIfNull(root);
-        // The compiler server may load dependencies lazily. Keep this cache
-        // alive for every build sharing its server, then dispose it with the fixture.
         var restore = await RunDotNetAsync(root, ["restore", "Consumer.csproj", "--packages", s_packageCache.FullName, "--nologo"]);
         Assert.That(restore.ExitCode, Is.Zero, restore.CombinedOutput);
     }
@@ -372,8 +367,6 @@ public sealed class VerifierPackageDefaultsTests
             Assert.That(properties.GetProperty("SharpProofVerifyPolicy").GetString(), Is.EqualTo("require-proven"));
             Assert.That(properties.GetProperty("SharpProofAssumptionPolicy").GetString(), Is.EqualTo("error"));
         }
-        // Older framework SDKs add their own implicit framework packages. Only
-        // user-authored references count toward the one-package contract.
         var references = document
             .RootElement.GetProperty("Items")
             .GetProperty("PackageReference")

@@ -1,7 +1,5 @@
 namespace SharpProof.Ir;
 
-// Each compiler-certified frame slot must be initialized in certificate order.
-// Storage widths alone cannot establish which references the frame retains.
 internal static class IrClosureFrameSite
 {
     internal const string Description = "RootClosureFrameAllocation";

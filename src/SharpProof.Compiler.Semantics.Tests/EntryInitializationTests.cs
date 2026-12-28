@@ -5,10 +5,6 @@ using SharpProof.Frontend;
 
 namespace SharpProof.Compiler.Semantics.Test;
 
-// Entry initialization decides whether a callable's effects are complete at
-// entry, so the module-initializer search must be exact: a missed
-// initializer would admit an unmodeled entry effect, and a truncated search
-// would leave every callable of a large assembly Unknown.
 [TestFixture]
 public sealed class EntryInitializationTests
 {
@@ -53,8 +49,6 @@ public sealed class EntryInitializationTests
         Assert.That(EntryInitialization.ModuleInitializers(compilation, TestContext.CurrentContext.CancellationToken), Is.Empty);
     }
 
-    // NodaTime has about 4,500 symbols; a symbol walk capped at 4,096 used to
-    // give up and report every NodaTime callable's entry as incomplete.
     [TestCase(false)]
     [TestCase(true)]
     public void TheSearchCoversAnAssemblyOfAnySize(bool declared)
@@ -73,8 +67,6 @@ public sealed class EntryInitializationTests
         }
     }
 
-    // Constants stored into the type's own readonly statics: no code runs
-    // and nothing is allocated.
     [TestCase("public static class Subject { private static readonly int Limit = 7; private const int Cycle = 19; }")]
     [TestCase(
         "public static class Subject { private static readonly string Name = \"CE\"; private static readonly object Nothing = null; "
@@ -84,14 +76,12 @@ public sealed class EntryInitializationTests
     [TestCase("public static class Subject { static Subject() { } }")]
     [TestCase("public static class Subject { private static readonly int Limit; static Subject() { Limit = 3; } }")]
     [TestCase("public static class Subject { private static readonly int Limit = Other; private const int Other = 4; }")]
-    // The runtime sets the empty string before any managed code runs.
     [TestCase("public static class Subject { private static readonly string Empty = string.Empty; }")]
     public void ConstantsAreNoInitializationEffect(string source)
     {
         AssertClassified(source, (int)InitializationEffect.None);
     }
 
-    // Each admitted shape that constructs fresh values.
     [TestCase("public static class Subject { private static readonly int[] Cache = new int[3]; }")]
     [TestCase("public static class Subject { private static readonly string[] Names = { \"First\", \"Second\" }; }")]
     [TestCase("public static class Subject { private static readonly string[] Names = [\"First\", \"Second\"]; }")]
@@ -123,12 +113,10 @@ public sealed class EntryInitializationTests
         "public static class Subject { private static readonly int[] First = new int[1]; private static readonly int[] Copy = First; }"
     )]
     [TestCase("public static class Outer { private static readonly int[] Cache = new int[3]; public static class Subject { } }")]
-    // A target-typed `new(...)` is the same construction as the explicit one.
     [TestCase(
         "public sealed class Subject { public static Subject Common { get; } = new(\"CE\"); "
             + "internal Subject(string name) { Name = name; } public string Name { get; } }"
     )]
-    // Framework collections whose constructors and Add calls run no user code.
     [TestCase(
         "public static class Subject { private static readonly System.Collections.Generic.Dictionary<int, int> Map = new() { { 1, 2 } }; }"
     )]
@@ -136,9 +124,6 @@ public sealed class EntryInitializationTests
     [TestCase(
         "public static class Subject { private static readonly System.Collections.Generic.HashSet<string> Names = new(System.StringComparer.Ordinal) { \"a\" }; }"
     )]
-    // A chain of source base constructors that only store into the new
-    // instance: implicit, explicit with arguments, through a generic base,
-    // and from the base class's own initializer.
     [TestCase(
         "public class Base { } public sealed class Derived : Base { } "
             + "public static class Subject { private static readonly Derived Instance = new Derived(); }"
@@ -165,9 +150,6 @@ public sealed class EntryInitializationTests
         "public class Base { public int Value { get; } public Base() { Value = 1; } } public sealed class Derived : Base { } "
             + "public static class Subject { private static readonly Derived Instance = new Derived(); }"
     )]
-    // A store into the type's own mutable static: nothing reads it before the
-    // initializer finishes. It is classed with fresh values even for a
-    // constant, so claims that count every static write still see one.
     [TestCase("public static class Subject { public static int State = 1; }")]
     [TestCase("public static class Subject { private static int[] Cache = new int[3]; }")]
     [TestCase("public static class Subject { public static int Value { get; set; } = 7; }")]
@@ -181,9 +163,6 @@ public sealed class EntryInitializationTests
         AssertClassified(source, (int)InitializationEffect.FreshValues);
     }
 
-    // Each excluded shape stays an entry effect. First, a call the
-    // evaluator cannot run.
-    // Dictionary.Add throws for a key it already holds.
     [TestCase(
         "public static class Subject { private static readonly System.Collections.Generic.Dictionary<int, int> Map = new() { { 1, 2 }, { 1, 3 } }; }"
     )]
@@ -191,10 +170,7 @@ public sealed class EntryInitializationTests
         "public static class Subject { private static readonly System.Collections.Generic.List<int> Items = new(System.Linq.Enumerable.Range(0, 2)); }"
     )]
     [TestCase("public static class Subject { private static readonly System.Func<string> Text = \"x\".ToString; }")]
-    // A read of another type's static whose initializer is not admitted.
     [TestCase("public static class Subject { private static readonly object Missing = System.DBNull.Value; }")]
-    // A read of mutable or per-thread state is an ambient read, whatever its
-    // type's initializer.
     [TestCase(
         "public static class Input { public static int Current; } "
             + "public static class Subject { private static readonly int Snapshot; static Subject() { Snapshot = Input.Current; } }"
@@ -204,13 +180,11 @@ public sealed class EntryInitializationTests
         "public static class Input { [System.ThreadStatic] public static readonly int[] PerThread; } "
             + "public static class Subject { private static readonly int[] Copy = Input.PerThread; }"
     )]
-    // A throw.
     [TestCase(
         "public static class Subject { private static readonly object Value = (object)null ?? throw new System.InvalidOperationException(); }"
     )]
     [TestCase("public static class Subject { static Subject() { throw new System.InvalidOperationException(); } }")]
     [TestCase("public static class Subject { private static readonly byte[] Huge = new byte[1 << 20]; }")]
-    // A cross-type cycle, through a read or a construction.
     [TestCase(
         "public static class Other { public static readonly object Back = Subject.Gate; } "
             + "public static class Subject { public static readonly object Gate = Other.Back; }"
@@ -219,17 +193,14 @@ public sealed class EntryInitializationTests
         "public sealed class Other { private static readonly Subject Back = new Subject(); } "
             + "public sealed class Subject { private static readonly Other Forward = new Other(); }"
     )]
-    // A static constructor with logic.
     [TestCase(
         "public static class Subject { private static readonly int Limit; "
             + "static Subject() { if (System.Environment.ProcessorCount > 1) { Limit = 1; } } }"
     )]
-    // A field-like event, or per-thread state.
     [TestCase("public static class Subject { private static event System.Action Ready = () => { }; }")]
     [TestCase("public static class Subject { [System.ThreadStatic] private static readonly int[] PerThread = new int[1]; }")]
     [TestCase("public static class Subject { [System.ThreadStatic] private static int[] perThread = new int[1]; }")]
     [TestCase("public static class Subject { [System.ThreadStatic] private static int counter; static Subject() { counter = 1; } }")]
-    // Constructors that do more than store into the new instance.
     [TestCase(
         "public sealed class Counter { public static int Count; public Counter() { Count++; } } "
             + "public static class Subject { private static readonly Counter Instance = new Counter(); }"
@@ -249,8 +220,6 @@ public sealed class EntryInitializationTests
     [TestCase(
         "public sealed class Handle { ~Handle() { } } public static class Subject { private static readonly Handle Instance = new Handle(); }"
     )]
-    // A base constructor chain that does more than store into the new
-    // instance, or that this file does not declare.
     [TestCase(
         "public class Base { public static int Count; public Base() { Count++; } } public sealed class Derived : Base { } "
             + "public static class Subject { private static readonly Derived Instance = new Derived(); }"
@@ -268,14 +237,12 @@ public sealed class EntryInitializationTests
             + "public sealed class Derived : Base { public Derived() : base(System.Environment.ProcessorCount) { } } "
             + "public static class Subject { private static readonly Derived Instance = new Derived(); }"
     )]
-    // A base constructor's store to a virtual property runs the override.
     [TestCase(
         "public static class Counter { public static int Count; } "
             + "public class Base { public virtual int Value { get; set; } public Base() { Value = 1; } } "
             + "public sealed class Derived : Base { public override int Value { get => 0; set => Counter.Count++; } } "
             + "public static class Subject { private static readonly Derived Instance = new Derived(); }"
     )]
-    // Running the base constructor may run the base class's initializer.
     [TestCase(
         "public class Base { [System.ThreadStatic] public static int State = 1; } public sealed class Derived : Base { } "
             + "public static class Subject { private static readonly Derived Instance = new Derived(); }"
@@ -285,8 +252,6 @@ public sealed class EntryInitializationTests
         AssertClassified(source, (int)InitializationEffect.Effectful);
     }
 
-    // Closed computations the structural rules do not admit, which the
-    // evaluator runs to completion without allocating.
     [TestCase("public static class Subject { private static readonly int Limit; static Subject() { var local = 1; Limit = local; } }")]
     [TestCase(
         "public static class Other { public static readonly int[] Data = Make(); private static int[] Make() => null; } "
@@ -299,8 +264,6 @@ public sealed class EntryInitializationTests
     [TestCase(
         "public static class Outer { private static readonly int[] Cache = Make(); private static int[] Make() => null; public static class Subject { } }"
     )]
-    // The shape of NodaTime's value types: constants checked by a helper,
-    // stored through a validating constructor, with debug-only checks.
     [TestCase(
         Checks
             + "public readonly struct Subject { private const int Max = 18 * 3600; private readonly int seconds; "
@@ -320,8 +283,6 @@ public sealed class EntryInitializationTests
             + "if (hour < 0 || hour > 23 || minute < 0 || minute > 59) { throw new System.ArgumentOutOfRangeException(); } "
             + "ticks = unchecked(hour * 3600L + minute * 60L) * 10000000L; } }"
     )]
-    // Integer arithmetic at the edges of its range: an unchecked wrap, a
-    // shift, and checked operations that fit.
     [TestCase(
         "public static class Subject { private static readonly int Wrapped = Make(); "
             + "private static int Make() { var x = int.MaxValue; x = unchecked(x + 1); return x >> 31; } }"
@@ -335,7 +296,6 @@ public sealed class EntryInitializationTests
         AssertClassified(source, (int)InitializationEffect.None);
     }
 
-    // Closed computations that allocate.
     [TestCase(
         "public static class Subject { private static readonly int[] Cache = Create(); private static int[] Create() => new int[3]; }"
     )]
@@ -343,8 +303,6 @@ public sealed class EntryInitializationTests
         "public sealed class Pair { private readonly int left; public Pair(int left) { this.left = left; } public Pair() : this(0) { } } "
             + "public static class Subject { private static readonly Pair Instance = new Pair(); }"
     )]
-    // NodaTime's Duration bounds: BigInteger arithmetic on constants, then
-    // conversions that would throw only out of range.
     [TestCase(
         "using System.Numerics; public static class Subject { private const int MinDays = -(1 << 24); private const long PerDay = 86400L * 1000000000L; "
             + "internal static BigInteger MinNanoseconds { get; } = (BigInteger)MinDays * PerDay; "
@@ -356,7 +314,6 @@ public sealed class EntryInitializationTests
         "public static class Subject { private static readonly int[] Table = Build(); "
             + "private static int[] Build() { var table = new int[12]; for (var i = 0; i < table.Length; i++) { table[i] = i * 31; } return table; } }"
     )]
-    // BigInteger arithmetic past the inline range allocates.
     [TestCase(
         "using System.Numerics; public static class Subject { private static readonly BigInteger Big = Make(); "
             + "private static BigInteger Make() { var x = BigInteger.One; for (var i = 0; i < 70; i++) { x = x + x; } return x; } }"
@@ -366,7 +323,6 @@ public sealed class EntryInitializationTests
         AssertClassified(source, (int)InitializationEffect.FreshValues);
     }
 
-    // Each of these throws when its type initializes, or never finishes.
     [TestCase(
         Checks
             + "public readonly struct Subject { private readonly int seconds; "
@@ -402,8 +358,6 @@ public sealed class EntryInitializationTests
     [TestCase(
         "public static class Subject { private static readonly int Loop = Spin(); private static int Spin() { var i = 0; while (true) { i++; } } }"
     )]
-    // C# resolves an assigned array element before the value, and a
-    // compound assignment or increment resolves it once.
     [TestCase(
         "public static class Subject { private static readonly int Value = Make(); "
             + "private static int Make() { var a = new int[2]; var i = 0; a[i] = (i = 1); return 1 / (a[0] - 1); } }"
@@ -416,13 +370,10 @@ public sealed class EntryInitializationTests
         "public static class Subject { private static readonly int Value = Make(); "
             + "private static int Make() { var a = new int[2]; var i = 0; a[i++]++; return 1 / (a[0] - 1); } }"
     )]
-    // A covariant array store of another sealed type throws.
     [TestCase(
         "public sealed class First { } public sealed class Second { } public static class Subject { "
             + "private static readonly object[] Items = Make(); private static object[] Make() { object[] a = new First[1]; a[0] = new Second(); return a; } }"
     )]
-    // A struct's type initializer runs before its instance members, and
-    // this one throws.
     [TestCase(
         "public readonly struct Fragile { static Fragile() { throw new System.InvalidOperationException(); } public int Get() => 1; } "
             + "public static class Subject { private static readonly int Value = default(Fragile).Get(); }"
@@ -436,10 +387,6 @@ public sealed class EntryInitializationTests
         AssertClassified(source, (int)InitializationEffect.Effectful);
     }
 
-    // Each of these depends on something other than constants: floating
-    // point in a branch, library state, a virtual call, or another
-    // initialization's mutable object; or it boxes, handles exceptions or
-    // runs generic code.
     [TestCase(
         "public static class Subject { private static readonly int Sign = Make(0.1 + 0.2); private static int Make(double x) => x > 0.3 ? 1 : 0; }"
     )]
@@ -461,20 +408,15 @@ public sealed class EntryInitializationTests
             + "private static int Make() { try { return 1; } catch (System.Exception) { return 2; } } }"
     )]
     [TestCase("public static class Subject { private static readonly int Value = Make<int>(); private static int Make<T>() => 1; }")]
-    // A settable property of another initialization's object may have
-    // changed since.
     [TestCase(
         "public sealed class Holder { public int Value { get; set; } } public static class Other { public static readonly Holder Shared = new Holder(); } "
             + "public static class Subject { private static readonly int Value = 1 / (1 - Other.Shared.Value); }"
     )]
-    // Overlapping fields share storage.
     [TestCase(
         "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public struct Union { "
             + "[System.Runtime.InteropServices.FieldOffset(0)] public int A; [System.Runtime.InteropServices.FieldOffset(0)] public int B; "
             + "public Union(int x) { A = 0; B = x; } } public static class Subject { private static readonly int Value = 1 / (1 - new Union(1).A); }"
     )]
-    // Operands that grow past the size bound give up instead of running out
-    // of memory.
     [TestCase(
         "using System.Numerics; public static class Subject { private static readonly BigInteger Huge = Make(); "
             + "private static BigInteger Make() { var x = BigInteger.One + BigInteger.One; for (var i = 0; i < 40; i++) { x = x * x; } return x; } }"
@@ -490,7 +432,6 @@ public sealed class EntryInitializationTests
         + "private static void Throw(int value) => throw new System.ArgumentOutOfRangeException(nameof(value)); "
         + "[System.Diagnostics.Conditional(\"DEBUG\")] internal static void Debug(int value) { if (value > 0) { throw new System.Exception(); } } } ";
 
-    // An allocation claim counts initializer allocation; a purity claim does not.
     [TestCase(false)]
     [TestCase(true)]
     public void FreshValuesAreAGapOnlyForClaimsThatCountAllocation(bool admitFreshValues)
@@ -523,7 +464,6 @@ public sealed class EntryInitializationTests
         );
     }
 
-    // More than 4,096 symbols, with any module initializer declared last.
     internal static string LargeSource(bool moduleInitializer)
     {
         var source = new StringBuilder("public static class Subject { public static int Target(int x) => x + 1; } ");

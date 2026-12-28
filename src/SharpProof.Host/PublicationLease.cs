@@ -5,9 +5,6 @@ using System.Text;
 
 namespace SharpProof.Host;
 
-// Cooperative writers lock each stable directory entry in a common order.
-// Sidecars stay in place: deleting a lock file could split cooperating owners
-// between the old inode and a newly created one.
 internal sealed class PublicationLease : IAsyncDisposable
 {
     internal const int TimeoutMilliseconds = 30000;
@@ -88,8 +85,6 @@ internal sealed class PublicationLease : IAsyncDisposable
         var full = Path.GetFullPath(path);
         if (isWindows)
         {
-            // Win32 normalization can trim these aliases before full-path
-            // validation sees them. Check the caller's spelling as well.
             if (path.Split(['\\', '/']).Any(static segment =>
                 segment is not ("." or "..") && (segment.EndsWith('.') || segment.EndsWith(' '))))
             {
@@ -111,9 +106,6 @@ internal sealed class PublicationLease : IAsyncDisposable
     internal static void ValidateWindowsMember(string full,
         Func<string, bool>? isLocalNtfs = null, Func<string, bool>? isReparsePoint = null)
     {
-        // Limit native publication to ordinary local NTFS or ReFS paths (including
-        // Windows Dev Drives). Reject aliases that can bypass ownership checks or
-        // select a different lock sidecar.
         if (full.StartsWith(@"\\", StringComparison.Ordinal) || full.Length < 3 ||
             full[1] != ':' || full[2] != '\\')
         {
@@ -150,10 +142,6 @@ internal sealed class PublicationLease : IAsyncDisposable
         }
     }
 
-    // An 8.3 short name is a second spelling of a long name, such as
-    // PROGRA~1 for "Program Files": at most eight characters ending in a tilde
-    // and digits, then at most a three-character extension. A longer name that
-    // merely contains a tilde cannot be one.
     internal static bool IsShortNameAlias(string segment)
     {
         System.ArgumentNullException.ThrowIfNull(segment);
@@ -173,7 +161,6 @@ internal sealed class PublicationLease : IAsyncDisposable
         return true;
     }
 
-    // Names what the volume is, so the error says why it was refused.
     internal static string DescribeVolume(string root)
     {
         System.ArgumentNullException.ThrowIfNull(root);

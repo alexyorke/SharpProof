@@ -4,10 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A string `+` with an operand that is not a string formats that operand: an
-// unknown call for a reference or a struct, and a text of unknown content that
-// may be null, which concatenates as empty. A string `+=` is the concatenation
-// of the old value with the right-hand side.
 [TestFixture]
 public sealed class StringOperandConcatenationTests
 {
@@ -43,7 +39,6 @@ public sealed class StringOperandConcatenationTests
         "public static string M(bool b) { Contract.Ensures(Contract.Result<string>() == (b ? \"ay\" : \"an\")); var s = \"a\"; s += b ? \"y\" : \"n\"; return s; }",
         "Proven"
     )]
-    // The formatted text is unknown.
     [TestCase(
         "public static string M(int x) { Contract.Requires(x == 1); Contract.Ensures(Contract.Result<string>() == \"1\"); return \"\" + x; }",
         "Unknown"
@@ -60,7 +55,6 @@ public sealed class StringOperandConcatenationTests
         "public static int M(char c) { Contract.Ensures(Contract.Result<int>() == 2); var s = \"a\"; s += c; return s.Length; }",
         "Unknown"
     )]
-    // The formatting call may read ambient state, write and throw.
     [TestCase("[EnforcePure] public static string M(int x) { return \"a\" + x; }", "Unknown")]
     [TestCase("[DoesNotThrow] public static string M(object o) { return \"a\" + o; }", "Unknown")]
     [TestCase("[EnforcePure] public static string M(object o) { return \"a\" + o; }", "Unknown")]
@@ -73,7 +67,6 @@ public sealed class StringOperandConcatenationTests
         "public static int Count; public sealed class V { public override string ToString() { Count++; return \"v\"; } } public static int M(V v) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var s = \"a\"; s += v; return Count - before; }",
         "Unknown"
     )]
-    // Formatting and concatenating may allocate.
     [TestCase("[ZeroAllocations] public static string M(char c) { return \"\" + c; }", "Unknown")]
     [TestCase("[ZeroAllocations] public static string M(int x) { return \"\" + x; }", "Unknown")]
     [TestCase("[ZeroAllocations] public static string M(object o) { return \"\" + o; }", "Unknown")]
@@ -89,8 +82,6 @@ public sealed class StringOperandConcatenationTests
         await CheckAsync(Types + "public static class C { " + member + " }\n", outcome);
     }
 
-    // A source callee returns the concatenation under a branch. The branch that returns null is refuted by what the callee does
-    // without the formatting; the other is never null, and nothing is claimed of its text.
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); return Names.Pick(true, x) != null; }", "Refuted")]
     [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); return Names.Pick(false, x) != null; }", "Proven")]
     [TestCase("public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); return Names.Pick(true, x) != null; }", "Proven")]
@@ -112,8 +103,6 @@ public sealed class StringOperandConcatenationTests
         await CheckAsync(Types + callee + "public static class C { " + member + " }\n", outcome);
     }
 
-    // The formatting call runs on a copy of a struct, as for a boxed value: a ToString that assigns its fields changes
-    // nothing the caller holds. The lowering passes the value into the unknown call, so this is what the compiler must do.
     [Test]
     public void TheCompiledConcatenationFormatsACopyOfAStruct()
     {
@@ -138,7 +127,6 @@ public sealed class StringOperandConcatenationTests
         }
     }
 
-    // Creating a FormattableString formats nothing, but it keeps the hole values, so whatever it is passed to may write them.
     [TestCase(
         "public static System.FormattableString M(int x) { Contract.Requires(x == 1); Contract.Ensures(x == 1); return $\"{x}\"; }",
         "Proven"

@@ -63,8 +63,6 @@ public sealed class NativeTotalCandidateCoreTests
         }
         else
         {
-            // The typed owned program is legal builder input, but its declared
-            // callable result cannot be coupled to the actual return type.
             Assert.That(run.Checks.Select(check => check.Ordinal), Is.EqualTo(TwoOrdinals));
             Assert.That(
                 run.Checks.All(check =>

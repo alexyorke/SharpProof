@@ -6,13 +6,8 @@ using Microsoft.Build.Framework;
 
 namespace SharpProof.BuildTasks;
 
-// Binds the compiler collector's contract export to the images this
-// compilation produced. A caller accepts the stamped export only for the
-// exact reference image it compiled against, so an export that survives a
-// later compilation of other sources no longer matches anything.
 public sealed class StampContractsExport : CancelableBuildTask
 {
-    // CompilerContractsExportVersions in SharpProof.CompilerArtifact.
     private const string ExportSchema = "SharpProof.ContractsExport";
     private const string StampedSchema = "SharpProof.ContractsExport.Stamped";
     private const int Version = 1;
@@ -29,8 +24,6 @@ public sealed class StampContractsExport : CancelableBuildTask
 
     public string? ReferenceAssembly { get; set; }
 
-    // True only when the collector completed this very compilation. Otherwise
-    // the previous export is removed: it describes sources that may be gone.
     public bool CaptureCompleted { get; set; }
 
     public string? ProjectDirectory { get; set; }
@@ -120,7 +113,6 @@ public sealed class StampContractsExport : CancelableBuildTask
         }
     }
 
-    // The module version id and SHA-256 of one produced image.
     private static async Task<(string Role, string Mvid, string Sha256)> ImageAsync(string role, string path, CancellationToken cancellationToken)
     {
         var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);

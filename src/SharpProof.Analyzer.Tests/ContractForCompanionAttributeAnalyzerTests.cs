@@ -3,8 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// A companion member may declare effect claims for its target, but an
-// EffectContract or ResourceUpperBound on it would be ignored and is an error.
 [TestFixture]
 public sealed class ContractForCompanionAttributeAnalyzerTests
 {

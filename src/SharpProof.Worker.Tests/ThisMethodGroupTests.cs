@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `M` or `this.M` used as a delegate makes a new delegate over `this`. Running
-// it is an unknown call, which may change anything the method can reach.
 [TestFixture]
 public sealed class ThisMethodGroupTests
 {
@@ -25,7 +23,6 @@ public sealed class ThisMethodGroupTests
     )]
     [TestCase("public int M() { Contract.Ensures(Contract.Result<int>() == 0); Count = 0; Action a = Bump; return Count; }", "Proven")]
     [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); Action x = Bump, y = Bump; return x == y; }", "Unknown")]
-    // A source callee returns the delegate under a branch.
     [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); return Pick(false) == null; }", "Refuted")]
     [TestCase("public bool M() { Contract.Ensures(Contract.Result<bool>()); return Pick(true) == null; }", "Proven")]
     [TestCase("[DoesNotThrow] public Action M() { return Bump; }", "Proven")]

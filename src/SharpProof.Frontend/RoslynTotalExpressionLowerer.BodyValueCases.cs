@@ -1,7 +1,5 @@
 namespace SharpProof.Frontend;
 
-// Cases of LowerBodyValue that are large enough to read on their own. Each is
-// reached from one condition there, in the same order as before.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private IrTerm SizeOf(ISizeOfOperation operation, IrBlockId block)
@@ -10,8 +8,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var operand = _context.RuntimeType(operation.TypeOperand);
         var primitive = CSharpOperationSemantics.ScalarSpecialType(operand);
-        // A closed generic call may specialize a type parameter to a primitive
-        // or enum even when Roslyn supplied no constant for the declaration.
         if (primitive == SpecialType.System_Boolean)
         { return _factory.Integer(1); }
         if (CSharpOperationSemantics.TryGetScalarInteger(primitive, out var integer))
@@ -25,19 +21,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (primitive is SpecialType.System_IntPtr or SpecialType.System_UIntPtr ||
             operand.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
         {
-            // The target can run in either a 32-bit or a 64-bit process.
             return _factory.Conditional(Unknown(operation, block), _factory.Integer(4), _factory.Integer(8));
         }
         var size = Unknown(operation, block, _factory.IntegerType);
-        // Unmanaged structs, including empty ones, occupy at least one byte.
-        // Their padding and layout depend on the runtime.
         return operand.IsUnmanagedType
             ? _factory.Conditional(_factory.Binary(IrBinaryOperator.GreaterThan, size, _factory.Integer(0)), size, _factory.Integer(1))
             : size;
     }
 
-    // The fresh matrix cannot be observed during initialization. Its elements
-    // have no modeled storage, but their expressions still run in row order.
     private TotalBodyValue LowerRectangularArrayInitializer(IArrayCreationOperation creation, IrBlockId block, int depth)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
@@ -59,8 +50,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(allocated.Value, block, FrontendSubsetClassification.Exact);
     }
 
-    // All dimensions are evaluated before the allocation can fault. A later
-    // expression can change the storage read by an earlier one.
     private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth, int bytesPerElement)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
@@ -81,8 +70,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         block = ApplyRule(creation, new TotalScalarRule(dimensions[0], [new(IrExceptionKind.Overflow, negative)],
             FrontendSubsetClassification.Exact), block).Continuation;
-        // Widen before multiplying. A rectangular allocation can exceed the
-        // runtime's size limit even when all dimensions fit individually.
         var wide = _factory.GetOrCreateIntegerType(64, true);
         var limit = _factory.Integer(wide, SmallestMaximumArrayLength / bytesPerElement);
         var count = _factory.Cast(wide, dimensions[0]);
@@ -91,18 +78,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
             count = _factory.Binary(IrBinaryOperator.Multiply, count, _factory.Cast(wide, dimensions[i]));
             var oversized = _factory.Binary(IrBinaryOperator.GreaterThan, count, limit);
             beyond = Or(beyond, oversized);
-            // Remember an oversized prefix even if a later dimension is zero.
-            // Clamp before multiplying again so the 64-bit product cannot wrap.
             if (i < dimensions.Length - 1)
             { count = Pin(creation, _factory.Conditional(oversized, limit, count), block); }
         }
         block = MayFault(creation, beyond, IrOpaqueCallSite.BeyondMaximumArrayLength, block);
-        // A rectangular array is a fresh opaque reference. Its elements do not share the
-        // length or element model of a single-dimensional vector.
         return AllocateValue(creation, block);
     }
 
-    // new T[n], with or without constant initializer values.
     private TotalBodyValue LowerArrayCreation(IOperation operation, IArrayCreationOperation arrayCreation, IrBlockId block, int depth)
     {
         var dimension = LowerBodyValue(arrayCreation.DimensionSizes[0], block, depth + 1);
@@ -129,18 +111,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(target), block, FrontendSubsetClassification.Exact);
     }
 
-    // An array initializer or collection expression whose elements are
-    // evaluated and stored one by one. A scalar element is stored with its
-    // value. Direct string and params object array arguments retain their elements for replay.
-    // Other elements are stored as effects only.
     private TotalBodyValue LowerElementwiseArray(IOperation operation, ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
         var type = _context.Type(operation.Type);
         var target = _context.Temporary(type);
         var array = _factory.Variable(target);
-        // C# allocates the default array before evaluating its elements.
-        // Each element is stored as soon as it is evaluated, so a later
-        // element cannot change an earlier value.
         _builder!.Allocate(block, _context.Site(operation), type, target, _factory.Integer(elements.Length));
         for (var index = 0; index < elements.Length; index++)
         {
@@ -148,7 +123,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IrTerm value;
             if (!CSharpOperationSemantics.IsScalar(element.Type))
             {
-                // Evaluate each element before the next one can change its value.
                 var lowered = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
                         CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
                     ? LowerOpaqueBoxing(element, boxing, block, depth)
@@ -190,7 +164,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(array, block, FrontendSubsetClassification.Exact);
     }
 
-    // new string(character, count).
     private TotalBodyValue LowerRepeatedCharacterString(IOperation operation, IObjectCreationOperation stringCreation, IrBlockId block, int depth)
     {
         var arguments = new IrTerm[2];
@@ -203,8 +176,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             arguments[argument.Parameter!.Ordinal] = pinned.Value;
             block = pinned.Continuation;
         }
-        // These faults must reach a surrounding handler, so they are explicit
-        // branches rather than the allocation's own length check.
         var rule = new TotalScalarRule(arguments[1],
             [new(IrExceptionKind.ArgumentOutOfRange, _factory.Binary(IrBinaryOperator.LessThan, arguments[1], _factory.Integer(0)))],
             FrontendSubsetClassification.Exact);
@@ -222,7 +193,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(target), block, FrontendSubsetClassification.Exact);
     }
 
-    // Construction of a core exception type.
     private TotalBodyValue LowerExceptionCreation(IOperation operation, IObjectCreationOperation exceptionCreation, IrBlockId block, int depth,
         IMethodSymbol? forwarded = null)
     {
@@ -238,14 +208,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = lowered.Continuation;
         }
         var values = argumentValues.MoveToImmutable();
-        // newobj allocates before the constructor executes. A callback
-        // failure must not erase that already observable allocation.
         var allocated = AllocateValue(operation, block);
         block = ExceptionConstructorRuntimeEffects(exceptionCreation, values, allocated.Continuation, forwarded);
         return new(allocated.Value, block, allocated.Classification);
     }
 
-    // An explicit delegate creation from a method group.
     private TotalBodyValue LowerExplicitDelegateCreation(IOperation operation, IDelegateCreationOperation delegateCreation, IrBlockId block, int depth)
     {
         var erased = CSharpOperationSemantics.DelegateValueIsErased(delegateCreation, _context.Compilation);
@@ -254,15 +221,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var receiver = LowerBodyValue(instance, block, depth + 1);
             if (!receiver.Classification.IsExact)
             { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
-            // Erasure retains receiver evaluation, but no constructor or null check.
             if (erased)
             { return new(_factory.Null(_context.Type(operation.Type)), receiver.Continuation, receiver.Classification); }
             IrTerm? mayCheckNull = null;
             if (!CSharpOperationSemantics.DelegateValueEscapesDirectly(delegateCreation))
             {
-                // Release emission can erase an unused constructor and its
-                // null check. Preserve both paths; approximation reads may
-                // support universal proofs but never concrete refutations.
                 var choice = _context.Temporary(_factory.BooleanType);
                 _builder!.Havoc(receiver.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, choice);
                 mayCheckNull = _factory.Variable(choice);
@@ -284,12 +247,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : AllocateValue(operation, block);
     }
 
-    // A lambda or anonymous method converted to a delegate. Its body does not
-    // run. A capturing one allocates a new delegate each time; a
-    // non-capturing one reads the compiler's cached delegate, allocated by
-    // whichever evaluation came first, so it may allocate and its value is
-    // an unknown reference. Release may drop a store nothing reads, and
-    // with it the allocation, so such a capturing one may allocate too.
     private TotalBodyValue LowerAnonymousFunctionCreation(IOperation operation, IDelegateCreationOperation creation, bool captures, IrBlockId block,
         string boundary = "anonymous-function")
     {
@@ -298,7 +255,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return MayAllocate(operation, creation.Type!, block, boundary);
     }
 
-    // An unknown reference from code that may or may not allocate.
     private TotalBodyValue MayAllocate(IOperation operation, ITypeSymbol type, IrBlockId block, string boundary)
     {
         var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, boundary);
@@ -313,9 +269,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
-    // Building an expression tree is a call into the framework that takes
-    // nothing from the method. It is an unknown call that may do anything a
-    // callee can, and yields an unknown tree.
     private TotalBodyValue LowerExpressionTree(IConversionOperation tree, IrBlockId block)
     {
         const string boundary = "expression-tree";
@@ -334,9 +287,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             FrontendSubsetClassification.Exact), block);
     }
 
-    // Explicit or implicit boxing of an opaque struct or opaque nullable to
-    // object, ValueType or an interface. Modeled boxable values are handled
-    // earlier by RuntimeTypeBody, and type parameters by TypeParameterConversion.
     private bool IsOpaqueBoxing(IConversionOperation conversion)
     {
         return conversion is
@@ -351,7 +301,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             csharp.ClassifyConversion(source, target).IsBoxing;
     }
 
-    // A boxing conversion of an opaque struct or opaque nullable value.
     private TotalBodyValue LowerOpaqueBoxing(IOperation operation, IConversionOperation opaqueBoxing, IrBlockId block, int depth)
     {
         if (IsNullLiteral(opaqueBoxing.Operand) &&
@@ -360,8 +309,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var operand = LowerBodyValue(opaqueBoxing.Operand, block, depth + 1);
         if (!operand.Classification.IsExact)
         { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
-        // A box may be elided or reuse a reference. Keep only a possible
-        // caller allocation and an unconstrained reference result.
         var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, "boxing");
         if (!ShadowCallSkeleton)
         {
@@ -374,8 +321,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(boxed), operand.Continuation, FrontendSubsetClassification.Exact);
     }
 
-    // Identity, target-typed conditional/switch branch, and tuple element-rename
-    // conversions between opaque types that share the exact same CLR storage type.
     private TotalBodyValue? OpaqueIdentityConversion(IConversionOperation conversion, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -397,7 +342,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return type is INamedTypeSymbol { IsTupleType: true, TupleUnderlyingType: { } underlying } ? underlying : type;
     }
 
-    // `a..b`, `a..`, `..b`, `..` building a System.Range value.
     private TotalBodyValue? LowerRange(IRangeOperation range, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -420,7 +364,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return Capture(range, new(Unknown(range, block, _context.Type(range.Type)), block, FrontendSubsetClassification.Exact));
     }
 
-    // `^n` constructing a System.Index from the end: throws ArgumentOutOfRangeException when n < 0.
     private TotalBodyValue? LowerFromEndIndex(IUnaryOperation unary, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -436,9 +379,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return Capture(unary, new(Unknown(unary, current, _context.Type(unary.Type)), current, FrontendSubsetClassification.Exact));
     }
 
-    // `array[a..b]` / `array[r]` on a one-dimensional array (RuntimeHelpers.GetSubArray):
-    // negative written bounds throw ArgumentOutOfRangeException before null is checked;
-    // null throws ArgumentNullException; invalid offsets throw ArgumentOutOfRangeException.
     private TotalBodyValue? ArrayRangeSlice(IArrayElementReferenceOperation access, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -512,7 +452,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return Capture(access, new(NonNullSequence(access, _context.Type(access.Type), block), block, FrontendSubsetClassification.Exact));
     }
 
-    // A type test whose result is unknown.
     private TotalBodyValue LowerOpaqueTypeTest(IOperation operation, IOperation typeTestOperand, IrBlockId block, int depth)
     {
         var tested = LowerBodyValue(typeTestOperand, block, depth + 1);
@@ -533,14 +472,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var allocationSite = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, boundary);
             if (ShadowCallSkeleton)
             {
-                // The matched result is already unknown. Code this havoc
-                // as allocation-only so other effect facets stay known.
                 site = allocationSite;
             }
             else
             {
-                // This is a possible effect, not a definite allocation.
-                // Keep it independent of the unknown Boolean test result.
                 var member = _factory.GetOrCreateMember(
                     _factory.CreateIdentity(),
                     _factory.ObjectType, IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);

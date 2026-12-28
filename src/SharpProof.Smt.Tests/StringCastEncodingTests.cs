@@ -5,9 +5,6 @@ namespace SharpProof.Smt.Test;
 [TestFixture]
 public sealed class StringCastEncodingTests
 {
-    // Casting an object reference to string preserves the reference identity
-    // (including null and non-negative string length) without conflating
-    // unrelated runtime types.
     [Test]
     public async Task NullObjectCastToStringIsNullAndNonNullObjectHasNonNegativeLength()
     {

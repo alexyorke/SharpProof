@@ -1,6 +1,5 @@
 namespace SharpProof.Compiler.Semantics;
 
-// Applies a caller's binding only after the invocation's unary shape is checked.
 internal static class ContractInvocationShape
 {
     internal static TResult ApplySingleArgument<TState, TResult>(

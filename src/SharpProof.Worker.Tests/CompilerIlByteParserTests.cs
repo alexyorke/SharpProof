@@ -11,7 +11,6 @@ using SharpProof.Frontend;
 
 namespace SharpProof.Worker.Test;
 
-// These byte arrays are lexical parser inputs, not PE images or CLR program evidence.
 [TestFixture]
 public sealed class CompilerIlByteParserTests
 {
@@ -276,8 +275,6 @@ public sealed class CompilerIlByteParserTests
         Assert.That(provider.Resolve(method, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
-    // Parser records remain unbound. They are never wrapped in TotalIlBody or
-    // supplied as compiler/worker authority; no method owner is fabricated.
     private static ImmutableArray<TotalIlInstruction> ReadUnboundSyntax(ImmutableArray<byte> code)
     {
         if (code.IsDefault)

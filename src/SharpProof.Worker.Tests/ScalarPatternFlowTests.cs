@@ -8,10 +8,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Switch statements, switch expressions and `is` tests over a built-in scalar
-// reach the Total IR as IIsPatternOperation tests. Constant, relational,
-// discard, `not`, `and` and `or` patterns are pure comparisons of the tested
-// value with constants; each outcome is checked against CLR execution.
 [TestFixture]
 internal sealed class ScalarPatternFlowTests
 {
@@ -70,7 +66,6 @@ internal sealed class ScalarPatternFlowTests
     [TestCase("return x is int.MaxValue ? 0 : checked(-x);", WorkerClaimOutcome.Refuted)]
     [TestCase("return x is >= int.MaxValue ? 0 : checked(x + 1);", WorkerClaimOutcome.Proven)]
     [TestCase("return x is > int.MaxValue - 1 ? 0 : checked(x + 2);", WorkerClaimOutcome.Refuted)]
-    // Unsigned, narrow, 64-bit and Boolean inputs keep their own comparisons.
     [TestCase("uint u = (uint)x; return u is >= 0x80000000u ? 10 / (x - x) : 0;", WorkerClaimOutcome.Refuted)]
     [TestCase("uint u = (uint)x; return u is >= 0x80000000u ? 0 : x is < 0 ? 10 / (x - x) : 1;", WorkerClaimOutcome.Proven)]
     [TestCase("char c = (char)x; return c is >= 'a' and <= 'z' ? 10 / (c - 'a') : 0;", WorkerClaimOutcome.Refuted)]
@@ -81,7 +76,6 @@ internal sealed class ScalarPatternFlowTests
     [TestCase("long l = x; return l is > 2147483646L ? 10 / (x - x) : 0;", WorkerClaimOutcome.Refuted)]
     [TestCase("bool b = x > 3; return b is true ? 10 / (x - 4) : 0;", WorkerClaimOutcome.Refuted)]
     [TestCase("bool b = x > 4; return b is not false ? 10 / (x - 4) : 0;", WorkerClaimOutcome.Proven)]
-    // Patterns nested in protected regions and loops.
     [TestCase("try { switch (x) { case 1: return 10 / (x - 1); default: return 0; } } finally { x++; }", WorkerClaimOutcome.Refuted)]
     [TestCase(
         "try { return x switch { 0 => 1, _ => 10 / x }; } catch (System.DivideByZeroException) { return 0; }",
@@ -134,7 +128,6 @@ internal sealed class ScalarPatternFlowTests
         Assert.That(await VerifyAsync(source), Is.EqualTo(expected));
     }
 
-    // Controls: type declaration patterns on scalar inputs are still not modeled.
     [TestCase("return x is int k ? 10 / (k - k) : 0;")]
     public async Task TypeAndDeclarationPatternsStayUnknown(string body)
     {

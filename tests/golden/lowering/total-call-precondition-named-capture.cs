@@ -1,7 +1,3 @@
-// golden-mode: Total
-// golden-inline-source: true
-// golden-contracts: true
-// golden-call-precondition-input: 3
 using SharpProof.Attributes;
 
 public static class Subject

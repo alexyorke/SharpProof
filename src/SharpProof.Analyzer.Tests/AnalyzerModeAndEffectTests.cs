@@ -1355,9 +1355,6 @@ public sealed class AnalyzerModeAndEffectTests
     public void AdvisoryDescriptorsUseProductionDefaults()
     {
         var descriptors = GeneratedDiagnosticDescriptors.SupportedDiagnostics;
-        // SP0050 joins SP0049 as an infrastructure error. SP0052 is a warning
-        // because a complete body summary does not satisfy its declared
-        // effect contract.
         var informational = descriptors.Where(static descriptor =>
             descriptor.Id is not ("SP0024" or "SP0025" or "SP0027" or "SP0049" or "SP0050" or "SP0052")
         );

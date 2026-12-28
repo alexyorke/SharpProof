@@ -24,11 +24,7 @@ internal enum IrUnsupportedReason
     InvalidVariableValue = 2,
     UnsupportedCast = 3,
     UnsupportedOperation = 4,
-    // A type test on an object whose runtime type the evaluation does not
-    // know: an approximation, never a contradiction of the model.
     UnknownRuntimeType = 5,
-    // The object identity of a string computed during the evaluation: an
-    // approximation, never a contradiction of the model.
     UnknownStringIdentity = 6
 }
 
@@ -40,11 +36,7 @@ internal enum IrExceptionKind
     IndexOutOfRange = 3,
     InvalidCast = 4,
     Argument = 5,
-    // Any exception of an unknown type, raised by an opaque call. Only a
-    // catch of System.Exception or System.Object is known to catch it.
     Unknown = 6,
-    // A `throw` statement's exception. Lowering dispatches it to handlers by
-    // its static type; the site's description names that type.
     Explicit = 7,
     ArgumentOutOfRange = 8
 }
@@ -149,7 +141,6 @@ internal sealed partial class IrProgramExecutionResult
         Heap = heap;
     }
 
-    // What the execution stored to arrays and objects, by identity.
     internal IrHeap? Heap { get; }
 
     public IrProgramExecutionStatus Status { get; }

@@ -2,8 +2,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Gates.Corpus;
 
-// Corpus execution and evidence presentation policies have different units.
-// Keep their names distinct even when values happen to match another budget.
 internal static class CorpusExecutionDefaults
 {
     internal const int MaximumReportedDiagnostics = 25;

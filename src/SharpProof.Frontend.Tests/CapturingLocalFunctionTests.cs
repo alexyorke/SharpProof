@@ -3,13 +3,10 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A local function called from its owner shares the owner's variables.
-// Each case runs on the CLR and through the lowered program, which must agree.
 [TestFixture]
 public sealed class CapturingLocalFunctionTests
 {
     [TestCase("int Target(int x) { var y = x * 2; return Add(1); int Add(int z) => y + z + x; }", 3, 10)]
-    // The function reads the variable, not a copy: the second call sees the new value.
     [TestCase("int Target(int x) { var y = x; var a = Get(); y = 10; return a * 100 + Get(); int Get() => y; }", 3, 310)]
     [TestCase(
         "int Target(int x) { var s = 0; var i = 0; while (i < 3) { s += Square(); i++; } return s + x; int Square() => i * i; }",
@@ -54,8 +51,6 @@ public sealed class CapturingLocalFunctionTests
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
-    // A write to a non-scalar captured variable, a capture through another capturing
-    // local function, a nested lambda and a by-reference parameter are not admitted.
     [TestCase("int Target(int x) { string y = \"a\"; Set(); return y.Length; void Set() => y = \"bc\"; }")]
     [TestCase("int Target(int x) { var y = x; Bump(); return y; void Bump() { ref int alias = ref y; alias++; } }")]
     [TestCase("int Target(int x) { var y = x; System.Action f = Bump; f(); return y; void Bump() { y++; } }")]
@@ -63,7 +58,6 @@ public sealed class CapturingLocalFunctionTests
     [TestCase("int Target(int x) { var y = x; Bump(); return y; void Bump() { void Nested() { y++; } Nested(); } }")]
     [TestCase("int Target(int x) { return Outer(); int Outer() => Inner() + 1; int Inner() => x; }")]
     [TestCase("int Target(int x) { return Make()(); System.Func<int> Make() => () => x; }")]
-    // A ref argument may alias a capture: the write through it is visible to the capture read.
     [TestCase("int Target(int x) { var y = x; return Set(ref y); int Set(ref int z) { z = 7; return y; } }")]
     [TestCase("int Target(int x) { var y = x; return Read(in y); int Read(in int z) => z + y; }")]
     public void OtherCapturesClose(string members)

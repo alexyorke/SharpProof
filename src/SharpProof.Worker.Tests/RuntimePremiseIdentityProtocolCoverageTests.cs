@@ -21,8 +21,6 @@ internal sealed class RuntimePremiseIdentityProtocolCoverageTests
     [Test]
     public void PublicDeploymentProfilesMirrorTheWireProfilesByNameAndValue()
     {
-        // The collector binds the public enum by integer value; the protocol serializes the
-        // internal mirror by name. Both must name the same reviewed deployment for each value.
         static ImmutableArray<(string Name, int Value)> Members<TEnum>()
             where TEnum : struct, Enum
         {

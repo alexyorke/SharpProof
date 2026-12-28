@@ -1,4 +1,3 @@
-// Retires the legacy bounded-int32-domain regression through typed public verification.
 using SharpProof.Attributes;
 public static class Subject
 {

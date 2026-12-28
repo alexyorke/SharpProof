@@ -75,9 +75,6 @@ internal static class IrScalarOperations
 
 internal sealed partial class IrValue
 {
-    // Computed string values carry contents, but hash-consed terms do not
-    // model distinct runtime allocations. Preserve this fact through values
-    // selected by conditionals, sequence accesses, and later evaluations.
     private readonly bool _hasUnknownStringIdentity;
     private readonly IrValue? _sequenceIdentity;
 
@@ -186,8 +183,6 @@ internal sealed class IrInterpreter(IrFactory factory)
         return Evaluate(term, variables, onVariableRead, heap: null, cancellationToken);
     }
 
-    // The heap holds the current contents of each array and field stored to
-    // so far. A read through an Old snapshot variable sees the entry contents.
     internal IrEvaluationResult Evaluate(
         IrTerm term, IReadOnlyDictionary<IrVarId, IrValue>? variables,
         Action<IrVarId>? onVariableRead, IrHeap? heap, CancellationToken cancellationToken,
@@ -218,11 +213,6 @@ internal sealed class IrInterpreter(IrFactory factory)
     {
         state.CancellationToken.ThrowIfCancellationRequested();
 
-        // Evaluation is deliberately lazy — conditionals and AndAlso/OrElse
-        // evaluate only the taken side, which is what makes definedness work —
-        // so this cannot be flattened into an explicit stack. Bound the depth
-        // instead: StackOverflowException is uncatchable and would kill the
-        // worker with no result file.
         if (state.Depth >= MaximumEvaluationDepth)
         {
             return Unsupported(IrUnsupportedReason.UnsupportedOperation,
@@ -390,7 +380,6 @@ internal sealed class IrInterpreter(IrFactory factory)
             return Fault(IrExceptionKind.NullReference,
                 "The opaque call receiver is null.");
         }
-        // A field reads what the execution stored, else its entry value.
         if (IrFieldSites.IsFieldRead(_factory, opaque) && receiverValue is { Kind: IrValueKind.Reference } owner)
         {
             if (!TryCurrentHeap(opaque.Receiver!, state, out var heap, out var failure))
@@ -445,7 +434,6 @@ internal sealed class IrInterpreter(IrFactory factory)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
 
-        // Every integer type has a width, so negation wraps at it.
         return state.Value.Kind == IrValueKind.Integer
             ? Value(state.Interpreter._factory.CreateIntegerValueFromBits(state.Value.Type,
                 unchecked(0UL - state.Value.IntegerBits) & IrInteger.Mask(state.Value.IntegerWidth)))
@@ -530,7 +518,6 @@ internal sealed class IrInterpreter(IrFactory factory)
                 : "Integer arithmetic requires integer values.");
         }
 
-        // Bit-vector division is total; its faults are separate guarded terms.
         var typed = IrBitVectorOperations.Evaluate(@operator, left.IntegerData, right.IntegerData);
         return typed.Kind switch
         {
@@ -557,8 +544,6 @@ internal sealed class IrInterpreter(IrFactory factory)
             return InvalidValue("Equality requires values with the same type.");
         }
 
-        // Different text rules out identity. Equal text does not establish whether
-        // a computed string reused an allocation, even for the same cached term.
         if (left.Kind == IrValueKind.String && right.Kind == IrValueKind.String &&
             (IrValue.HasUnknownStringIdentity(left) || IrValue.HasUnknownStringIdentity(right)) &&
             string.Equals(left.String, right.String, StringComparison.Ordinal))
@@ -662,8 +647,6 @@ internal sealed class IrInterpreter(IrFactory factory)
             return DefaultValue(targetType);
         }
 
-        // Literal and supplied string values have a concrete identity.
-        // Computed contents alone cannot establish allocation identity.
         if (targetType == _factory.ObjectType &&
             operand.Value.Kind == IrValueKind.String)
         {
@@ -677,7 +660,6 @@ internal sealed class IrInterpreter(IrFactory factory)
                 operand.Value.String));
         }
 
-        // A Total array widened to object keeps the array as its identity.
         if (targetType == _factory.ObjectType && operand.Value.Kind == IrValueKind.Sequence)
         { return Value(_factory.CreateReferenceValue(targetType, operand.Value.SequenceIdentity)); }
 
@@ -687,8 +669,6 @@ internal sealed class IrInterpreter(IrFactory factory)
                 "The interpreter has no runtime type relation for this cast.");
         }
 
-        // Total casts between class types keep the reference; a downcast's
-        // type test is a separate approximated guard.
         if (targetType == _factory.ObjectType ||
             target.Kind == IrTypeKind.Reference)
         { return Value(_factory.CreateReferenceValue(targetType, operand.Value.Reference)); }
@@ -701,7 +681,6 @@ internal sealed class IrInterpreter(IrFactory factory)
         }
         if (target.Kind == IrTypeKind.Integer)
         {
-            // The CLR permits unboxing an enum as its exact underlying integer type.
             var payload = operand.Value.Reference is System.Enum enumeration
                 ? System.Convert.ChangeType(enumeration, System.Enum.GetUnderlyingType(enumeration.GetType()), CultureInfo.InvariantCulture)
                 : operand.Value.Reference;
@@ -732,10 +711,6 @@ internal sealed class IrInterpreter(IrFactory factory)
             "The interpreter has no runtime type relation for this cast.");
     }
 
-    // Null is no instance. Otherwise the answer needs the object's runtime
-    // type and, for a non-exact test, its registered conversion. Without
-    // them the answer is an approximation, like a havoc: the run continues
-    // but is no replayable witness.
     private IrEvaluationResult EvaluateTypeTest(IrTypeTestTerm test, EvaluationState state)
     {
         var value = EvaluateCore(test.Value, state);
@@ -743,8 +718,6 @@ internal sealed class IrInterpreter(IrFactory factory)
         { return value; }
         if (value.Value!.Kind == IrValueKind.Null)
         { return Value(_factory.CreateBooleanValue(false)); }
-        // Without an execution heap (checking a model's assignments), a
-        // decoded entry object still carries the runtime type it was given.
         var known = state.Heap is { } current ? current.TryGetRuntimeType(value.Value, out var runtime)
             : TryEntryRuntimeType(value.Value, out runtime);
         if (known)
@@ -852,8 +825,6 @@ internal sealed class IrInterpreter(IrFactory factory)
             return InvalidValue("Sequence access requires an integer index.");
         }
 
-        // A UInt64 index need not fit in Int64. Check the sign of narrow
-        // signed indices before comparing the raw magnitude to the length.
         var integer = index.IntegerData;
         if (integer.Signed && integer.SignedValue < 0 || integer.Bits >= (ulong)sequence.Elements.Length)
         {

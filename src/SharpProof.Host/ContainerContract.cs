@@ -76,8 +76,6 @@ internal static class ContainerContract
         return ValidateCanonicalContainerRequiredAsync(cancellationToken);
     }
 
-    // Repository/container callers retain an explicit strict boundary, independent
-    // of consumer native-host selection. A marker never substitutes for the JSON pins.
     internal static async Task<ContainerContractInfo> ValidateCanonicalContainerRequiredAsync(CancellationToken cancellationToken = default)
     {
         RequireCanonicalPlatform(OperatingSystem.IsLinux(), RuntimeInformation.ProcessArchitecture);
@@ -278,8 +276,6 @@ internal static class ContainerContract
         System.ArgumentNullException.ThrowIfNull(stream);
         if (isWindows)
         {
-            // FileShare.Read keeps the verified DLL immutable through loading.
-            // Search dependencies only beside that DLL and in System32.
             return NativeLibrary.Load(stream.Name, typeof(ContainerContract).Assembly,
                 DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32);
         }
@@ -379,9 +375,6 @@ internal static class ContainerContract
 
     private static async Task<JsonDocument> ReadBoundedJsonAsync(string path, CancellationToken cancellationToken)
     {
-        // Reject empty special files before open so a FIFO cannot block while
-        // waiting for a writer. The opened stream is bounded again below
-        // because this path metadata is only a preflight observation.
         System.ArgumentNullException.ThrowIfNull(path);
         var information = new FileInfo(path);
         if (information.Length <= 0 ||

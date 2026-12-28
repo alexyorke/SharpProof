@@ -4,7 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// How the HTTP entry catalog reads a handler's parameters and a request property's annotations.
 [TestFixture]
 public sealed class HttpEntryCatalogParameterTests
 {

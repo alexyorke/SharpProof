@@ -7,8 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Tool;
 
-// Exports a validated WorkerVerifyResponse as SARIF 2.1.0 JSON for GitHub Code
-// Scanning, Azure DevOps, and IDE SARIF viewers.
 internal static class SarifExporter
 {
     internal const string SchemaUri = "https://json.schemastore.org/sarif-2.1.0.json";
@@ -238,8 +236,6 @@ internal static class SarifExporter
         }
 
         normalized = normalized.Replace('\\', '/');
-        // Escape the individual path segments. A literal # or ? in a file
-        // name must not turn the rest of the path into a fragment or query.
         var drive = normalized.Length >= 3 && char.IsAsciiLetter(normalized[0]) && normalized[1] == ':' && normalized[2] == '/';
         var prefix = drive ? "file:///" + normalized[..2] : string.Empty;
         var pathPart = drive ? normalized[2..] : normalized;

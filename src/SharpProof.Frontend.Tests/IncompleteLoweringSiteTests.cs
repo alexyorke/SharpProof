@@ -8,8 +8,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A lowering that gives up as a whole abstains at one operation with no source. Its description says where it gave up, so a census
-// can tell the places apart instead of counting them all as one control-flow blocker.
 [TestFixture]
 public sealed class IncompleteLoweringSiteTests
 {
@@ -39,7 +37,6 @@ public sealed class IncompleteLoweringSiteTests
         var abstention = lowering.Abstentions.Single();
 
         Assert.That(abstention.Reason, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
-        // The member that threw.
         Assert.That(IrOperationSites.IncompleteSite(factory, abstention.Operation), Does.Match("^[A-Za-z_][A-Za-z0-9_]*$"));
     }
 }

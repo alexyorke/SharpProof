@@ -53,9 +53,6 @@ public sealed class CallableSolverSessionTests
         Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
     }
 
-    // A widened sum with a constant is encoded linearly in the widened
-    // operand. For every operand it must equal the widening of the wrapped
-    // narrow sum, which y names here without a cast over the sum.
     [TestCase(true, false)]
     [TestCase(true, true)]
     [TestCase(false, false)]

@@ -1,6 +1,3 @@
-// golden-mode: Total
-// golden-inline-source: true
-// golden-contracts: true
 using System.Collections.Generic;
 using SharpProof.Attributes;
 public static class Subject

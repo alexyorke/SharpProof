@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An object whose class implements IDynamicInterfaceCastable runs its own code
-// when a cast, a type test or an array store asks it for an interface. That
-// code may write anything, throw, and answer differently each time.
 [TestFixture]
 public sealed class DynamicInterfaceCastTests
 {
@@ -49,15 +46,12 @@ public sealed class DynamicInterfaceCastTests
     [TestCase("[DoesNotThrow] public static int M(object o) => o switch { IFoo => 1, _ => 0 };")]
     [TestCase("[DoesNotThrow] public static bool M<T>(T o) => o is IFoo;")]
     [TestCase("static bool H(object o) => o is IFoo; [DoesNotThrow] public static bool M(object o) => H(o);")]
-    // The program's own object: the answer is its code's, not the C# conversion's.
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); object o = new Castable(); return o is IFoo; }")]
     [TestCase(
         "public static bool M() { Contract.Ensures(Contract.Result<bool>()); object o = new Castable(); return (o as IFoo) == null; }"
     )]
     [TestCase("[DoesNotThrow] public static bool M() { object o = new Castable(); return o is IFoo; }")]
-    // And a cast that succeeds is not refuted.
     [TestCase("[DoesNotThrow] public static void M() { object o = new Castable(); var f = (IFoo)o; }")]
-    // A store into an array of an interface asks the stored object again.
     [TestCase("[DoesNotThrow] public static void M(IFoo f) { var a = new IFoo[1]; a[0] = f; }")]
     [TestCase("[DoesNotThrow] public static void M(IFoo f) { var a = new IFoo[] { f }; }")]
     [TestCase("[DoesNotThrow] public static void M(IFoo f) { IFoo[] a = [f]; }")]
@@ -87,9 +81,6 @@ public sealed class DynamicInterfaceCastTests
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    // No object's code runs: a sealed source or one that declares the
-    // interface, a class target, a struct's box, a `new` of a class that does
-    // not implement it, and an array of exactly object.
     [TestCase("[DoesNotThrow] public static bool M(Sealed o) => o is IFoo;")]
     [TestCase("[DoesNotThrow] public static bool M(Plain o) => o is IFoo;")]
     [TestCase("[DoesNotThrow] public static bool M(object o) => o is Base;")]

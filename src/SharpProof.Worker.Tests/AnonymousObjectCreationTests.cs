@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `new { A = a, B = b }` evaluates its values in the order written, then creates an object of a class the model does not
-// know. The values stay as they were, and what the object holds is an unknown value of its type.
 [TestFixture]
 public sealed class AnonymousObjectCreationTests
 {
@@ -27,7 +25,6 @@ public sealed class AnonymousObjectCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The values run in the order written, so an increment in the first reaches the second and the caller.
     [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int y = x; var o = new { A = y++ }; return y; }"
     )]
@@ -41,7 +38,6 @@ public sealed class AnonymousObjectCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // What the object holds is read through the compiler's getter, which the model does not know.
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var o = new { A = x }; return o.A; }")]
     public async Task AClaimAboutWhatTheObjectHoldsIsNotDecided(string member)
     {

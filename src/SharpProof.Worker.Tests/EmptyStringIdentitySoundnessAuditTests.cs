@@ -7,8 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A zero-length string is not necessarily the interned "" literal: the CLR can
-// allocate distinct empty strings (string.Copy("") is one such source).
 [TestFixture]
 public sealed class EmptyStringIdentitySoundnessAuditTests
 {
@@ -29,7 +27,6 @@ public sealed class EmptyStringIdentitySoundnessAuditTests
             Is.Not.EqualTo(WorkerClaimOutcome.Proven),
             "A distinct empty string is not the literal, so the identity contract cannot be Proven."
         );
-        // The witness replays as a distinct concrete empty string.
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
@@ -96,7 +93,6 @@ public sealed class EmptyStringIdentitySoundnessAuditTests
             context.Unload();
         }
 
-        // The proof artifact and the CLR oracle use this same compilation.
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

@@ -17,7 +17,6 @@ public sealed class OrdinaryWideLocalAllocationWorkflowTests
         bool expectedWideLocal
     )
     {
-        // Source producer preserved from the measured CompilerScalarIlDecoderTests.
         var declarations = string.Concat(Enumerable.Range(0, declaredLocals).Select(index => $"int value{index}=seed;\n"));
         var sum = string.Join("+", Enumerable.Range(0, declaredLocals).Select(index => $"value{index}"));
         var source = $"public static class ScalarBody {{ public static int Read(int seed) {{ {declarations} return {sum}; }} }}";

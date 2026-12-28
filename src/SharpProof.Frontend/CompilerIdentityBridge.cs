@@ -62,8 +62,6 @@ internal static class CompilerIdentityBridge
         return factory.InternExternalIdentity<ITypeSymbol>(type, RuntimeTypeComparer.Instance);
     }
 
-    // Whether type is ancestor, or derives from it, as runtime types: tuple
-    // element names and dynamic erase. Null when a comparison hit its limit.
     internal static bool? DerivesAtRuntime(ITypeSymbol? type, ITypeSymbol? ancestor)
     {
         if (ancestor == null)
@@ -136,8 +134,6 @@ internal static class CompilerIdentityBridge
             { type = tuple; }
             if (type.TypeKind == TypeKind.Dynamic || type.SpecialType == SpecialType.System_Object)
             { return (int)SpecialType.System_Object; }
-            // Arguments do not enter the bucket hash: nested tuple names and
-            // dynamic spellings erase at runtime. Equality still checks them.
             return type is INamedTypeSymbol named ? SymbolEqualityComparer.Default.GetHashCode(named.OriginalDefinition) :
                 type is IArrayTypeSymbol ? (int)TypeKind.Array : SymbolEqualityComparer.Default.GetHashCode(type);
         }
@@ -278,9 +274,6 @@ internal static class CompilerIdentityBridge
 
     private static string? UnsupportedConstantIdentity(IOperation operation)
     {
-        // Unsupported constants still participate in pure opaque-term
-        // interning. Preserve their payload so distinct values cannot become
-        // the same semantic term merely because their CLR types match.
         if (!operation.ConstantValue.HasValue)
         {
             return null;
@@ -293,8 +286,6 @@ internal static class CompilerIdentityBridge
         };
     }
 
-    // Lowering asks for the same symbols' displays in every method that calls
-    // or reads them, so these strings are shared too.
     private static readonly ConditionalWeakTable<ISymbol, string> s_symbolDisplays = new();
 
     public static string CreateSymbolDisplay(ISymbol? symbol)
@@ -311,9 +302,6 @@ internal static class CompilerIdentityBridge
         return s_symbolDisplays.GetValue(symbol, _ => created);
     }
 
-    // A symbol fixes its display, and building it formats the assembly identity and the
-    // documentation id. Every method that maps a type asks again, so one string per symbol
-    // is shared.
     private static readonly ConditionalWeakTable<ITypeSymbol, string> s_typeDisplays = new();
 
     public static string CreateTypeDisplay(ITypeSymbol? type)

@@ -75,8 +75,6 @@ internal static class CompilerManifestArtifactJson
             cancellationToken: cancellationToken);
     }
 
-    // The compiler emits a closed artifact. Semantic validation and IR decoding
-    // happen once at the worker boundary; this path only writes producer data.
     internal static string SerializeProducerValidated(
         CompilerManifestArtifact artifact,
         CancellationToken cancellationToken)
@@ -98,7 +96,6 @@ internal static class CompilerManifestArtifactJson
         artifact = ArgumentNullGuard.NotNull(artifact, nameof(artifact));
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Reject malformed containers before canonicalization dereferences them.
         if (validate && (artifact.Manifest == null ||
             artifact.Callables.IsDefault ||
             artifact.Callables.Any(static item => item == null)))
@@ -113,8 +110,6 @@ internal static class CompilerManifestArtifactJson
 
         if (canonicalize)
         {
-            // Canonicalization replaces collections on the manifest and callable
-            // entries. Copy those owners before sorting producer-owned data.
             artifact = artifact with
             {
                 Manifest = artifact.Manifest with
@@ -264,8 +259,6 @@ internal static class CompilerManifestArtifactJson
         bool validateDecodability,
         CancellationToken cancellationToken)
     {
-        // The artifact is trusted build output: validate only what the worker
-        // needs to decode and account for it, not producer-side fingerprints.
         cancellationToken.ThrowIfCancellationRequested();
         RequireValid(HasValidEnvelope(value));
         RequireValid(HasValidDiagnosticShapes(value.CompilerDiagnostics));
@@ -383,14 +376,8 @@ internal static class CompilerManifestArtifactJson
 
 internal static class CompilerManifestArtifactFile
 {
-    // Compiler manifests contain a line map for every source line and lowered
-    // evidence for every annotated method, so they need a larger bounded
-    // envelope than ordinary worker JSON files. The build task that validates
-    // a publication shares this bound through the protocol assembly.
     internal const int MaximumBytes = WorkerProtocolJson.MaximumCompilerManifestBytes;
 
-    // Callers selected only for their calls stop being added past this size,
-    // which leaves headroom under MaximumBytes for everything else.
     internal const int CallerSelectionBytes = MaximumBytes / 4 * 3;
 
     internal static Task<ImmutableArray<byte>> ReadAllBytesAsync(
@@ -403,8 +390,6 @@ internal static class CompilerManifestArtifactFile
         return ReadAllBytesAsync(new FileInfo(path), maximumBytes, cancellationToken);
     }
 
-    // A directory entry may already have an observed length. Keep that snapshot
-    // through admission so opening a replaced or resized file fails closed.
     internal static async Task<ImmutableArray<byte>> ReadAllBytesAsync(
         FileInfo file,
         int maximumBytes,
@@ -458,9 +443,6 @@ internal static class CompilerManifestArtifactFile
         out int length,
         int maximumBytes)
     {
-        // Inspect the directory entry before opening it. On Unix, opening a
-        // FIFO for reading blocks until a writer arrives, so the regular-file
-        // and byte-limit checks must happen before FileStream opens the path.
         file = RepositoryParameterGuard.NotNull(file, nameof(file));
         var fileLength = file.Length;
         if (fileLength <= 0)

@@ -5,9 +5,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// `[]` whose target is an array, or IEnumerable<T>, IReadOnlyCollection<T> or IReadOnlyList<T>, is the cached empty
-// array of the element type that the compiler returns, as `Array.Empty<T>()`; its boundary is recorded at the
-// expression, because initializing the cache may allocate.
 [TestFixture]
 public sealed class EmptyCollectionLoweringTests
 {
@@ -15,7 +12,6 @@ public sealed class EmptyCollectionLoweringTests
     [TestCase("string[] value = []; return value.Length + x;", 3, 3)]
     [TestCase("return Length([]) + x;", 3, 3, "static int Length(int[] values) { return values.Length; }")]
     [TestCase("return x + Make().Length;", 3, 3, "static int[] Make() { return []; }")]
-    // The lowering of a protected region holds the model as the rest of the body does.
     [TestCase("try { return x; } catch (System.InvalidOperationException) { int[] value = []; return value.Length; }", 3, 3)]
     [TestCase("try { int[] value = []; return value.Length + x; } finally { x++; }", 3, 3)]
     public void AnArrayLowersExactly(string body, int input, int expected, string members = "")
@@ -32,7 +28,6 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // A cast of the expression to its own type is an identity conversion over it, which is the expression.
     [TestCase("int[] value = (int[])[]; return x + value.Length;", 3, 3)]
     [TestCase("string[] value = (string[])[]; return x + value.Length;", 3, 3)]
     public void AnIdentityCastOfAnEmptyArrayLowersExactly(string body, int input, int expected)
@@ -55,7 +50,6 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(CSharpOperationSemantics.EmptyCollectionElement(cast), Is.Not.Null);
     }
 
-    // An interface holds the array as any widened array is held, which only the lowering of a claim admits.
     [TestCase("System.Collections.Generic.IEnumerable<int> value = []; return x + 1;", 3, 4)]
     [TestCase("System.Collections.Generic.IReadOnlyCollection<string> value = []; return x + 1;", 3, 4)]
     [TestCase("System.Collections.Generic.IReadOnlyList<int> value = []; return x + 1;", 3, 4)]
@@ -74,7 +68,6 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // Two empty collections of one element type are one array, as two calls of Array.Empty are.
     [TestCase("int[] a = []; int[] b = []; return a == b;")]
     [TestCase("int[] a = []; return a == System.Array.Empty<int>();")]
     public void EmptyCollectionsOfOneElementTypeAreOneArray(string body)
@@ -95,7 +88,6 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(replay.ReturnValue!.Boolean, Is.True);
     }
 
-    // The boundary of the call is recorded once at the expression: it may allocate, and nothing else.
     [Test]
     public void TheExpressionRecordsTheAllocationBoundaryOfTheCachedArray()
     {
@@ -110,7 +102,6 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.Allocates));
     }
 
-    // Without a model of Array.Empty the compiler's call is not modeled, so neither is the expression.
     [TestCase("int[] value = []; return x;")]
     [TestCase("System.Collections.Generic.IEnumerable<int> value = []; return x;")]
     public void WithoutAModelOfArrayEmptyTheExpressionIsNotLowered(string body)
@@ -122,7 +113,6 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // An interface holds the array as any widened array is held, which the lowering admits with unknown calls.
     [Test]
     public void AnInterfaceNeedsTheLoweringThatAdmitsAWidenedArray()
     {
@@ -133,7 +123,6 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(subject.LowerSourceCalls(true).IsExact, Is.False);
     }
 
-    // An array of elements the model does not hold stays out.
     [TestCase("int[][] value = []; return x;")]
     public void OtherTargetsStayUnlowered(string body)
     {
@@ -144,9 +133,6 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(Lower(subject, verified: true).IsExact, Is.False);
     }
 
-    // Only the body being verified holds the array as an interface: a callee that returns one stays an unknown call, as does a
-    // class the body constructs when its initializer holds one, because the worker cannot replay the counterexample of a claim
-    // about one (the run would fail). An array held as an array is expanded there, so its boundary is recorded.
     [TestCase("return Make() != null ? x : 0;", "static System.Collections.Generic.IEnumerable<int> Make() { return []; }", "", 0)]
     [TestCase("return Make() != null ? x : 0;", "static int[] Make() { return []; }", "", 1)]
     [TestCase("System.Collections.Generic.IEnumerable<int> value = []; return x;", "", "", 1)]
@@ -169,9 +155,6 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(allocations, Is.EqualTo(boundaries));
     }
 
-    // The initializers of a class the body constructs are that class's code, so an interface view in one is not expanded:
-    // without opaque calls the construction stays refused, and with opaque calls it runs as an unknown call rather than
-    // expanding the widened empty array.
     [Test]
     public void AnInterfaceViewInAConstructedClassInitializerKeepsItsRefusal()
     {
@@ -202,7 +185,6 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(expanded.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    // A callee holding the collection is expanded.
     [Test]
     public void ACalleesCollectionBinds()
     {

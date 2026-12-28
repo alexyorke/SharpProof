@@ -1,11 +1,5 @@
 namespace SharpProof.Frontend;
 
-// An interpolated string converted to FormattableString or IFormattable. The
-// compiler passes the holes, in order and unformatted, to
-// FormattableStringFactory.Create, which stores them in a new object: nothing
-// calls ToString until the object is formatted. The creation is an unknown
-// call over the hole values, so they are exposed to whatever holds the object,
-// and the object itself is an unknown reference.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue LowerFormattableString(IConversionOperation operation, IInterpolatedStringOperation text,

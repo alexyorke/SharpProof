@@ -8,7 +8,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Struct values and captured storage at the edges of what is modeled.
 [TestFixture]
 public sealed class CaptureAndStructBoundaryTests
 {
@@ -18,14 +17,12 @@ public sealed class CaptureAndStructBoundaryTests
         + "public struct Named { public int A; public override string ToString() { A = 7; return \"\"; } } ";
 
     [TestCase("int Target(int x) { S s = new S(); s.A += (int)(double)x; return s.A; }")]
-    // A right-hand side that does not lower: native integers are not modeled.
     [TestCase("int Target(int x) { S s = new S(); s.A += (int)(nint)x; return s.A; }")]
     [TestCase("int Target(int x) { S s = new S(); s.Name += \"!\"; return s.A; }")]
     [TestCase("int Target(int x) { S s = new S(); s.B += 1; return s.B; }")]
     [TestCase("int Target(int x) { Wide w = new Wide(); w.A = x; return w.A; }")]
     [TestCase("int Target(int x) { Named n = new Named(); n.ToString(); return n.A; }")]
     [TestCase("int Target(int x) { S s = new S(); var same = s.Equals(s); s.GetType(); return s.A; }")]
-    // A type parameter specialized to a struct calls the object member its override replaces.
     [TestCase(
         "int Target(int x) { Named n = new Named(); Text(n); return n.A; } static void Text<T>(T value) where T : struct => value.ToString();"
     )]
@@ -63,7 +60,6 @@ public sealed class CaptureAndStructBoundaryTests
         }
     }
 
-    // Copying a struct to replace one field reads the others, as approximations where element reads are.
     [Test]
     public void AnApproximatedStructCopyNeverReplaysWrongly()
     {
@@ -98,7 +94,6 @@ public sealed class CaptureAndStructBoundaryTests
         Assert.That(new RoslynTotalExpressionLowerer(subject.Context).TryStructStorage(null, out _), Is.False);
     }
 
-    // Compiler data flow does not analyze a reference expression.
     [Test]
     public void ARefReturningArrowBodyHasNoCaptureInventory()
     {
@@ -109,7 +104,6 @@ public sealed class CaptureAndStructBoundaryTests
         Assert.That(AnonymousFunctionCreation.OwnerCapturedStorage(owner, compilation, static () => { }, default).IsDefault, Is.True);
     }
 
-    // A parenthesized arrow body has no operation of its own to walk.
     [Test]
     public void AParenthesizedArrowBodyCannotShowReferenceStorageUnread()
     {
@@ -137,7 +131,6 @@ public sealed class CaptureAndStructBoundaryTests
         false,
         "(int seed)"
     )]
-    // A delegate over a constructor's own object would publish it unseen.
     [TestCase("private int _f; public C() { System.Func<int> f = () => _f; } public void M() { }", false)]
     public async Task ACaptureBelongsToTheFrameThatDeclaresIt(string members, bool admitted, string parameters = "")
     {

@@ -67,9 +67,6 @@ internal static class AtomicFile
         {
             try
             {
-                // The existence check is only a hint.  Either operation can
-                // race with another publisher, so retry the other operation
-                // after a transient IOException.
                 if (File.Exists(destination))
                 {
                     File.Replace(temporary, destination, null);
@@ -83,9 +80,6 @@ internal static class AtomicFile
             }
             catch (IOException) when (attempt + 1 < MaxPublicationAttempts)
             {
-                // A destination can appear between the check and Move, or
-                // disappear between the check and Replace.  Re-evaluate the
-                // destination on the next attempt.
             }
         }
     }

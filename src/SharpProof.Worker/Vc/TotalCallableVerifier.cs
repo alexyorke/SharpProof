@@ -18,8 +18,6 @@ internal sealed record TotalCandidateCheck(int Ordinal, bool Enrolled, bool Chec
     public PassiveCallableCheckResult Evidence { get; init; } = Evidence ?? throw new System.ArgumentNullException(nameof(Evidence));
 }
 
-// Owns one native session per callable. Publication is incremental so a later
-// interruption cannot discard earlier kernel-validated claim results.
 internal static class TotalCallableVerifier
 {
     internal static async Task<CallableEntryFeasibility> VerifyEntryAsync(CompilerCallablePreparation preparation,
@@ -69,8 +67,6 @@ internal static class TotalCallableVerifier
         return CompleteEntry(outcome, resourceBudget, labels.ToImmutable(), ids.ToImmutable());
     }
 
-    // Raw completion projection; callers retain admission, cancellation and
-    // ownership checks. The supplied outcome and meter must be actual/non-null.
     internal static CallableEntryFeasibility CompleteEntry(ProofOutcome outcome,
         MethodResourceBudget resourceBudget, ImmutableDictionary<ProofJustification, string> labels,
         ImmutableDictionary<string, string> ids)
@@ -168,9 +164,6 @@ internal static class TotalCallableVerifier
         }
     }
 
-    // Candidate-only native semantics. Compiler projection setup remains in its
-    // original stages through the two bridge actions; no claim identity enters
-    // this algorithm and every result is computed here from the actual plan.
     internal static async Task VerifyCandidateAsync(PassiveCallableCandidate candidate, WorkerBudgets budgets,
         Action<TotalCandidateCheck> publish, Action<PassiveCallableCheckResult>? publishEntry,
         CancellationToken cancellationToken, ISmtBackend? backend = null,
@@ -221,8 +214,6 @@ internal static class TotalCallableVerifier
         for (var ordinal = 0; ordinal < candidate.Ensures.Length; ordinal++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // A failed feasibility query applies even to a skipped clause.
-            // Only semantic uncertainty can be bypassed by a separate proof.
             if (feasibility.Kind == PassiveCallableFeasibilityKind.Unknown &&
                 feasibility.Evidence.Reason is WorkerClaimReason.MethodTimeout or WorkerClaimReason.ProjectTimeout or
                     WorkerClaimReason.Canceled or WorkerClaimReason.BackendUnavailable or WorkerClaimReason.InfrastructureFailure or

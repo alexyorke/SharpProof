@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A handler's named exception variable lowers as an unconstrained reference. The IR carries a thrown exception as a kind, not as an object, so
-// nothing the program asks of the variable's identity or type can be decided.
 [TestFixture]
 public sealed class CaughtExceptionLoweringTests
 {
@@ -48,13 +46,9 @@ public sealed class CaughtExceptionLoweringTests
                 ),
             Is.True
         );
-        // An assumption in a lowered program belongs to the user, so none is added.
         Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
     }
 
-    // The value is not an object the program can inspect: reading it through the
-    // exception's members is still refused, and so is anything that would need
-    // its runtime type to be known.
     [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception e) { return e.Message.Length; } }")]
     public void ReadsOfTheVariableThatNeedItsObjectStillAbstain(string members)
     {
@@ -85,8 +79,6 @@ public sealed class CaughtExceptionLoweringTests
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(5)));
     }
 
-    // Concrete execution does not invent the exception object: it stops at the
-    // handler's nondeterministic value instead of continuing with a made-up one.
     [Test]
     public void PathThroughTheHandlerStopsAtTheUnconstrainedValue()
     {
@@ -102,10 +94,6 @@ public sealed class CaughtExceptionLoweringTests
         Assert.That(execution.Instruction, Is.TypeOf<IrHavocInstruction>());
     }
 
-    // A callee whose handler variable binds is expanded where it used to be an
-    // unknown call, and its expansion can leave the calls after it without the
-    // work they need. The lowering is then repeated without those expansions,
-    // so the body is exact, as it was when the variable did not bind.
     [Test]
     public void CalleeHandlerVariablesThatExceedTheWorkBudgetStillLower()
     {

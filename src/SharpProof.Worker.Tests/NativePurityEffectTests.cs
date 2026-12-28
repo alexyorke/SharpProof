@@ -119,8 +119,6 @@ internal sealed class NativePurityEffectTests
     [TestCase(IrWriteRegion.Unknown, false)]
     public async Task CanonicalWriteEventsUseGuardedReachabilityAndOriginalReplay(IrWriteRegion region, bool pure)
     {
-        // Exercise the portable event protocol independently of source-region
-        // classification independently of the admitted source stores.
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(Source("if (x == 0) x = 1; return x;"));
         var row = artifact
             .Callables.Single()
@@ -315,8 +313,6 @@ internal sealed class NativePurityEffectTests
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
-    // Writing the elements of an array the body created and keeps is not
-    // observable; writing one that escapes, or a parameter's, is.
     [TestCase("var buffer = new int[1]; buffer[0] = x; return buffer[0];", true)]
     [TestCase("var buffer = new int[2]; buffer[1] += x; return buffer.Length;", true)]
     [TestCase("var buffer = new int[1]; buffer[0] = x; Keep = buffer; return x;", false)]
@@ -340,7 +336,6 @@ internal sealed class NativePurityEffectTests
         }
     }
 
-    // Writing a field of an object the body created is not observable.
     [TestCase("new Cell().State++; return x;")]
     [TestCase("var cell = new Cell(); cell.State = x; cell.State += 1; return cell.State;")]
     public async Task FreshObjectWritesArePure(string body)
@@ -356,7 +351,6 @@ internal sealed class NativePurityEffectTests
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
-    // A static field of a type without an initializer is read without running code.
     [TestCase("State = x; return x;")]
     [TestCase("State = x; return State;")]
     public async Task SourceStaticFieldStoreRefutesPurity(string body)
@@ -378,8 +372,6 @@ internal sealed class NativePurityEffectTests
         );
     }
 
-    // The store goes to the object `cell` named before the right-hand side
-    // reassigned it, a write the caller can see.
     [Test]
     public async Task FieldLocationCapturedAcrossConditionalIsStillAWrite()
     {
@@ -984,9 +976,6 @@ internal sealed class NativePurityEffectTests
         Assert.That(observed, Is.EqualTo(1));
     }
 
-    // A store, or a discarded unchecked int increment, of a static of a type
-    // whose initializer is admitted writes static state as in a type with
-    // no initializer.
     [TestCase("public static int State; static C() { State = 1; }", "State++; return x;")]
     [TestCase("public static int State = 1;", "State++; return x;")]
     [TestCase("public static int State = 1;", "--State; return x;")]
@@ -1013,10 +1002,6 @@ internal sealed class NativePurityEffectTests
         );
     }
 
-    // Any other increment or compound assignment of a supported static, in
-    // a type with no initializer or with an admitted one, reads an unknown
-    // value and writes static state. Replay does not reproduce the read, so
-    // purity stays Unknown, but the body lowers.
     [TestCase("public static int State;", "return State++;")]
     [TestCase("public static int State;", "checked { State++; } return x;")]
     [TestCase("public static int State;", "State += x; return x;")]
@@ -1157,7 +1142,6 @@ internal sealed class NativePurityEffectTests
         var factory = total.Program.Factory;
         var entries = total.Parameters.Select(parameter => parameter.Entry).ToImmutableArray();
         var observed = 0;
-        // The objects enter with the field values the runtime run used.
         var field = write.Field!.Value;
         var fieldType = factory.GetMemberInfo(field).ReturnType;
         var replay = new IrProgramInterpreter(factory).Execute(
@@ -1205,8 +1189,6 @@ internal sealed class NativePurityEffectTests
         }
     }
 
-    // A mutation whose value or overflow depends on the field reads the value
-    // its object enters with, so the reached write replays concretely.
     [TestCase("cell.Value += x;", "public int Value;")]
     [TestCase("checked { cell.Value++; }", "public int Value;")]
     [TestCase("return cell.Value++;", "public int Value;")]

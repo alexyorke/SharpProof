@@ -60,12 +60,6 @@ internal sealed partial class SharpProofAnalyzerEngine
             return;
         }
 
-        // Reconcile companions even when another configuration diagnostic
-        // causes ordinary analysis to stop.  Configuration errors must not
-        // hide independent malformed companion declarations.
-        // IDEs request document semantic diagnostics independently of compilation
-        // end analysis. Match the whole compilation once, then report each result
-        // from the semantic callback for the document that owns its location.
         var companionDiagnostics = new Lazy<ImmutableArray<Diagnostic>>(
             () => GetContractForDiagnostics(context.Compilation, context.CancellationToken),
             System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
@@ -81,9 +75,6 @@ internal sealed partial class SharpProofAnalyzerEngine
             }
         });
 
-        // A contract API that is referenced but unreadable disables every
-        // contract silently, which is indistinguishable from "nothing to
-        // report". Surface it instead.
         if (SharpProof.Frontend.ContractApiIdentityResolver
                 .ForCompilation(context.Compilation)
                 .UnreadableContractApiReason is { } unreadableContractApi)
@@ -123,9 +114,6 @@ internal sealed partial class SharpProofAnalyzerEngine
 
         ResourceBoundsDiagnostics.Register(context);
 
-        // Documentation checks report diagnostics and prove nothing, so they run in
-        // every profile that enables contracts. They do not wait for the advisory
-        // profile's SharpProof attribute gate, and they never need the verifier.
         if (configuration.ContractsEnabled)
         {
             context.RegisterCompilationEndAction(
@@ -292,8 +280,6 @@ internal sealed partial class SharpProofAnalyzerEngine
                         return AdvisoryActivation.Full;
                     }
 
-                    // Binding the name is needed only when some using
-                    // directive could make it an alias.
                     if (attribute.Name is IdentifierNameSyntax name &&
                         MayNameAlias(
                             aliases ??= AliasNames(compilation, cancellationToken),
@@ -312,8 +298,6 @@ internal sealed partial class SharpProofAnalyzerEngine
                     }
                 }
 
-                // Member access and conditional access both visit the member's
-                // simple name as a child. Only the first match is needed.
                 if (!hasContractApiCandidate && node is SimpleNameSyntax simple &&
                     ContractApiMetadata.IsContractMethodCandidateName(simple.Identifier.ValueText))
                 {
@@ -379,11 +363,8 @@ internal sealed partial class SharpProofAnalyzerEngine
                  index + 1 < text.Length &&
                  text[index + 1] is 'u' or 'U'))
             {
-                // C# decodes escapes and drops formatting characters from
-                // Identifier.ValueText. Leave those spellings to the syntax scan.
                 return true;
             }
-            // Most source characters cannot start a contract method name.
             if (s_contractMethodInitials.IndexOf(character) < 0)
             {
                 continue;
@@ -447,9 +428,6 @@ internal sealed partial class SharpProofAnalyzerEngine
 
             if (reference is CompilationReference)
             {
-                // Contract.Requires is Conditional and is omitted from a
-                // compiled reference. Treat source-only clauses the same as
-                // the emitted assembly so IDE and build diagnostics agree.
                 var symbol = compilation.GetAssemblyOrModuleSymbol(reference);
                 if (symbol == null)
                 {
@@ -496,7 +474,6 @@ internal sealed partial class SharpProofAnalyzerEngine
         try
         {
             var metadata = reference.GetMetadata();
-            // The pinned compiler returns only sealed AssemblyMetadata or ModuleMetadata copies.
             return metadata is AssemblyMetadata assembly
                 ? assembly.GetModules().Any(static module =>
                     ModuleContainsClosedPrecondition(module.GetMetadataReader()))
@@ -514,8 +491,6 @@ internal sealed partial class SharpProofAnalyzerEngine
     {
         return s_moduleClosedPreconditions.GetValue(reader, static current =>
         {
-            // The constructor identifies the attribute type within this module.
-            // Its arguments and the parameter it annotates do not affect admission.
             HashSet<EntityHandle>? constructors = null;
             foreach (var handle in current.CustomAttributes)
             {
@@ -615,10 +590,6 @@ internal sealed partial class SharpProofAnalyzerEngine
                     expected.OriginalDefinition))));
     }
 
-    // Decomposed deliberately: ToDisplayString and other string-based symbol
-    // identity are banned in this layer (RS0030), so the namespace
-    // is matched structurally rather than compared against
-    // ContractApiMetadata.AttributesNamespace as a string.
     private static bool IsSharpProofAttributesNamespace(
         INamespaceSymbol? @namespace)
     {
@@ -646,8 +617,6 @@ internal sealed partial class SharpProofAnalyzerEngine
             SyntaxKind.ModuleKeyword;
     }
 
-    // Compute the two legal spellings once, including for compilations
-    // with thousands of unrelated attributes.
     private static ImmutableHashSet<string> AttributeNames()
     {
         var names = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
@@ -663,8 +632,6 @@ internal sealed partial class SharpProofAnalyzerEngine
         return names.ToImmutable();
     }
 
-    // Every alias any tree of the compilation declares. Only using directives
-    // declare aliases, and they sit in compilation units and namespaces.
     private static ImmutableHashSet<string> AliasNames(
         Compilation compilation,
         CancellationToken cancellationToken)
@@ -686,8 +653,6 @@ internal sealed partial class SharpProofAnalyzerEngine
         return names.ToImmutable();
     }
 
-    // An attribute name binds to an alias spelled as written or with the
-    // Attribute suffix.
     private static bool MayNameAlias(
         ImmutableHashSet<string> aliases,
         IdentifierNameSyntax name)

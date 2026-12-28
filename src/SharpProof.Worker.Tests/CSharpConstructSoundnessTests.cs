@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// End-to-end worker soundness checks for string downcasts/`as string`, reference
-// array call arguments, interpolated strings (spans, nullable structs, formatted
-// string/char/bool, metadata handlers) and switch expression arm patterns.
 [TestFixture]
 public sealed class CSharpConstructSoundnessTests
 {
@@ -46,7 +43,6 @@ public sealed class CSharpConstructSoundnessTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Unsound claims must never be proven.
     [TestCase("[DoesNotThrow] public static string M(object o) => (string)o;")]
     [TestCase("[DoesNotThrow] public static string M() { object o = new Box(); return (string)o; }")]
     [TestCase("public static string M(object o) { Contract.Ensures(Contract.Result<string>() != null); return o as string; }")]

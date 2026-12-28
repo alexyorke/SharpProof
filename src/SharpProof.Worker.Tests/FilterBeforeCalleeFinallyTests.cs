@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// The CLR runs a caller's exception filter before the finally blocks of the
-// frames it is leaving, so a filter and its handler see those blocks in that
-// order: filter first, finally second, handler third.
 [TestFixture]
 public sealed class FilterBeforeCalleeFinallyTests
 {

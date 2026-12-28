@@ -75,10 +75,6 @@ public sealed class NativeCanonicalStorageAdmissionTests
                 break;
         }
         builder.Return(block, site);
-        // The public builder accepts this typed owned IR. Ordinary assignment,
-        // allocation and approximation havoc cannot rewrite canonical Entry;
-        // Input havoc initializes its binding and is allowed. These module
-        // inputs do not claim compiler-produced callable ownership.
         var candidate = new PassiveCallableCandidate(
             "canonical-storage-admission",
             builder.Build(),

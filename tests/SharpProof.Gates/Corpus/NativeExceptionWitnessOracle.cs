@@ -12,8 +12,6 @@ using OperationId = SharpProof.Ir.ScopedIrId<SharpProof.Ir.IrOperationTag>;
 
 namespace SharpProof.Gates.Corpus;
 
-// Execute only concrete, static witnesses whose original IR already terminated.
-// Unsupported invocation shapes are explicit gaps, never oracle confirmations.
 internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation) : IDisposable
 {
     private readonly CSharpCompilation _compilation = compilation ?? throw new ArgumentNullException(nameof(compilation));
@@ -60,7 +58,6 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
         return confirmed ? "Confirmed" : "Contradiction";
     }
 
-    // Reports what the compiled invocation actually did, before matching native evidence.
     internal static async Task<Exception?> ObserveInvocationExceptionAsync(MethodInfo callable, object?[] values)
     {
         System.ArgumentNullException.ThrowIfNull(values, nameof(values));
@@ -74,8 +71,6 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
         {
             return exception.InnerException;
         }
-        // An async method stores its exception in the task it returns; a
-        // replayed witness runs no unknown await, so the task is complete.
         var task = returned switch
         {
             System.Threading.Tasks.Task completed => completed,
@@ -98,7 +93,6 @@ internal sealed class NativeExceptionWitnessOracle(CSharpCompilation compilation
         }
         catch (Exception exception)
         {
-            // A fault or cancellation thrown by the witness is the observation.
             return exception;
         }
     }

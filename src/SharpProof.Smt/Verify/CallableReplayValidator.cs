@@ -42,9 +42,6 @@ internal static class CallableReplayValidator
         var finalBuilder = model.ToBuilder();
         var approximationBuilder = ImmutableHashSet.CreateBuilder<IrVarId>();
         IrHeap? heap = null;
-        // The solver leaves an approximated choice free, but replay may take it from this runtime,
-        // as for a framework initialization it can observe. A candidate that chose otherwise was not
-        // the execution replayed, so a replay without the violation says nothing about it.
         var otherPath = false;
         if (!context.IsTrivial)
         {
@@ -159,7 +156,6 @@ internal static class CallableReplayValidator
             }
         }
         var interpreter = new IrInterpreter(factory);
-        // An Old read sees the objects as the callable entered.
         var snapshots = context.PreStateBindings.Keys.ToImmutableHashSet();
         if (context.PostconditionGuard is not { } guard || guard.Type != factory.BooleanType)
         {
@@ -201,8 +197,6 @@ internal static class CallableReplayValidator
                 : otherPath ? AbstentionReason.CounterexampleNotReplayable : AbstentionReason.CounterexampleReplayFailed;
     }
 
-    // Whether the model's own path reaches this havoc and takes another branch of it: a Boolean
-    // of the other value, or a reference that is null where the observed one is not.
     private static bool ChoseOtherwise(IrFactory factory, CallableReplayContext context,
         ImmutableDictionary<IrVarId, IrValue> model, IrVarId variable, IrValue observed, CancellationToken cancellationToken)
     {
@@ -218,7 +212,6 @@ internal static class CallableReplayValidator
     private static IrValue GetRequiredValue(
         ImmutableDictionary<IrVarId, IrValue> values, IrVarId variable)
     {
-        // Entry and returned bindings require the same concrete evidence.
         if (!values.TryGetValue(variable, out var value))
         {
             throw new KeyNotFoundException("A required replay binding is missing.");

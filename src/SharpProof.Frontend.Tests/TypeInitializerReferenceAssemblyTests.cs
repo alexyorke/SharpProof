@@ -5,9 +5,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// A project compiled against reference assemblies finds these framework types in System.Runtime,
-// System.Threading and System.Text.Encoding.Extensions, apart from the assembly that defines object.
-// Their initializer values must classify there as they do against the runtime's own assemblies.
 [TestFixture]
 public sealed class TypeInitializerReferenceAssemblyTests
 {
@@ -69,7 +66,6 @@ public sealed class TypeInitializerReferenceAssemblyTests
         Assert.That(Classify("public static class C { " + members + " }"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
-    // Regex comes from its own assembly in the runtime's reference pack, and from netstandard in a netstandard project.
     [Test]
     public void AConstantRegexIsAdmittedAgainstEitherReferenceAssembly()
     {
@@ -85,7 +81,6 @@ public sealed class TypeInitializerReferenceAssemblyTests
         }
     }
 
-    // .NET 9 adds a ReadOnlySpan<T> params overload to ImmutableHashSet.Create; both collection-expression and implicit array conversions are admitted.
     [TestCase("System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\", \"b\")")]
     [TestCase("System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, new[] { \"a\" })")]
     public void ImmutableStringSetSpanOverloadIsAdmittedAgainstNet9ReferenceAssemblies(string initializer)

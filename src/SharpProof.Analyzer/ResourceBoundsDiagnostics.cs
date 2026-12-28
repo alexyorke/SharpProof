@@ -7,8 +7,6 @@ internal static class ResourceBoundsDiagnostics
     internal static void Register(CompilationStartAnalysisContext context)
     {
         context = RepositoryParameterGuard.ValidateInitialized(context, context.Compilation is null, nameof(context), "Value must be initialized.");
-        // Registering even a no-op node action makes Roslyn walk declarations.
-        // SP0060 is opt-in and its effective severity is constant within a tree.
         var options = context.Compilation.Options;
         var enabledByDefault = options.SpecificDiagnosticOptions.TryGetValue("SP0060", out var severity) &&
             severity is not (ReportDiagnostic.Suppress or ReportDiagnostic.Default);
@@ -46,8 +44,6 @@ internal static class ResourceBoundsDiagnostics
         AnalyzerConfigOptionsProvider options, bool enabledByDefault, CancellationToken cancellationToken)
     {
         const string key = "dotnet_diagnostic.SP0060.severity";
-        // Compiler hosts consume diagnostic severities into the syntax-tree
-        // provider; they need not retain those reserved keys in generic options.
         if (treeOptions is not null &&
             (treeOptions.TryGetDiagnosticValue(tree, "SP0060", cancellationToken, out var treeSeverity) ||
                 treeOptions.TryGetGlobalDiagnosticValue("SP0060", cancellationToken, out treeSeverity)))

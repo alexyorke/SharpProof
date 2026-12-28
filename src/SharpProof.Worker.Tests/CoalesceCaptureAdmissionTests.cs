@@ -6,9 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A coalescing assignment inside an inlined getter captures a reference-typed
-// left operand. The flow capture must keep its reference storage, so the body
-// lowers exactly and the claim is proved rather than abstained on.
 [TestFixture]
 public sealed class CoalesceCaptureAdmissionTests
 {

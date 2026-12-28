@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `s[i]` faults on a null string and on an index outside [0, s.Length), and
-// otherwise reads a character whose value is not modeled.
 [TestFixture]
 public sealed class StringIndexerTests
 {
@@ -36,7 +34,6 @@ public sealed class StringIndexerTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // The character itself is unknown, so a claim about it stays Unknown.
     [TestCase("public static char M() { Contract.Ensures(Contract.Result<char>() == 'a'); return \"abc\"[0]; }")]
     public async Task CharacterValuesStayUnknown(string member)
     {

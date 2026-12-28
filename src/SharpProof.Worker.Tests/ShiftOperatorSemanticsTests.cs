@@ -8,9 +8,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Built-in shifts use only the low five (32-bit) or six (64-bit) count bits,
-// >> is arithmetic for signed values, >>> is logical, and byte/short storage
-// is promoted to int. Every expectation is checked against CLR execution.
 [TestFixture]
 public sealed class ShiftOperatorSemanticsTests
 {
@@ -99,7 +96,6 @@ public sealed class ShiftOperatorSemanticsTests
                 }
                 catch (System.Reflection.TargetInvocationException exception) when (exception.InnerException is OverflowException)
                 {
-                    // A checked narrowing fault is an exceptional exit, not a false postcondition.
                 }
             }
         }

@@ -90,7 +90,6 @@ internal sealed partial class WorkerTests
             Is.True
         );
 
-        // A stable publication member must not be one of the private inputs.
         var aliasing = Arguments("aliasing");
 
         Assert.That(
@@ -138,7 +137,6 @@ internal sealed partial class WorkerTests
         var negativeRequest = WorkerProtocolJson.DeserializeRequest(originalRequestJson)
             ?? throw new AssertionException("The original actual request did not deserialize.");
         var negative = Arguments("rejected");
-        // Wrong actual owner at the raw binding boundary; never admitted as first-project evidence.
         Func<Task> reject = () =>
             Launcher.Program.PublishOutputsAsync(
                 negative,

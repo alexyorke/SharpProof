@@ -21,6 +21,11 @@ internal static class WorkerExecutionEnvelope
             throw new ArgumentException("The request authority is invalid.", nameof(request));
         }
 
+        if (request.Budgets.ProjectWallTimeMilliseconds == 0)
+        {
+            return MaximumProducerElapsedMilliseconds;
+        }
+
         return checked((long)request.Budgets.ProjectWallTimeMilliseconds +
             Math.Max(1, terminationGraceMilliseconds - CleanupReserveMilliseconds));
     }

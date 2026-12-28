@@ -78,8 +78,6 @@ internal sealed record CorpusObservation(
     AnalyzerSemanticOutcome SemanticOutcome,
     ImmutableArray<string> Diagnostics)
 {
-    // The worker's verdict, folded into Verdict; replays reuse it so they
-    // compare only the analyzer.
     internal SharpProof.Worker.Protocol.WorkerClaimOutcome? NativeOutcome { get; init; }
 
     public string ToCanonicalLine()
@@ -135,8 +133,6 @@ internal sealed record OpenSourceCorpusSource(
     public string LicenseFile { get; init; } = LicenseFile ?? throw new System.ArgumentNullException(nameof(LicenseFile));
     public string LicenseSha256 { get; init; } = LicenseSha256 ?? throw new System.ArgumentNullException(nameof(LicenseSha256));
 
-    // Further upstream notices that travel with the license, such as an
-    // Apache NOTICE file or a vendored component's own license.
     public ImmutableArray<OpenSourceCorpusNoticeFile> NoticeFiles { get; init; } = [];
 
     public OpenSourceCorpusCompilationOptions Compilation { get; init; } =
@@ -149,8 +145,6 @@ internal sealed record OpenSourceCorpusNoticeFile(string File, string Sha256)
     public string Sha256 { get; init; } = Sha256 ?? throw new System.ArgumentNullException(nameof(Sha256));
 }
 
-// How one source's pinned files compile as their own assembly against the
-// runtime's BCL. Mirrors the upstream project's settings that change meaning.
 internal sealed record OpenSourceCorpusCompilationOptions(
     bool Nullable,
     bool CheckOverflow,
@@ -167,7 +161,6 @@ internal sealed record OpenSourceCorpusCompilationOptions(
         []);
 }
 
-// Importer input: one reviewed upstream source in Corpus/sources.json.
 internal sealed record OpenSourceCorpusSourceConfig(
     string Id,
     string Repository,
@@ -190,8 +183,6 @@ internal sealed record OpenSourceCorpusSourceConfig(
     public OpenSourceCorpusCompilationOptions Compilation { get; init; } = Compilation ?? throw new System.ArgumentNullException(nameof(Compilation));
 }
 
-// An upstream file at the pinned commit and the SHA-256 of its reviewed,
-// LF-normalized text (with a final newline).
 internal sealed record OpenSourceCorpusUpstreamFile(string Path, string Sha256)
 {
     public string Path { get; init; } = Path ?? throw new System.ArgumentNullException(nameof(Path));
@@ -202,7 +193,6 @@ internal sealed record OpenSourceCorpusSourcesDocument(
     int SchemaVersion,
     ImmutableArray<OpenSourceCorpusSourceConfig> Sources);
 
-// Per-source coverage reported by the corpus gate.
 internal sealed record CorpusSourceCoverage(
     string SourceId,
     int Methods,
@@ -226,7 +216,6 @@ internal sealed record OpenSourceCorpusFile(
     public string Content { get; init; } = Content;
 }
 
-// Property order keeps the checked-in manifest in reading order.
 internal sealed record OpenSourceCorpusMethod(
     string Id,
     string SourceId,

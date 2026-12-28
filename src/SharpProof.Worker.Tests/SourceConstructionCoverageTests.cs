@@ -3,15 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A `new` of a source class whose constructor the lowerer cannot expand runs
-// that constructor as an unknown call: one of a class whose instance
-// initializers cannot be separated from its body, such as a generic class,
-// and a primary constructor. The body around the construction still lowers,
-// so a claim that does not depend on the object is proven. The unknown call
-// may do anything, so nothing about the object or the call's effects is. A
-// class whose type initializer has an effect is still not constructed. A
-// constructor with an `in` parameter of a struct type is an unknown call too,
-// and the argument is forgotten after it (UnknownConstructorInStructTests).
 [TestFixture]
 public sealed class SourceConstructionCoverageTests
 {
@@ -117,8 +108,6 @@ public sealed class SourceConstructionCoverageTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The object's state, the constructor's effects and its allocation are
-    // unknown, and an effectful type initializer is not admitted.
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new Box<int>(x).N; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new Primary(x).Value; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 7); return new FloatInitializerImplicit().Value; }")]

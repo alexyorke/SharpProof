@@ -10,9 +10,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Bounded pilot for binding an attribute claim to a generic method. The
-// construction and CLR executions are deterministic and intentionally outside
-// the nightly LongFuzz category until concrete Worker yield is measured.
 [TestFixture]
 [Explicit("Bounded generic attribute-binding pilot; select TestCategory=LongFuzzGenericsPilot.")]
 [Category("LongFuzzGenericsPilot")]

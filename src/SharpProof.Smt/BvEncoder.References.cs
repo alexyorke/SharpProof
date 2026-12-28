@@ -20,8 +20,6 @@ internal sealed partial class BvEncoder
         _referenceFacts.Add(fact);
     }
 
-    // Witness sizes are charged when decoded. Prefer small string/array/collection
-    // models without restricting the unbounded query used for proofs.
     internal BoolExpr? SmallReferenceBound(VerificationQuery query, SmtQueryResourceMeter meter)
     {
         meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
@@ -62,11 +60,6 @@ internal sealed partial class BvEncoder
         query = RepositoryParameterGuard.NotNull(query, nameof(query));
         meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
         var bounds = ImmutableArray.CreateBuilder<BoolExpr>();
-        // This preference follows a rejected SAT model. A
-        // bounded set of nominal types covers every requested view, rather
-        // than sampling SSA values whose later aliases can evade the sample.
-        // Compatible types may share tags; uncertain required aliases can
-        // still abstain. These are never proof premises.
         var groups = new Dictionary<IrTypeId, int>();
         var groupOrder = new List<KeyValuePair<IrTypeId, int>>();
         foreach (var field in _fieldOrder)
@@ -165,7 +158,6 @@ internal sealed partial class BvEncoder
         }
     }
 
-    // A type-group cap, independent of the small string/array/count size.
     private const int MaximumNominalWitnessTypes = 64;
     private const int MaximumSmallReference = 64;
 
@@ -196,10 +188,6 @@ internal sealed partial class BvEncoder
 
     private Expr EncodeStringConcat(IrBinaryTerm term, Expr left, Expr right, SmtQueryResourceMeter meter)
     {
-        // Empty operands preserve CLR aliases. Two nonempty operands make a
-        // fresh non-null string; once a query reads content, its content is
-        // the operands' content in order and its length their total. SAT
-        // still requires replay.
         left = RepositoryParameterGuard.NotNull(left, nameof(left));
         var value = owner.Own(context.MkConst("concat" + term.Id.Value.ToString(CultureInfo.InvariantCulture), ReferenceSort));
         AddReferenceFact(owner.Own(context.MkNot(owner.Own(context.MkEq(value, NullReference)))));
@@ -211,9 +199,6 @@ internal sealed partial class BvEncoder
             owner.Own(context.MkITE(rightEmpty, left, value))));
     }
 
-    // The object a string is. For an evaluated concatenation of two nonempty
-    // strings it is one of its own, which nothing says is or is not another
-    // object; an empty operand keeps the alias of the other.
     private Expr EncodeStringObject(IrTerm text, SmtQueryResourceMeter meter)
     {
         meter.Consume();
@@ -238,8 +223,6 @@ internal sealed partial class BvEncoder
 
     private Expr EncodeEmptyArray(IrEmptyArrayTerm term, SmtQueryResourceMeter meter)
     {
-        // EmptyArray terms are canonical per type; Encode's successful identity
-        // cache has already handled any previously completed construction.
         meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
         var value = owner.Own(context.MkConst("empty" + term.Type.Value.ToString(CultureInfo.InvariantCulture), ReferenceSort));
         AddReferenceFact(owner.Own(context.MkNot(owner.Own(context.MkEq(value, NullReference)))));
@@ -260,9 +243,6 @@ internal sealed partial class BvEncoder
         return value;
     }
 
-    // Distinct closed scalar T values have separate Array.Empty<T> caches.
-    // Do not infer identity separation from nominal array names or from
-    // nullable annotations that may describe the same runtime element type.
     private bool HaveDistinctScalarElements(IrTypeId left, IrTypeId right)
     {
         var first = factory.GetTypeInfo(left).ElementType ?? throw new UnsupportedIrEncodingException();
@@ -285,9 +265,6 @@ internal sealed partial class BvEncoder
         return type.Kind is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String;
     }
 
-    // rtype maps each reference to a tag: a registered runtime type's tag
-    // (its position plus one), or any other value for a type the program
-    // does not know. Only allocations fix it; everything else stays open.
     private FuncDecl RuntimeTypeFunction
     {
         get
@@ -301,8 +278,6 @@ internal sealed partial class BvEncoder
         }
     }
 
-    // Whether a value of an unknown runtime type is a T (or exactly T): an
-    // uninterpreted predicate per tested type.
     private FuncDecl UnknownInstance(IrTypeId tested, bool exact)
     {
         if (!_unknownInstances.TryGetValue((tested, exact), out var predicate))
@@ -335,8 +310,6 @@ internal sealed partial class BvEncoder
             if (answer)
             { holds.Add(Is(runtime)); }
         }
-        // An object whose tag no decided type has may or may not pass, except
-        // that a registered type has its own tag, so no other tag is exactly it.
         if (!test.Exact || factory.RuntimeTypeTag(test.Tested) == 0)
         {
             holds.Add((BoolExpr)owner.Own(context.MkAnd(
@@ -352,8 +325,6 @@ internal sealed partial class BvEncoder
         meter.Consume();
         if (_length == null)
         {
-            // Every C# length spans 0..Int32.MaxValue. Encoding that intrinsic
-            // range in the result sort adds no input cap or proof premise.
             using var result = context.MkBitVecSort(31);
             _length = context.MkFuncDecl("len", ReferenceSort, result);
         }
@@ -373,8 +344,6 @@ internal sealed partial class BvEncoder
         var classTypes = new Dictionary<string, List<IrTypeId>>(StringComparer.Ordinal);
         var unknownRuntimeTypes = new HashSet<string>(StringComparer.Ordinal);
         var cacheTypes = new Dictionary<string, HashSet<IrTypeId>>(StringComparer.Ordinal);
-        // Preserve observed framework cache aliases in every SSA/object view.
-        // Unavailable observations stay symbolic and cannot confirm a witness.
         foreach (var cache in _defaultComparerOrder)
         {
             meter.Consume();
@@ -426,9 +395,6 @@ internal sealed partial class BvEncoder
             { emptyStringToken = token; }
         }
         var observations = DecodeArrayObservations(model, meter);
-        // Decode built-ins, then nominal views, then object views. A nominal
-        // view cannot borrow a built-in identity without assignability evidence.
-        // Object views use the resulting identity; replay validates any repair.
         using var nullValue = model.Evaluate(NullReference, true);
         foreach (var variable in query.ModelVariables.OrderBy(variable =>
         {
@@ -451,9 +417,6 @@ internal sealed partial class BvEncoder
             certifiedTypes[token] = type;
         }
 
-        // The model's runtime type for an entry object holds only if every
-        // view of it admits that type. A view that rules it out refuses the
-        // model; a view whose answer is not known leaves the type unknown.
         void DecodeRuntimeType(IrObjectState state, string token, IrTypeId view, Expr evaluated)
         {
             if (_runtimeType == null || unknownRuntimeTypes.Contains(token))
@@ -491,8 +454,6 @@ internal sealed partial class BvEncoder
             return false;
         }
 
-        // An object decodes once per model token; its fields, references
-        // included, decode after it is registered, so cycles terminate.
         IrValue Decode(IrTypeId type, Expr evaluated)
         {
             var info = factory.GetTypeInfo(type);
@@ -511,9 +472,6 @@ internal sealed partial class BvEncoder
                     { throw new UnsupportedIrEncodingException(); }
                 }
             }
-            // Split an uncertified nominal alias from a built-in. If the query
-            // needs that alias, concrete replay rejects the repaired witness;
-            // an unrelated field-write witness can still replay successfully.
             if (info.Kind == IrTypeKind.Reference && type != factory.ObjectType &&
                 certifiedTypes.TryGetValue(token, out var runtimeType) &&
                 factory.GetTypeInfo(runtimeType).Kind is IrTypeKind.String or IrTypeKind.Sequence &&
@@ -524,9 +482,6 @@ internal sealed partial class BvEncoder
                 meter.Consume();
                 CertifyType(token, type);
             }
-            // Distinct nominal views need positive runtime compatibility. Missing
-            // certificates, including legacy and open generic views, cannot
-            // make an impossible alias into an authoritative counterexample.
             if (info.Kind == IrTypeKind.Reference && type != factory.ObjectType)
             {
                 if (!classTypes.TryGetValue(token, out var previousTypes))
@@ -565,22 +520,14 @@ internal sealed partial class BvEncoder
             }
             else
             {
-                // Incompatible built-in views get separate concrete values.
-                // Compatible integer arrays retain their shared storage identity;
-                // replay checks every concrete witness.
                 if (certifiedTypes.TryGetValue(token, out var previous) && previous != type &&
                     factory.GetTypeInfo(previous).Kind == IrTypeKind.Reference)
                 { throw new UnsupportedIrEncodingException(); }
                 if (!certifiedTypes.ContainsKey(token))
                 { certifiedTypes.Add(token, type); }
                 using var length = model.Evaluate(EncodeLength(evaluated, meter), true);
-                // Completed EncodeLength values are BV32 numerals with a zero high bit.
                 var count = SmtNativeUtilities.ReadNonnegativeInt32(length)!.Value;
-                // Charge and check cancellation before allocating any witness data.
-                // Refusing a large SAT witness never narrows the proof input domain.
                 meter.Consume(count + 1L);
-                // The CLR can hold empty strings other than the interned "".
-                // Never replay distinct Ref tokens as that same concrete object.
                 var distinctEmpty = info.Kind == IrTypeKind.String && count == 0 &&
                     emptyStringToken != null && emptyStringToken != token;
                 if (info.Kind == IrTypeKind.String && count == 0 && !distinctEmpty)
@@ -597,14 +544,11 @@ internal sealed partial class BvEncoder
                 if (!shared.ContainsKey(token))
                 { shared.Add(token, info.Kind == IrTypeKind.String ? value.String : value); }
             }
-            // A cyclic object may already have aliased itself while its
-            // fields decoded.
             aliases[(type, token)] = value;
             return value;
         }
     }
 
-    // A fresh zero-length instance, as string.Copy("") produces on the CLR.
     private static string DistinctEmptyString()
     {
         return string.Copy(string.Empty);

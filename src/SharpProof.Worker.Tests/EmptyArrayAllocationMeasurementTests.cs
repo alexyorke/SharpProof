@@ -53,7 +53,6 @@ public sealed class EmptyArrayAllocationMeasurementTests
 
         Assert.That(compilation.Emit(image).Success, Is.True);
         image.Position = 0;
-        // Every test owns a fresh nominal Cell type, including on repeated runs.
         var runtime = new AssemblyLoadContext("AllocationMeasurement", isCollectible: true);
         try
         {
@@ -64,7 +63,6 @@ public sealed class EmptyArrayAllocationMeasurementTests
             var controlMeasurement = Measure(control);
             var first = Measure(target);
             var second = Measure(target);
-            // Explicitly prewarm before checking sustained steady-state behavior.
             for (var index = 0; index < 3; index++)
             {
                 target();
@@ -85,8 +83,6 @@ public sealed class EmptyArrayAllocationMeasurementTests
             {
                 Assert.That(first.Bytes, Is.GreaterThan(0), "Fresh nominal type must expose the first-use cache allocation");
             }
-            // int's cache may already have been initialized by the runtime or test
-            // host. Record its first use without asserting a universal startup state.
             Assert.That(second.Bytes, mode == "New" ? Is.GreaterThan(0) : Is.Zero);
             Assert.That(steadyBytes, mode == "New" ? Is.GreaterThan(0) : Is.Zero);
             TestContext.Out.WriteLine(

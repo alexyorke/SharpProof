@@ -3,19 +3,12 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// Runtime types the frontend allocates and the types it tests them against,
-// per factory, with the answer to each pair registered on the factory. A
-// pair whose answer the CLR and C# could disagree on is left unregistered,
-// which the encoder and replay treat as unknown.
 internal static class RuntimeTypeRelations
 {
     internal enum TestKind
     {
-        // An object or box converts to the type, as isinst decides.
         Reference = 0,
-        // A box holds exactly this value type.
         Box = 1,
-        // An unboxing to this value type succeeds.
         Unbox = 2
     }
 
@@ -36,8 +29,6 @@ internal static class RuntimeTypeRelations
         return Interlocked.CompareExchange(ref factory.RuntimeTypeRelationsState, created, null) as State ?? created;
     }
 
-    // The reference type of a box of a value type, and the tested type of an
-    // unboxing to it. Neither is a C# type; each is distinct per value type.
     internal static IrTypeId BoxType(IrFactory factory, ITypeSymbol valueType, TestKind kind = TestKind.Box)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -48,8 +39,6 @@ internal static class RuntimeTypeRelations
         return factory.GetOrCreateReferenceType(identity, prefix + display);
     }
 
-    // The field a box keeps its value in, by the value's IR type, so that an
-    // enum box and its underlying type read the same slot.
     internal static IrMemberId BoxValueField(IrFactory factory, IrTypeId value)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -59,8 +48,6 @@ internal static class RuntimeTypeRelations
             IrFieldSites.Prefix + "box:" + factory.GetString(factory.GetTypeInfo(value).Name), value, false);
     }
 
-    // An object of exactly this type: a class, delegate or array type, or a
-    // box of a value type.
     internal static void RegisterRuntime(IrFactory factory, Compilation? compilation, IrTypeId runtime, ITypeSymbol symbol, bool box)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -110,13 +97,9 @@ internal static class RuntimeTypeRelations
                 { return false; }
                 if (Same(runtime, target) is { } same && same)
                 { return true; }
-                // The CLR unboxes an enum and its underlying integer, and two
-                // enums over one integer, into each other.
                 if ((CSharpOperationSemantics.IsEnum(runtime) || CSharpOperationSemantics.IsEnum(target)) &&
                     CSharpOperationSemantics.IsScalar(runtime) && CSharpOperationSemantics.IsScalar(target))
                 { return CSharpOperationSemantics.ScalarSpecialType(runtime) == CSharpOperationSemantics.ScalarSpecialType(target); }
-                // Primitives of one width (int and uint, char and ushort) may
-                // unbox into each other; leave them unknown. Other widths never do.
                 if (CSharpOperationSemantics.IsScalar(runtime) && CSharpOperationSemantics.IsScalar(target))
                 { return Width(runtime) == Width(target) ? null : false; }
                 return Same(runtime, target);
@@ -126,21 +109,16 @@ internal static class RuntimeTypeRelations
                 if (target is ITypeParameterSymbol || target.TypeKind == TypeKind.Dynamic ||
                     compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp)
                 { return null; }
-                // Only an array is an array.
                 if (target is IArrayTypeSymbol && runtime is not IArrayTypeSymbol)
                 { return false; }
                 if (runtime is IArrayTypeSymbol runtimeArray)
                 {
                     if (target is IArrayTypeSymbol targetArray)
                     { return ArrayConverts(csharp, runtimeArray, targetArray); }
-                    // CLR arrays implement generic interfaces of related element
-                    // types more loosely than C# says.
                     if (target is INamedTypeSymbol { IsGenericType: true, TypeKind: TypeKind.Interface })
                     { return null; }
                 }
                 var conversion = csharp.ClassifyConversion(runtime, target);
-                // Such an object's own code says which other interfaces it has.
-                // The runtime ignores the interface on a box.
                 if (!box && target.TypeKind == TypeKind.Interface && !(conversion.Exists && conversion.IsImplicit) &&
                     CSharpOperationSemantics.ImplementsDynamicCasting(runtime))
                 { return null; }
@@ -148,12 +126,8 @@ internal static class RuntimeTypeRelations
         }
     }
 
-    // CLR array covariance also relates arrays of same-size primitives and
-    // enums, which C# does not; those pairs stay unknown.
     private static bool? ArrayConverts(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, IArrayTypeSymbol runtime, IArrayTypeSymbol target)
     {
-        // Apply the CLR's primitive-array compatibility rule at the innermost
-        // element. A failed C# conversion between rows alone cannot rule it out.
         while (true)
         {
             if (runtime.Rank != target.Rank || runtime.IsSZArray != target.IsSZArray)
@@ -190,7 +164,6 @@ internal static class RuntimeTypeRelations
     {
         if (SymbolEqualityComparer.Default.Equals(left, right))
         { return true; }
-        // SameRuntimeType also answers true when its comparison was cut short.
         return CompilerIdentityBridge.SameRuntimeType(left, right) ? null : false;
     }
 

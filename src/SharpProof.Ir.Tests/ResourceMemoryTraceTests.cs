@@ -145,8 +145,6 @@ public sealed class ResourceMemoryTraceTests
 
         Assert.That(events.Length, Is.LessThanOrEqualTo(ResourceMemoryTrace.MaximumEvents));
 
-        // Distinct permanent roots keep every fresh object live. Allocation and
-        // reachability finish before the later snapshot-size aggregation limit.
         var result = ResourceMemoryTrace.Evaluate(events, 0, TestContext.CurrentContext.CancellationToken);
         if (fits)
         {

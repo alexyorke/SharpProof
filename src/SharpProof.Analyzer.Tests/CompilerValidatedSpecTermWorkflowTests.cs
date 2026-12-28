@@ -19,8 +19,6 @@ public sealed class CompilerValidatedSpecTermWorkflowTests
         Assert.That(template.Target.DocumentationCommentId, Is.EqualTo("M:System.Math.Abs(System.Int32)"));
         Assert.That(template.Facets.Throws.Behavior, Is.EqualTo(SpecThrowBehavior.Unknown));
         Assert.That(template.Facets.Throws.NormalCompletion, Is.Null);
-        // The compiler's scalar body model retains the overflow guard. The
-        // generic catalog cannot describe the callback's exception identity.
         Assert.That(template.Postconditions, Has.Length.EqualTo(1));
     }
 

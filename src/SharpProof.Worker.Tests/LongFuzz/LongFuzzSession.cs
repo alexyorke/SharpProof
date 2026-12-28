@@ -7,20 +7,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Long-running fuzz campaigns are explicit, environment-driven NUnit tests.
-// They never fail on a finding: each finding is appended to hits.jsonl,
-// written as a standalone .cs file and echoed as a GitHub workflow command
-// so it is visible in the live log while the campaign keeps going.
-//
-//   SHARPPROOF_LONGFUZZ_SEED_START  first case seed (default 1)
-//   SHARPPROOF_LONGFUZZ_SEED_END    exclusive last case seed (default int.MaxValue)
-//   SHARPPROOF_LONGFUZZ_MINUTES     wall-clock budget for the whole test run (default 5)
-//   SHARPPROOF_LONGFUZZ_OUTPUT      output directory (default artifacts/long-fuzz under
-//                                   the repository root; relative paths resolve there too)
-//
-// Output: hits.jsonl (one JSON object per finding), hits/*.cs (one
-// standalone source per finding), stats-<harness>.json (refreshed every 50
-// cases) and events.log (the live progress and workflow-command lines).
 internal sealed class LongFuzzSession
 {
     internal const string Category = "LongFuzz";
@@ -44,8 +30,6 @@ internal sealed class LongFuzzSession
     private int _cases;
     private int _lastSeed;
 
-    // A harness shares the remaining run budget with the harnesses that are
-    // ordered after it, so a selection of the remaining harnesses ends on time.
     private LongFuzzSession(string harness, int harnessIndex, int harnessCount)
     {
         if (harnessIndex < 0)
@@ -202,8 +186,6 @@ internal sealed class LongFuzzSession
                         + sourceFile
                 )
         );
-        // The log alone is enough to reproduce a failure. One source per
-        // harness and kind is enough there; every hit keeps its own file.
         if (hit.Severity == "error" && _hitKinds[hit.Kind] <= SourcesLoggedPerKind)
         {
             await ProgressAsync("::group::" + Escape("Source of " + sourceFile) + "\n" + header + hit.Source.TrimEnd() + "\n::endgroup::");
@@ -248,8 +230,6 @@ internal sealed class LongFuzzSession
         return summary;
     }
 
-    // vstest does not stream test-host output at its default verbosity, so
-    // every progress line is also appended to events.log for `tail -F`.
     private async Task ProgressAsync(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
@@ -264,7 +244,6 @@ internal sealed class LongFuzzSession
         return single.Length > 600 ? single[..600] + "..." : single;
     }
 
-    // GitHub workflow command data must stay on one line.
     private static string Escape(string text)
     {
         ArgumentNullException.ThrowIfNull(text);

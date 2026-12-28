@@ -7,7 +7,6 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
-// Actual SDK metadata/file pairing boundary; neither PE image is altered.
 [TestFixture]
 public sealed class CompilerNativeReferenceBoundaryTests
 {

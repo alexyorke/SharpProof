@@ -1026,7 +1026,6 @@ internal sealed class PassiveCallableVcTests
         var subject = new ScalarSubject();
         var factory = subject.Factory;
         var type = array ? factory.GetOrCreateSequenceType(factory.IntegerType) : factory.ObjectType;
-        // Deliberately no role names: only the binding grants snapshot meaning.
         var owner = new PassiveParameterBinding(
             factory.CreateVariable("a", type),
             factory.CreateVariable("b", type),

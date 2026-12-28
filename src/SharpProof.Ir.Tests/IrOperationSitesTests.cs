@@ -6,7 +6,6 @@ namespace SharpProof.Ir.Test;
 [TestFixture]
 public sealed class IrOperationSitesTests
 {
-    // A portable program carries these texts, so a change here changes every artifact.
     [Test]
     public void EachSiteKeepsTheTextArtifactsCarry()
     {

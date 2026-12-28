@@ -41,8 +41,6 @@ public sealed class NativeOwnedCallReachabilityTests
                 builder.Branch(entry, structural, factory.Boolean(reached), call, exit);
                 break;
         }
-        // This maintained internal module contract owns its actual guarded
-        // assignment. It carries no compiler claim or publication identity.
         var candidate = new PassiveCallableCandidate(
             "owned-call-reachability",
             builder.Build(),
@@ -58,8 +56,6 @@ public sealed class NativeOwnedCallReachabilityTests
         Assert.That(execution.ConsumedApproximation, Is.False);
         Assert.That(execution.Unsupported, Is.Null);
         Assert.That(execution.Exception, Is.Null);
-        // The fresh target has exactly one writer and no readers. Its actual
-        // interpreted value exists precisely when the original marker ran.
         Assert.That(execution.GetCurrentValue(target) == null, Is.EqualTo(!reached));
         if (reached)
         {

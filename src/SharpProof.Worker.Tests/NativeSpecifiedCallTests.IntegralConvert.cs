@@ -91,7 +91,6 @@ internal sealed partial class NativeSpecifiedCallTests
             "Contract.Ensures(Contract.Result<int>() == 1); try { System.Convert.ToInt64(value); return value <= long.MaxValue ? 1 : 0; } catch (System.OverflowException) { return value > long.MaxValue ? 1 : 0; }",
             WorkerClaimOutcome.Unknown
         );
-        // Both bounded and unbounded domains retain framework-initialization effects.
         await CheckInterfaceArrayEffectsAsync(
             "[DoesNotThrow, ZeroAllocations, EnforcePure]",
             "ulong value",

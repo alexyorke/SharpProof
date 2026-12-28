@@ -3,9 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.CompilerArtifact;
 
-// Row encodings for terms, locations and instructions. Each kind uses a fixed
-// subset of the generic row slots; every other slot must hold its default so
-// that one IR graph has exactly one wire encoding.
 internal static partial class PortableIrGraphCodec
 {
     [Flags]
@@ -167,7 +164,6 @@ internal static partial class PortableIrGraphCodec
             };
         }
 
-        // Argument order fixes the order in which referenced rows are numbered.
         private PortableIrTerm TermRow(IrId id)
         {
             RepositoryParameterGuard.ThrowIfInvalid(id.IsDefault, nameof(id));
@@ -217,7 +213,6 @@ internal static partial class PortableIrGraphCodec
                 case IrTermKind.TypeTest:
                     var test = (IrTypeTestTerm)term;
                     return TermRow(term, TermIndex(test.Value), TypeIndex(test.Tested), test.Exact ? 1 : 0);
-                // The last kind with slots declared; any other is refused.
                 default:
                     var access = term as IrSequenceAccessTerm ?? throw Bad($"Portable IR {term.Kind} slots are not declared.");
                     return TermRow(term, TermIndex(access.Sequence), TermIndex(access.Index));
@@ -426,9 +421,6 @@ internal static partial class PortableIrGraphCodec
             }
         }
 
-        // A write is a field store (location), an element store (target and
-        // index), an element write naming only its array, or a bare region
-        // write, and nothing else.
         private IrWriteInstruction DecodeWrite(IrProgramBuilder builder, IrBlockId block, PortableIrInstruction row)
         {
             RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));

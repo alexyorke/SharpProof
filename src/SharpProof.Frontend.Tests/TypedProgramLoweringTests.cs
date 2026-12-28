@@ -540,8 +540,6 @@ internal sealed class TypedProgramSubject : IDisposable
         return LowerSourceCalls(TestContext.CurrentContext.CancellationToken);
     }
 
-    // One lowering in a session that starts with `budgetScale` times the usual work and makes none of the
-    // retries LowerCandidate makes, so a test can see where the usual budget runs out.
     internal FrontendProgramLoweringResult LowerSourceCallsOnce(int budgetScale = 1)
     {
         var token = TestContext.CurrentContext.CancellationToken;

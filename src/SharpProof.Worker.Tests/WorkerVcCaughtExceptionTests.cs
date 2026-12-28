@@ -4,10 +4,6 @@ using SharpProof.Smt;
 
 namespace SharpProof.Worker.Test;
 
-// A handler's named exception variable is an unconstrained reference.
-// A proof about the rest of the method stands. Nothing the program does with
-// the variable that depends on which object it is, its type or its identity, may
-// be proven or refuted from the lowering.
 [TestFixture]
 public sealed class WorkerVcCaughtExceptionTests
 {
@@ -71,9 +67,6 @@ public sealed class WorkerVcCaughtExceptionTests
         Assert.That(outcomes[0], Is.TypeOf<ProvenOutcome>());
     }
 
-    // The thrown object is the one `ex` names, so ReferenceEquals is true. The
-    // lowering does not connect the two, so it can prove neither answer, and it
-    // must not prove the false one.
     [Test]
     public async Task IdentityOfTheVariableWithAThrownObjectIsNotClaimed()
     {
@@ -91,9 +84,6 @@ public sealed class WorkerVcCaughtExceptionTests
         Assert.That(outcomes[1], Is.Not.TypeOf<RefutedOutcome>());
     }
 
-    // 10 / 0 raises a DivideByZeroException, so the test is true. The lowering
-    // does not know the object's type, so it proves neither answer, and it
-    // must not prove the false one.
     [Test]
     public async Task TypeOfTheVariableIsNotClaimed()
     {
@@ -111,8 +101,6 @@ public sealed class WorkerVcCaughtExceptionTests
         Assert.That(outcomes[1], Is.Not.TypeOf<RefutedOutcome>());
     }
 
-    // A counterexample that runs the handler passes through the unconstrained
-    // variable, so it cannot be replayed and is not reported as a refutation.
     [Test]
     public async Task CounterexampleThroughTheHandlerIsNotRefuted()
     {
@@ -124,10 +112,6 @@ public sealed class WorkerVcCaughtExceptionTests
         Assert.That(outcomes[0], Is.Not.TypeOf<ProvenOutcome>());
     }
 
-    // A thrown exception is never null, but the lowering does not record that,
-    // so a null test of the variable is unknown: neither answer is proven, and
-    // the answer the model cannot reach is not refuted. What holds of both
-    // answers is still proven.
     [Test]
     public async Task NullTestOfTheVariableIsNotClaimed()
     {

@@ -1,4 +1,3 @@
-// golden-scenario: synchronization-projection
 using SharpProof.Attributes;
 public static class C
 {

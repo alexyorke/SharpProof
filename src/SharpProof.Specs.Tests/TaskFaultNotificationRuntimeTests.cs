@@ -73,7 +73,6 @@ internal sealed class TaskFaultNotificationRuntimeTests
             _ = ReadFaultsAndMarkHandled(task);
             Assert.That(ReadHolderHandled(task), Is.True);
         }
-        // Reflection/observation work stays outside both measured intervals.
         before = GC.GetAllocatedBytesForCurrentThread();
         record(task, second);
         bytes += GC.GetAllocatedBytesForCurrentThread() - before;
@@ -88,8 +87,6 @@ internal sealed class TaskFaultNotificationRuntimeTests
         Assert.That(faults[0].SourceException, Is.SameAs(first));
         Assert.That(faults[1].SourceException, Is.SameAs(second));
         Assert.That(faults[0], Is.Not.SameAs(faults[1]));
-        // Two independent 368-byte envelopes include losing publication
-        // candidates and list growth. Original payloads/traces are excluded.
         Assert.That(bytes, Is.Positive.And.LessThanOrEqualTo(736));
         Assert.That(ResourceTaskFaultCarrierCatalog.MaximumChildFaultRecords, Is.EqualTo(2));
     }

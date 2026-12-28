@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An async method may hand a delegate over a captured object to other code.
-// That code may replace what the variable holds, so a later read of it is
-// unknown, and an await changes nothing the method derived before.
 [TestFixture]
 public sealed class AsyncReferenceCaptureTests
 {
@@ -15,22 +12,17 @@ public sealed class AsyncReferenceCaptureTests
         + "public static class Runner { public static Task Run(Func<int> read) => Task.CompletedTask; }\n";
 
     [TestCase("await Runner.Run(() => box.Value); return Positive(1);", "Proven")]
-    // Nothing is refuted past an unknown call.
     [TestCase("await Runner.Run(() => box.Value); return Positive(0);", "Unknown")]
-    // What was read before the delegate existed stays known.
     [TestCase(
         "var own = new Box { Value = 3 }; var before = own.Value; await Runner.Run(() => own.Value); return Positive(before);",
         "Proven"
     )]
-    // Another variable holding the same object: the awaited call may have written it.
     [TestCase(
         "var own = new Box { Value = 3 }; var alias = own; await Runner.Run(() => own.Value); return Positive(alias.Value);",
         "Unknown"
     )]
-    // The variable itself is unknown after the call.
     [TestCase("var own = new Box { Value = 3 }; await Runner.Run(() => own.Value); return Positive(own.Value);", "Unknown")]
     [TestCase("var own = new Box(); var first = own; await Runner.Run(() => own.Value); return Positive(own == first ? 1 : 0);", "Unknown")]
-    // Past the call a new copy of it is consistent.
     [TestCase(
         "var own = new Box(); await Runner.Run(() => own.Value); var first = own; var second = own; return Positive(first == second ? 1 : 0);",
         "Proven"

@@ -200,8 +200,6 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
                 selected.ContainingAssembly.Identity,
                 out var identity
             );
-            // The omitted foreign attributes are unsigned; the shipped contract API is now signed.
-            // The identity reader must reject their empty key before constructing a matching contract-API identity.
             Assert.That(identityRead, Is.EqualTo(shipped));
             if (identityRead)
             {
@@ -209,8 +207,6 @@ public sealed class CompilerParameterAttributeReferenceRejectionTests
             }
             if (!shipped && !retargetable)
             {
-                // Keep a positive structural control: this is a valid ordinary attribute dependency,
-                // omitted from the consumer's references, rather than malformed assembly-reference data.
                 Assert.That(foreignIdentity, Is.Not.Null);
                 Assert.That(
                     CompilerTotalIlBodyProvider.TryReadAssemblyIdentity(reader, assemblyHandle, foreignIdentity!, out var parsedForeign),

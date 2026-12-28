@@ -254,7 +254,6 @@ internal sealed class CallableTotalReplayTests
             100,
             [],
             postconditionGuard: scenario == "guard" ? comparison : factory.Boolean(true),
-            // Input substitutions must be ignored; only the bound entry value is authoritative.
             replayOptions: scenario == "input-no-provider"
                 ? null
                 : new IrProgramReplayOptions(_ =>
@@ -328,8 +327,6 @@ internal sealed class CallableTotalReplayTests
         Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.UnrepresentedIdentity));
     }
 
-    // Replay takes an observed value where the solver chose one freely. A replay without the violation
-    // is unexplained only when the model's path made the same choice.
     [TestCase("returns", true, true, AbstentionReason.CounterexampleNotReplayable)]
     [TestCase("throws", true, true, AbstentionReason.CounterexampleNotReplayable)]
     [TestCase("returns", true, false, AbstentionReason.CounterexampleReplayFailed)]
@@ -399,7 +396,6 @@ internal sealed class CallableTotalReplayTests
         Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(reason));
     }
 
-    // The postcondition `result == 1` holds on the observed path, which returns 1.
     private static async Task<ProofOutcome> ReplayChoiceAsync(
         IrFactory factory,
         IrProgram program,

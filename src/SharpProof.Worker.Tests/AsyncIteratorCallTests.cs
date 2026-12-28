@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Calling an async iterator runs none of its body, as for an iterator: the call creates the compiler's object, which captures
-// the receiver and the arguments, and returns it. The body, awaits and argument checks included, runs only as the result is
-// enumerated. A claim on an async iterator describes that call alone, and a call to one from another body is still an
-// unknown call (the verifier retry), so a claim that depends on it is not proved.
 [TestFixture]
 public sealed class AsyncIteratorCallTests
 {
@@ -41,7 +37,6 @@ public sealed class AsyncIteratorCallTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The object is new on every call.
     [TestCase("[ZeroAllocations] public static async IAsyncEnumerable<int> M() { yield break; }")]
     [TestCase("[ZeroAllocations] public static async IAsyncEnumerator<int> M() { await Task.Yield(); yield return 1; }")]
     public async Task AsyncIteratorAllocationsAreRefuted(string member)
@@ -53,8 +48,6 @@ public sealed class AsyncIteratorCallTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // Clauses on an async iterator would describe its enumeration, which is not modeled; enumerating the result, or a body that
-    // calls one, stays unknown.
     [TestCase("[DoesNotThrow] public static async IAsyncEnumerable<int> M(int n) { Contract.Requires(n > 0); yield return n; }")]
     [TestCase(
         "[DoesNotThrow] public static async Task<int> M() { await foreach (var x in Items()) { return x; } return 0; } private static async IAsyncEnumerable<int> Items() { yield return 1; }"

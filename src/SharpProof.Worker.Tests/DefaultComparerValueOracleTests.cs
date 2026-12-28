@@ -16,8 +16,8 @@ internal sealed class DefaultComparerValueOracleTests
         var body = getter.GetMethodBody()!.GetILAsByteArray()!.ToImmutableArray();
 
         Assert.That(body, Has.Length.EqualTo(6));
-        Assert.That(body[0], Is.EqualTo(0x7e)); // ldsfld
-        Assert.That(body[5], Is.EqualTo(0x2a)); // ret
+        Assert.That(body[0], Is.EqualTo(0x7e));
+        Assert.That(body[5], Is.EqualTo(0x2a));
 
         var field = getter.Module.ResolveField(BitConverter.ToInt32(body.AsSpan(1..)), type.GetGenericArguments(), null)!;
 

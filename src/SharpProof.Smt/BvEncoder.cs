@@ -21,8 +21,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         {
             GetVariable(variable, meter);
         }
-        // Cached selectors can skip Encode entirely. Complete any text facts
-        // interrupted by a previous query before reusing those selectors.
         if (_text != null)
         { EnsureText(meter); }
     }
@@ -41,8 +39,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
             : IsInteger(type) ? owner.Own(context.MkBVConst(name, (uint)type.Width))
             : IsReference(type) ? owner.Own(context.MkConst(name, ReferenceSort))
             : throw new UnsupportedIrEncodingException();
-        // A zero-length string input need not be the interned "" literal:
-        // the CLR can allocate distinct empty strings (e.g. string.Copy("")).
         _variables.Add(variable, expression);
         return expression;
     }
@@ -98,8 +94,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         foreach (var previous in _defaultComparerOrder)
         {
             meter.Consume();
-            // Distinct certified closed class views cannot share an instance
-            // unless one is a base of the other. Open T/U may coincide.
             if (factory.TryGetClosedClassReferenceBase(term.Type, out _) &&
                 factory.TryGetClosedClassReferenceBase(previous.Type, out _) && !KnownNominalCompatibility(term.Type, previous.Type, meter))
             { AddDistinctReferenceFact(value, previous.Value); }
@@ -109,7 +103,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         return value;
     }
 
-    // Only a Horn search encodes unknown invariants, as uninterpreted relations.
     private readonly Dictionary<IrMemberId, FuncDecl>? _relations = enableInvariantRelations ? [] : null;
     private readonly HashSet<string>? _relationNames = enableInvariantRelations ? new HashSet<string>(StringComparer.Ordinal) : null;
     private readonly List<KeyValuePair<IrMemberId, FuncDecl>> _relationDeclarations = [];
@@ -145,7 +138,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         }
         else if (term is IrBinaryTerm binary)
         {
-            // The text of an evaluated concatenation is that of its operands.
             if (binary.Content is { } content)
             { return Encode(content, meter); }
             var left = Encode(binary.Left, meter);
@@ -183,7 +175,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
                     var width = factory.GetTypeInfo(binary.Left.Type).Width;
                     if (width is 32 or 64)
                     {
-                        // The CLR masks the count to the operand width.
                         var count = owner.Own(context.MkBVAND(y, owner.Own(context.MkBV(width - 1, (uint)width))));
                         return owner.Own(binary.Operator == IrBinaryOperator.ShiftLeft ? context.MkBVSHL(x, count)
                             : signed ? context.MkBVASHR(x, count) : context.MkBVLSHR(x, count));
@@ -221,8 +212,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
                 }
             }
         }
-        // Wrong operand classes, unsupported shifts and unknown operators share
-        // one refusal; no rejected operator receives an alternative meaning.
         throw new UnsupportedIrEncodingException();
     }
 
@@ -230,11 +219,8 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
     {
         var source = factory.GetTypeInfo(cast.Operand.Type);
         var target = factory.GetTypeInfo(cast.Type);
-        // A concatenated string used as an object has its evaluation's identity.
         if (cast.Type != factory.StringType && source.Kind == IrTypeKind.String)
         { return EncodeStringObject(cast.Operand, meter); }
-        // All references share one sort: widening to object and casts from a
-        // reference to a class, interface or string keep the reference itself.
         if (cast.Type == factory.ObjectType && source.Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
             source.Kind == IrTypeKind.Reference && target.Kind is IrTypeKind.Reference or IrTypeKind.String)
         { return Encode(cast.Operand, meter); }
@@ -255,10 +241,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
             : context.MkZeroExt((uint)(target.Width - source.Width), value));
     }
 
-    // A widened a + k or a - k, for a constant k, is ext(a) + k, less 2^w
-    // when the narrow sum wraps up and plus 2^w when it wraps down. The
-    // operand then stays widened on its own, so a product of the sum is
-    // distributed over it instead of compared as a separate multiplier.
     private BitVecExpr? EncodeWidenedConstantSum(IrBinaryTerm sum, IrTypeInfo source, IrTypeInfo target, SmtQueryResourceMeter meter)
     {
         sum = RepositoryParameterGuard.NotNull(sum, nameof(sum));
@@ -270,7 +252,6 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         { (operand, constant) = (sum.Right, left); }
         else
         { return null; }
-        // IR arithmetic has one integer type, so both operands have the source's.
         var value = Encode(operand, meter) as BitVecExpr ?? throw new UnsupportedIrEncodingException();
         var k = sum.Operator == IrBinaryOperator.Subtract ? -constant.Integer.NumericValue : constant.Integer.NumericValue;
         var extended = owner.Own(source.Signed ? context.MkSignExt((uint)(target.Width - source.Width), value)

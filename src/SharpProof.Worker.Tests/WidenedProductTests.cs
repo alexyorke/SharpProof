@@ -4,11 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A body that widens an input before multiplying it computes the same
-// product term as a postcondition that widens it, so the two share one
-// multiplier instead of needing a bit-level equivalence (NodaTime's
-// TickArithmetic.DaysAndTickOfDayToTicks). A widened days + 1 stays linear
-// in the widened days, so the slow branch's product distributes too.
 [TestFixture]
 public sealed class WidenedProductTests
 {

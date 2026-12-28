@@ -47,8 +47,6 @@ public sealed class ResourceLockCacheBoundaryTests
         if (resource)
         {
             var cache = new VerificationCache(project.CacheDirectory, request.Cache.MaximumBytes);
-            // Simulate a copied cache envelope. The read boundary must reject
-            // this context-specific evidence even when its protocol is valid.
             Assert.That(
                 await cache.TryWriteAsync(
                     first,

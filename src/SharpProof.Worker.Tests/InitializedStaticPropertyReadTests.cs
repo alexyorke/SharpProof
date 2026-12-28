@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A static auto-property, or a static getter that only returns a static
-// field, of a type whose initializer only fills in its own statics with
-// fresh values. The getter runs that initializer, which no body can observe,
-// then reads the field as in a type with no initializer: an unknown value and
-// a read of static state. An effectful initializer still refuses it.
 [TestFixture]
 public sealed class InitializedStaticPropertyReadTests
 {
@@ -50,8 +45,6 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase(
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Cache.Total >= 0 ? x + 1 : x + 1; }"
     )]
-    // A static auto-property on a type with an explicit static constructor runs
-    // as an unknown call at the access, so an independent postcondition holds.
     [TestCase(
         "public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }"
     )]
@@ -64,8 +57,6 @@ public sealed class InitializedStaticPropertyReadTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The value is not known, the read is a read of static state, the
-    // initializer allocates, and an effectful initializer is not admitted.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 5); return Cache.Hits; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 5); return Cache.Misses; }")]
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() != null); return Cache.Items; }")]
@@ -73,8 +64,6 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("[EnforcePure] public static int M() { return Cache.Total; }")]
     [TestCase("[EnforcePure] public static object M() { return Cache.Items; }")]
     [TestCase("[ZeroAllocations] public static int M() { return Cache.Hits; }")]
-    // An explicit static constructor runs as an opaque call with all effects,
-    // and a beforefieldinit effectful initializer stays refused.
     [TestCase("[DoesNotThrow] public static int M() { return Loud.Count; }")]
     [TestCase("[EnforcePure] public static int M() { return Loud.Count; }")]
     [TestCase("[ZeroAllocations] public static int M() { return Loud.Count; }")]
@@ -93,9 +82,6 @@ public sealed class InitializedStaticPropertyReadTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Boxing the result of an unsupported lifted user-defined conversion to
-    // bool? inside a try block is approximated as an object rather than as a
-    // bool?, keeping the claim unknown instead of failing type checking.
     [TestCase(
         "public static object M(J? j) { Contract.Ensures(true); try { return (bool?)j; } catch (System.ArgumentException) { return null; } }"
     )]

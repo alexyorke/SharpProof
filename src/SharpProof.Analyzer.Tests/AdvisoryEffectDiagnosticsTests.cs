@@ -3,8 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// The analyzer only advises on effect claims: it names the first site that
-// could violate each claim and never proves a body. Z3 decides in the build.
 [TestFixture]
 public sealed class AdvisoryEffectDiagnosticsTests
 {
@@ -71,8 +69,6 @@ public sealed class AdvisoryEffectDiagnosticsTests
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0046"]);
     }
 
-    // A companion's broader allowance is a claim of its own; it does not
-    // widen the allowance the target declares.
     [Test]
     public async Task ACompanionAllowanceDoesNotWidenTheTargetsAllowance()
     {
@@ -163,8 +159,6 @@ public sealed class AdvisoryEffectDiagnosticsTests
 
     [TestCase("System.Exception", "System.InvalidOperationException", false)]
     [TestCase("System.ArgumentException", "System.InvalidOperationException", true)]
-    // The default constructor can throw from user culture callbacks before
-    // the explicit throw, so the narrow exception policy needs a warning.
     [TestCase("System.InvalidOperationException", "System.InvalidOperationException", true)]
     [TestCase("System.InvalidOperationException", "System.InvalidOperationException", false, true)]
     public async Task ExplicitThrowsRespectAllowedExceptionTypes(string allowed, string thrown, bool warns, bool explicitMessage = false)

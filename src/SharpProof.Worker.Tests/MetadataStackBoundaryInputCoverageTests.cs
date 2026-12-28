@@ -16,9 +16,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class MetadataStackBoundaryInputCoverageTests
 {
-    // These are intentionally invalid method bodies in ordinary serialized PE
-    // inputs. The compiler metadata reader, decoder and CLR consume the same
-    // bytes; no trusted IL body or compiler artifact is constructed by this test.
     private static IEnumerable<TestCaseData> Bodies()
     {
         yield return new TestCaseData("argument-index", false);
@@ -102,25 +99,14 @@ public sealed class MetadataStackBoundaryInputCoverageTests
             "empty-dup" => [0x25, 0x2a],
             "merge-depth" => [0x02, 0x2d, 3, 0x16, 0x2b, 1, 0x00, 0x2a],
             "merge-type" => [0x02, 0x2d, 3, 0x16, 0x2b, 1, 0x14, 0x26, 0x26, 0x2a],
-            // The extra nop keeps the shared return pending until both
-            // predecessor stacks arrive, before return-type validation.
             "shared-merge-depth" => [0x02, 0x2d, 3, 0x16, 0x2b, 2, 0x00, 0x00, 0x2a],
             "shared-merge-type" => [0x02, 0x2d, 3, 0x16, 0x2b, 2, 0x14, 0x00, 0x26, 0x26, 0x2a],
-            // The CLR permits these unverifiable reference operations. A later
-            // underflow makes runtime rejection definite while the frontend
-            // must still close the earlier reference-conversion boundary.
             "reference-conversion" => [0x14, 0x69, 0x26, 0x26, 0x2a],
-            // The CLR accepts these I8 counts. A later underflow makes runtime
-            // rejection definite while the frontend still rejects the earlier
-            // unsupported count shape. Original admitted bytes are kept in bb2.
             "shift-left-wide-count" => [0x02, 0x21, 1, 0, 0, 0, 0, 0, 0, 0, 0x62, 0x26, 0x26, 0x2a],
             "shift-right-wide-count" => [0x02, 0x21, 1, 0, 0, 0, 0, 0, 0, 0, 0x63, 0x26, 0x26, 0x2a],
             "shift-right-unsigned-wide-count" => [0x02, 0x21, 1, 0, 0, 0, 0, 0, 0, 0, 0x64, 0x26, 0x26, 0x2a],
             "fallthrough-past-body" => [0x02],
             "identity-control" => [0x02, 0x2a],
-            // The first queued predecessor supplies a boolean-compatible zero.
-            // The delayed int argument widens that stored shape and requeues
-            // the shared nop before the return is validated again.
             "widening-control" => [0x02, 0x2d, 4, 0x02, 0x00, 0x2b, 1, 0x16, 0x00, 0x2a],
             _ => throw new ArgumentException("Unknown PE stack input.", nameof(name)),
         };

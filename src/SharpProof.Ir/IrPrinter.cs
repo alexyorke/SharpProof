@@ -12,8 +12,6 @@ internal sealed partial class IrPrinter(IrFactory factory)
         ArgumentNullGuard.NotNull(term, nameof(term));
 
         _factory.EnsureTerm(term, nameof(term));
-        // Count expanded work, not unique DAG nodes. Include a conservative
-        // escaped-text allowance so a few enormous atoms cannot bypass it.
         IrTraversal.FoldBottomUp(term, ImmutableDictionary<IrId, long>.Empty, (node, children, costs) =>
         {
             RepositoryParameterGuard.RequireInitialized(children.IsDefault, nameof(children), "Children must be initialized.");
@@ -65,9 +63,6 @@ internal sealed partial class IrPrinter(IrFactory factory)
 
     private string TypeName(IrTypeId type)
     {
-        // Keep display names unambiguous and safe to embed in the diagnostic
-        // grammar. The local type id disambiguates distinct semantic types
-        // that happen to have the same display name.
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         return Quote(_factory.GetString(_factory.GetTypeInfo(type).Name)) +
             "#t" + type.Value.ToString(CultureInfo.InvariantCulture);

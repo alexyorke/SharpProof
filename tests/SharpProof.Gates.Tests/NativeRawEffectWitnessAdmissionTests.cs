@@ -139,8 +139,6 @@ public sealed class NativeRawEffectWitnessAdmissionTests
 
         Assert.DoesNotThrow(admitEffect);
 
-        // This is a genuine entry-feasibility VC counterexample, not effect
-        // evidence. The raw admission boundary must reject its missing family.
         var candidate = PassiveCallableArtifactAdapter.Enroll(preparation);
 
         Assert.That(candidate, Is.Not.Null);

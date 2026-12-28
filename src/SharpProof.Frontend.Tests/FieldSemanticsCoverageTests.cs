@@ -4,7 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Which statics a store may reach after the type's initializer runs, and which structs are modeled as values.
 [TestFixture]
 internal sealed class FieldSemanticsCoverageTests
 {
@@ -87,7 +86,6 @@ internal sealed class FieldSemanticsCoverageTests
         Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(otherField, compilation.Assembly), Is.False);
     }
 
-    // A primary constructor's parameters can be state no declared field holds, unless the struct is readonly.
     [TestCase("Boxed", true, true)]
     [TestCase("Declared", true, true)]
     [TestCase("WithPrimary", false, false)]

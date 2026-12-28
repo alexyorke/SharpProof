@@ -6,9 +6,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// How a lambda uses a mutable struct it captures decides whether the capture is read-only: a store, a call of a
-// member that is not readonly, a by-reference or address use, or a use the analysis does not understand may change the
-// variable the owner holds, and the conversion is then not admitted as a capture.
 [TestFixture]
 internal sealed class AnonymousFunctionCaptureUseCoverageTests
 {
@@ -57,7 +54,6 @@ internal sealed class AnonymousFunctionCaptureUseCoverageTests
         yield return new TestCaseData("() => ((System.Func<int>)(() => s.F))()", true).SetName("nested-lambda-reads");
     }
 
-    // Null: the lambda may change the variable it captures, so the conversion is not a read-only capture.
     [TestCaseSource(nameof(Data))]
     public async Task AUseOfACapturedStructIsReadOnlyOrNot(string lambda, bool? expected)
     {

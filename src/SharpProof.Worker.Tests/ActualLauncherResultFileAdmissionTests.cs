@@ -55,7 +55,6 @@ public sealed class ActualLauncherResultFileAdmissionTests
         await File.WriteAllBytesAsync(resultPath, bytes.AsMemory());
         var expectedInputHash = project.Bind().InputHash;
         var versions = await Launcher.Program.ExpectedVersionsAsync();
-        // The maintained parser must leave a real completed response unchanged.
         await Launcher.Program.PromotePreManifestProjectTimeoutAsync(
             resultPath,
             project.Request,
@@ -67,7 +66,6 @@ public sealed class ActualLauncherResultFileAdmissionTests
 
         Assert.That(await File.ReadAllBytesAsync(resultPath), Is.EqualTo(bytes));
         Assert.That(File.Exists(absentPath), Is.False);
-        // An actual missing file is an invalid lifecycle input, not a synthetic timeout result.
         await Launcher.Program.PromotePreManifestProjectTimeoutAsync(
             absentPath,
             project.Request,

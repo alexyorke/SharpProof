@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A string given to a ReadOnlySpan<char> parameter neither allocates nor
-// throws, and nothing is known of the span.
 [TestFixture]
 public sealed class StringSpanTests
 {
@@ -77,7 +75,6 @@ public sealed class StringSpanTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The unknown span does not keep a claim the body breaks from being refuted.
     [TestCase(
         "public static int M(string s, bool probe) { Contract.Ensures(Contract.Result<int>() == 1); if (probe) { return 0; } Take(s); return 1; }"
     )]
@@ -88,8 +85,6 @@ public sealed class StringSpanTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // A callee's precondition is still checked at a call that converts a
-    // string: one the arguments break is never proven.
     [Test]
     public async Task ACalleesBrokenPreconditionIsNotProven()
     {

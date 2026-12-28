@@ -173,7 +173,6 @@ public sealed class PreconditionReachabilityTests
 
         Assert.That(session.MayReachCallPrecondition(plain, plainSyntax, token), Is.False);
 
-        // A syntax node from another syntax tree outside the compilation returns false.
         var (uncached, _) = await FindMethodAsync(compilation, tree, "UncachedForForeign");
         var foreignTree = CSharpSyntaxTree.ParseText("public static class Foreign { public static int M() => 1; }");
         var foreignSyntax = (await foreignTree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
@@ -281,7 +280,6 @@ public sealed class PreconditionReachabilityTests
             return (comp, tree, new CompilerSemanticSession(comp, token));
         }
 
-        // 1. Compilation with zero preconditions: candidateNames == null fast path.
         var (emptyComp, emptyTree, emptySession) = CreateMinimal(
             """
             public static class NoContracts
@@ -295,7 +293,6 @@ public sealed class PreconditionReachabilityTests
 
         Assert.That(emptySession.MayReachCallPrecondition(emptyA, emptyASyntax, token), Is.False);
 
-        // 2. Compilation with an uncalled Requires method: token scan fast path returns false.
         var (uncalledComp, uncalledTree, uncalledSession) = CreateMinimal(
             """
             using SharpProof.Attributes;
@@ -315,7 +312,6 @@ public sealed class PreconditionReachabilityTests
 
         Assert.That(uncalledSession.MayReachCallPrecondition(uncalledCaller, uncalledCallerSyntax, token), Is.False);
 
-        // 3. Compilation with a called Requires method: token scan finds caller and falls back to exact graph walk.
         var (calledComp, calledTree, calledSession) = CreateMinimal(
             """
             using SharpProof.Attributes;
@@ -337,7 +333,6 @@ public sealed class PreconditionReachabilityTests
         Assert.That(calledSession.MayReachCallPrecondition(calledCaller, calledCallerSyntax, token), Is.True);
         Assert.That(calledSession.MayReachCallPrecondition(calledUnrelated, calledUnrelatedSyntax, token), Is.False);
 
-        // 4. Using alias + global:: attribute + property with attributes on both property and accessor.
         var (aliasComp, aliasTree, aliasSession) = CreateMinimal(
             """
             using NN = SharpProof.Attributes.NonNullAttribute;
@@ -367,7 +362,6 @@ public sealed class PreconditionReachabilityTests
 
         Assert.That(aliasSession.Attributes.Select(propSymbol.GetMethod!), Is.EqualTo(ContractSelectionFeatures.Effects));
 
-        // 5. Top-level statement calling Contract.Requires (owner == null fallback).
         var topLevelTree = CSharpSyntaxTree.ParseText(
             """
             using SharpProof.Attributes;
@@ -391,7 +385,6 @@ public sealed class PreconditionReachabilityTests
 
         Assert.That(topLevelSession.MayReachCallPrecondition(topLevelLocalSymbol, topLevelLocal, token), Is.False);
 
-        // 6. Referenced assembly that itself references SharpProof.Attributes (HasMetadataClosedContractCandidate).
         var depTree = CSharpSyntaxTree.ParseText(
             """
             using SharpProof.Attributes;

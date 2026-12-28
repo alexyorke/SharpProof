@@ -117,7 +117,6 @@ internal static class NetFrameworkTaskHost
             }
             catch (System.ComponentModel.Win32Exception) when (!preferBundled && bundledWorker != null)
             {
-                // Zero-dependency bundled worker fallback when no host dotnet runtime is installed.
                 process.StartInfo = CreateStartInfo(bundledWorker, taskArgs);
                 started = process.Start();
             }
@@ -127,7 +126,6 @@ internal static class NetFrameworkTaskHost
                 return false;
             }
             onProcessStarted?.Invoke(process);
-            // Drain both redirected pipes before joining the process. Either pipe can fill first.
             var output = process.StandardOutput.ReadToEndAsync();
             var errors = process.StandardError.ReadToEndAsync();
             process.WaitForExit();
@@ -284,7 +282,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task, ICancelableTas
     [Required]
     public string WorkingDirectory { get; set; } = string.Empty;
 
-    public int ProjectWallTimeMilliseconds { get; set; } = 300_000;
+    public int ProjectWallTimeMilliseconds { get; set; } = 0;
 
     public int TerminationGraceMilliseconds { get; set; } = 1_000;
 

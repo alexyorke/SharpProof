@@ -2,12 +2,8 @@ using System.Text;
 
 namespace SharpProof.Compiler.Semantics;
 
-// A canonical structural rendering of a contract condition. Parameters are
-// identified by ordinal, so companion and override conditions written over
-// differently named parameters compare equal when their operations match.
 internal static class ContractStructuralKey
 {
-    // Tuple element labels are not part of a constructed member's type.
     private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
 
@@ -20,8 +16,6 @@ internal static class ContractStructuralKey
         return builder.ToString();
     }
 
-    // Documentation IDs qualify open type parameters by their declaring
-    // method. Use their positions so overrides may rename those parameters.
     private static void AppendType(StringBuilder builder, ITypeSymbol type, INamedTypeSymbol? containingType)
     {
         foreach (var part in type.ToDisplayParts(TypeFormat))
@@ -29,12 +23,8 @@ internal static class ContractStructuralKey
             if (part.Symbol is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } formal &&
                 TypeArgument(containingType, formal) is { } argument)
             {
-                // The operation comes from the original declaration. The
-                // dispatch slot may instead be inherited from e.g. Base<string>.
                 AppendType(builder, argument, null);
             }
-            // Dynamic and object close a generic parameter with the same CLR
-            // type. Dynamic invocations have a separate operation kind.
             else if (part.Symbol is IDynamicTypeSymbol or INamedTypeSymbol { SpecialType: SpecialType.System_Object })
             { builder.Append("object"); }
             else if (part.Symbol is ITypeParameterSymbol parameter)
@@ -67,15 +57,11 @@ internal static class ContractStructuralKey
         var bound = member;
         if (dispatch || member is IMethodSymbol or IPropertySymbol && member.IsOverride && member.IsSealed)
         {
-            // An override and its base declaration use the same dispatch slot.
-            // Keep the type arguments of the call, including constructed methods.
             while (member is IMethodSymbol { OverriddenMethod: { } methodSlot })
             { member = methodSlot; }
             while (member is IPropertySymbol { OverriddenProperty: { } propertySlot })
             { member = propertySlot; }
             builder.Append(" virtual");
-            // A covariant return can change which operator binds at the call
-            // site even though the runtime implementation is the same.
             AppendType(builder, bound is IMethodSymbol call ? call.ReturnType : ((IPropertySymbol)bound).Type, containingType);
         }
         builder.Append(' ').Append(member.OriginalDefinition.GetDocumentationCommentId());
@@ -101,7 +87,6 @@ internal static class ContractStructuralKey
         if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
         { type = nullable.TypeArguments[0]; }
         type = (type as INamedTypeSymbol)?.EnumUnderlyingType ?? type;
-        // char and ushort have the same range despite requiring an explicit cast.
         return type.SpecialType == SpecialType.System_Char ? compilation.GetSpecialType(SpecialType.System_UInt16) : type;
     }
 
@@ -110,8 +95,6 @@ internal static class ContractStructuralKey
     {
         builder = ArgumentNullGuard.NotNull(builder, nameof(builder));
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
-        // Only the companion's own parameters have an explicit receiver
-        // before the target parameters. A nested lambda has its own ordinals.
         var offset = 0;
         if (instanceCompanion != null && operation is IParameterReferenceOperation reference &&
             reference.Parameter.ContainingSymbol is IMethodSymbol owner &&
@@ -124,9 +107,6 @@ internal static class ContractStructuralKey
             }
             offset = 1;
         }
-        // A pattern can rename its bindings, or swap their names without
-        // changing the later expression's spelling. Identify each binding by
-        // its position in the normalized tree, including unbound siblings.
         var declaredLocal = operation switch
         {
             IDeclarationPatternOperation declaration => declaration.DeclaredSymbol,
@@ -144,8 +124,6 @@ internal static class ContractStructuralKey
         {
             case IParameterReferenceOperation parameter:
                 builder.Append(" p").Append(parameter.Parameter.Ordinal - offset);
-                // Ordinals restart in each lambda. Count the declarations
-                // between this reference and the parameter's own scope.
                 for (var parent = parameter.Parent; parent != null; parent = parent.Parent)
                 {
                     if (parent is IAnonymousFunctionOperation lambda)
@@ -163,8 +141,6 @@ internal static class ContractStructuralKey
                 { builder.Append(" l:").Append(local.Local.Name); }
                 break;
             case IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } }:
-                // Roslyn converts the null to the input type, which differs
-                // between a companion receiver and an override's `this`.
                 builder.Append(" null)");
                 return;
             case IDefaultValueOperation { Type: { } defaultType }:
@@ -215,7 +191,6 @@ internal static class ContractStructuralKey
                 builder.Append(' ').Append(unary.OperatorKind).Append(unary.IsChecked ? " checked" : string.Empty);
                 break;
             case IMemberReferenceOperation member:
-                // The same symbol can be invoked virtually or directly via base.
                 var dispatch = member is IMethodReferenceOperation { IsVirtual: true } ||
                     member is IPropertyReferenceOperation { Property: { IsVirtual: true } or { IsOverride: true } or { IsAbstract: true } } &&
                     member.Instance?.Syntax is not BaseExpressionSyntax;
@@ -228,14 +203,12 @@ internal static class ContractStructuralKey
                 AppendMember(builder, constructor, containingType);
                 break;
             case IArgumentOperation argument:
-                // Children are in evaluation order even for reordered named arguments.
                 builder.Append(" to ").Append(argument.Parameter?.Ordinal);
                 break;
             case IConversionOperation conversion:
                 builder.Append(conversion.IsTryCast ? " as " : " ");
                 if (conversion.Type != null)
                 { AppendType(builder, conversion.Type, containingType); }
-                // Roslyn omits IsChecked on enum and lifted numeric casts.
                 var overflowChecked = conversion.IsChecked || (!conversion.IsImplicit &&
                     conversion.Operand.Type is { } source && conversion.Type is { } target &&
                     conversion.SemanticModel?.Compilation is CSharpCompilation compilation &&
@@ -246,8 +219,6 @@ internal static class ContractStructuralKey
                 builder.Append(overflowChecked ? " checked" : string.Empty);
                 break;
         }
-        // A concrete default may be constant even when the corresponding
-        // generic default was not. Its substituted type already fixes the value.
         if (operation is not IDefaultValueOperation && operation.ConstantValue is { HasValue: true } constant)
         {
             builder.Append(" =").Append(operation.Type?.SpecialType).Append(':')

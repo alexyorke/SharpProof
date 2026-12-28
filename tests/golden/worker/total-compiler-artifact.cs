@@ -1,4 +1,3 @@
-// golden-scenario: total-artifact
 using SharpProof.Attributes;
 public static class Subject
 {

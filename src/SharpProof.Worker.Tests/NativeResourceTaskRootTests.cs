@@ -87,7 +87,6 @@ internal sealed partial class NativeResourceContractTests
             Assert.That(rejected.EffectWitness, Is.Null);
         }
 
-        // A failed declaration must not poison the independently owned valid claim.
         var valid = NativeResourceContractVerifier.Verify(target, claim, cancellation);
 
         Assert.That(valid.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), valid.ResourceBound?.UnknownReason);
@@ -394,8 +393,6 @@ internal sealed partial class NativeResourceContractTests
         var cost = NativeForkJoinSourceCostVerifier.Check(target.ForkJoinProjection!, target.TotalEntry!, cancellation).Upper!;
         var arrayUpper = cost.Arrays.Evaluate(size => input, cancellation) + 1;
         var elementUpper = cost.Elements.Evaluate(size => input, cancellation) + 2;
-        // Observe successful source allocation events in a separately emitted
-        // execution. Instrumentation is not submitted as proof evidence.
         var observed = source
             .Replace(join, "Task.WhenAll(Observe(new Task[] { Task.Run(()=>Child(n)),Task.Run(()=>Child(3)) }))", StringComparison.Ordinal)
             .Replace("new int[2]", "Observe(new int[2])", StringComparison.Ordinal);

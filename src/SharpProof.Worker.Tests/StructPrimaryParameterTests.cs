@@ -3,16 +3,11 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A member of a struct with a primary constructor reads the parameter from the struct's own storage, which a copy of the
-// struct carries. The read is an unconstrained value, as in a class, and two reads are not related, whether they are of
-// one struct or of its copies. A proof holds for every value; a claim that is true only for some is Unknown, never
-// Refuted, because a counterexample that consumes the value cannot be replayed.
 [TestFixture]
 public sealed class StructPrimaryParameterTests
 {
     private const string Dep = "public sealed class Dep { public int Value; } ";
 
-    // The member is the verified method.
     [TestCase(
         "public readonly struct Box(int? value) { public int Flag() { Contract.Ensures(Contract.Result<int>() >= 0 && Contract.Result<int>() <= 1); return value.HasValue ? 1 : 0; } }",
         "Proven"
@@ -97,7 +92,6 @@ public sealed class StructPrimaryParameterTests
         "public struct Box<T>(Dep dep, T value) { public int Value() { Contract.Ensures(Contract.Result<int>() >= 0 || Contract.Result<int>() < 0); return dep.Value; } }",
         "Proven"
     )]
-    // A struct and its copy carry one value, which the model does not know: the claim is true at run time and is not refuted.
     [TestCase(
         "public struct Box(int limit) { public int Limit() { return limit; } public bool Same() { Contract.Ensures(Contract.Result<bool>()); var copy = this; return copy.Limit() == Limit(); } }",
         "Unknown"
@@ -109,8 +103,6 @@ public sealed class StructPrimaryParameterTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    // A caller of a readonly struct's member. The callee's read is an unconstrained value in the caller as well, including a
-    // reference that the member returns under a branch, which the worker cannot replay: the run still completes.
     [TestCase("int Target(Box box) { Contract.Ensures(Contract.Result<int>() == 7); return box.Seven(); }", "Proven")]
     [TestCase("int Target(Box box, int x) { Contract.Ensures(Contract.Result<int>() == x); return box.Clamp(x); }", "Unknown")]
     [TestCase(

@@ -47,9 +47,6 @@ public sealed class BclSpecificationRegressionTests
     {
         ArgumentException.ThrowIfNullOrEmpty(expression);
 
-        // Nullable.Value can consult resource-message culture callbacks on its
-        // empty path. The advisory effect model has no relationship between
-        // HasValue and Value, so even a guarded unwrap retains that boundary.
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;

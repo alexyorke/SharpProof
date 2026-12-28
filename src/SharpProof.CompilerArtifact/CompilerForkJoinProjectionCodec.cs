@@ -5,8 +5,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.CompilerArtifact;
 
-// Detached transport and ownership validation. The containing compiler envelope
-// authenticates source provenance; runtime premises are checked separately.
 internal static partial class CompilerForkJoinProjectionCodec
 {
     internal const int Version = 13;

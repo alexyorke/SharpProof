@@ -74,8 +74,6 @@ public sealed class VisualBasicProgramTerminationApiTests
         Assert.That(lowered.IsExact, Is.EqualTo(!terminate));
         if (terminate)
         {
-            // End terminates the process. This genuine emitted method is API-only:
-            // never invoke its CLR body or execute the rejected IR candidate.
             Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
             return;
         }

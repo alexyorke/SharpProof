@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A getter that is not readonly, called on a struct a field or an array
-// element holds, changes that place. The verifier runs it as an unknown call.
 [TestFixture]
 public sealed class StoredStructGetterTests
 {
@@ -24,7 +22,6 @@ public sealed class StoredStructGetterTests
         }
         """;
 
-    // The getter changes the stored struct, so each of these returns false when run.
     [TestCase(
         "public static bool M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<bool>()); var before = h.Counter.Count; var x = h.Counter.Next; return before == h.Counter.Count; }"
     )]

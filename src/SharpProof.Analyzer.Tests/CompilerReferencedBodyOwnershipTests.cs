@@ -6,7 +6,6 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
-// Component source ownership boundary; public artifact capture rejects CompilationReference earlier.
 [TestFixture]
 public sealed class CompilerReferencedBodyOwnershipTests
 {

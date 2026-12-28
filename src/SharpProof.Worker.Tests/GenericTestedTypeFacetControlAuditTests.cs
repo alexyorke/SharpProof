@@ -181,9 +181,6 @@ public sealed class GenericTestedTypeFacetControlAuditTests
             );
             foreach (var claim in response.ClaimResults)
             {
-                // U may be an interface that a T implementing
-                // IDynamicInterfaceCastable answers for by running its code,
-                // which may write and throw.
                 Assert.That(
                     claim.Outcome,
                     Is.EqualTo(WorkerClaimOutcome.Unknown),

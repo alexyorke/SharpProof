@@ -7,8 +7,6 @@ using SharpProof.Tool;
 
 namespace SharpProof.Tool.Test;
 
-// The black-box conformance probe against a fake service, so each case states what the service accepts
-// and what the document declares. No network is used.
 [TestFixture]
 public sealed class ConformanceTests
 {
@@ -72,7 +70,6 @@ public sealed class ConformanceTests
     [Test]
     public async Task AServiceThatRejectsTheMidpointStillSamplesAndProbesItsBounds()
     {
-        // The service accepts only 95 through 100, so the midpoint 50 and the value next to each bound are rejected.
         using var service = new FakeService((uri, body) => PathId(uri) is >= 95 and <= 100 ? 200 : 400);
         var result = await RunAsync(PathDocument, service);
 
@@ -155,8 +152,6 @@ public sealed class ConformanceTests
             {"openapi":"3.0.1","paths":{"/pair":{"get":{"parameters":[{"name":"a","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}},{"name":"b","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}}],"responses":{"200":{"description":"OK"}}}}}}
             """;
 
-        // The service accepts a only from 90 through 100 and b only from 1 through 10, so no single candidate
-        // position for either parameter is valid on its own: the sample must pair them.
         using var service = new FakeService(
             (uri, body) => QueryInt(uri, "a") is >= 90 and <= 100 && QueryInt(uri, "b") is >= 1 and <= 10 ? 200 : 400
         );
@@ -586,7 +581,6 @@ public sealed class ConformanceTests
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
 
-        // The repeated --header is valid for this command and would be a duplicate for the shared parser.
         var exit = await DeveloperCommands.RunAsync(
             [
                 "conformance",
@@ -616,14 +610,12 @@ public sealed class ConformanceTests
         return path;
     }
 
-    // One delegate overload, so a lambda passed here has no ambiguous conversion.
     private static T Rejects<T>(Action code)
         where T : Exception
     {
         return Assert.Throws<T>(code)!;
     }
 
-    // The integer value of a query parameter; an absent one is outside every range the tests declare.
     private static long QueryInt(Uri uri, string name)
     {
         foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
@@ -663,7 +655,6 @@ public sealed class ConformanceTests
         );
     }
 
-    // A service that answers each request with the status its rule chooses from the URI and the body.
     private sealed class FakeService(Func<Uri, string?, int> respond) : HttpMessageHandler
     {
         internal List<string> Requests { get; } = [];
@@ -684,7 +675,6 @@ public sealed class ConformanceTests
         }
     }
 
-    // A service that cannot be reached: every request fails at the transport.
     private sealed class BrokenService : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -694,7 +684,6 @@ public sealed class ConformanceTests
         }
     }
 
-    // A service that answers its first request, the sample, and then never answers, so each probe times out.
     private sealed class TimingOutService : HttpMessageHandler
     {
         private int _calls;

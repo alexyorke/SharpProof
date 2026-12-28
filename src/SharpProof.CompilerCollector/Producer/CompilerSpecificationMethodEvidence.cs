@@ -1,6 +1,5 @@
 namespace SharpProof.CompilerCollector;
 
-// Compiler binding evidence projected once from the selected audited catalog.
 internal sealed record CompilerSpecificationMethodEvidence(
     string DocumentationCommentId,
     ImmutableArray<ApiSpecAssemblyIdentity> Assemblies,

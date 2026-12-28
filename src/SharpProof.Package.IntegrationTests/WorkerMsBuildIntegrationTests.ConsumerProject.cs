@@ -211,7 +211,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
             return CreateCoreAsync(source, useSpaces: false, properties, "consumer-%TEMP%-" + Guid.NewGuid().ToString("N"));
         }
 
-        // The consumer references a plain SDK library project in Library/.
         internal static async Task<ConsumerProject> CreateWithLibraryAsync(string source, string librarySource)
         {
             ArgumentNullException.ThrowIfNull(source);
@@ -261,9 +260,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
             }
         }
 
-        // The consumer references a verified library project in Library/,
-        // which exports the Requires of its callables. The consumer verifies
-        // with require-proven; the library only verifies, advisory.
         internal static async Task<ConsumerProject> CreateWithVerifiedLibraryAsync(
             string source,
             string librarySource,
@@ -314,7 +310,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
             );
         }
 
-        // Builds every target framework of the library on its own.
         internal Task<BuildResult> BuildLibraryAsync()
         {
             return RunDotNetAsync(["build", Path.Combine(_root, "Library", "Library.csproj"), "-c", "Release", "--nologo"]);
@@ -689,8 +684,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
             );
             try
             {
-                // Mirror the package's explicit shared payload, including its source
-                // choices when product output folders contain different support DLLs.
                 foreach (var entry in manifest.Descendants())
                 {
                     var target = (string?)entry.Attribute("target");

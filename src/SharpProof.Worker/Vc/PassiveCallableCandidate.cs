@@ -21,9 +21,6 @@ internal readonly record struct PassiveCallPrecondition(IrInstructionId Marker, 
     public IrTerm Safe { get; init; } = Safe ?? throw new System.ArgumentNullException(nameof(Safe));
 }
 
-// Enrolled only by a decoded candidate artifact or the trusted source tooling
-// adapter. No source symbols, mutable artifacts, or arbitrary query labels cross
-// this boundary. The candidate has no effect on the production worker route.
 internal sealed class PassiveCallableCandidate
 {
     internal PassiveCallableCandidate(string callableId, IrProgram program,
@@ -141,11 +138,7 @@ internal sealed class PassiveCallableCandidate
     internal bool IsBodyAbstraction { get; }
     internal IrFactory Factory => Program.Factory;
     internal ImmutableArray<PassiveParameterBinding> Parameters { get; }
-    // The last parameter is `this`, which is never null.
     internal bool HasReceiver { get; init; }
-    // The callable opted in to SharpProofTrustExceptionMessages and this
-    // check is an effect claim: framework exception message lookup is
-    // assumed not to run, as labelled facts the proof core reports.
     internal bool TrustsExceptionMessages { get; init; }
     internal IrVarId? Result { get; }
     internal ImmutableArray<PassiveContractClause> Requires { get; }

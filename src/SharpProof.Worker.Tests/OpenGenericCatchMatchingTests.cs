@@ -6,9 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Each case first pins what its compiled source does on the CLR. Run() takes
-// the instantiation that a closed reading of the handler gets wrong, and
-// returns 2 when the exception escapes Target.
 [TestFixture]
 public sealed class OpenGenericCatchMatchingTests
 {
@@ -119,8 +116,6 @@ public sealed class OpenGenericCatchMatchingTests
                     + Run("Target<int>(new E<int>(), 0)")
             )
         ),
-        // The CLR erases tuple element names, dynamic and native-integer
-        // spellings, so these closed types are one runtime type.
         Case(
             "tuple-names-on-thrown",
             Claim(
@@ -155,8 +150,6 @@ public sealed class OpenGenericCatchMatchingTests
         ),
     ];
 
-    // TryCatchKinds does not admit a type-parameter handler, so these never
-    // reach handler matching. They guard that rejection.
     private static readonly TestCaseData[] TypeParameterHandlers =
     [
         Case(
@@ -264,9 +257,6 @@ public sealed class OpenGenericCatchMatchingTests
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
-    // A user exception's constructor is an opaque call. Its Unknown edge reaches
-    // every narrower handler, so no claim can observe the exact throw alone; the
-    // match at the exact site itself must still be a choice, not an exclusion.
     [TestCase("Target<T>(int x)", "try { throw new E<T>(); } catch (E<int>) { return 1; }", "Target<int>(0)")]
     [TestCase("Target<T>(int x)", "try { throw new E<int>(); } catch (E<T>) { return 1; }", "Target<int>(0)")]
     [TestCase("Target<T, U>(int x)", "try { throw new E<T>(); } catch (E<U>) { return 1; }", "Target<int, int>(0)")]
@@ -303,8 +293,6 @@ public sealed class OpenGenericCatchMatchingTests
         Assert.That(await UncertainMatchesAtExactThrowsAsync(source), Is.Zero);
     }
 
-    // Closed types keep their exact answers: an unrelated handler is excluded,
-    // so these remain Proven.
     [TestCase("Target(E<string> e, int x)", "try { throw e; } catch (E<int>) { return 1; }", "Target(new E<string>(), 0)")]
     [TestCase("Target(E<string> e, int x)", "try { throw e; } catch (D<int>) { return 1; }", "Target(new E<string>(), 0)")]
     [TestCase("Target(Sub e, int x)", "try { throw e; } catch (E<string>) { return 1; }", "Target(new Sub(), 0)")]
@@ -333,7 +321,6 @@ public sealed class OpenGenericCatchMatchingTests
         await AssertPostconditionAsync(source, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A static throw may have a narrower runtime type, with or without generics.
     [Test]
     public async Task ClosedNarrowerHandlerOfAStaticThrowStaysUncertain()
     {
@@ -343,8 +330,6 @@ public sealed class OpenGenericCatchMatchingTests
         await AssertPostconditionAsync(source, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A handler that catches for every instantiation stays definite, so an open
-    // throw keeps the proof or the refutation it had.
     [TestCase(
         "Target<T>(E<T> e, int x)",
         "try { throw e; } catch (System.Exception) { return 0; }",
@@ -389,7 +374,6 @@ public sealed class OpenGenericCatchMatchingTests
         Assert.That(result.Outcome, expected, result.Reason.ToString());
     }
 
-    // Counts the approximate handler choices taken at `throw new` sites.
     private static async Task<int> UncertainMatchesAtExactThrowsAsync(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -418,7 +402,6 @@ public sealed class OpenGenericCatchMatchingTests
         return preparations.Single(preparation => preparation.Entry.CallableId.Contains("Subject.Target", StringComparison.Ordinal));
     }
 
-    // Contract.Result<T>() throws outside the rewriter, so the CLR runs the body alone.
     private static object? RunOnClr(string source)
     {
         ArgumentNullException.ThrowIfNull(source);

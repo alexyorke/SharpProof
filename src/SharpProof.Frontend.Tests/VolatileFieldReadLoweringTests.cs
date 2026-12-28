@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A read of a volatile field is one synchronization site, a heap havoc and a fresh value. It is admitted only in a claim body
-// and only as a value.
 [TestFixture]
 public sealed class VolatileFieldReadLoweringTests
 {
@@ -54,8 +52,6 @@ public sealed class VolatileFieldReadLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
-    // A store, an increment, a reference, a field of a struct, a static whose type initialization is not admitted and a
-    // receiver the model cannot lower stay refused.
     [TestCase("void Target(Cell c) { c.V = 1; }")]
     [TestCase("void Target(Cell c) { c.V++; }")]
     [TestCase("int Target(Cell c) { ref int r = ref c.V; return r; }")]

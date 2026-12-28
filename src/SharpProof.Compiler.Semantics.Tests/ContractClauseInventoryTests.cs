@@ -538,8 +538,6 @@ public sealed class ContractClauseInventoryTests
         );
     }
 
-    // A kept lambda inventory holds the semantic model of the whole enclosing
-    // method, so a method with many lambdas would exhaust memory.
     [Test]
     public async Task AnonymousFunctionResultsAreNotKept()
     {

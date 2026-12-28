@@ -123,8 +123,6 @@ public sealed class CompilerCaptureFreshnessControlTests
         Assert.That(File.Exists(consumer.ResultPath), Is.False);
         Assert.That(File.Exists(consumer.StagingPath), Is.False);
 
-        // Source and the emitted intermediate assembly remain unchanged here.
-        // The missing capture must force compilation and collection to resume.
         var recovered = await consumer.BuildWithAnalyzersAsync([]);
 
         Assert.That(recovered.ExitCode, Is.Not.Zero, recovered.Output);

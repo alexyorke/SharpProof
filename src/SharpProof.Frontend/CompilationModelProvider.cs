@@ -13,19 +13,12 @@ internal static class CompilationModelProvider
         Compilation,
         TreeOwnershipIndex> OwnershipCache = new();
 
-    // A compilation that no analyzer driver is attached to hands out a new model on every request,
-    // and a new model binds the members it is asked about again. The models of one compilation are
-    // kept for as long as the compilation lives, as the driver's caching provider keeps them.
     private static readonly ConditionalWeakTable<
         Compilation,
         ConditionalWeakTable<SyntaxTree, SemanticModel>> ModelCache = new();
 
-    // The models without nullable analysis, by the model they stand in for.
     private static readonly ConditionalWeakTable<SemanticModel, SemanticModel> UnannotatedModels = new();
 
-    // A callee's graph is immutable compiler input. Its binding depends on
-    // the semantic model, even when two compilations share the syntax tree.
-    // Root bodies that are never called need no entry here.
     private static readonly ConditionalWeakTable<SemanticModel, ConditionalWeakTable<SyntaxNode, ControlFlowGraph>>
         CalleeGraphs = new();
 
@@ -35,14 +28,10 @@ internal static class CompilationModelProvider
         compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         declaration = ArgumentNullGuard.NotNull(declaration, nameof(declaration));
         cancellationToken.ThrowIfCancellationRequested();
-        // The model selected for a lock statement is determined by this model
-        // and declaration. Check that pair before scanning the member for locks.
         var model = GetSemanticModel(compilation, declaration.SyntaxTree);
         var graphs = CalleeGraphs.GetValue(model, static _ => new());
         if (graphs.TryGetValue(declaration, out var known))
         { return known; }
-        // Construct outside the table lock. A failure or cancellation must
-        // leave another request free to try with its own token.
         var (support, graphModel) = GetGraphModel(model, declaration, cancellationToken);
         if (support == CompilerSupport.Unsupported || graphModel == null)
         { return null; }
@@ -50,11 +39,6 @@ internal static class CompilationModelProvider
         return graph == null ? null : Publish(graphs, declaration, graph);
     }
 
-    // Roslyn's ControlFlowGraph builds `lock` on a System.Threading.Lock as `using (value.EnterScope())` only if
-    // the type that declares Lock.Scope equals the locked value's type with nullability compared. Nullable analysis
-    // annotates the value, so the graph then holds an invalid operation in place of the whole statement. A model
-    // without nullable analysis binds the same symbols and operations; it only leaves out flow annotations. The
-    // whole member is checked: the graph of a nested function is part of the graph around it.
     internal static (CompilerSupport Support, SemanticModel? Model) GetGraphModel(SemanticModel model, SyntaxNode declaration,
         CancellationToken cancellationToken)
     {
@@ -129,8 +113,6 @@ internal static class CompilationModelProvider
         return Publish(models, tree, created);
     }
 
-    // Isolate the captured value so a cache hit never allocates a closure.
-    // If another caller published first, both callers get the winning value.
     private static TValue Publish<TKey, TValue>(
         ConditionalWeakTable<TKey, TValue> cache, TKey key, TValue value)
         where TKey : class

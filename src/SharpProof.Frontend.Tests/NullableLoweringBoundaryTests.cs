@@ -4,7 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Which nullable shapes a contract clause and a body lower exactly, and which they leave unmodeled.
 [TestFixture]
 public sealed class NullableLoweringBoundaryTests
 {
@@ -26,7 +25,6 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("checked((byte?)a) == 1", true)]
     [TestCase("unchecked((long)a) == 1L", true)]
     [TestCase("checked((byte)l) == 1", true)]
-    // Without a compilation the overflow context of a narrowing cast is unknown.
     [TestCase("(byte)l == 1", false)]
     [TestCase("((int?)d) == 1", false)]
     [TestCase("((int?)d).HasValue", false)]
@@ -43,7 +41,6 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("(a + (int?)e) == 1", false)]
     [TestCase("((long?)(int?)e) == 1L", false)]
     [TestCase("((int?)x) == 1", false)]
-    // A call is not a clause value, wherever it sits in a nullable shape.
     [TestCase("unchecked((long?)S.Get()) == 1L", false)]
     [TestCase("(unchecked((long?)S.Get()) + l) == 1L", false)]
     [TestCase("unchecked((long?)S.Get()).HasValue", false)]
@@ -70,8 +67,6 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("e++; return (int)(e ?? E.None);", true)]
     [TestCase("return a.Equals((object)(int?)d) ? 1 : 0;", false)]
     [TestCase("return a.Equals((object)System.Environment.ProcessorCount) ? 1 : 0;", false)]
-    // Equals must propagate an unsupported field mutation even when an
-    // assignment to an object local hides the boxing conversion.
     [TestCase("object o; return a.Equals(o = S.Field = b) ? 1 : 0;", true)]
     [TestCase("object o; return a.Equals(o = S.Field++) ? 1 : 0;", false)]
     [TestCase("var text = e.ToString(); return text.Length;", true)]

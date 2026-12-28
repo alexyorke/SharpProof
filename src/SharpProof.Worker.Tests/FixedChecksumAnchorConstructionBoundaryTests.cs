@@ -13,7 +13,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Prospective fixed construction-boundary regression. No native/Houdini execution claim.
 [TestFixture]
 public sealed class FixedChecksumAnchorConstructionBoundaryTests
 {
@@ -617,8 +616,6 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
         Assert.That(plan!.LoopSearch, Is.Not.Null);
 
         using var solver = new PassiveCallableSolver(plan);
-        // Exercise admission independently of the normal worker's wall-clock deadline.
-        // Constructible individual guesses cannot certify an unconstructible joint plan.
         var method = typeof(PassiveCallableSolver).GetMethod("HoudiniAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var task = (Task)method.Invoke(solver, [templates, cancellation])!;
         await task;
@@ -654,7 +651,6 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
                 Path.Combine(output, "compiler-image.dll"),
                 image.GetBuffer().AsMemory(0, checked((int)image.Length))
             );
-            // The runtime image has the same source; only the shipped Conditional symbol is absent.
             var runtimeTrees = compilation.SyntaxTrees.Select(tree =>
                 CSharpSyntaxTree.ParseText(
                     tree.GetText(),
@@ -712,8 +708,8 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
             Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
             Assert.That(budgets.MethodRlimit, Is.EqualTo(20_000_000));
             Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
-            Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
-            Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
+            Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+            Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
             var artifact = CompilerManifestArtifactProducer.Create(
                 compilation,
                 "/project",
@@ -763,7 +759,6 @@ public sealed class FixedChecksumAnchorConstructionBoundaryTests
                         candidate.Factory.CreateIntegerValue(candidate.Factory.GetVariableInfo(binding.Entry).Type, inputs[ordinal])
                     );
                 }
-                // Public interpreter default10000, not an expanded limit or Worker replay4096 override.
                 var replay = new IrProgramInterpreter(candidate.Factory).Execute(candidate.Program, initial.ToImmutable());
                 Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
                 Assert.That(replay.ConsumedApproximation, Is.False);

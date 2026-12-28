@@ -80,8 +80,6 @@ public sealed class WindowsHostPolicyTests
     [Test]
     public async Task VerifiedAbsolutePathLoaderLoadsTheExplicitLibrary()
     {
-        // Unix ignores Windows DLL search flags; the native Windows consumer
-        // exercises the same API with the pinned DLL and real dependencies.
         await using var stream = File.OpenRead(await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken));
         var handle = ContainerContract.LoadVerifiedZ3Library(stream, true);
         try
@@ -133,7 +131,6 @@ public sealed class WindowsHostPolicyTests
         Assert.Throws<ArgumentException>(() => PublicationLease.ValidateWindowsMember(path, _ => true, _ => false));
     }
 
-    // A tilde in an ordinary long name is not an 8.3 alias.
     [TestCase(@"C:\Users\me\~work\result.json")]
     [TestCase(@"C:\folder\backup~\result.json")]
     [TestCase(@"C:\folder\my~project~files\result.json")]

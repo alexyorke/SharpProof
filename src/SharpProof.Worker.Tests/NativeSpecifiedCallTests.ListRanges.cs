@@ -236,7 +236,6 @@ internal sealed partial class NativeSpecifiedCallTests
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
         Assert.That(response.Errors, Is.Empty);
-        // These roots stop at an unsupported expression; they do not prove generic alias semantics.
         using (Assert.EnterMultipleScope())
         {
             Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));

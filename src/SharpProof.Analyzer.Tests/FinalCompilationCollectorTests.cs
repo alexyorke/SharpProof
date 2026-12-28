@@ -309,7 +309,6 @@ public sealed class FinalCompilationCollectorTests
         }
     }
 
-    // Raw component rejection boundary; a mismatched companion does not authorize a public proof.
     [TestCase(false)]
     [TestCase(true)]
     public async Task MetadataCompanionSignatureFailureRetainsUnlocatedComponentClaims(bool matchingSignature)
@@ -972,7 +971,6 @@ public sealed class FinalCompilationCollectorTests
             Assert.That(Digest(replacementRoundTrip), Is.EqualTo(Digest(replacementArtifact)));
             Assert.That(pairRoundTrip.CompilerDiagnostics, Is.Empty);
             Assert.That(replacementRoundTrip.CompilerDiagnostics, Is.Empty);
-            // Well-formed strings bind; only ill-formed ones are unsupported expressions.
             Assert.That(pairRoundTrip.Callables.Single().FailureReason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedExpression));
             Assert.That(replacementRoundTrip.Callables.Single().FailureReason, Is.EqualTo(pairRoundTrip.Callables.Single().FailureReason));
         }
@@ -1082,7 +1080,6 @@ public sealed class FinalCompilationCollectorTests
         }
     }
 
-    // The project's own export of its callables' Requires is written next to the capture, for the projects that reference it.
     [Test]
     public async Task TheCollectorWritesThisProjectsContractsExport()
     {
@@ -1335,11 +1332,6 @@ public sealed class FinalCompilationCollectorTests
         );
     }
 
-    // Regression: self-verifying SharpProof.Attributes (GenerateDocumentationFile,
-    // WarningsAsErrors=CS8019) failed with CompilationFailure naming only
-    // CS8019. The command-line compiler reports unused imports at Hidden
-    // severity without applying the options, so that build emits; only
-    // Compilation.GetDiagnostics promotes them.
     [Test]
     public async Task UnusedImportsPromotedByOptionsDoNotInvalidateTheSeal()
     {

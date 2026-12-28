@@ -61,8 +61,6 @@ public sealed class CompilerDriverAdditionalFileContractTests
             var compilation = root.GetProperty("compilation");
             Assert.That(compilation.GetProperty("projectDirectory").GetString(), Is.EqualTo(Path.GetFullPath(directory)));
             Assert.That(compilation.TryGetProperty("additionalFiles", out _), Is.False);
-            // The wire contract omits additional snapshots. Check the owned input
-            // independently; successful emission follows the collector's capture.
             var expectedHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(AdditionalText)));
             var inputHash = Convert.ToHexStringLower(
                 SHA256.HashData(await File.ReadAllBytesAsync(result.AdditionalPath, TestContext.CurrentContext.CancellationToken))
@@ -110,8 +108,6 @@ public sealed class CompilerDriverAdditionalFileContractTests
         var runtimeDirectory = new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory());
         var dotnetDirectory = runtimeDirectory.Parent?.Parent?.Parent;
         Assert.That(dotnetDirectory, Is.Not.Null);
-        // This in-process driver shares the test's minimum supported Roslyn assemblies.
-        // Read its retained SDK from the same embedded catalog used to build the container.
         using var toolchainStream = typeof(ContainerContract).Assembly.GetManifestResourceStream("SharpProof.Host.toolchain.json");
         Assert.That(toolchainStream, Is.Not.Null);
         using var toolchain = JsonDocument.Parse(toolchainStream!);

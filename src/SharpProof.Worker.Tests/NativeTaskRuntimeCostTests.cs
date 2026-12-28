@@ -216,8 +216,6 @@ internal sealed class NativeTaskRuntimeCostTests
         }
         else
         {
-            // The owned returned expression has no authored async catch. Its
-            // factory/helper fault costs are still declared runtime quantities.
             Assert.That(check.UnknownReason, Is.Null);
             Assert.That(check.CumulativeUpper, Is.Not.Null);
         }
@@ -260,7 +258,6 @@ internal sealed class NativeTaskRuntimeCostTests
 
     private static NativeTaskRuntimeCostInputs Inputs()
     {
-        // Synthetic arithmetic premises for this fixture, not deployment defaults.
         return new(2, 5, 3, 7, 11, 13, 17, 19, 23, 29, 31);
     }
 
@@ -288,7 +285,6 @@ internal sealed class NativeTaskRuntimeCostTests
             + new BigInteger(inputs.ResolverTraceArrayAttemptsPerFaultEpisode) * ArrayBytes(inputs.ResolverTraceArraySlots, 8)
             + inputs.FaultConstructionBytesPerFaultEpisode
             + inputs.FreshResolverReferentBytesPerFaultEpisode;
-        // Every source child runs n entries and allocates int[3] on each entry.
         var source = new BigInteger(projection.Children.Length) * n * 40;
         return source
             + compiler

@@ -164,7 +164,6 @@ public sealed class IrRangeWriteTests
                 factory.Binary(IrBinaryOperator.Equal, factory.SequenceAccess(array, factory.Integer(1)), factory.Null(factory.ObjectType))
             )
         );
-        // The result includes an independently bound reference identity.
         var value = factory.CreateReferenceValue(factory.ObjectType, first);
         var inputBuilder = ImmutableDictionary.CreateBuilder<ScopedIrId<IrVariableTag>, IrValue>();
         inputBuilder[variable] = factory.CreateSequenceValue(type, [value, factory.CreateReferenceValue(factory.ObjectType, second)]);

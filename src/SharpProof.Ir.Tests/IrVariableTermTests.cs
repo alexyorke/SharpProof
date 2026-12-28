@@ -5,7 +5,6 @@ namespace SharpProof.Ir.Test;
 [TestFixture]
 public sealed class IrVariableTermTests
 {
-    // Terms are numbered in the order they are first asked for, whatever table finds them again.
     [Test]
     public void AVariableHasOneTermNumberedByItsFirstUse()
     {

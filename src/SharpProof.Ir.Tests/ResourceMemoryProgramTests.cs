@@ -44,8 +44,6 @@ public sealed class ResourceMemoryProgramTests
 
         Assert.That(prefix.Bounds, Is.EqualTo(new ResourceMemoryBounds(24, 24, 0, 0, 24, 24)));
 
-        // The typed builder rejects this metadata. Exercise extraction's own
-        // guard with a deliberately malformed instruction using owned IDs.
         var malformed = new IrWriteInstruction(
             seed.Id,
             seed.Operation,
@@ -208,8 +206,6 @@ public sealed class ResourceMemoryProgramTests
         builder.Goto(entry, factory.CreateOperation(), exit);
         builder.Return(exit, factory.CreateOperation(), factory.Variable(root));
         var owned = builder.Build();
-        // The IR container accepts a subset of blocks. The memory evaluator
-        // must independently check both entry and successor ownership.
         var malformed = new IrProgram(factory, owned.Scope, owned.Entry, [owned.GetBlock(missingEntry ? exit : entry)]);
         var check = ResourceMemoryProgram.Evaluate(malformed, Layout, TestContext.CurrentContext.CancellationToken);
 

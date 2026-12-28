@@ -49,10 +49,6 @@ internal sealed record BaselineEvaluation(
         RegressedFromProvenClaims.Length > 0;
 }
 
-// Snapshots existing Unknown claims for incremental adoption so brownfield
-// repositories can enforce a strict ratchet: Refuted claims, newly introduced
-// Unknown claims, and Proven->Unknown regressions fail, while baselined legacy
-// Unknowns pass and resolved baseline entries are reported for cleanup.
 internal static class BaselineRatchet
 {
     internal const int CurrentSchemaVersion = 1;

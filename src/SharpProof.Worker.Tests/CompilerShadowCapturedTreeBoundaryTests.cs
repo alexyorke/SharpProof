@@ -60,7 +60,6 @@ public sealed class CompilerShadowCapturedTreeBoundaryTests
         Assert.That(complete.Callers, Has.Length.EqualTo(1));
         Assert.That(complete.Callers.Single().Body.CallPreconditions, Has.Length.EqualTo(1));
 
-        // Retain the original compiler capture record; only the argument snapshot is incomplete.
         var incomplete = captured.GetRange(0, 1);
 
         Assert.That(incomplete[0], Is.SameAs(captured[0]));

@@ -12,8 +12,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An actual stored-factor search preserves a proof or the default native
-// search-query resource boundary with compiler-owned plans and source.
 [TestFixture]
 public sealed class WorkerStoredFactorResourceBoundaryTests
 {

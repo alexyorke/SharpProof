@@ -60,7 +60,6 @@ internal sealed class ShadowTestProject : IDisposable
                 Budgets = new WorkerBudgets(),
             };
             var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), token);
-            // Verification must reuse the immutable snapshot even after a cache hit.
             File.Delete(path);
             return new ShadowTestProject(directory, artifact, request, snapshot);
         }

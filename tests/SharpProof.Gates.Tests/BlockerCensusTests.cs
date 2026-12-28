@@ -88,9 +88,6 @@ public sealed class BlockerCensusTests
         var document = await OpenSourceCorpusCatalog.LoadAsync(RepositoryLayout.FindRoot(), cancellationToken);
         var source = document with { Methods = [.. document.Methods.Where(static method => method.SourceId == "nodatime").Take(40)] };
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(source, cancellationToken, purity: true);
-        // Include one genuinely unsupported method alongside the pinned corpus
-        // slice so the test exercises both exact and non-exact blocker rows
-        // even when all 40 NodaTime methods lower cleanly.
         var unsupportedTree = CSharpSyntaxTree.ParseText(
             "internal static class BlockerCensusUnsupportedProbe { public static int M(int x) => __refvalue(__makeref(x), int); }",
             (CSharpParseOptions)compilation.SyntaxTrees[0].Options,
@@ -133,7 +130,6 @@ public sealed class BlockerCensusTests
         Assert.That(rows.SelectMany(static row => row), Has.None.EqualTo("(does not lower exactly)"));
     }
 
-    // Labels name what keeps the body from lowering, not where Roslyn put it.
     [TestCase(
         "static void Read(System.ReadOnlySpan<byte> s, out int n) { n = s[0]; } public static int M(System.ReadOnlySpan<byte> s) { Read(s.Slice(1), out int n); return n; }",
         "(lowers exactly)"
@@ -213,25 +209,19 @@ public sealed class BlockerCensusTests
     [TestCase("public static int? M() => new int?();", "(lowers exactly)")]
     [TestCase("public static int? M(int n) => new System.Nullable<int>(n);", "(lowers exactly)")]
     [TestCase("public static System.Guid? M(System.Guid value) => new System.Guid?(value);", "(lowers exactly)")]
-    // A modeled struct held by ref, out or in is admitted.
     [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "(lowers exactly)")]
-    // A format clause on an integer or char and a single object cast to dynamic lower.
     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "(lowers exactly)")]
     [TestCase("public static int M(char c) { var text = $\"{c,3}\"; return text.Length; }", "(lowers exactly)")]
     [TestCase("public static int M(object o) { var text = $\"{(dynamic)o}\"; return text.Length; }", "(lowers exactly)")]
-    // A call whose argument does not lower is charged to that argument, not
-    // to the call its statement records.
     [TestCase(
         "static int Id(object o, int x) { return x; } public static int M(int x) { return Id(__refvalue(__makeref(x), int), x) + 1; }",
         "InvalidOperation: None of System_Int32"
     )]
-    // A named catch variable binds the caught exception, which lowers as an unconstrained reference.
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception e) { return 0; } }", "(lowers exactly)")]
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception) { return 0; } }", "(lowers exactly)")]
     [TestCase("public static extern int M(int x);", "ContractBinding: UnsupportedTarget: declaration has no body")]
-    // The `default` literal lowers where `default(T)` does.
     [TestCase("public static System.Guid M() { return default; }", "(lowers exactly)")]
     [TestCase("public static System.DateTime M() => default;", "(lowers exactly)")]
     [TestCase("public static bool M(System.Guid g) => g == default;", "(lowers exactly)")]
@@ -253,14 +243,12 @@ public sealed class BlockerCensusTests
         "(lowers exactly)"
     )]
     [TestCase("public static void Take(int x, System.Guid g = default) { } public static void M() { Take(1); }", "(lowers exactly)")]
-    // A store into a nullable or unmodeled struct field is a write effect only.
     [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N = 5; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public System.Guid G; } public static void M(H h, System.Guid g) { h.G = g; }", "(lowers exactly)")]
     [TestCase(
         "public sealed class H { public readonly System.Guid G; public H(System.Guid g) { G = g; } } public static void M(System.Guid g) { new H(g); }",
         "(lowers exactly)"
     )]
-    // So is one into an auto-property of a type parameter or a modeled struct.
     [TestCase(
         "public sealed class H<T> { public T V { get; set; } } public static void M<T>(H<T> h, T v) { h.V = v; }",
         "(lowers exactly)"
@@ -569,7 +557,6 @@ public sealed class BlockerCensusTests
         "public interface I<T> { bool Get(out T x); } public static bool M(I<int> s, out int n) => s.Get(out n);",
         "(lowers exactly)"
     )]
-    // A field initializer alone does not block a method independent of static state.
     [TestCase(
         "public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }",
         "(lowers exactly)"
@@ -590,7 +577,6 @@ public sealed class BlockerCensusTests
         "public class B { public virtual void Set(ref int x) { x = 1; } } public static int M(B b, int x) { b.Set(ref x); return x; }",
         "(lowers exactly)"
     )]
-    // A deconstruction names its source and the kinds of place it stores into; a pattern, its input and the kinds it is built from; an array creation and a collection expression, their element and shape.
     [TestCase(
         "public sealed class H { public int A; public int B; } public static void M(H h) { (h.A, h.B) = (1, 2); }",
         "UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of another object"
@@ -682,7 +668,6 @@ public sealed class BlockerCensusTests
         "public readonly struct Header { public static implicit operator string(Header value) => \"ok\"; } public class Request { public Header this[string key] => default; } public class Context { public Request Headers => default; } public static string M(Context c) => c?.Headers?[\"Host\"];",
         "(lowers exactly)"
     )]
-    // A type pattern over a reference names the kinds it is built from and an array it tests.
     [TestCase("public static bool M(object o) => o is string s;", "(lowers exactly)")]
     [TestCase("public static bool M(object o) => o is int[][] a;", "(lowers exactly)")]
     [TestCase(
@@ -807,9 +792,6 @@ public sealed class BlockerCensusTests
     )]
     [TestCase("public static System.Collections.Generic.ICollection<int> M() => [];", "(lowers exactly)")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int[] a) => [..a, 1];", "(lowers exactly)")]
-    // An expression tree is an unknown call, admitted under the capture rules
-    // of a delegate: a scalar capture is, and so is a reference read afterwards,
-    // which is forgotten after what may write. A string is not.
     [TestCase(
         "public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M() => Use(x => x > 0);",
         "(lowers exactly)"
@@ -830,7 +812,6 @@ public sealed class BlockerCensusTests
         "public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(string s) { Use(x => x > s.Length); return s.Length; }",
         "UnsupportedOperationKind: AnonymousFunction"
     )]
-    // A captured object in an async method, under the same conditions as elsewhere.
     [TestCase(
         "public static void Use(System.Func<int> f) { } public static async System.Threading.Tasks.Task M(int[] a) { Use(() => a[0]); await System.Threading.Tasks.Task.Yield(); }",
         "(lowers exactly)"
@@ -839,7 +820,6 @@ public sealed class BlockerCensusTests
         "public static void Use(System.Func<int> f) { } public static async System.Threading.Tasks.Task<int> M(int[] a) { Use(() => a[0]); await System.Threading.Tasks.Task.Yield(); return a.Length; }",
         "(lowers exactly)"
     )]
-    // A partial property is an unknown call to its implementing accessor, like a partial method.
     [TestCase(
         "public sealed partial class C { public partial int V { get; } public partial int V => 1; public static int T(C c) => c.V; }",
         "(lowers exactly)"
@@ -848,15 +828,12 @@ public sealed class BlockerCensusTests
         "public sealed partial class C { int _v; public partial int V { get; set; } public partial int V { get => _v; set => _v = value; } public static void T(C c) => c.V = 2; }",
         "(lowers exactly)"
     )]
-    // A plain value read from a ref struct is unknown, as from any struct the IR does not model.
     [TestCase("public ref struct R { public int V { get; } public int M() => V; }", "(lowers exactly)")]
     [TestCase(
         "public ref struct R { public System.Span<int> S; public int V { get; } public static int M(R r) => r.V; }",
         "(lowers exactly)"
     )]
-    // A constructor taking `params` of values the IR cannot store runs as an unknown call.
     [TestCase("public class C { public C(params string[] names) { } public static C M(string s) => new C(s, s); }", "(lowers exactly)")]
-    // Roslyn's graph holds a `lock` on a Lock only without nullable analysis, so it is built without it.
     [TestCase("public static int M(System.Threading.Lock g) { lock (g) { return 1; } }", "(lowers exactly)")]
     [TestCase("public static int M(System.Threading.Lock g) { lock (g) { static int F() => 1; return F(); } }", "(lowers exactly)")]
     [TestCase("public static string M(string[] labels, uint n) => labels[n % labels.Length];", "(lowers exactly)")]
@@ -960,8 +937,6 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Does.Not.Contain("UnsupportedOperationKind: VariableDeclarator"), string.Join(" ; ", labels));
     }
 
-    // A foreach's enumerator calls sit on its `var` token. The effect census names
-    // them as the loop protocol, not as the declarator that token resolves to.
     [Test]
     public void ForeachEnumeratorEffectIsNotReportedAsVariableDeclarator()
     {
@@ -993,8 +968,6 @@ public sealed class BlockerCensusTests
         );
     }
 
-    // A using declaration or statement runs Dispose on each resource it declares, and
-    // that call sits on the declarator. The effect census names the construct that runs it.
     [TestCase("public static int M(System.IDisposable resource) { using var held = resource; return 0; }", "using declaration dispose")]
     [TestCase("public static int M(System.IDisposable resource) { using (var held = resource) { return 0; } }", "using statement dispose")]
     public void UsingDisposeIsNotReportedAsVariableDeclarator(string member, string label)
@@ -1012,8 +985,6 @@ public sealed class BlockerCensusTests
         Assert.That(sites.Any(site => site.EndsWith(label, StringComparison.Ordinal)), Is.True, string.Join(" ; ", sites));
     }
 
-    // A sole call into source code is charged to what refuses the call: the
-    // callee type's initializer, or what blocks the callee's own body.
     [TestCase(
         """
         public static class D
@@ -1037,7 +1008,6 @@ public sealed class BlockerCensusTests
         Assert.That(BlockerCensus.RootCause(compilation, declaration, cancellationToken), Is.EqualTo(cause));
     }
 
-    // An explicit constructor still runs on entry to the extension's class.
     [TestCase("static Guard() { System.Console.WriteLine(); }", "UnsupportedOperationKind: call source class static [type-initializer]")]
     [TestCase("public static readonly int Seed = System.Environment.ProcessorCount;", "(lowers exactly)")]
     [TestCase("public static readonly int Seed = 7;", "(lowers exactly)")]
@@ -1058,9 +1028,6 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
-    // The receiver of an instance member of an extension block is a parameter of the block, bound as one more
-    // input of the member that is lowered as a root, also when the block has type parameters of its own.
-    // A receiver the block takes by reference keeps its label.
     [TestCase(
         "public sealed class Box { public int N; } public static class E { extension(Box b) { public int Get() => b.N; } }",
         "(lowers exactly)"
@@ -1109,8 +1076,6 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
-    // A member of a struct with a primary constructor reads a captured parameter from the struct's storage: an unconstrained value,
-    // as in a class. Only reads of the admitted types, including nullable values, have this treatment.
     [TestCase(
         "public readonly struct Stamp(System.DateTime? ts) { public override string ToString() => ts?.ToString(\"o\") ?? \"none\"; }",
         "(lowers exactly)"
@@ -1229,8 +1194,6 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
-    // Calling an async iterator runs none of its body: the call allocates the compiler's object, which holds the receiver and the
-    // arguments, and returns it. An async method that only returns the result of one is an ordinary async method.
     [TestCase(
         "public sealed class C { public async System.Collections.Generic.IAsyncEnumerable<int> T(int n) { await System.Threading.Tasks.Task.Yield(); yield return n; } }",
         "(lowers exactly)"
@@ -1261,8 +1224,6 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
-    // Static method groups can reuse cached delegates. Closed extension groups
-    // capture the receiver as the first argument. Both defer the target body.
     [TestCase(
         "public static class C { static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }",
         "(lowers exactly)"
@@ -1365,8 +1326,6 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
-    // The verifier checks a callee type's initializer unless the callee is in the caller's own type.
-    // A callee in an enclosing type, and in a nested type, is checked.
     [TestCase(
         "public class K { public static readonly int Seed = System.Environment.ProcessorCount; static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref a); } }",
         "UnsupportedOperationKind: call source class static ref/out [same-type]"
@@ -1425,8 +1384,6 @@ public sealed class BlockerCensusTests
         return (compilation, declaration);
     }
 
-    // `x!`, parentheses and `checked` have no operation of their own, so an
-    // expression body that starts with one is read from the expression inside.
     [TestCase("public static string M(string s) => s!;")]
     [TestCase("public static string M(string? s) => (s!);")]
     [TestCase("public static int M(string? s) => checked((s!).Length)!;")]
@@ -1479,9 +1436,6 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Has.Some.StartsWith(label));
     }
 
-    // Floating-point values are opaque: an integer converted into one, an
-    // argument of a source helper and a field store lower
-    // without modeling the value. The last method is the one tabulated.
     [TestCase(
         "public static System.TimeSpan Seconds(double s) => System.TimeSpan.FromSeconds(s); public static System.TimeSpan M(int s) { return Seconds((double)s); }"
     )]
@@ -1628,10 +1582,6 @@ public sealed class BlockerCensusTests
         Assert.That(BlockerCensus.Blockers(compilation, declaration, token), Is.EqualTo(ExactRow));
     }
 
-    // Constructors, accessors, auto-properties, expression-bodied properties
-    // and lambdas with at most a class receiver are classified as methods are.
-    // A shared variable or an interface accessor is refused. An expression tree
-    // has an executable conversion in its owner.
     [Test]
     public void NonMethodCallablesAreClassifiedOrNamedAsRefused()
     {
@@ -1868,8 +1818,6 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
-    // An abstract declaration has no body. The census names it as such instead of as a callable
-    // shape the analyzer lacks, so the label does not suggest a lowering gap.
     [TestCase("public abstract class C { public abstract void M(); }")]
     [TestCase("public interface I { void M(ref int x, out int y); }")]
     [TestCase("public interface I { ref int M(); }")]
@@ -1972,7 +1920,6 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
-    // Lifted decimal increments remain unsupported.
     [TestCase("public static decimal? M(decimal? x) { x++; return x; }")]
     public void FloatingFaultsStillAbstain(string member)
     {
@@ -1986,9 +1933,6 @@ public sealed class BlockerCensusTests
         );
     }
 
-    // The census lowers a body as the compiler collector does, so a struct
-    // member reads `this` as an input, and a target-typed `new(...)` of a
-    // modeled struct builds a value, also through a `: this(...)` chain.
     [TestCase("public Span Plus(Span other) => this + other;")]
     [TestCase("public bool Same(Span other) => this == other;")]
     [TestCase("public static Span FromTicks(long ticks) => new(ticks * 100);")]
@@ -2031,8 +1975,6 @@ public sealed class BlockerCensusTests
         Assert.That(BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken), Is.EqualTo(ExactRow));
     }
 
-    // Converting a lambda to a delegate runs none of its body, so factories
-    // that return or store one lower exactly, generic and capturing ones too.
     [TestCase("public static System.Func<int,int> M() { return x => x + 1; }")]
     [TestCase(
         "public static System.Func<int,int> M(int k) { if (k < 0) { throw new System.ArgumentOutOfRangeException(nameof(k)); } return x => x + k; }"
@@ -2052,10 +1994,6 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
-    // A member of a static property's own type reads the property without
-    // admitting its type's initializer: the entry classification of the body's
-    // root, which is that type, answers for the initializer. The read stays an
-    // unknown value. A read from another type still needs the initializer admitted.
     [Test]
     public void OwnTypeReadOfAnEffectfulStaticPropertyLowersExactly()
     {
@@ -2106,8 +2044,6 @@ public sealed class BlockerCensusTests
         );
     }
 
-    // These members now lower exactly. Check their descriptions independently so
-    // a reason used for reporting an abstention never creates a new blocker.
     [TestCase(
         "public static class D { public static int Seed; static D() { System.Console.WriteLine(); } }",
         "public static int M() => D.Seed;",
@@ -2163,9 +2099,6 @@ public sealed class BlockerCensusTests
         Assert.That(BlockerCensus.Blockers(compilation, declaration, token), Is.EqualTo(ExactRow));
     }
 
-    // A [ThreadStatic] field holds its value per thread, so the initializer's
-    // stores reach only the thread that runs it. Its reads are not modeled as
-    // reads after the initializer.
     [TestCase("[System.ThreadStatic] private static int _value;", false)]
     [TestCase("private static int _value;", true)]
     public void ThreadStaticFieldsAreNotReadAfterInitialization(string field, bool admitted)
@@ -2196,10 +2129,6 @@ public sealed class BlockerCensusTests
         Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
     }
 
-    // The census reports the non-method entries the audit counts, one row per entry,
-    // apart from the method rows: constructors, accessors, expression-bodied
-    // properties and indexers, operators, conversions, lambdas and local
-    // functions, each classified by the same blocker logic.
     [Test]
     public void NonMethodEntriesAreClassifiedByKind()
     {

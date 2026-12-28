@@ -54,7 +54,6 @@ public sealed class ActualCompilerEntryOwnershipAdmissionTests
             Assert.That(actual.Kind, Is.EqualTo(CallableEntryFeasibilityKind.Feasible));
             Assert.That(actual.Reason, Is.EqualTo(WorkerClaimReason.None));
         }
-        // Wrong actual owner at the raw validator only: no preparation constructed, rebound or enrolled.
         foreach (var (target, other) in ImmutableArray.Create((targets[0], targets[1]), (targets[1], targets[0])))
         {
             var exception = Assert.Throws<ArgumentException>(

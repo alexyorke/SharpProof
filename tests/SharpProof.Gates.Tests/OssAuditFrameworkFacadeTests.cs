@@ -274,7 +274,6 @@ public sealed class OssAuditFrameworkFacadeTests
         }
         else
         {
-            // A matching filename is not proof that the assembly is netstandard.
             image = await File.ReadAllBytesAsync(
                 Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "net472", "mscorlib.dll"),
                 TestContext.CurrentContext.CancellationToken

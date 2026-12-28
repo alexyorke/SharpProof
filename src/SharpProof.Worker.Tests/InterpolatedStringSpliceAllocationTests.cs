@@ -3,12 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Worker.Test;
 
-// The compiler splices a string-only interpolation, and a `+` or interpolation
-// in its holes, into the enclosing concatenation, so the interpolation
-// allocates what its explicit `+` form does. A string or identity-cast
-// operand likewise splices, while a formatted interpolation is a standalone
-// operand, as a temporary of its own would be. Each pair compares runtime
-// allocated bytes and results in Debug and Release.
 [TestFixture]
 public sealed class InterpolatedStringSpliceAllocationTests
 {
@@ -50,8 +44,6 @@ public sealed class InterpolatedStringSpliceAllocationTests
         }
     }
 
-    // The splice is what makes the explicit forms equal: a separate temporary
-    // concatenates twice and allocates more.
     [Test]
     public void SeparateTemporaryAllocatesMoreThanTheSplicedForm()
     {

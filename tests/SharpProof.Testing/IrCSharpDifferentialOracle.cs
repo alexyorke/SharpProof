@@ -14,8 +14,6 @@ internal enum DifferentialStatus
     Agreement,
     Abstained,
     Mismatch,
-    // Compiled C# threw where the Total IR term defines a value. Total IR
-    // models that fault as a separate guard, so the term itself agrees.
     Undefined
 }
 

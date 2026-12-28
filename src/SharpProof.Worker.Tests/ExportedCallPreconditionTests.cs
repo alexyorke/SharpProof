@@ -15,10 +15,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A project of the same build exports the Requires of its public and internal
-// callables. A caller checks them at its calls only when the export is stamped
-// with the exact image it compiled against. A call that does not attach is
-// counted unchecked, and no callee clause is assumed after the call.
 [TestFixture]
 public sealed class ExportedCallPreconditionTests
 {
@@ -69,7 +65,6 @@ public sealed class ExportedCallPreconditionTests
         }
         """;
 
-    // Terms of every shape an exported clause can hold, in a nested namespace.
     private const string RichSource = """
         using SharpProof.Attributes;
         namespace Outer.Inner
@@ -174,8 +169,6 @@ public sealed class ExportedCallPreconditionTests
         return compilation;
     }
 
-    // Emits the library and its reference assembly, and stamps its export the
-    // way the MSBuild step does. `stamp` may rewrite the stamped text.
     private static async Task<Library> BuildAsync(
         TempDirectory directory,
         string source = LibrarySource,
@@ -318,7 +311,6 @@ public sealed class ExportedCallPreconditionTests
                 callables["M:Remote.Take(System.Int32)"].ClauseLocations.Select(static location => location.Line),
                 Is.EqualTo(s_takeClauseLines)
             );
-            // The closed attribute travels in metadata; only the Requires is exported.
             Assert.That(callables["M:Remote.Pick(System.Int32,System.Int32)"].ClauseLocations, Has.Length.EqualTo(1));
             Assert.That(callables["M:Counter.Below(System.Int32)"].Complete, Is.False);
             Assert.That(callables["M:Counter.Below(System.Int32)"].Requires, Is.Null);
@@ -407,7 +399,6 @@ public sealed class ExportedCallPreconditionTests
         Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
     }
 
-    // `+=` calls the operator without a binary expression for a claim to sit on.
     [Test]
     public async Task CompoundAssignmentThroughAnExportedOperatorIsCounted()
     {
@@ -573,8 +564,6 @@ public sealed class ExportedCallPreconditionTests
         }
     }
 
-    // The library changed after its export was written: the export's stamp
-    // names images the caller did not compile against.
     [Test]
     public async Task StaleExportIsUncheckedAndCounted()
     {
@@ -599,11 +588,6 @@ public sealed class ExportedCallPreconditionTests
         }
     }
 
-    // A readable export whose stamp does not match is never checked, and its
-    // callees' calls are counted. One that cannot be read, or names another
-    // assembly, says nothing about this reference.
-    // A rejected export leaves the whole call unchecked, even when the
-    // callee's closed attributes alone could be checked.
     [Test]
     public async Task RejectedExportKeepsAttributeChecksOffTheCall()
     {
@@ -669,8 +653,6 @@ public sealed class ExportedCallPreconditionTests
         }
     }
 
-    // A manifest whose exported row cites an export the compilation did not
-    // record, or relabels where the clause is, does not decode.
     [TestCase("export-hash")]
     [TestCase("exporter")]
     [TestCase("location")]
@@ -803,13 +785,10 @@ public sealed class ExportedCallPreconditionTests
         }
     }
 
-    // Two exports for one assembly are ambiguous, so neither is trusted.
-    // A call is found by the callee's name: through a conditional access, an indexer, a property setter.
     [TestCase("public static int Caller(Bag bag) { return bag?.Add(0) ?? 0; }", 1, 0)]
     [TestCase("public static int Caller(Bag bag) { return bag[-1]; }", 1, 0)]
     [TestCase("public static int Caller(Bag bag) { bag.Capacity = 0; return 0; }", 1, 0)]
     [TestCase("public static int Caller(Bag bag) { return bag[1] + bag.Add(1); }", 2, 0)]
-    // A method group is not a call, so no claim checks it; the delegate may be invoked, so it is counted.
     [TestCase("public static int Caller() { System.Func<int, int> make = Bag.Make; return make(0); }", 0, 1)]
     public async Task ACallFoundThroughItsNameHasItsPreconditionChecked(string caller, int clauses, int notChecked)
     {
@@ -883,7 +862,6 @@ public sealed class ExportedCallPreconditionTests
         }
     }
 
-    // An export whose clause cannot be read back is never checked, and its call is counted.
     [TestCase("parameters")]
     [TestCase("graph")]
     public async Task AnExportWhoseClauseCannotBeReadBackIsUncheckedAndCounted(string damage)
@@ -930,8 +908,6 @@ public sealed class ExportedCallPreconditionTests
         }
     }
 
-    // A clause the callee's own frame cannot bind, or that the export codec cannot carry, leaves the callable
-    // exported as incomplete: its calls are unchecked, never checked against a part of its contract.
     private const string ShapesSource = """
         using SharpProof.Attributes;
         public static class Shapes

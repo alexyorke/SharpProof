@@ -135,8 +135,6 @@ public sealed class CompilerTotalCallRetirementTests
             TestContext.CurrentContext.CancellationToken
         );
         var results = resultBuilder.ToImmutable();
-        // Excessive expansion either yields no Total body (nothing is published,
-        // so nothing can be proven) or only non-proven results.
         if (results.Length == 0)
         {
             Assert.That(preparation.Total, Is.Null, "Published nothing despite an admitted Total body.");

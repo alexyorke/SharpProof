@@ -1,4 +1,3 @@
-// Retires the legacy array-empty-length-domain regression through typed public verification.
 using SharpProof.Attributes;
 public static class Subject
 {

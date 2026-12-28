@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A source readonly struct value is modeled as a reference to an immutable
-// object, with null standing for default(S). Construction, field and
-// auto-property reads, instance members and user-defined operators are
-// inlined. Building one is an IR allocation the CLR does not make, so
-// allocation-sensitive claims stay Unknown for such a body.
 [TestFixture]
 public sealed class ReadonlyStructValueTests
 {
@@ -156,19 +151,15 @@ public sealed class ReadonlyStructValueTests
     [TestCase(
         "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); var a = new Span(x); var b = a; return b.Ticks; }"
     )]
-    // A target-typed `new(...)` builds the same value as `new Span(...)`.
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); Span s = new(x); return s.Ticks; }")]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 0); Span s = new(); return s.Ticks; }")]
     [TestCase(
         "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + x); return Make(x).Plus(Make(x)).Ticks; } "
             + "private static Span Make(long x) => new(x);"
     )]
-    // `: this(...)` runs the other constructor on the same object: its field
-    // initializers once, then its body, then the rest of this one.
     [TestCase("[EnforcePure] public static long M(int x) { return new Chained(x).Ticks; }")]
     [TestCase("[EnforcePure] public static long M(long x) { return new Zeroed(x, true).Ticks; }")]
     [TestCase("[EnforcePure] public static long M(int x) { return new Box(x).V; }")]
-    // Field initializers write the object before anything has seen it.
     [TestCase("[EnforcePure] public static long M(long x) { return new Chained(x).Ticks; }")]
     [TestCase("[EnforcePure] public static long M(long x) { return new Box(x).V; }")]
     [TestCase("public static long M(int x) { Contract.Ensures(Contract.Result<long>() == x); return new Chained(x).Ticks; }")]
@@ -183,8 +174,6 @@ public sealed class ReadonlyStructValueTests
     )]
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == 0); return new Zeroed(x, false).Ticks; }")]
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); return new Zeroed(x, true).Ticks; }")]
-    // `: this()` to a struct's implicit parameterless constructor zeroes the
-    // value, then this constructor runs the field initializers.
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == 7); return new Zeroed(x, false).Seven; }")]
     [TestCase(
         "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + 7); var z = new Zeroed(x); return z.Ticks + z.Seven; }"
@@ -192,8 +181,6 @@ public sealed class ReadonlyStructValueTests
     [TestCase(
         "public static long M(int x) { Contract.Ensures(Contract.Result<long>() == 2L * x + 3 + x); var b = new Box(x); return b.V + b.W; }"
     )]
-    // A readonly static, or a static get-only auto-property, holds the value
-    // its type's initialization left, computed at analysis time.
     [TestCase("[EnforcePure] public static long M() { return Limits.Wide.High; }")]
     [TestCase(
         "public static long M() { Contract.Ensures(Contract.Result<long>() == 4); return Limits.Wide.Low.Ticks + Limits.Wide.High; }"
@@ -205,9 +192,7 @@ public sealed class ReadonlyStructValueTests
     [TestCase(
         "public static bool M(long x) { Contract.Ensures(Contract.Result<bool>() == (x == -5)); return Limits.Wide.Low == new Span(x); }"
     )]
-    // Code the initialization did not run sees the finished value.
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 2); return Late.Make().V; }")]
-    // `s += t` calls the operator like `s = s + t`.
     [TestCase(
         "public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + x); var s = new Span(x); s += s; return s.Ticks; }"
     )]
@@ -232,7 +217,6 @@ public sealed class ReadonlyStructValueTests
     [TestCase("public static long M(int x) { Contract.Ensures(Contract.Result<long>() == 3); return new Box(x).W; }")]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 8); return Limits.Wide.High; }")]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 3); return Counter.Shared; }")]
-    // Boxing a struct, even default(S), yields an object.
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() == null); return (object)default(Span); }")]
     [TestCase("public static object M(Span s) { Contract.Ensures(Contract.Result<object>() == null); return s; }")]
     [TestCase("public static long M(Span s) { Contract.Ensures(Contract.Result<long>() == 0); return s.Ticks; }")]
@@ -246,9 +230,6 @@ public sealed class ReadonlyStructValueTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // L's initialization runs M while First is still default(L), so M
-    // returns 1 then and 2 afterwards. The contract is in a companion, so
-    // the initialization can run M.
     [Test]
     public async Task StaticsAreNotValuedForCodeTheirInitializationRuns()
     {
@@ -263,7 +244,6 @@ public sealed class ReadonlyStructValueTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // The same claim holds for code the initialization does not run.
     [Test]
     public async Task StaticsAreValuedForCodeTheirInitializationDoesNotRun()
     {
@@ -278,8 +258,6 @@ public sealed class ReadonlyStructValueTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The CLR does not heap-allocate a struct value, but the model does, so
-    // a claim that counts allocation can neither be proved nor refuted.
     [TestCase("[ZeroAllocations] public static long M(long x) { return new Span(x).Ticks; }")]
     [TestCase("[EffectContract(SharpProofEffect.None)] public static long M(long x) { return new Span(x).Ticks; }")]
     [TestCase("[ZeroAllocations] public static long M() { return Limits.Wide.High; }")]
@@ -290,16 +268,12 @@ public sealed class ReadonlyStructValueTests
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    // Modeling struct values does not hide a real effect. Calling an
-    // instance member of a struct runs its static constructor, so a getter
-    // on default(S) or on a parameter has that constructor's effects.
     [TestCase("[EnforcePure] public static long M(long x) { return new Noisy(x).Ticks; }")]
     [TestCase("[EnforcePure] public static long M(long x) { State = 1; return new Span(x).Ticks; }")]
     [TestCase("[EnforcePure] public static long M() { return default(Initialized).Ticks; }")]
     [TestCase("[EnforcePure] public static long M(Initialized value) { return value.Ticks; }")]
     [TestCase("[EnforcePure] public static long M(long x) { return new Initialized(x).Ticks; }")]
     [TestCase("[EnforcePure] public static long M() { return Loud.Four.Ticks; }")]
-    // An initializer's own effects stay effects, through a chain too.
     [TestCase("[EnforcePure] public static long M(long x) { return new Bumped(x).V; }")]
     [TestCase("[EnforcePure] public static long M(int x) { return new Bumped(x).V; }")]
     [TestCase("[EnforcePure] public static void M(ref Span s) { s += new Span(1); }")]
@@ -310,9 +284,6 @@ public sealed class ReadonlyStructValueTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A struct store into an array this body allocated is not a write the
-    // caller can see, even when the array is returned; a store into the
-    // caller's array is.
     [TestCase("[EnforcePure] public static Span[] M(long x) { var a = new Span[2]; a[0] = new Span(x); return a; }", false)]
     [TestCase(
         "[EnforcePure] public static Limits[] M() { var a = new Limits[2]; for (int i = 0; i < a.Length; i++) { a[i] = Limits.Wide; } return a; }",
@@ -328,8 +299,6 @@ public sealed class ReadonlyStructValueTests
         Assert.That(outcome == WorkerClaimOutcome.Refuted, Is.EqualTo(refuted), outcome.ToString());
     }
 
-    // A mutable struct is modeled too (see MutableStructValueTests); a
-    // generic one is not.
     [Test]
     public async Task MutableStructsAreModeled()
     {

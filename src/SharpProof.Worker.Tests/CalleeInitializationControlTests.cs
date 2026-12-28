@@ -31,8 +31,6 @@ internal sealed class CalleeInitializationControlTests
     [TestCase("public static int State = 1;", WorkerClaimOutcome.Proven)]
     [TestCase("[System.ThreadStatic] public static int State = 1;", WorkerClaimOutcome.Unknown)]
     [TestCase("public static readonly int State = 1;", WorkerClaimOutcome.Proven)]
-    // An empty static constructor runs nothing; one that calls code is an
-    // entry effect.
     [TestCase("static Other() { }", WorkerClaimOutcome.Proven)]
     [TestCase("static Other() { System.Console.WriteLine(); }", WorkerClaimOutcome.Unknown)]
     [TestCase("", WorkerClaimOutcome.Proven)]
@@ -60,9 +58,6 @@ internal sealed class CalleeInitializationControlTests
         }
     }
 
-    // A static method that reaches no static state is expanded even when its
-    // type's initializer is arbitrary: its postcondition is proved and its
-    // purity stays open.
     [TestCase("x", WorkerClaimOutcome.Proven)]
     [TestCase("x + 1", WorkerClaimOutcome.Refuted)]
     public async Task StaticFreeCalleeKeepsValueClaimsAndOpensEffectClaims(string result, WorkerClaimOutcome ensures)
@@ -84,8 +79,6 @@ internal sealed class CalleeInitializationControlTests
         Assert.That(response.ClaimResults.Single(row => row.ClaimId != purity).Outcome, Is.EqualTo(ensures));
     }
 
-    // A singleton of a class derived from a source base: the chain of
-    // constructors only stores into the new instance.
     [TestCase("public sealed class Derived : Base { }", WorkerClaimOutcome.Proven)]
     [TestCase("public sealed class Derived : Base { public Derived() : base(2) { } }", WorkerClaimOutcome.Proven)]
     [TestCase("public sealed class Derived : Base { public Derived() : base(2) { Counter.Count++; } }", WorkerClaimOutcome.Unknown)]

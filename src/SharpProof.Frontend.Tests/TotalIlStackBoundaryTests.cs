@@ -5,7 +5,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// IL a compiler does not emit is rejected before anything is allocated for it.
 [TestFixture]
 public sealed class TotalIlStackBoundaryTests
 {

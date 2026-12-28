@@ -31,8 +31,6 @@ internal static class PortableGraphChanges
         return (replacement, graph.ReplaceRow(original, replacement));
     }
 
-    // Fixture changes replace every occurrence of the selected row by reference,
-    // preserving the alias behavior exercised by the former mutable wire DTOs.
     internal static PortableIrGraph ReplaceRow<T>(this PortableIrGraph graph, T original, T replacement)
         where T : class
     {

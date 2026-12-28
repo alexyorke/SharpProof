@@ -9,8 +9,6 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-// A length write leaves the object inconsistent for the collector, so this fixture must not share the process with
-// other fixtures that could collect while the write is in place.
 public sealed class PlainStringMutationProbeTests
 {
     private static string? s_externalString;
@@ -231,9 +229,6 @@ public sealed class PlainStringMutationProbeTests
                 "character" => MutateCharacter,
                 _ => MutateLength,
             };
-            // A changed _stringLength leaves the object's size wrong for the collector's heap walk. Keep the collector
-            // out of that window with a no-GC region, record what the caller observes, and restore the original length
-            // before the region ends, so the heap is consistent before any collection (including runtime.Unload) runs.
             var lengthWindow = attack == "length" && GC.TryStartNoGCRegion(1 << 20);
             string returned;
             int observedLength;

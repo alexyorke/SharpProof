@@ -237,8 +237,6 @@ public sealed partial class DotnetApiInventoryTests
             .Single(method => method.Identifier.ValueText == "Check");
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(syntax)!);
-        // No callee preparation or opaque-call admission: each source helper
-        // remains outside this lowering context and must retain its abstention.
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context);
 
         Assert.That(lowered.IsExact, Is.False);

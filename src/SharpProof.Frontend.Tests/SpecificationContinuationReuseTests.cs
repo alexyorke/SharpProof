@@ -74,7 +74,6 @@ public sealed class SpecificationContinuationReuseTests
             var runtime = loadContext.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
             Assert.That(runtime.Invoke(null, [input]), Is.EqualTo(input));
 
-            // Reuse one owned context, then switch to another authentic graph and back.
             foreach (var graph in ImmutableArray.Create(first, first, second, first))
             {
                 var lowering = RoslynProgramLowering.LowerCandidate(graph, context);

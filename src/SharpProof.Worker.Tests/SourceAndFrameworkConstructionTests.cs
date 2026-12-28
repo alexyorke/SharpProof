@@ -3,13 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// End-to-end soundness and exactness tests for:
-// - Implicit parameterless struct creation (`new S()` / `new()`)
-// - Declared source struct constructors (record struct, primary ctor, generic,
-//   safe ref struct, `in` / `params`, modeled struct fallback)
-// - `new string(...)`, `new Span<T>(...)`, `new ReadOnlySpan<T>(...)`
-// - Metadata constructors with `params` and `in` / `ref readonly` parameters
-// - Nested source classes/structs inside the caller's enclosing type chain
 [TestFixture]
 public sealed class SourceAndFrameworkConstructionTests
 {
@@ -127,8 +120,6 @@ public sealed class SourceAndFrameworkConstructionTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Never falsely prove effect claims or value claims on opaque constructors,
-    // and never falsely refute [ZeroAllocations] on `new string(empty)` or `new Span(...)`!
     [TestCase("[ZeroAllocations] public static string M() => new string(System.Array.Empty<char>());", "Unknown")]
     [TestCase("[ZeroAllocations] public static string M(char[] a) => new string(a);", "Unknown")]
     [TestCase("[DoesNotThrow] public static string M(char[] a) => new string(a);", "Unknown")]
@@ -260,7 +251,6 @@ public sealed class SourceAndFrameworkConstructionTests
 
         Assert.That(ClaimFor("PreservesUnrelated").Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(ClaimFor("ForgetsInLocal").Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        // Empty params struct constructor emits no definite allocation (so Unknown, never falsely Refuted or Proven!).
         Assert.That(ClaimFor("EmptyParamsStruct").Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 

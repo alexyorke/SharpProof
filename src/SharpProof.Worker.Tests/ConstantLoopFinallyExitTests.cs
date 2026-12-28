@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A constant `while (true)` loop leaves its CFG exit behind the constant's
-// false edge. With a finally region, the region lowerer must still give that
-// impossible exit a typed return, or the whole manifest fails to decode.
 [TestFixture]
 internal sealed class ConstantLoopFinallyExitTests
 {
@@ -32,11 +29,9 @@ internal sealed class ConstantLoopFinallyExitTests
         "for (;;) { try { return x; } catch (System.InvalidOperationException) { State = 1; } finally { x = 1; } }",
         WorkerClaimOutcome.Proven
     )]
-    // Controls: an inlined source callee already returned through its frame.
     [TestCase("[DoesNotThrow]", "", "return Callee(x);", WorkerClaimOutcome.Proven)]
     [TestCase("[DoesNotThrow]", "", "return Callee(0);", WorkerClaimOutcome.Proven)]
     [TestCase("[EnforcePure]", "", "return ImpureCallee(x);", WorkerClaimOutcome.Refuted)]
-    // Controls: the same bodies without the constant loop.
     [TestCase("[DoesNotThrow]", "", "try { return x; } finally { x = 1; }", WorkerClaimOutcome.Proven)]
     [TestCase("[EnforcePure]", "", "try { return x; } finally { State = 1; }", WorkerClaimOutcome.Refuted)]
     public async Task ConstantLoopFinallyBodiesVerify(string attribute, string contract, string body, WorkerClaimOutcome expected)

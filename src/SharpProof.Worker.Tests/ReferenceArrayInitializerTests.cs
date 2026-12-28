@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An array initializer or collection expression of reference elements allocates the array, then evaluates and stores
-// each element. A claim that does not depend on the elements is proven, the array's length is its element count and
-// a store into the new array changes no field. What an element reads back as is unknown, a call that is given the
-// array can change an object it holds, an element's own effects and faults stay, and the array is an allocation.
 [TestFixture]
 public sealed class ReferenceArrayInitializerTests
 {
@@ -78,8 +74,6 @@ public sealed class ReferenceArrayInitializerTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // An element reads back unknown, a call can reach an object through the array, and an element's effects, faults
-    // and the allocation stay.
     [TestCase(
         "public static int M(Box o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<int>() == 1); var a = new object[] { o }; return a[0] == o ? 1 : 0; }"
     )]

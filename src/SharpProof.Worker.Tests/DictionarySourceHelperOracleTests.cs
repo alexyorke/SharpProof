@@ -132,8 +132,6 @@ public sealed class DictionarySourceHelperOracleTests
         {
             var parameter = total.Parameters[ordinal].Entry;
             var parameterType = factory.GetVariableInfo(parameter).Type;
-            // Opaque structs are atoms, including Nullable<T> with no value.
-            // Only an actual reference-type null becomes the IR null value.
             inputBuilder[parameter] =
                 !genericTypes[0].IsValueType && runtimeInputs[ordinal] == null
                     ? factory.CreateNullValue(parameterType)

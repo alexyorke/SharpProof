@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Postconditions after loops that need an invariant. Candidate invariants are
-// guesses; only ones the kernel proves inductive may be assumed.
 [TestFixture]
 public sealed class WorkerVcLoopInvariantTests
 {
@@ -132,8 +130,6 @@ public sealed class WorkerVcLoopInvariantTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // s == 2 * i is beyond the templates; Spacer proposes it and the kernel
-    // proves it inductive.
     [Test]
     public void SpacerProposalProvesThePostcondition()
     {
@@ -142,21 +138,18 @@ public sealed class WorkerVcLoopInvariantTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // No invariant proves a false postcondition.
     [Test]
     public void FalseLoopPostconditionIsNotProven()
     {
         Assert.That(Claim("WrongDoubleCount").Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // i <= n is not inductive when i steps by two; n = 1 returns 2.
     [Test]
     public void NonInductiveGuessIsNotAssumed()
     {
         Assert.That(Claim("StepTwo").Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
-    // i >= 0 keeps every read in bounds.
     [Test]
     public void InductiveInvariantProvesAnEffectClaim()
     {
@@ -165,14 +158,12 @@ public sealed class WorkerVcLoopInvariantTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // The last iteration reads values[values.Length].
     [Test]
     public void OutOfBoundsLoopReadIsRefuted()
     {
         Assert.That(Claim("SumFromOne").Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
-    // i >= 0 rules out the guarded allocation and static write.
     [TestCase("GuardedAllocation")]
     [TestCase("GuardedWrite")]
     public void InductiveInvariantProvesEffectSiteClaims(string method)
@@ -184,21 +175,18 @@ public sealed class WorkerVcLoopInvariantTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // The fourth iteration allocates.
     [Test]
     public void ReachableLoopAllocationIsRefuted()
     {
         Assert.That(Claim("ReachedAllocation").Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
-    // Without n >= 0 a negative n returns 0.
     [Test]
     public void FalsePostconditionAfterALoopIsRefuted()
     {
         Assert.That(Claim("NeedsNoNegative").Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
-    // The Requires clause that justifies an invariant is reported as used.
     [Test]
     public void InvariantPremisesAreUsedAssumptions()
     {

@@ -132,7 +132,6 @@ public sealed class CompilerOwnedCompletedFieldModelTests
         var factory = new IrFactory();
         var lowering = new TotalLoweringContext(factory, actualMethod);
         Assert.That(lowering.Result, Is.Not.Null);
-        // The maintained compiler mapper registers the method's actual return type.
         var declaredType = factory.GetVariableInfo(lowering.Result!.Value).Type;
         if (actualField.Type is IArrayTypeSymbol array)
         {
@@ -186,7 +185,6 @@ public sealed class CompilerOwnedCompletedFieldModelTests
             Assert.That(copies[0].Value, Is.TypeOf<IrVariableTerm>());
             cursor = ((IrVariableTerm)copies[0].Value).Variable;
         }
-        // Use this same actual SSA receiver, not an unrelated entry variable.
         return (factory, actualReceiver.Variable, actualRead, declaredType);
     }
 

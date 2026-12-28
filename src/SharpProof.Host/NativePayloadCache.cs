@@ -4,9 +4,6 @@ using System.Security.Cryptography;
 
 namespace SharpProof.Host;
 
-// Opens pinned native Z3 payloads directly when uncompressed, or decompresses
-// Brotli-compressed (.br) package payloads on demand into a SHA-256-keyed
-// user cache with bounded decompression, atomic publish, and full digest checks.
 internal static class NativePayloadCache
 {
     internal const string CompressedExtension = ".br";
@@ -193,7 +190,6 @@ internal static class NativePayloadCache
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                // Another parallel build may have won the race and opened the cached binary read-only.
                 var existing = await TryOpenVerifiedAsync(cachedPath, expectedBytes, expectedSha256, cancellationToken).ConfigureAwait(false);
                 if (existing is not null)
                 {

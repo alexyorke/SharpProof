@@ -103,8 +103,6 @@ public sealed class TotalBitVectorOracleTests
         }
     }
 
-    // Expected values come from the CLR's own shift operators, which mask the
-    // count to the low five (32-bit) or six (64-bit) bits.
     [TestCase(32, false)]
     [TestCase(32, true)]
     [TestCase(64, false)]

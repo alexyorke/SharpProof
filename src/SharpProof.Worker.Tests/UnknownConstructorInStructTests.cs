@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A declared constructor of a class whose base class is not a source class runs as an unknown call, and it takes a
-// struct by `in`. The call may throw, may write anything the program can reach and allocates, so none of that is
-// proven away, and the struct that was passed is not kept across it.
 [TestFixture]
 public sealed class UnknownConstructorInStructTests
 {
@@ -19,7 +16,6 @@ public sealed class UnknownConstructorInStructTests
         + "public sealed class Writer : System.Exception { public Writer(in T t) : base(\"m\") { Globals.G.X = 5; } }\n"
         + "public sealed class Thrower : System.Exception { public Thrower(in T t) : base(\"m\") { if (t.X < 0) throw new System.ArgumentException(\"t\"); } }\n";
 
-    // A value that the struct argument cannot reach is kept, so the creation lowered and its claim is proven.
     [TestCase(
         "public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); T t = default; t.X = 3; var r = new Quiet(t); return x + 1; }"
     )]
@@ -38,8 +34,6 @@ public sealed class UnknownConstructorInStructTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The struct that was passed is not kept across the call, a static the constructor writes is not kept, the
-    // constructor can throw, and nothing about the object it builds is proven.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 3); T t = default; t.X = 3; var r = new Quiet(t); return t.X; }"
     )]

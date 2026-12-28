@@ -37,8 +37,6 @@ public sealed class GenericTestedTypeBoundaryAuditTests
         {
             foreach (var observation in observations)
             {
-                // U may be an interface that a T implementing
-                // IDynamicInterfaceCastable answers for by running its code.
                 if (observation.Boundary == "reference-T")
                 {
                     Assert.That(observation.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), observation.Boundary);

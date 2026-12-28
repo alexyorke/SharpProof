@@ -190,8 +190,6 @@ public sealed class WorkerVcSourceCallTests
     [Test]
     public async Task AsyncVoidRootDoesNotEmitSynchronousTotalEvidence()
     {
-        // Do not invoke this async-void method in the test process: its exception
-        // is posted to the synchronization context after the call returns.
         using var project = await ShadowTestProject.CreateAsync(
             """
             using SharpProof.Attributes;
@@ -442,7 +440,6 @@ public sealed class WorkerVcSourceCallTests
         );
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
 
-        // Both caller bodies lower. Only the synchronous call is replayable.
         Assert.That(target.Total!.IsBodyAbstraction, Is.False);
 
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);

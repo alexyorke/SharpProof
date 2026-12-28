@@ -155,7 +155,6 @@ public sealed class BoundaryMetadataCompilerCollectorCoverageTests
     [Test]
     public void BoundaryLocalInitializationBindsATypeSpecificationAcrossNops()
     {
-        // TypeDefOrRef encoded index 6 denotes TypeSpecification row 1.
         using var image = new BoundaryImage(localSignature: [0x07, 0x01, 0x11, 0x06]);
         var instructions = new List<CompilerIlToken> { Token(0, "Ldloca_s"), Token(1, "Nop"), Token(2, "Initobj", 0x1b000001) };
 
@@ -340,7 +339,7 @@ public sealed class BoundaryMetadataCompilerCollectorCoverageTests
             );
             var il = new BlobBuilder();
             il.WriteInt32(0);
-            il.WriteUInt16(0x3013); // Fat, initialized-local, three-word method header.
+            il.WriteUInt16(0x3013);
             il.WriteUInt16(8);
             il.WriteInt32(1);
             il.WriteInt32(MetadataTokens.GetToken(locals));

@@ -11,9 +11,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Each seed selects one compiler-valid contract case. The compiled CLR
-// determines the admitted input domain and checks the generated body on a
-// bounded grid before the Worker verdict is accepted.
 [TestFixture]
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
@@ -115,8 +112,6 @@ public sealed class ContractMatrixLongFuzzTests
         var session = await LongFuzzSession.CreateAsync(Harness, harnessIndex: 5, harnessCount: 6);
         await foreach (var seed in session.SeedsAsync())
         {
-            // Keep every existing seed-to-case mapping. Math.Abs adds one case beside
-            // each Math.Max slot; two 64-seed cycles visit all 16 variants of both.
             var offset = (int)(unchecked((uint)seed) % 64u);
             var slot = offset < 48 ? offset * 37 % 48 : offset;
             if (slot >= 56)
@@ -183,7 +178,6 @@ public sealed class ContractMatrixLongFuzzTests
             }
             if (slot == 55)
             {
-                // Sparse supplemental syntax path. The original case still runs for this seed.
                 var syntaxCaseId = (int)((((uint)seed / 64u) * 5u) % 16u);
                 var source = "";
                 session.Count("selected:syntax-mutation:" + syntaxCaseId);
@@ -793,7 +787,6 @@ public sealed class ContractMatrixLongFuzzTests
             session.Count("unknown-reason:" + claim.Reason);
             if (item.Rewrite == 0)
             {
-                // All 48 pinned source shapes had concrete verdicts in the pilot.
                 await session.RecordHitAsync(
                     new LongFuzzHit(
                         "ConcreteVerdictRegression",
@@ -1293,8 +1286,6 @@ public sealed class ContractMatrixLongFuzzTests
                 "Worker errors: " + string.Join(" | ", response.Errors.Select(error => error.Code + ":" + error.Message))
             );
         }
-        // Calls also produce precondition-obligation claims for Target. Select
-        // the generated Ensures by kind, then join its response by claim ID.
         var targetClaims = artifact
             .Manifest.Claims.Where(claim =>
                 claim.CallableId.Contains("Target", StringComparison.Ordinal) && claim.Kind == WorkerClaimKind.Postcondition

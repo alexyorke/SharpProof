@@ -2,8 +2,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// What the compiler gives an empty collection expression `[]`, measured by running it: the model of the
-// lowering rests on these results, so a compiler that changes them fails here first.
 [TestFixture]
 public sealed class EmptyCollectionRuntimeTests
 {

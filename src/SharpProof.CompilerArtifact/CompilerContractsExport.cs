@@ -18,10 +18,6 @@ internal static class CompilerContractsExportVersions
     internal const string ImplementationRole = "implementation";
 }
 
-// The Requires a project exports for its callers in other projects of the
-// same build. The compiler collector writes it unstamped; an MSBuild step
-// after CoreCompile wraps it with the produced images, so a caller accepts it
-// only for the exact reference image it compiled against.
 internal sealed record CompilerContractsExport
 {
     [JsonRequired]
@@ -32,7 +28,6 @@ internal sealed record CompilerContractsExport
     public string AssemblyName { get; init; } = string.Empty;
     [JsonRequired]
     public string AssemblyIdentity { get; init; } = string.Empty;
-    // Lowercase hexadecimal, empty for an unsigned assembly.
     [JsonRequired]
     public string PublicKeyToken { get; init; } = string.Empty;
     [JsonRequired]
@@ -42,14 +37,10 @@ internal sealed record CompilerContractsExport
     public ImmutableArray<CompilerExportedCallable> Callables { get; init; } = [];
 }
 
-// One public or internal callable with source Requires. A callable whose
-// clauses read anything other than its parameters is listed as incomplete,
-// without clauses: callers count its calls as unchecked.
 internal sealed record CompilerExportedCallable
 {
     [JsonRequired]
     public string DocumentationId { get; init; } = string.Empty;
-    // SHA-256 over the declaration and its contract source.
     [JsonRequired]
     public string DeclarationSha256 { get; init; } = string.Empty;
     [JsonRequired]
@@ -84,8 +75,6 @@ internal sealed record CompilerStampedContractsExport
     public CompilerContractsExport Export { get; init; } = new();
 }
 
-// An accepted export, as the calling compilation captured it: the hash of the
-// additional file it read and the images the stamp names.
 internal sealed record CompilerContractExportSnapshot
 {
     public string Path { get; init; } = string.Empty;
@@ -95,9 +84,6 @@ internal sealed record CompilerContractExportSnapshot
     public ImmutableArray<CompilerContractsExportImage> Images { get; init; } = [];
 }
 
-// The callee clause an exported row checks: which export, which reference
-// image the call bound, which callable and clause, and where that clause is
-// declared in the exporting project.
 internal sealed record CompilerExportedClauseOrigin
 {
     [JsonRequired]
@@ -117,7 +103,6 @@ internal sealed record CompilerExportedClauseOrigin
     [JsonRequired]
     public WorkerSourceLocation Location { get; init; } = new();
 
-    // The simple name of the exporting assembly, for a message.
     internal string AssemblyName
     {
         get
@@ -136,7 +121,6 @@ internal static class CompilerContractsExportJson
         return JsonSerializer.Serialize(export, WorkerProtocolJson.SharedOptions) + "\n";
     }
 
-    // Null when the text is not a well-formed stamped export of this version.
     internal static CompilerStampedContractsExport? TryDeserializeStamped(string json)
     {
         json = RepositoryParameterGuard.NotNull(json, nameof(json));
@@ -196,7 +180,6 @@ internal static class CompilerContractsExportJson
         return value is >= '0' and <= '9' or >= 'a' and <= 'f';
     }
 
-    // The evidence an exported row's marker name commits to.
     internal static bool TryGetOriginDigest(CompilerExportedClauseOrigin? origin, out string digest)
     {
         digest = string.Empty;
@@ -237,9 +220,6 @@ internal static class CompilerContractsExportJson
             origin.Location.Path.Length <= 4096;
     }
 
-    // The calling compilation recorded the export this row cites, the export
-    // was stamped with the image the row names, and the compilation resolved
-    // that image as a reference of the exporting assembly.
     internal static bool OwnsOrigin(CompilerExportedClauseOrigin origin,
         ImmutableArray<CompilerContractExportSnapshot>? exports, ImmutableArray<CompilerReferenceSnapshot>? references)
     {

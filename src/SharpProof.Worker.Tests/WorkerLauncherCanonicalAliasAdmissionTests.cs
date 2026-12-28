@@ -81,7 +81,6 @@ internal sealed partial class WorkerTests
         }
         finally
         {
-            // The link and its real target are both exclusively owned children; remove only the link first.
             Directory.Delete(aliasDirectory);
         }
     }

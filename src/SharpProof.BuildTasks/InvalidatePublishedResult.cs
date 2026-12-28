@@ -58,8 +58,6 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
             var member = ResolvePath(path);
             var input = new FileInfo(member);
             var target = input.LinkTarget == null ? null : input.ResolveLinkTarget(returnFinalTarget: true);
-            // Reads follow the final link, while atomic publication replaces
-            // its directory entry. Protect both names of a compiler input.
             return target == null ? [member] : [member, PublicationLease.CanonicalMember(target.FullName)];
         }
 
@@ -158,8 +156,6 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
             cancellationToken.ThrowIfCancellationRequested();
             var capturePath = ResolvePath(CompilerCaptureRequestPath);
             Directory.CreateDirectory(Path.GetDirectoryName(capturePath)!);
-            // Token contents stay outside compiler inputs so skipped compilations
-            // can reuse their capture. Write only after ownership checks succeed.
             await PublicationFile.WriteUtf8Async(capturePath, CompilerCaptureNonce!, cancellationToken).ConfigureAwait(false);
         }
         return true;

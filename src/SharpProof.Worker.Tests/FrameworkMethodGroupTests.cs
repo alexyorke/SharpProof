@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A delegate over a static framework method: creating it runs nothing, and
-// invoking it is unknown.
 [TestFixture]
 public sealed class FrameworkMethodGroupTests
 {

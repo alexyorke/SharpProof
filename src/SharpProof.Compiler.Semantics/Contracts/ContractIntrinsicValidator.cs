@@ -55,7 +55,6 @@ internal sealed class ContractIntrinsicValidator
                     violationKind));
             }
         }
-        // Only violations need source ordering. Most bodies have none.
         return violations.Count == 0 ? [] : violations.OrderBy(static violation => violation.Operation.Syntax.SpanStart).ToImmutableArray();
     }
 
@@ -148,9 +147,6 @@ internal sealed class ContractIntrinsicValidator
 
         if (intrinsic == ContractIntrinsic.ValueAtReturn)
         {
-            // The argument must name an out parameter of the callable whose
-            // postcondition this is; its value at return is the parameter's
-            // final value.
             return invocation.Arguments.Length == 1 &&
                    invocation.Arguments[0].Value is IParameterReferenceOperation
                    {

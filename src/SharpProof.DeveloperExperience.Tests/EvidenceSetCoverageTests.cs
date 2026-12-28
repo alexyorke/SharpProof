@@ -464,7 +464,6 @@ internal sealed class EvidenceSetCoverageTests
     }
 }
 
-// A small, admitted compiler failure isolates evidence transport from compiler or solver execution.
 internal sealed class StoredEvidenceFixture : IDisposable
 {
     private StoredEvidenceFixture(bool includeMetadata, int artifactDepth, int requestDepth, bool failedDepthMismatch)

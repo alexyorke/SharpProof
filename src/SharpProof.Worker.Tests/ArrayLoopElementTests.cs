@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `foreach (var k in a)` over an array of references casts each element of the array's enumerator to the loop
-// variable's type. The cast cannot fail, and the element is an unknown value of that type, null included.
 [TestFixture]
 public sealed class ArrayLoopElementTests
 {
@@ -27,7 +25,6 @@ public sealed class ArrayLoopElementTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The elements are unknown, so a claim about them is neither proven nor refuted.
     [TestCase(
         "public static int M(string[] a) { Contract.Ensures(Contract.Result<int>() == 0); bool any = false; foreach (var s in a) { if (s == null) { any = true; } } return any ? 1 : 0; }"
     )]

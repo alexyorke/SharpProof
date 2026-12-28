@@ -1,7 +1,5 @@
 namespace SharpProof.Worker;
 
-// Each new callable retires the previous native session and preserves
-// its resource count so the total remains monotonic.
 internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
 {
     private static int s_nativeProbed;
@@ -14,7 +12,6 @@ internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
     internal NativeCallableBackend(IrSmtBackendOptions options)
     {
         _options = ArgumentNullGuard.NotNull(options, nameof(options));
-        // Match the existing worker's eager native-library availability check once per process.
         if (Volatile.Read(ref s_nativeProbed) == 0)
         {
             using var probe = new Microsoft.Z3.Context();

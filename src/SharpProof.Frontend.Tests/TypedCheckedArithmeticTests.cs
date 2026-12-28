@@ -133,7 +133,6 @@ public sealed class TypedCheckedArithmeticTests
         yield return Case("long Target(uint x, int y) => checked(x * y);", [uint.MaxValue, int.MinValue]);
     }
 
-    // SP-CORR-0001: compile-time constants do not execute runtime fault sites.
     [TestCase("int Target(int unused) => int.MinValue % -1;")]
     [TestCase("int Target(int unused) => checked(int.MinValue % -1);")]
     [TestCase("long Target(int unused) => long.MinValue % -1L;")]

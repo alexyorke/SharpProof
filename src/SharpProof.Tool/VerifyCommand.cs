@@ -107,8 +107,6 @@ internal static class VerifyCommand
             {
                 arguments.Add("--no-restore");
             }
-            // Evaluate imports and conditions under the same properties as the build.
-            // A comment or an unrelated item named SharpProof does not activate verification.
             var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference,PackageVersion",
                 "-getProperty:TargetFrameworks,SharpProofProfile,SharpProofVerify,_SharpProofToolsDirectory,ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled,DesignTimeBuild,Language" };
             query.AddRange(arguments.Where(static argument => argument.StartsWith("-p:", StringComparison.Ordinal)));
@@ -133,13 +131,9 @@ internal static class VerifyCommand
                     }
                     using var document = JsonDocument.Parse(evaluation.Output);
                     var root = document.RootElement;
-                    // TargetFramework is blank in an outer build. Its references
-                    // are not necessarily the references of any of its inner builds.
                     if (root.TryGetProperty("Properties", out var properties) &&
                         properties.GetProperty("TargetFrameworks").GetString() is { Length: > 0 } frameworks)
                     {
-                        // Restore can visit all frameworks even for a selected build.
-                        // Scope an injected reference to the selected inner build.
                         multiTarget = true;
                         if (target.Length == 0)
                         {
@@ -158,8 +152,6 @@ internal static class VerifyCommand
                             }
                         }
                     }
-                    // Check inner builds individually. A successful compilation
-                    // alone does not show that the verifier targets participated.
                     if (properties.ValueKind == JsonValueKind.Object && properties.TryGetProperty("SharpProofProfile", out var profile) &&
                         string.Equals(profile.GetString()?.Trim(), "off", StringComparison.OrdinalIgnoreCase))
                     {
@@ -240,8 +232,6 @@ internal static class VerifyCommand
                         group.Key.VersionAttribute == null ? null : new XAttribute(group.Key.VersionAttribute, version), new XAttribute("PrivateAssets", "all"));
                     if (multiTarget || !string.IsNullOrWhiteSpace(framework))
                     {
-                        // A single-target restore can import this before the
-                        // project has assigned TargetFramework.
                         var condition = string.Join(" Or ", group.Select(static item =>
                             "'$(TargetFramework)' == '" + item.Framework + "'"));
                         reference.SetAttributeValue("Condition", multiTarget ? condition : "'$(TargetFramework)' == '' Or " + condition);
@@ -253,11 +243,7 @@ internal static class VerifyCommand
                             new XAttribute("Version", version), reference.Attribute("Condition")));
                     }
                 }
-                // The global import also runs in project references. Only the
-                // selected project was evaluated for a missing package.
                 var projectCondition = "'$(MSBuildProjectFullPath)' == '" + ToolProcess.EscapeMsBuildPath(fullProjectPath) + "'";
-                // Later project items can remove the early PackageReference.
-                // Check activation in the actual inner build after all imports.
                 var propsContent = new XElement("Project",
                     new XElement("ItemGroup", new XAttribute("Condition", projectCondition), references),
                     new XElement("Target", new XAttribute("Name", "_SharpProofRequireInjectedVerification"),
@@ -282,12 +268,8 @@ internal static class VerifyCommand
 
             if (usesBaseline)
             {
-                // A failed build can leave partial evidence. Never replace a
-                // known baseline with the results of that build.
                 if (result.ExitCode != 0 && !string.IsNullOrWhiteSpace(writeBaselinePath))
                 { return (1, summary.TrimEnd()); }
-                // The verifier scopes an explicit result path to its inner
-                // framework directory when TargetFrameworks is set.
                 if (multiTarget)
                 {
                     var folder = Directory.EnumerateDirectories(temporaryDirectory!).FirstOrDefault(path =>
@@ -333,7 +315,6 @@ internal static class VerifyCommand
     {
         global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
         ArgumentException.ThrowIfNullOrEmpty(name);
-        // MSBuild metadata names are case-insensitive. Its JSON preserves the project's spelling.
         foreach (var property in item.EnumerateObject())
         {
             if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))

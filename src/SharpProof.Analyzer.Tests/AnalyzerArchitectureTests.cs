@@ -177,7 +177,6 @@ public sealed class AnalyzerArchitectureTests
 
         using (Assert.EnterMultipleScope())
         {
-            // A rule is listed once: in Unshipped until a release moves it to Shipped.
             Assert.That(shipped.Keys.Intersect(unshipped.Keys), Is.Empty, "A rule must not be listed as both shipped and unshipped.");
             Assert.That(shipped.Keys.Concat(unshipped.Keys), Is.EquivalentTo(descriptors.Keys));
         }

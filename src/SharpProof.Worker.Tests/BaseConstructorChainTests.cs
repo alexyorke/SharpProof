@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `new D(...)` of a class with source base classes runs, on one object, D's
-// instance initializers, then the base constructor's arguments, the base
-// class's initializers, its own base constructor and its body, then D's
-// body. A base constructor that calls a virtual member of `this`, or a base
-// class declared in metadata, keeps the construction unmodeled.
 [TestFixture]
 public sealed class BaseConstructorChainTests
 {
@@ -244,10 +239,6 @@ public sealed class BaseConstructorChainTests
         Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // A derived class's initializers run before the base constructor's
-    // arguments; those run before the base class's initializers, which run
-    // before the base body; the derived body runs last. Each step throws a
-    // different exception, so only the right order lets just one escape.
     [TestCase("[AllowedExceptions(typeof(System.ArgumentException))] public static object M() { return new EarlyInitializer(); }", true)]
     [TestCase(
         "[AllowedExceptions(typeof(System.InvalidOperationException))] public static object M() { return new EarlyInitializer(); }",
@@ -275,7 +266,6 @@ public sealed class BaseConstructorChainTests
         Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // Base constructors run on the new object, so their stores are not effects.
     [TestCase("[EnforcePure] public static long M(long x) { return new Leaf(x).LeafValue; }")]
     [TestCase("[EnforcePure] public static long M() { return new Square().Sides; }")]
     [TestCase("[EnforcePure] public static long M(long x) { return new Grown(x).Value; }")]
@@ -306,7 +296,6 @@ public sealed class BaseConstructorChainTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Wrong arithmetic over a chain is refuted.
     [TestCase(
         "public static long M(long x) { Contract.Requires(x > -1000 && x < 1000); "
             + "Contract.Ensures(Contract.Result<long>() == 2 * x + 5); return new Leaf(x).LeafValue; }"
@@ -320,7 +309,6 @@ public sealed class BaseConstructorChainTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // A base constructor's own effects stay effects.
     [TestCase("[EnforcePure] public static long M(long x) { return new Ordered(x).Early; }")]
     [TestCase("[EnforcePure] public static long M(long x) { return new Bumped(x).First; }")]
     [TestCase("[EnforcePure] public static object M(long x) { return new PublishedLeaf(x); }")]
@@ -333,8 +321,6 @@ public sealed class BaseConstructorChainTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A virtual call in a base constructor runs the derived override; a base
-    // class declared in metadata runs a body that is not modeled.
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 1); return new Overriding().Measured; }")]
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 2); return new Overriding().Measured; }")]
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); return new Specific(x).Code; }")]

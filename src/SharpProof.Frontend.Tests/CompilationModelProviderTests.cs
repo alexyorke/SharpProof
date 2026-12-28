@@ -67,7 +67,6 @@ public sealed class CompilationModelProviderTests
 
         using (Assert.EnterMultipleScope())
         {
-            // A compilation that no analyzer driver is attached to would otherwise bind again on every request.
             Assert.That(CompilationModelProvider.GetSemanticModel(first, tree), Is.SameAs(model));
             Assert.That(CompilationModelProvider.GetRootSemanticModel(first, tree), Is.SameAs(model));
             Assert.That(CompilationModelProvider.GetSemanticModel(second, tree), Is.Not.SameAs(model));

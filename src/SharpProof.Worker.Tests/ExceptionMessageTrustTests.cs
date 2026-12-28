@@ -9,16 +9,11 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// SharpProofTrustExceptionMessages: a framework exception constructor's
-// message lookup is assumed to have no effects. The assumption is declared on
-// every effect-claimed callable and marked used only when a proof needs it.
 [TestFixture]
 internal sealed class ExceptionMessageTrustTests
 {
     private const string Guarded = "if (x < 0) { throw new System.ArgumentOutOfRangeException(nameof(x)); } return x;";
 
-    // The runtime's resource lookup enters a lock, which replays as a real
-    // synchronization effect.
     [Test]
     public async Task WithoutTrustAMessageLookupRefutesPurity()
     {
@@ -64,7 +59,6 @@ internal sealed class ExceptionMessageTrustTests
         }
     }
 
-    // Trust covers only the message lookup: a real write still refutes.
     [Test]
     public async Task TrustDoesNotHideARealEffect()
     {
@@ -77,7 +71,6 @@ internal sealed class ExceptionMessageTrustTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
     }
 
-    // Trust covers only the message lookup, not the throw that follows it.
     [Test]
     public async Task TrustDoesNotProveThatAThrowingMethodDoesNotThrow()
     {
@@ -98,10 +91,6 @@ internal sealed class ExceptionMessageTrustTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // A stub body (`throw new NotSupportedException();`) and a guarded throw of
-    // a parameterless constructor take the same resource-lookup path as
-    // InvalidOperationException(): Refuted by the lock without trust, Proven
-    // pure with it.
     [TestCase("System.InvalidOperationException", false)]
     [TestCase("System.NotSupportedException", false)]
     [TestCase("System.NotImplementedException", false)]

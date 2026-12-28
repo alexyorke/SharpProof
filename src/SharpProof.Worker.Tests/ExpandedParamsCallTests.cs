@@ -4,9 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An unknown call with an expanded `params` array, such as a logger's. Its
-// elements are evaluated after the other arguments, and the call may do with
-// them whatever it may do with any argument.
 [TestFixture]
 public sealed class ExpandedParamsCallTests
 {

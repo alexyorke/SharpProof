@@ -4,10 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// An omitted optional argument of a nullable type takes its default value. The default is
-// an IDefaultValueOperation, not the null conversion an explicit `null` produces, and it
-// was lowered as a bare Boolean. A parameter bound that way cannot be captured as the
-// nullable it is declared as, so the body abstained with UnsupportedOperationKind.
 [TestFixture]
 public sealed class OmittedNullableDefaultArgumentTests
 {
@@ -25,8 +21,6 @@ public sealed class OmittedNullableDefaultArgumentTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + " :: " + members);
     }
 
-    // The nested call copies the result of ??=, then changes the copy on
-    // one path. Reading the original parameter must still see its own value.
     private const string NestedDefault = """
         int Target(int x) => new Service().Run(x);
         sealed class Service

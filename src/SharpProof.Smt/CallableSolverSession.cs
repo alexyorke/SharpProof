@@ -1,7 +1,5 @@
 namespace SharpProof.Smt;
 
-// Total scalar solver. Each query activates its own assumption
-// subset and goal; inactive body facts cannot alter an entry feasibility check.
 internal sealed class CallableSolverSession : ISmtBackend, IDisposable
 {
     private readonly IrFactory _factory;
@@ -102,9 +100,6 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
             }
             if (status == Status.SATISFIABLE && SmallReferenceWitnesses(query, meter) is { } smallReferences)
             {
-                // Prefer replayable string/array witnesses after the original
-                // query is SAT. A failed preference retries the unbounded
-                // query, so this bound can never prove a claim.
                 selectors.Add(smallReferences);
                 status = Check(selectors, meter);
                 if (status != Status.SATISFIABLE)
@@ -119,9 +114,6 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
                 { return CreateModel(query, meter); }
                 catch (UnsupportedIrEncodingException)
                 {
-                    // Keep already-decodable witnesses unchanged. A rejected
-                    // SAT model may get one metered nominal-membership retry;
-                    // failure of that preference never becomes a proof.
                     if (NominalReferenceWitnesses(query, meter) is { } nominal)
                     {
                         selectors.Add(nominal);
@@ -151,13 +143,11 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
     {
         using var parameters = _runner.Context.MkParams();
         parameters.Add(_rlimitSymbol, meter.GetRemainingBudget());
-        // The host owns SIGINT and forwards cancellation through Context.Interrupt().
         parameters.Add(_ctrlCSymbol, false);
         _solver.Parameters = parameters;
         return SmtNativeCheck.Run(_solver, selectors, meter);
     }
 
-    // A model preference for string and array lengths, inactive in proof checks.
     private BoolExpr? SmallReferenceWitnesses(VerificationQuery query, SmtQueryResourceMeter meter)
     {
         if (_smallReferences.TryGetValue(query, out var existing))
@@ -225,7 +215,6 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
     private BackendCheckResult CreateModel(VerificationQuery query, SmtQueryResourceMeter meter)
     {
         using var model = _solver.Model;
-        // Z3 reports SAT without a retrievable model only on a malformed backend result.
         var values = model is null ? null : _encoder.DecodeModel(query, model, meter);
         return values == null ? BackendCheckResult.Unknown(BackendFailureReason.MalformedResult)
             : BackendCheckResult.Satisfiable(new BackendModel(values));

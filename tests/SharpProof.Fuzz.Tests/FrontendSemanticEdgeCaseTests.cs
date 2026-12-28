@@ -31,7 +31,6 @@ public sealed class FrontendSemanticEdgeCaseTests
             Exact("object?", "object? value", "value", [new object()]),
             Exact("long[]", "long[] value", "value", [SequenceValue.ToArray()]),
             Exact("ulong", "ulong[] value", "value[0]", [UnsupportedSequenceValue.ToArray()]),
-            // Object-to-string casts lower; null and allocations of other runtime types replay directly.
             Exact("string?", "object? value", "(string)value", [(object?)null]),
             Exact("string?", "", "(string)(object)new int[0]", []),
             Exact("string?", "", "((object)new int[0]) as string", []),
@@ -52,7 +51,6 @@ public sealed class FrontendSemanticEdgeCaseTests
                 FrontendAbstention.UnsupportedOperationKind,
                 [1L]
             ),
-            // Nullable values are modeled; results leave through ?? or a comparison.
             Exact("long", "", "((long?)1L) ?? -1L", []),
             Exact("long", "long value", "((long?)value) ?? -1L", [1L]),
             Exact("long", "long value", "(((long?)value) + 1L) ?? -1L", [long.MaxValue]),

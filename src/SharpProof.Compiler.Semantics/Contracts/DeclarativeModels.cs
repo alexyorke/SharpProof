@@ -44,7 +44,6 @@ internal sealed partial class ContractClauseInventory
         _hasValidClause = ComputeHasValidClause(clauses);
     }
 
-    // A clause-free body is bound only when its operation is first read.
     internal ContractClauseInventory(
         IMethodSymbol callable,
         bool contractApiAvailable,

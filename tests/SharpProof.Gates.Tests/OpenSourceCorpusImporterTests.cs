@@ -39,7 +39,6 @@ public sealed class OpenSourceCorpusImporterTests
             var source = new StringBuilder($"public class F{fileIndex:D2} {{\n");
             for (var methodIndex = 0; methodIndex < 8; methodIndex++)
             {
-                // The last file repeats one declaration from the first file.
                 var value = fileIndex == 25 && methodIndex == 0 ? 0 : fileIndex * 8 + methodIndex;
                 source.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"public int M{methodIndex:D2}() => {value};");
             }
@@ -57,7 +56,6 @@ public sealed class OpenSourceCorpusImporterTests
         await GitAsync(upstream.FullName, ["commit", "--quiet", "-m", "fixture"]);
         var commit = await GitAsync(upstream.FullName, ["rev-parse", "HEAD"]);
 
-        // An uncommitted edit must not contaminate the imported snapshot.
         var changedPath = Path.Combine(upstream.FullName, "Algorithms", "F00.cs");
         await File.AppendAllTextAsync(changedPath, "public class Uncommitted { public int Leak() => 1; }\n");
         var (files, candidates) = await OpenSourceCorpusImporter.DiscoverSourcesAsync(
@@ -345,8 +343,6 @@ public sealed class OpenSourceCorpusImporterTests
             TestSource(untrustedCommit, "https://github.com/aalhour/C-Sharp-Algorithms", "license\n")
         );
 
-        // Git rewrites this fetch only inside the test process and its children.
-        // The importer still sees the approved origin URL and verifies membership.
         var configPath = Path.Combine(approved.FullName, "local-gitconfig");
         var approvedUrl = new Uri(Path.GetFullPath(approved.FullName) + Path.DirectorySeparatorChar).AbsoluteUri;
         await File.WriteAllTextAsync(configPath, $"[url \"{approvedUrl}\"]\n\tinsteadOf = https://github.com/aalhour/C-Sharp-Algorithms\n");

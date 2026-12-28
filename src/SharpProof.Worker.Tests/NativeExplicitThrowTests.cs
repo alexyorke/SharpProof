@@ -6,9 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `throw e` raises an exception of e's static type, or NullReferenceException
-// when e is null. Handlers are chosen by that type; a handler for a subtype
-// of it may or may not match, so the search takes both ways.
 [TestFixture]
 public sealed class NativeExplicitThrowTests
 {
@@ -83,9 +80,6 @@ public sealed class NativeExplicitThrowTests
         Assert.That(result.ExceptionWitness!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
     }
 
-    // A site is allowed when its static type derives from an allowed type; a
-    // created exception of another type refutes; a thrown variable's runtime
-    // type may be an allowed subtype, so it stays unknown.
     [TestCase("throw new System.ObjectDisposedException(\"gone\");", null)]
     [TestCase("throw new System.ObjectDisposedException(\"gone\", \"message\");", typeof(ProvenOutcome))]
     [TestCase("throw new System.ArgumentException();", typeof(RefutedOutcome))]

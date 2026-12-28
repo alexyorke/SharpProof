@@ -4,7 +4,6 @@ using Microsoft.CodeAnalysis.Text;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using SharpProof.CompilerSupport;
-// This capture runs only in the build-time compiler collector.
 namespace SharpProof.CompilerCollector;
 
 
@@ -32,15 +31,10 @@ internal static class CompilerCompilationCapture
                     tree,
                     cancellationToken,
                     index == capturedTreeOrdinal ? capturedText : null);
-                // Roslyn permits generated/in-memory trees without a path and
-                // multiple trees sharing one path. Give each tree a stable
-                // compilation-local identity instead of rejecting the input.
                 if (string.IsNullOrEmpty(tree.FilePath))
                 {
                     snapshot = snapshot with { Path = $"<compiler-generated:{index}>" };
                 }
-                // Different raw spellings can normalize to the same path.
-                // A real filename can also occupy a generated collision suffix.
                 while (!seenPaths.Add(snapshot.Path))
                 {
                     snapshot = snapshot with { Path = $"{snapshot.Path}#{index}" };
@@ -72,16 +66,6 @@ internal static class CompilerCompilationCapture
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CSharpCompilation, ResolverDirectiveCache>
         ResolverDirectiveCaches = new();
 
-    // GetMetadata returns a new copy on every call, but every copy reads through
-    // the one MetadataReader of the image the compiler loaded. Compilations that
-    // share a reference therefore share that reader. A full capture keeps the
-    // exact bytes it matched and hashed, and a later capture of the same path
-    // compares the file with them: equal bytes already matched this reader, so
-    // their metadata match, name, MVID, digest and identity are reused instead
-    // of computed again. Timestamps are not trusted: any other content takes
-    // the full capture. The cost is one copy of each referenced file for as
-    // long as the compiler keeps its image loaded; comparing is several times
-    // cheaper than hashing.
     private sealed class CapturedModuleFile
     {
         private readonly byte[] _content;
@@ -474,8 +458,6 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
                 modules.Add(captured.Snapshot);
                 continue;
             }
-            // Match, hash and keep one in-memory copy, so the digest and the
-            // cached bytes describe exactly the image that matched the reader.
             stream.Position = 0;
             var content = new byte[sizeBytes];
             var read = 0;
@@ -484,7 +466,6 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
             {
                 read += count;
             }
-            // Neither shorter nor longer than the length that was budgeted.
             _ = read == content.Length && stream.ReadByte() == -1
                 ? true : throw new InvalidDataException("A compiler reference changed while it was captured.");
             using var contentStream = new MemoryStream(content, writable: false);
@@ -505,8 +486,6 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
             var fileIdentity = CompilerReferenceModuleEvidence.Match(
                 new CompilerReferenceModuleEvidence(backingReader, backingName, backingReader.GetModuleDefinition().Mvid),
                 CompilerReferenceModuleEvidence.Capture(fileReader));
-            // Every module records its identity: the reader of a module linked
-            // into an assembly can later be referenced as a netmodule itself.
             var moduleIdentity = Identity(fileReader);
             if (index == 0)
             {
@@ -586,11 +565,6 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
         AdditionalText file,
         CancellationToken cancellationToken)
     {
-        // Analyzer tests provide an already captured immutable value. The
-        // supported command-line compiler uses AdditionalTextFile, whose
-        // Lazy<SourceText> is shared by generators and analyzers. Do not
-        // authenticate arbitrary providers after generation has completed:
-        // a later GetText call need not return the value a generator consumed.
         if (file is ICompilerAdditionalTextSnapshot snapshot)
         {
             return snapshot.CapturedText;
@@ -651,9 +625,6 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
                 .Any(static trivia => trivia.IsKind(SyntaxKind.LoadDirectiveTrivia) || trivia.IsKind(SyntaxKind.ReferenceDirectiveTrivia));
     }
 
-    // Reference capture hashes every module of every compilation. A new SHA-256
-    // object and read buffer per file were most of the analyzer's allocations,
-    // so each thread keeps one hash state and reads through pooled buffers.
     [ThreadStatic]
     private static System.Security.Cryptography.IncrementalHash? t_sha256;
 
@@ -661,8 +632,6 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
     {
         stream = RepositoryParameterGuard.NotNull(stream, nameof(stream));
         stream.Position = 0;
-        // The state leaves the thread slot while in use, so a digest that
-        // throws part way is disposed instead of reused.
         var hash = t_sha256 ?? System.Security.Cryptography.IncrementalHash.CreateHash(
             System.Security.Cryptography.HashAlgorithmName.SHA256);
         t_sha256 = null;

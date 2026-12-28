@@ -41,9 +41,6 @@ internal sealed partial class WorkerTests
         {
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.Errors, Is.Empty);
-            // Storing into a mutable static is classed with fresh values:
-            // capability claims accept it, while allocation and complete
-            // effect contracts count it.
             var proven = readonlyState || attribute.StartsWith("[AllowedCapabilities", StringComparison.Ordinal);
             Assert.That(
                 result.Outcome,

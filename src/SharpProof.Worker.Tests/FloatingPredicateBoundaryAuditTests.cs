@@ -164,7 +164,6 @@ public sealed class FloatingPredicateBoundaryAuditTests
             runtime.Unload();
         }
 
-        // Emit and contract capture share this exact compilation and source.
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

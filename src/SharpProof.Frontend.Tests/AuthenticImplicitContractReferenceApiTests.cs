@@ -12,8 +12,6 @@ public sealed class AuthenticImplicitContractReferenceApiTests
     [Test]
     public void ActualImplicitDependencyIsRejectedAndExplicitReferenceResolves()
     {
-        // Raw resolver API boundary only: CompilerCompilationCapture rejects
-        // ResolveMissingAssemblies. Neither consumer is enrolled as proof input.
         var loaded = typeof(SharpProof.Attributes.Contract).Assembly;
         var attributesPath = loaded.Location;
         var attributesReference = MetadataReference.CreateFromFile(attributesPath);

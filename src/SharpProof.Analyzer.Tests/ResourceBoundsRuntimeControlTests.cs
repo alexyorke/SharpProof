@@ -3,14 +3,10 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// Each compiled control below runs on the CLR, so a shape's true count never
-// depends on the analysis under test.
 public sealed partial class ResourceBoundsTests
 {
     private static readonly (int N, int M)[] ControlInputs = [(-1, 2), (0, 0), (1, 1), (2, 3), (5, 4), (7, 7)];
 
-    // "@" marks a loop body entry. The analyzed source drops the mark and the
-    // compiled control turns it into a counter, so both run the same body.
     private static string WithoutEntryMarks(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -73,7 +69,6 @@ public sealed partial class ResourceBoundsTests
         return bound.Expression.Evaluate(input => input.DisplayName == "n" ? n : m, TestContext.CurrentContext.CancellationToken);
     }
 
-    // The true count grows with n*m in the first shape.
     [TestCase("int i=1; for(int j=0;j<n;j++) { @ while(i>0) { @ i--; } i=m; }", 3, 4, 12)]
     [TestCase("int i=1; for(int j=0;j<n;j++) { @ while(i>0) { @ i--; } i=m; }", 10, 10, 101)]
     [TestCase("int i=1; int j=n; while(j>0) { @ while(i>0) { @ i--; } i=m; j--; }", 3, 4, 12)]
@@ -109,8 +104,6 @@ public sealed partial class ResourceBoundsTests
         4,
         15
     )]
-    // No statement here restores k, so the old bound was sound but loose. The
-    // structural rule cannot tell that from a later write, and it abstains.
     [TestCase("int k=5; for(int j=0;j<n;j++) { @ while(k>0) { @ k--; } }", 3, 0, 8)]
     public void LocalsWrittenInAnEnclosingLoopBodyLoseTheirInitialValueFacts(string body, int n, int m, int entries)
     {
@@ -203,7 +196,6 @@ public sealed partial class ResourceBoundsTests
         Assert.That(result.Bounds, Is.Null);
     }
 
-    // The visitor charges these operands once, and only the length read is free.
     [TestCase("int k=new int[5].Length; while(k>0) { k--; }", "5", "1", "5", 48L)]
     [TestCase("var a=new string(count:new int[3].Length, c:'x');", "0", "1", "3", 72L)]
     [TestCase("for(int i=0;i<\"abc\".Length;i++) { }", "3", "0", "0", 0L)]

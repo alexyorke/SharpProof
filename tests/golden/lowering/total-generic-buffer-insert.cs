@@ -1,8 +1,3 @@
-// golden-mode: Total
-// golden-inline-source: true
-// golden-opaque-calls: true
-// A generic ring buffer's insert: a covariant element store, field updates,
-// a field increment and a source getter over the array's length.
 public class Buffer<T>
 {
     private T[] _items = new T[2];

@@ -1,7 +1,5 @@
 namespace SharpProof.Compiler.Semantics;
 
-// The one rule for matching a referenced assembly to an approved spec identity:
-// the simple name and the public key token, never the version.
 internal static class ApiSpecAssemblyMatching
 {
     internal static bool Matches(ApiSpecAssemblyIdentity approved, AssemblyIdentity identity)

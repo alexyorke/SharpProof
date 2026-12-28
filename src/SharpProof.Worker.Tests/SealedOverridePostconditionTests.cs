@@ -9,8 +9,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A postcondition on an override that nothing can override again describes
-// that body alone and is verified; on an overridable member it stays Unknown.
 [TestFixture]
 internal sealed class SealedOverridePostconditionTests
 {

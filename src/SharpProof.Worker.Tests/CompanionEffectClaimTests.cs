@@ -4,9 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A ContractFor companion member may declare effect claims for a target its
-// author cannot annotate; the claim is checked against the target's body
-// under the companion's preconditions.
 [TestFixture]
 public sealed class CompanionEffectClaimTests
 {

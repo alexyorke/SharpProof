@@ -7,8 +7,6 @@ using Program = SharpProof.Worker.Launcher.Program;
 
 namespace SharpProof.Package.Test;
 
-// A replayed violation is an error at the call under every policy. An
-// unprovable obligation is incomplete coverage, which only require-proven rejects.
 [TestFixture]
 internal sealed class CallPreconditionReportingTests
 {
@@ -261,7 +259,6 @@ internal sealed class CallPreconditionReportingTests
         return values;
     }
 
-    // Machine load alone must not decide a strict build.
     [TestCase(WorkerClaimReason.MethodTimeout)]
     [TestCase(WorkerClaimReason.ProjectTimeout)]
     public async Task TimedOutCallDoesNotFailRequireProven(WorkerClaimReason reason)

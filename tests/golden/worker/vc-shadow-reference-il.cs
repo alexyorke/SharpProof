@@ -1,4 +1,3 @@
-// golden-scenario: typed-il-shadow
 using SharpProof.Attributes;
 public static class Subject
 {
@@ -22,7 +21,6 @@ public static class Subject
         return Library.Reset(x);
     }
 }
-// metadata-library
 public static class Library
 {
     public static object Target(object value) { return Again(value); }

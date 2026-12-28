@@ -7,17 +7,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Sound lowering of:
-// 1. Instance methods on beforefieldinit classes and structs (both expanded
-//    and unexpanded via HasNoBeforeFieldInitStaticAccess), plus runtime
-//    verification that calling static-free instance methods does not run .cctor.
-// 2. Dispatched virtual/interface/delegate ref/out calls on initialized types.
-// 3. Explicit static constructor calls (ref/out/in, generic, awaited, struct
-//    instance, declared & implicit constructors) and static field writes,
-//    mutations, volatile reads, and static field-like events.
-// 4. Newly admitted initializer values, netstandard2.0 HashSet collection
-//    expressions, parameterless record base chains, and ClosedInitializerEvaluator
-//    string/shift/ScaleB/capture-target/base-chain rules.
 [TestFixture]
 public sealed class BeforeFieldInitAndExplicitInitializerTests
 {
@@ -258,8 +247,6 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
         """;
 
-    // Runtime control: on real CoreCLR Linux amd64, calling a static-free
-    // instance method on a beforefieldinit class or struct does not trigger .cctor.
     [Test]
     public void RuntimeControlBeforeFieldInitInstanceMethodsDoNotRunStaticConstructor()
     {
@@ -357,8 +344,6 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         "async System.Threading.Tasks.Task<int> Target(BeforeInitClass c) { try { return await c.DetachedUnsafeAsync(); } catch (System.Exception e) when (e != null) { return 0; } }",
         false
     )]
-    // Explicit-.cctor and same-type dispatched ref calls lower soundly;
-    // cross-type beforefieldinit virtual ref calls stay refused.
     [TestCase("int Target(OuterWithInit o, int x) => o.VirtRef(ref x);", true)]
     [TestCase("int Target(OuterWithInit.INestedRef r, int x) => r.Read(ref x);", true)]
     [TestCase("int Target(OuterWithInit.NestedRefDel d, int x) => d(ref x);", true)]
@@ -397,8 +382,6 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
-    // Calling a static method on a beforefieldinit type runs no initializer
-    // unless the body reaches a static field of the type.
     private const string StaticDeclarations = """
         public static class Side { public static int Hits; public static int Touch() { Hits++; return 1; } }
 
@@ -462,8 +445,6 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
                 opaqueCalls: true
             );
             Assert.That(lowered.IsExact, Is.EqualTo(admitted && admitUnknownInitializers), lowered.Classification.Abstention.ToString());
-            // The type's initializer is arbitrary, so no effect claim may
-            // treat the call as complete.
             if (lowered.IsExact)
             {
                 Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
@@ -471,8 +452,6 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
-    // Runtime control: CoreCLR does not run a beforefieldinit initializer for
-    // a static method that reaches no static field.
     [Test]
     public void RuntimeControlBeforeFieldInitStaticMethodsDoNotRunStaticConstructor()
     {
@@ -601,7 +580,6 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         }
     }
 
-    // Exercise every hardened branch in HasNoBeforeFieldInitStaticAccess directly.
     [TestCase("int Target(BeforeInitClass c, int x) => c.PlainMethod(x);", true)]
     [TestCase("int Target(BeforeInitClass c, int x) => c.PartialMethod(x);", true)]
     [TestCase("int Target(BeforeInitClass c) => c.CallsBasePropSafe();", true)]
@@ -678,7 +656,6 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(int x) { ExplicitInitType.Counter += x; return ExplicitInitType.Counter; }", true)]
     [TestCase("int Target() => ExplicitInitType.VolatileFlag;", true)]
     [TestCase("void Target(System.Action h) { ExplicitInitType.OnTick += h; }", true)]
-    // Preconditions and unchecked beforefieldinit base classes stay refused.
     [TestCase("int Target() => ExplicitInitType.Positive(1);", false)]
     [TestCase("ExplicitInitType Target() => new ExplicitInitType(1, \"req\");", false)]
     [TestCase("ExplicitDerivedFromBeforeInit Target() => new ExplicitDerivedFromBeforeInit();", false)]

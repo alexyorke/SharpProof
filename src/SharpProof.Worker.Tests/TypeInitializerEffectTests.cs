@@ -5,10 +5,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A type initializer that only fills the type's own readonly statics with
-// fresh values has no effect a body can observe, so purity and capability
-// claims accept it. It still allocates, so allocation claims do not. Every
-// other initializer stays an entry effect, and the claim stays Unknown.
 [TestFixture]
 internal sealed class TypeInitializerEffectTests
 {
@@ -91,20 +87,16 @@ internal sealed class TypeInitializerEffectTests
         {
             Assert.That(purity.Outcome, Is.TypeOf<ProvenOutcome>());
             Assert.That(capabilities.Outcome, Is.TypeOf<ProvenOutcome>());
-            // The first call may run the initializer, which allocates.
             Assert.That(allocation.Outcome, Is.Null);
             Assert.That(allocation.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
         }
     }
 
-    // Constant stores allocate nothing, so allocation claims accept them too.
     [TestCase("private static readonly string Name = \"CE\";")]
     [TestCase("static C() { }")]
     [TestCase("private static readonly int Limit; static C() { Limit = 3; }")]
     [TestCase("private static readonly string Empty = string.Empty;")]
     [TestCase("private static readonly string Separator = System.Environment.NewLine;")]
-    // Floating-point arithmetic, Math.Ceiling and an unchecked conversion to
-    // long never throw, so the closed computation finishes.
     [TestCase(
         "private static readonly double Scale = 3 / 1024.0; private static readonly long Bits = (long)System.Math.Ceiling(-Scale * 8);"
     )]
@@ -117,8 +109,6 @@ internal sealed class TypeInitializerEffectTests
         Assert.That(allocation.Outcome, Is.TypeOf<ProvenOutcome>());
     }
 
-    // A call, a read of a static whose initializer is effectful, a throw, a
-    // cross-type cycle and a static constructor with logic.
     [TestCase(
         "private static readonly int[] Cache = Create(); private static int[] Create() => new int[System.Environment.ProcessorCount];"
     )]
@@ -153,13 +143,11 @@ internal sealed class TypeInitializerEffectTests
     [TestCase(
         "private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = new() { { typeof(nint), 1 }, { typeof(System.IntPtr), 2 } };"
     )]
-    // The runtime refuses an explicit layout that overlaps a reference.
     [TestCase(
         "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] private struct BadLayout { "
             + "[System.Runtime.InteropServices.FieldOffset(0)] public object Reference; [System.Runtime.InteropServices.FieldOffset(0)] public int Number; } "
             + "private static readonly System.Type Key = typeof(BadLayout);"
     )]
-    // A synchronized getter takes a lock.
     [TestCase("private static readonly int[] Copy = LockedTable.Table;")]
     [TestCase("private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.CurrentCulture;")]
     [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new((System.Func<int>)null);")]
@@ -219,8 +207,6 @@ internal sealed class TypeInitializerEffectTests
         Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
-    // A body that writes state is still refuted; the initializer admission
-    // only removes the entry gap.
     [TestCase("")]
     [TestCase("private static readonly int[] Cache = new int[3];")]
     public async Task AnImpureBodyIsStillRefuted(string members)
@@ -237,10 +223,6 @@ internal sealed class TypeInitializerEffectTests
         Assert.That(purity.Outcome, Is.TypeOf<RefutedOutcome>());
     }
 
-    // Admitting the initializer only removes the entry gap: the body gets
-    // the verdict it gets in a type without one. MoreLINQ's Aggregate
-    // (OSS0202) is Refuted this way once MoreEnumerable's string array no
-    // longer masks it.
     [TestCase("public static int Target(System.Func<int, int> f, int x) { return f(x); }")]
     [TestCase(
         "public static int Target(System.Collections.Generic.IEnumerable<int> source, System.Func<int, int, int> f) "
@@ -271,8 +253,6 @@ internal sealed class TypeInitializerEffectTests
     private const string SameTypeCall =
         "public static int Target(int x) { return Helper(x); } private static int Helper(int x) { return x; }";
 
-    // A callee declared in the caller's own type runs under the initializer
-    // the caller already answers for, so it is inlined as if written there.
     [TestCase("private static readonly int[] Cache = new int[3];")]
     [TestCase("private static readonly object Gate = new object();")]
     [TestCase("private static readonly string Name = \"CE\";")]
@@ -311,10 +291,6 @@ internal sealed class TypeInitializerEffectTests
         Assert.That(purity.Outcome, Is.Null);
     }
 
-    // Another type's initializer can run in the middle of the body, and a
-    // nested type's member can run before the enclosing initializer has, so
-    // a callee outside the caller's own type is inlined only when that
-    // type's initializer, and every enclosing one, is admitted on its own.
     [TestCase(
         "private static readonly int Seed = System.Environment.ProcessorCount; private static class Nested { internal static int Helper(int x) { return x; } }",
         "public static int Target(int x) { return Nested.Helper(x); }"
@@ -335,8 +311,6 @@ internal sealed class TypeInitializerEffectTests
         Assert.That(purity.Outcome, Is.Null);
     }
 
-    // The same calls when every initializer they reach only makes fresh
-    // values: purity ignores the allocation, an allocation claim does not.
     [TestCase(
         "private static readonly int[] Cache = new int[3]; private static class Nested { internal static int Helper(int x) { return x; } }",
         "public static int Target(int x) { return Nested.Helper(x); }"
@@ -366,9 +340,6 @@ internal sealed class TypeInitializerEffectTests
         }
     }
 
-    // A callee whose type's initializer is a closed computation that
-    // allocates nothing is inlined for every claim: a validating factory
-    // called with constants never throws.
     [Test]
     public async Task CalleeUnderAClosedComputationInitializerIsInlined()
     {
@@ -427,7 +398,6 @@ internal sealed class TypeInitializerEffectTests
     private static CompilerCallablePreparation Prepare(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        // The verdicts here depend on what framework initializers and bodies do.
         var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source, implementationReferences: true);
         CompilerManifestArtifactJson.DeserializePrepared(
             CompilerManifestArtifactJson.SerializeProducerValidated(

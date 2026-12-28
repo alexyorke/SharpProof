@@ -5,25 +5,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// A collection expression the exact models do not cover, in the body being
-// verified: its elements run in the order written, and what the compiler builds
-// from them is a value the model does not know.
-//
-// An array, or an interface, for which the compiler picks the type (a List<T>, an
-// array or a type of its own), is normally fresh. Empty spreads can share
-// a cached array. Each element is handed to an
-// unknown call that writes, so a reference it holds escapes into that object. A
-// class runs its constructor as an unknown call first, then one unknown call per
-// element for Add. A spread is one unknown call after its operand: enumerating it
-// runs code the model does not see. A builder method is one unknown call that
-// takes every value. Nothing is known of the contents, and nothing of the type
-// the compiler picked.
-//
-// `[]` of a class declared here is `new T()`, so it is admitted where that
-// constructor may run as an unknown call.
-//
-// A callee keeps its earlier handling, an unknown call: the worker cannot replay
-// a counterexample about some of these values.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? UnknownCollection(ICollectionExpressionOperation collection, IrBlockId block, int depth)
@@ -35,8 +16,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var target = _context.Temporary(type);
         var result = _factory.Variable(target);
         var values = ImmutableArray.CreateBuilder<IrTerm>(collection.Elements.Length);
-        // The object exists before its elements run, and every step that fills it is given it, so nothing is known of
-        // what it holds: a new array's zeroes and a new object's fields do not survive.
         if (shape != UnknownCollectionShape.Builder)
         { _builder!.Allocate(block, _context.Site(collection), type, target, CompilerCollectionLength(collection, block)); }
         if (shape == UnknownCollectionShape.Class)
@@ -52,7 +31,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return Approximate(collection, lowered.Continuation, lowered.Classification.Abstention); }
             block = lowered.Continuation;
             values.Add(lowered.Value);
-            // A store into an array the compiler makes asks as any store does.
             if (spread == null && operand.Type is { } stored && StoreAsksObject(stored, operand, exactArray: true))
             { block = AskObject(operand, lowered.Value, block); }
             if (spread != null)
@@ -67,14 +45,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = CollectionStep(collection, "build", values.ToImmutable(), IrOpaqueCallEffects.All, block);
             _builder!.Havoc(block, _context.Site(collection), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
         }
-        // A store into the new array, whose value is not kept, forgets its contents.
         else if (collection.Type is IArrayTypeSymbol)
         {
             ElementWrite(block, _context.FreshWriteSite(collection), result);
             if (collection.Elements.All(static element => element is ISpreadOperation))
             {
-                // An empty enumeration can reuse an array across evaluations.
-                // Keep the construction effects, but do not promise fresh identity.
                 var possibleCache = _context.Temporary(type);
                 _builder!.Havoc(block, _context.Site(collection), IrHavocKind.Variables, IrHavocOrigin.Approximation, possibleCache);
                 var shared = _factory.Variable(possibleCache);
@@ -91,8 +66,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             CSharpOperationSemantics.IsSupportedValueArrayInitializer(creation);
     }
 
-    // An initializer of an array of struct or type-parameter elements, lowered
-    // as the collection expression `[a, b]` of the same array is.
     private TotalBodyValue UnknownValueArray(IArrayCreationOperation creation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -120,7 +93,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true ? CollectionShape(collection) : null;
     }
 
-    // An array's length is its element count unless a spread adds to it.
     private IrTerm? CompilerCollectionLength(ICollectionExpressionOperation collection, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -133,8 +105,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return _factory.Binary(IrBinaryOperator.BitwiseAnd, _factory.Variable(length), _factory.Integer(int.MaxValue));
     }
 
-    // One unknown step of building a collection. A step that may run code can
-    // also throw.
     private IrBlockId CollectionStep(IOperation collection, string step, ImmutableArray<IrTerm> values,
         IrOpaqueCallEffects effects, IrBlockId block)
     {
@@ -159,31 +129,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private enum UnknownCollectionShape
     {
-        // The compiler picks how to build an array or an interface.
         Compiler,
-        // A framework class: its constructor, then Add for each element.
         Class,
-        // A framework [CollectionBuilder] method.
         Builder
     }
 
     private UnknownCollectionShape? CollectionShape(ICollectionExpressionOperation collection)
     {
-        // The empty arrays EmptyCollection models keep their handling.
         if (collection.Type is not { } type || !CSharpOperationSemantics.IsValueDomain(type) || !ElementsKeepOrder(collection) ||
             CSharpOperationSemantics.EmptyCollectionElement(collection) != null)
         { return null; }
         if (type is IArrayTypeSymbol array)
         {
-            // An array that Task.WhenAll takes belongs to the fork-join analysis.
-            // The array is a reference whatever it holds, so a struct or type-parameter element is as unknown as
-            // any other. An array of arrays has no reference domain.
             return array.IsSZArray && CSharpOperationSemantics.IsReferenceDomain(array) &&
                 !(collection.Parent is IArgumentOperation { Parent: IInvocationOperation invocation } && IsForkJoinJoin(invocation.TargetMethod))
                 ? UnknownCollectionShape.Compiler : null;
         }
-        // A type declared in this compilation has code whose contracts an
-        // unknown call would not check.
         if (type is not INamedTypeSymbol named || !named.DeclaringSyntaxReferences.IsEmpty)
         { return type is INamedTypeSymbol source ? SourceCollectionShape(collection, source) : null; }
         if (named.TypeKind == TypeKind.Interface)
@@ -193,14 +154,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 MetadataCallee?.Invoke(construct) != null ? null
             : construct.MethodKind != MethodKind.Constructor
                 ? construct.IsStatic && construct.Parameters.Length == 1 ? UnknownCollectionShape.Builder : null
-            // Which Add the compiler calls is not exposed, so elements need a class whose own Add it is.
             : named.TypeKind == TypeKind.Class && (construct.Parameters.IsEmpty || IsEmptyBrackets(collection) && TakesNoWrittenArgument(construct)) &&
                 (collection.Elements.IsEmpty || IsFrameworkAddCollection(named))
                 ? UnknownCollectionShape.Class : null;
     }
 
-    // Only the constructor of a class declared here runs, as `new T()` does, and
-    // that construction is admitted first.
     private UnknownCollectionShape? SourceCollectionShape(ICollectionExpressionOperation collection, INamedTypeSymbol type)
     {
         return type.TypeKind == TypeKind.Class && IsEmptyBrackets(collection) &&
@@ -210,13 +168,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ? UnknownCollectionShape.Class : null;
     }
 
-    // `[with(...)]` has no element either, but it passes arguments.
     private static bool IsEmptyBrackets(ICollectionExpressionOperation collection)
     {
         return collection.Syntax is CollectionExpressionSyntax { Elements.Count: 0 };
     }
 
-    // The compiler passes only defaults and an empty `params` array.
     private static bool TakesNoWrittenArgument(IMethodSymbol constructor)
     {
         return constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None && (parameter.IsOptional || parameter.IsParams));
@@ -235,9 +191,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             type.GetMembers("Add").OfType<IMethodSymbol>().All(add => MetadataCallee?.Invoke(add) == null);
     }
 
-    // A spread runs code no element conversion or enumerator of this compilation
-    // is part of. The compiler may evaluate what follows a spread before it
-    // enumerates it, so what follows one must be free of effects and faults.
     private static bool ElementsKeepOrder(ICollectionExpressionOperation collection)
     {
         var spread = false;

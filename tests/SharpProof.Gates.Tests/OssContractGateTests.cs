@@ -3,8 +3,6 @@ using SharpProof.Gates.Corpus;
 
 namespace SharpProof.Gates.Test;
 
-// Contracts on real code: every reviewed companion contract in
-// oss-contracts.json gets exactly its expected verdict.
 [TestFixture]
 internal sealed class OssContractGateTests
 {
@@ -21,7 +19,6 @@ internal sealed class OssContractGateTests
         {
             Assert.That(result.Contracts, Is.EqualTo(15));
             Assert.That(result.Proven, Is.EqualTo(3));
-            // OSS0310's deliberately false contract: its witness replays.
             Assert.That(result.Refuted, Is.EqualTo(1));
             Assert.That(result.Passed, Is.True);
         }

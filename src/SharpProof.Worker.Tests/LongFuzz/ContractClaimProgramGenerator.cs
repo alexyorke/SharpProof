@@ -4,9 +4,6 @@ using System.Text;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Generates one compilable-or-not C# class C whose Target method carries a
-// single claim ([DoesNotThrow], [EnforcePure], [ZeroAllocations] or an
-// Ensures clause), plus Pre/Post mirrors of the contract for the CLR oracle.
 internal sealed class ContractClaimProgramGenerator(Random random)
 {
     private readonly Random _guarded_random = random ?? throw new System.ArgumentNullException(nameof(random));
@@ -572,7 +569,6 @@ internal sealed class ContractClaimProgramGenerator(Random random)
         }
         if (requiresOnly)
         {
-            // Keep Requires free of effects.
             var p = Next(4) switch
             {
                 0 => "x",

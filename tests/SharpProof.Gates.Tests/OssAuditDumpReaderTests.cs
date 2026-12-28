@@ -83,8 +83,6 @@ public sealed class OssAuditDumpReaderTests
     [Test]
     public async Task ReadDumpJoinsMultiLineNoWarnToItsKey()
     {
-        // MSBuild writes a long NoWarn list across lines. SKEXP0080 sits on a continuation line
-        // that carries no key, and it must still reach the audit's suppressions.
         using var directory = new TempDirectory("oss-dump-");
         var path = Path.Combine(directory.FullName, "project.txt");
         await File.WriteAllLinesAsync(
@@ -115,8 +113,6 @@ public sealed class OssAuditDumpReaderTests
     [Test]
     public async Task ReadDumpMapsOutputStartupAndFeatures()
     {
-        // The dump writes each list on one line, comma-separated. The output kind, the entry
-        // point and the features reach the compilation the audit builds.
         using var directory = new TempDirectory("oss-dump-");
         var path = Path.Combine(directory.FullName, "project.txt");
         await File.WriteAllLinesAsync(
@@ -154,8 +150,6 @@ public sealed class OssAuditDumpReaderTests
     [Test]
     public async Task ReadDumpRejectsUnkeyedLineOutsideAList()
     {
-        // A line with no key that does not continue a list is not a reader case we handle, so
-        // it must fail the audit rather than vanish from the dump.
         using var directory = new TempDirectory("oss-dump-");
         var path = Path.Combine(directory.FullName, "project.txt");
         await File.WriteAllLinesAsync(
@@ -245,8 +239,6 @@ public sealed class OssAuditDumpReaderTests
         Assert.That(aliased.MissingInputs, Is.Zero);
         Assert.That(aliased.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
 
-        // A later old-format dump uses global references, even when the
-        // aliased reference was first in the shared path cache.
         await WriteHashedAsync("files", sourcePath, Encoding.UTF8.GetBytes("public class Client { public AliasFixture.Widget Value; }"));
         dump.ReferenceAliases = [];
         var global = await OssAudit.BuildCompilationAsync(directory.FullName, dump, cache, TestContext.CurrentContext.CancellationToken);
@@ -262,9 +254,6 @@ public sealed class OssAuditDumpReaderTests
         }
     }
 
-    // The API specs take a framework assembly's reference family from the path
-    // it is loaded from, so the audit's reference keeps the path the build
-    // recorded, not the hash its copy is named by.
     [Test]
     public async Task AReferenceKeepsThePathTheBuildRecorded()
     {
@@ -298,9 +287,6 @@ public sealed class OssAuditDumpReaderTests
         );
     }
 
-    // A severity set in .editorconfig decides whether the audit compilation has
-    // an error the project's own build did not have, and `generated_code`
-    // decides which files are classified.
     [Test]
     public async Task BuildCompilationAppliesCapturedAnalyzerConfigs()
     {

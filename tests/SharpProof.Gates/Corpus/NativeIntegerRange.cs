@@ -18,7 +18,6 @@ internal static class NativeIntegerRange
             false;
     }
 
-    // Non-integral special types fall through to the switch's null arm.
     internal static bool FitsCompilerType(SpecialType type, System.Numerics.BigInteger numeric)
     {
         return type switch

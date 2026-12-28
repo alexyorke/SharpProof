@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An expression-bodied getter (`int P => 0;`) is the same source getter as
-// `int P { get => 0; }`: the native verifier decides a caller of either
-// alike, and a false postcondition never yields a proof.
 [TestFixture]
 internal sealed class ExpressionBodiedGetterWorkflowTests
 {

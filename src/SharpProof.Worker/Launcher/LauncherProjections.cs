@@ -26,8 +26,6 @@ internal static partial class LauncherPresentation
             $"User assumption/trusted evidence declared for {callableId}: total={user.Length + trusted.Length}, user={user.Length}, trusted={trusted.Length}; user-ids=[{userIds}], trusted-ids=[{trustedIds}].");
     }
 
-    // Preserve the launcher's distinct containment-failure exit code when a
-    // valid protocol response reports that the worker could not be contained.
     internal static int ExitCode(
         WorkerRunStatus status,
         WorkerRunFailureReason reason)

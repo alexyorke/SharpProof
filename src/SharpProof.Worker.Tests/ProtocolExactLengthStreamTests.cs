@@ -4,7 +4,6 @@ using System.Text;
 using NUnit.Framework;
 using SharpProof.Worker.Protocol;
 
-// These tests exercise the protocol's legacy byte-array read entrypoints.
 
 namespace SharpProof.Worker.Test;
 

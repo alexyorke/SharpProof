@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A plain value read from a ref struct is unknown: the verifier models none of
-// its contents.
 [TestFixture]
 public sealed class RefStructReadTests
 {

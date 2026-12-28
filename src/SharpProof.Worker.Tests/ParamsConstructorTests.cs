@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A constructor handed a `params` array the IR cannot store is an unknown call:
-// whatever it may have written is unknown afterwards.
 [TestFixture]
 public sealed class ParamsConstructorTests
 {

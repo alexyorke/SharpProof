@@ -180,6 +180,6 @@ public sealed class OrdinaryNativeDiagnosticStateWorkflowTests
             ),
             Is.All.EqualTo("Unknown")
         );
-        Assert.That(root.GetProperty("Budgets").GetProperty("MethodWallTimeMilliseconds").GetInt32(), Is.EqualTo(10000));
+        Assert.That(root.GetProperty("Budgets").GetProperty("MethodWallTimeMilliseconds").GetInt32(), Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
     }
 }

@@ -17,7 +17,6 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class VisualBasicNarrowCompoundShiftTests
 {
-    // SP-VB-NARROW-SHIFT-001: genuine compiler graphs must agree with emitted CLR code.
     [TestCase("SByte", (sbyte)6, 8, true, 6)]
     [TestCase("Byte", (byte)6, 8, true, 6)]
     [TestCase("Short", (short)6, 16, true, 6)]

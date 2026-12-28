@@ -1,4 +1,3 @@
-// golden-scenario: call-precondition-claims
 using SharpProof.Attributes;
 
 public static class Subject

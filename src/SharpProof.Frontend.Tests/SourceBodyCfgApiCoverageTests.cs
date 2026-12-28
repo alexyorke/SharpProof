@@ -24,8 +24,6 @@ public sealed class SourceBodyCfgApiCoverageTests
             .Single(syntax => syntax.Identifier.ValueText == "Target");
 
         Assert.That(method.Body, Is.Not.Null);
-        // A method body operation has a parent. Roslyn requires its declaration
-        // as the root of this CFG API; both inputs come from the same real method.
         Assert.That(model.GetOperation(method.Body!)!.Parent, Is.Not.Null);
         Assert.That(
             (Action)(

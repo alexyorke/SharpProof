@@ -60,7 +60,6 @@ public sealed class ScalarPatternConstantApiCoverageTests
                 + $"constant={operand.ConstantValue.HasValue}/{(operand.ConstantValue.HasValue ? operand.ConstantValue.Value : null)}"
         );
 
-        // Only the actual operand/input symbols and their owned mapped type enter this scalar API.
         Assert.That(CSharpOperationSemantics.ScalarPatternConstant(factory, operand, pattern.Value.Type!, expectedType), Is.Null);
 
         using var control = TypedProgramSubject.Create("bool Target(byte value) => value is " + (relational ? "> 0" : "0") + ";");

@@ -10,8 +10,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A call that is neither inlined nor modeled is opaque: unknown result, an
-// exception of unknown type, and unknown effects.
 [TestFixture]
 internal sealed class NativeOpaqueCallTests
 {
@@ -199,7 +197,6 @@ internal sealed class NativeOpaqueCallTests
     [TestCase("var first = items[0]; System.Array.Sort(items); return first;", WorkerClaimOutcome.Proven)]
     public async Task OpaqueCallsOnlyInvalidateSubsequentElementReads(string body, WorkerClaimOutcome expected)
     {
-        // The callee may write any array. Reads before the call keep their captured values.
         ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(
@@ -233,7 +230,6 @@ internal sealed class NativeOpaqueCallTests
     [Test]
     public async Task NarrowHandlersAroundOpaqueCallsMayMatch()
     {
-        // The unknown exception may or may not be an ArgumentException.
         var narrow = await ExceptionsAsync("try { return version.GetHashCode(); } catch (System.ArgumentException) { return 0; }");
         var covered = await ExceptionsAsync(
             "try { return version.GetHashCode(); } catch (System.ArgumentException) { return 0; } "
@@ -296,9 +292,6 @@ internal sealed class NativeOpaqueCallTests
     [TestCase("var created = new System.DateTime(1); return created.Ticks == 1 ? value : value + 1;", WorkerClaimOutcome.Unknown)]
     public async Task StructValuesAreOpaque(string body, WorkerClaimOutcome outcome)
     {
-        // Only opaque calls read a struct, so mutation through `this` is
-        // unobservable. Constructing one is an unknown call that builds an
-        // unknown value, and nothing it holds is known.
         ArgumentNullException.ThrowIfNull(body);
 
         var preparation = Prepare(

@@ -3,10 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// An array or string length is unbounded above as a cardinality, but as an
-// `int` value it stays within the type range. Leaving it unbounded let a loop
-// head widen below its own input, and the analyzer crashed (AD0001) instead
-// of reporting the precondition violation.
 [TestFixture]
 public sealed class AdvisoryLengthRangeRegressionTests
 {
@@ -27,7 +23,6 @@ public sealed class AdvisoryLengthRangeRegressionTests
         "do { if (input >= 0) { if ((items == null ? 0 : items.Length) < input) return 2; _ = Need(1); } } while (false); return 0;",
         null
     )]
-    // Controls: the same bodies without a loop were already analyzed.
     [TestCase("if (input >= 0) { int v = items == null ? 0 : items.Length; _ = Need(0); } return 0;", Violation)]
     [TestCase("if (input >= 0) { int v = items == null ? 0 : items.Length; _ = Need(v + 1); } return 0;", null)]
     public async Task LengthsInLoopsKeepPreconditionDiagnostics(string body, string? message)

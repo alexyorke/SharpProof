@@ -9,7 +9,6 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class NestedLocalCfgFilteredExceptionBoundaryTests
 {
-    // SP-COV-NESTED-CFG-EH-001: filter search shares the same graph boundary.
     [TestCase(false, 2)]
     [TestCase(false, 0)]
     [TestCase(true, 2)]

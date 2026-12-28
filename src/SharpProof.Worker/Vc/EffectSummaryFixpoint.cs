@@ -11,8 +11,6 @@ internal enum SourceMayEffect
     All = Allocation | NonlocalWrite | Synchronization | Capabilities
 }
 
-// A may-effect summary is not proof evidence. Completion remains unresolved;
-// recursion alone does not invent allocation or write effects.
 internal readonly record struct SourceEffectSummary(SourceMayEffect MayEffects, SourceMayEffect UnknownEffects,
     int ExceptionKinds, bool UnknownExceptions, bool MayDiverge, bool CompletionUnknown)
 {
@@ -28,8 +26,6 @@ internal readonly record struct SourceEffectSummary(SourceMayEffect MayEffects, 
 
 internal static class EffectSummaryFixpoint
 {
-    // The caller supplies the table already checked at the artifact boundary.
-    // No summaries from this shadow consumer enter native proof enrollment.
     internal static ImmutableSortedDictionary<string, SourceEffectSummary> ComputeValidated(
         CompilerReachableSourceArtifact artifact, CancellationToken cancellationToken)
     {
@@ -103,8 +99,6 @@ internal static class EffectSummaryFixpoint
             if (component.Count != 0)
             { components.Add(component.ToImmutable().OrderBy(id => id, StringComparer.Ordinal).ToImmutableArray()); }
         }
-        // Reverse Kosaraju's source-first components so outgoing summaries
-        // are final before each component's monotone worklist runs.
         for (var index = components.Count - 1; index >= 0; index--)
         {
             var component = components[index];
@@ -153,13 +147,9 @@ internal static class EffectSummaryFixpoint
             cancellationToken.ThrowIfCancellationRequested();
             summary = summary.Join(InstructionDelta(decoded.Factory, instruction));
         }
-        // Validated nonnull body graphs always include a program.
         return summary with { MayDiverge = summary.MayDiverge || HasCycle(decoded.Program!, cancellationToken) };
     }
 
-    // An instruction delta is not a callable summary. Default is the exact
-    // join identity; Local separately retains unresolved callable completion.
-    // The caller supplies an instruction owned by this factory.
     internal static SourceEffectSummary InstructionDelta(IrFactory factory, IrInstruction instruction)
     {
         System.ArgumentNullException.ThrowIfNull(factory);
@@ -177,12 +167,9 @@ internal static class EffectSummaryFixpoint
                 ExceptionKinds = 1 << (int)thrown.ExceptionKind
             },
             IrCallInstruction => neutral with { UnknownExceptions = true },
-            // Scalar values remain exact, but first use of a runtime cache may
-            // allocate. This marker does not make other effect facets unknown.
             IrHavocInstruction { Origin: IrHavocOrigin.Approximation, HavocKind: IrHavocKind.Variables } havoc
                 when IrOpaqueCallSite.Effects(factory, havoc.Operation) == IrOpaqueCallEffects.Allocates =>
                 neutral with { UnknownEffects = SourceMayEffect.Allocation },
-            // A runtime limit may fault. The throw it selects records its kind.
             IrHavocInstruction { Origin: IrHavocOrigin.Approximation, HavocKind: IrHavocKind.Variables } havoc
                 when IrOpaqueCallSite.Effects(factory, havoc.Operation) == IrOpaqueCallEffects.Throws => neutral,
             IrHavocInstruction { Origin: IrHavocOrigin.Approximation } => SourceEffectSummary.Unknown,

@@ -42,7 +42,6 @@ internal static class GateProcess
             if (!waitCompleted)
             {
                 KillTree(process);
-                // Reap the killed process even when the caller canceled.
                 var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(GateProcess.CleanupTimeoutSeconds));
                 try
                 {

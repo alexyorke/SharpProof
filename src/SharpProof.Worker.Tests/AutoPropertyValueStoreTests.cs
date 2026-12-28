@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A store into an auto-property of a modeled struct records its value; one into
-// a type parameter records the write and forgets every field.
 [TestFixture]
 public sealed class AutoPropertyValueStoreTests
 {
@@ -41,7 +39,6 @@ public sealed class AutoPropertyValueStoreTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // When T is int, the two properties can be one storage.
     [TestCase(
         "public static bool Target<T>(Cell<T> a, Cell<int> b, T v) { Contract.Ensures(Contract.Result<bool>()); b.Value = 1; a.Value = v; return b.Value == 1; }"
     )]

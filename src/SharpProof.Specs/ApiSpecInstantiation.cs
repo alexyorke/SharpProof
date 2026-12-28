@@ -158,9 +158,6 @@ internal static partial class ApiSpecInstantiator
             try
             {
                 var node = _guarded_validatedTerms[term];
-                // Preserve the checked Int64 value established during validation.
-                // Still instantiate the operands to check all substitutions, even
-                // in a statically unselected branch. Only the result must fit its peer.
                 if (node.ArithmeticValue is { } number)
                 {
                     foreach (var child in node.Children)
@@ -175,8 +172,6 @@ internal static partial class ApiSpecInstantiator
                 }
 
                 var declaration = node.Declaration;
-                // Validation admits exactly these nine kinds. The final
-                // case is Length; unknown public declarations never enter a node.
                 return declaration switch
                 {
                     SpecVariableDeclaration variable => Variable(variable),
@@ -345,8 +340,6 @@ internal static partial class ApiSpecInstantiator
             out TermResult right,
             IrTypeId? integerType = null)
         {
-            // Integer literals have no width in a spec. Both sides must
-            // agree with any concrete substitution or length in this pair.
             if (leftDeclaration.Type == IrTypeKind.Integer)
             {
                 integerType ??= ConcreteIntegerType(leftDeclaration) ?? ConcreteIntegerType(rightDeclaration) ?? SpecIntegerType;

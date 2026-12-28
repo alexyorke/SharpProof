@@ -6,7 +6,6 @@ internal enum ResourceProgramKind { Zero, AllocateArray, Sequence, Choice, Repea
 internal enum ResourceLoopKind { IncreasingAdd, IncreasingMultiply, DecreasingSubtract, DecreasingDivide }
 internal enum ResourceRepeatKind { Loop, TailRecurrence }
 
-// Typed source variables, not a producer-supplied byte count or JIT frame size.
 internal sealed class ResourceActivationShape
 {
     internal const int MaximumVariables = 256;
@@ -26,9 +25,6 @@ internal sealed class ResourceActivationShape
     }
 }
 
-// A closed resource semantics. Lowering must preserve every allocating operation
-// and reject writes/aliases to a repeated region's controlling scalar. A repeat
-// carries the actual initialization, strict guard and update, never a trip count.
 internal sealed class ResourceLoopRank
 {
     internal ResourceLoopKind Kind { get; }
@@ -55,8 +51,6 @@ internal sealed class ResourceLoopRank
     }
 }
 
-// Each outer entry deposits a fixed positive amount. A guarded unit-step drain
-// spends one credit per continuing entry; no other write may affect the credit.
 internal sealed class ResourceCreditShape(BigInteger initial, BigInteger deposit, int counterWidth, bool checkedDeposit)
 {
     internal BigInteger Initial { get; } = initial;

@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// `a.P ??= b` evaluates the receiver once, reads the property once, and stores only when the value read was null. Its
-// target is captured before the read, so the receiver is the object that was named first.
 [TestFixture]
 public sealed class CoalescedStoreLoweringTests
 {
@@ -87,31 +85,25 @@ public sealed class CoalescedStoreLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }
 
-    // The compiled result is the truth.
     [TestCase("var a = new K(); var j = new K(); a.Next ??= j; return a.Next == j ? 1 : 0;")]
     [TestCase("var o = new K(); var a = new K { Next = o }; var j = new K(); a.Next ??= j; return a.Next == o ? 1 : 0;")]
     [TestCase("var a = new K(); var j = new K(); a.NextF ??= j; return a.NextF == j ? 1 : 0;")]
     [TestCase("var o = new K(); var a = new K { NextF = o }; var j = new K(); a.NextF ??= j; return a.NextF == o ? 1 : 0;")]
-    // The value is the target's, stored or already there.
     [TestCase("var a = new K(); var j = new K(); var r = (a.Next ??= j); return r == j ? 1 : 0;")]
     [TestCase("var o = new K(); var a = new K { Next = o }; var j = new K(); var r = (a.Next ??= j); return r == o ? 1 : 0;")]
     [TestCase("var a = new K(); var j = new K(); var r = (a.NextF ??= j); return r == j ? 1 : 0;")]
-    // The right-hand side runs only when the target was null, and once.
     [TestCase("int i = 0; var a = new K(); a.Next ??= (i++ == 0 ? new K() : null); return i;")]
     [TestCase("int i = 0; var a = new K { Next = new K() }; a.Next ??= (i++ == 0 ? new K() : null); return i;")]
     [TestCase("int i = 0; var a = new K(); a.NextF ??= (i++ == 0 ? new K() : null); return i;")]
     [TestCase("int i = 0; var a = new K { NextF = new K() }; a.NextF ??= (i++ == 0 ? new K() : null); return i;")]
-    // An accessor with a body runs once each: one read, and one write when the read was null.
     [TestCase("var a = new K(); var j = new K(); a.Held ??= j; return a.Count;")]
     [TestCase("var a = new K(); a.Held = new K(); var before = a.Count; a.Held ??= new K(); return a.Count - before;")]
-    // The receiver is the object the variable named when the statement began.
     [TestCase(
         "var a = new K(); var c = new K(); var j = new K(); var p = a; p.Next ??= ((p = c) != null ? j : null); return (a.Next == j ? 10 : 0) + (c.Next == j ? 1 : 0);"
     )]
     [TestCase(
         "var a = new K(); var c = new K(); var j = new K(); var p = a; p.NextF ??= ((p = c) != null ? j : null); return (a.NextF == j ? 10 : 0) + (c.NextF == j ? 1 : 0);"
     )]
-    // A receiver with an effect is evaluated once, before the read.
     [TestCase(
         "int i = 0; var a = new K(); var b = new K(); H.Pick(a, b, i++).Next ??= new K(); return i * 10 + (a.Next != null ? 1 : 0) + (b.Next != null ? 2 : 0);"
     )]
@@ -121,7 +113,6 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase(
         "int i = 1; var a = new K(); var b = new K(); H.Pick(a, b, i--).Next ??= new K(); return i * 10 + (a.Next != null ? 1 : 0) + (b.Next != null ? 2 : 0);"
     )]
-    // A null receiver faults at the read, before the right-hand side runs.
     [TestCase(
         "int i = 0; K? a = null; try { a!.Next ??= (i++ == 0 ? new K() : null); } catch (System.NullReferenceException) { } return i;"
     )]
@@ -157,7 +148,6 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase("void Target(K k, K l, K j) { (k ?? l).Next ??= j; }", true)]
     [TestCase("void Target(System.Func<K> f, K j) { f().Next ??= j; }", true)]
     [TestCase("void Target(K k, K j) { k.Next.Next ??= j; }", true)]
-    // A struct receiver is a place, so a held value would store to a copy.
     [TestCase("void Target(Sv s, K j) { s.Next ??= j; }", false)]
     public void ACoalescedStoreLowersOnlyThroughAReferenceReceiver(string member, bool admitted)
     {

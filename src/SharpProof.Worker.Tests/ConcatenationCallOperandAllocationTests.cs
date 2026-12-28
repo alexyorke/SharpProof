@@ -7,10 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// The compiler splices the arguments of a String.Concat(string, string) call
-// that is an operand of `+` into the enclosing chain. With more than four
-// spliced operands it calls the span or array overload, which allocates even
-// when only one operand is nonempty.
 [TestFixture]
 public sealed class ConcatenationCallOperandAllocationTests
 {

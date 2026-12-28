@@ -2,8 +2,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// An array built from non-constant elements allocates, and its elements run
-// with their own effects.
 [TestFixture]
 public sealed class ArrayInitializerEffectTests
 {

@@ -25,9 +25,6 @@ public sealed class GenericNativeIntegerConditionalEmissionApiTests
     private static readonly ImmutableArray<int> UnderlyingArities = [0, 1];
     private static readonly ImmutableArray<int> NativeArities = [0];
 
-    // Genuine matcher rejection controls: native wrappers exclude generic methods,
-    // while the underlying type still publishes both own Trace members. These
-    // custom core-library images are emitted successfully and never CLR-loaded.
     private const string CoreSource = """
         namespace System
         {

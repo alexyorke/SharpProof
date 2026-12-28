@@ -175,10 +175,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
         }
     }
 
-    // Regression: self-verifying SharpProof.Attributes, a netstandard2.0
-    // library with XML docs and WarningsAsErrors=CS8019, ended
-    // Failed (CompilationFailure) naming only CS8019. The compiler never fails
-    // a build on an unused using, so verification must not either.
     [Test]
     public async Task NetStandardLibraryWithUnusedUsingUnderWarningsAsErrorsVerifies()
     {

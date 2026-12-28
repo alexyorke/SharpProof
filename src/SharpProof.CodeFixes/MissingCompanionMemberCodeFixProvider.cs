@@ -26,8 +26,6 @@ public sealed class MissingCompanionMemberCodeFixProvider : CodeFixProvider
         var model = contextDeclaration == null ? null : await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
         if (contextDeclaration == null || model?.GetDeclaredSymbol(contextDeclaration, context.CancellationToken) is not INamedTypeSymbol contextType)
         { return; }
-        // Missing-member diagnostics normally point to the target method, even
-        // when its companion is declared in a different document.
         var target = (CompanionScaffolding.ContractTarget(contextType, model.Compilation) ?? contextType).OriginalDefinition;
         var companions = CompanionScaffolding.FindCompanions(target, model.Compilation, context.CancellationToken);
         if (companions.Length != 1)
@@ -52,8 +50,6 @@ public sealed class MissingCompanionMemberCodeFixProvider : CodeFixProvider
         var missing = CompanionScaffolding.MissingByName(companion, target);
         if (missing.IsEmpty)
         { return; }
-        // Inactive source has no symbols in this compilation. Check each
-        // partial declaration before adding an unconditional method.
         var names = missing.Select(static method => method.Name).ToImmutableHashSet(StringComparer.Ordinal);
         foreach (var part in companion.DeclaringSyntaxReferences)
         {
@@ -78,8 +74,6 @@ public sealed class MissingCompanionMemberCodeFixProvider : CodeFixProvider
         var marker = new SyntaxAnnotation();
         var members = missing.Select(method => (MemberDeclarationSyntax)CompanionScaffolding.Method(method ?? throw new ArgumentNullException(nameof(method)))
             .WithAdditionalAnnotations(marker)).ToArray();
-        // Insert at the closing brace's lexical position, after its directives.
-        // In particular, a trailing #endif must precede the generated methods.
         members[0] = members[0].WithLeadingTrivia(declaration.CloseBraceToken.LeadingTrivia.AddRange(members[0].GetLeadingTrivia()));
         var updated = declaration.WithCloseBraceToken(declaration.CloseBraceToken.WithLeadingTrivia(default(SyntaxTriviaList))).AddMembers(members);
         var updatedRoot = companionRoot!.ReplaceNode(declaration, updated);

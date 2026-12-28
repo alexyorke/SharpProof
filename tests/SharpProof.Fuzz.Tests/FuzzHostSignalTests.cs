@@ -137,8 +137,6 @@ public sealed class FuzzHostSignalTests : IDisposable
 
             if (sendSignal)
             {
-                // Readiness proves handler registration and the real API's initial call returned.
-                // It does not identify the native query phase at the instant of this one signal.
                 using var senderTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
                 senderTimeout.CancelAfter(TimeSpan.FromSeconds(10));
                 var sender = ProcessRunner.CreateStartInfo(
@@ -165,7 +163,6 @@ public sealed class FuzzHostSignalTests : IDisposable
                 }
                 catch (InvalidOperationException) when (child.HasExited)
                 {
-                    // The child exited between the lifetime check and Kill.
                 }
             }
             await child.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
@@ -181,8 +178,6 @@ public sealed class FuzzHostSignalTests : IDisposable
         }
     }
 
-    // This is an independent host of the public API, not the product's Program entry point.
-    // Its handler, token, task and result are real; no solver or native status is substituted.
     private const string HostSource = """
         using System;
         using System.Globalization;

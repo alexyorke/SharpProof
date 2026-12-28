@@ -3,9 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// An expression-bodied getter (`int P => 0;`) runs as written, exactly like
-// `int P { get => 0; }`: a caller that reads it is still analyzed, so a call
-// whose argument it makes violate a precondition is reported.
 [TestFixture]
 public sealed class ExpressionBodiedGetterRequiresRegressionTests
 {

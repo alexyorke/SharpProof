@@ -178,8 +178,6 @@ internal static class SetupInitializerProject
         if (identity != null && (identity.Contains("$(", StringComparison.Ordinal) ||
             identity.Contains("@(", StringComparison.Ordinal) || identity.Contains("%(", StringComparison.Ordinal)))
         { throw new InvalidOperationException("Existing SharpProof package versions conflict with automatic initialization. Resolve package ID expressions first."); }
-        // MSBuild expands item lists. Changing shared metadata could overwrite
-        // a version or asset policy on an unrelated package in that list.
         if (identity?.Contains(';', StringComparison.Ordinal) == true &&
             identity.Split(';', StringSplitOptions.TrimEntries).Contains(package, StringComparer.OrdinalIgnoreCase))
         { throw new InvalidOperationException("Existing SharpProof package versions conflict with automatic initialization. Split the package item list first."); }
@@ -231,7 +229,6 @@ internal static class SetupInitializerProject
     private static string? Metadata(XElement element, string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        // MSBuild metadata names are case-insensitive, including attribute syntax.
         var attributes = element.Attributes().Where(metadata =>
             (metadata ?? throw new ArgumentNullException(nameof(metadata))).Name.ToString().Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray();
         var children = element.Elements().Where(metadata =>

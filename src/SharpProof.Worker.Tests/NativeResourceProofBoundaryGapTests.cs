@@ -26,9 +26,6 @@ internal sealed partial class NativeResourceContractTests
             CompletedInstructionObserver = (instruction, value, approximation) =>
             {
                 ArgumentNullException.ThrowIfNull(instruction);
-                // This deliberately malformed typed witness is accepted by the
-                // observation input API; it is not interpreter-produced data.
-                // The real return observation and execution remain unchanged.
                 var observed =
                     malformedObservation && ReferenceEquals(instruction, allocation)
                         ? new IrValue(factory.ObjectType, IrValueKind.Reference, null)
@@ -84,8 +81,6 @@ internal sealed partial class NativeResourceContractTests
             Children = projection.Children.SetItem(1, child with { Owner = child.Owner with { EffectsCompleteAtEntry = false } }),
         };
 
-        // The emitted module, body hashes and full callback coverage remain
-        // owned. They cannot replace the independent source proof for a child.
         Assert.That(
             CompilerTaskEmittedFaultBodyOwnership.Validate(
                 shapes.EmittedFaultBodies!.Inventory!,
@@ -129,7 +124,6 @@ internal sealed partial class NativeResourceContractTests
         ).Single();
 
         Assert.That(proven.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), proven.ResourceBound?.UnknownReason);
-        // The source owns one array: its 24-byte header plus two Int32 slots.
         Assert.That(proven.ResourceBound!.InferredUpperBound, Is.EqualTo("32"));
 
         var dependency = proven.ResourceBound.MetadataAssumptions.Single();

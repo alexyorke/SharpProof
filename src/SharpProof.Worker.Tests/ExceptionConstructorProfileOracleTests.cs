@@ -88,8 +88,6 @@ public sealed class ExceptionConstructorProfileOracleTests
                             culture.Armed = inner.Armed = true;
                             _ = constructor.Invoke(arguments.ToImmutable().ToArray());
                         }
-                        // Reflection's own wrapper can perform a resource lookup
-                        // and let the marker escape before wrapping the failure.
                         catch (Exception exception) when (exception is TargetInvocationException or FormatException)
                         {
                             failed = true;
@@ -113,8 +111,6 @@ public sealed class ExceptionConstructorProfileOracleTests
 
         using (Assert.EnterMultipleScope())
         {
-            // These are finite runtime/input-category checks, not exhaustive
-            // behavioral contracts. New signatures/profiles require review.
             Assert.That(signatures, Is.EqualTo(312));
             Assert.That(guarded, Is.EqualTo(214));
             Assert.That(cases, Is.EqualTo(1756));

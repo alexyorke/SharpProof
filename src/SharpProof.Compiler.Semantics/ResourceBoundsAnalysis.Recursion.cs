@@ -28,9 +28,6 @@ internal sealed partial class ResourceBoundsAnalysis
             }
             finally { _rootClosures.Remove(method); }
         }
-        // Only the positively guarded tail-recursive family gets this rule.
-        // Other control shapes pass through the closed visitor, where an
-        // unproved recursive cycle remains Unknown.
         if (!method.IsStatic || !method.ReturnsVoid || method.IsGenericMethod || method.ContainingType.IsGenericType ||
             !method.ContainingType.StaticConstructors.IsEmpty ||
             body is not IBlockOperation block || block.Operations.Length < 2 ||
@@ -81,10 +78,6 @@ internal sealed partial class ResourceBoundsAnalysis
         }
         if (activations is null || rankProof is null)
         { return Unknown("UnprovedRecursiveProgress"); }
-        // On n>0, subtracting a representable positive constant cannot
-        // underflow; dividing by k>1 also decreases the nonnegative rank. All
-        // other parameters are unchanged. Prefix costs use the entry-size
-        // envelope for every activation, so scaling remains an upper bound.
         if (--_remaining < 0 || depth > 128)
         { return Unknown("AnalysisBudgetExceeded"); }
         var prefix = Sequence(block.Operations.Skip(1).Take(block.Operations.Length - 2), depth + 1);

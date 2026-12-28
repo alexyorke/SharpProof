@@ -4,9 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// FastEndpoints endpoints. The routes come from the endpoint's Configure method, and the
-// request object's properties carry the values the route and body bind. Each property is
-// compared with the OpenAPI parameter of its name.
 [TestFixture]
 public sealed class DocumentedValidationEndpointTests
 {
@@ -86,7 +83,6 @@ public sealed class DocumentedValidationEndpointTests
         }
         """;
 
-    // The application's startup, which assigns the global route prefix as the statement says.
     private static string Startup(string statement)
     {
         return """
@@ -102,7 +98,6 @@ public sealed class DocumentedValidationEndpointTests
             """.Replace("STATEMENT", statement, StringComparison.Ordinal);
     }
 
-    // An endpoint with the given Configure body and a request whose id the document leaves at 500.
     private static string Endpoint(string configureBody, string members = "")
     {
         return """
@@ -286,8 +281,6 @@ public sealed class DocumentedValidationEndpointTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    // The request is bounded 1 through 1000 by its annotation, and the handler rejects every
-    // id above 90, so the entry admits 1 through 90.
     private const string GetItem = """
         public sealed class GetItemRequest
         {
@@ -350,8 +343,6 @@ public sealed class DocumentedValidationEndpointTests
         );
     }
 
-    // FastEndpoints runs an endpoint's DataAnnotations only when the validation option enables them.
-    // Without it the annotation is not enforced, so the entry admits every id.
     [Test]
     public async Task ADataAnnotationIsNotEvidenceUntilFastEndpointsRunsIt()
     {
@@ -516,7 +507,6 @@ public sealed class DocumentedValidationEndpointTests
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{Id}/ver1,");
     }
 
-    // FastEndpoints rejects a versioned route that does not contain the route template at startup.
     [Test]
     public async Task ARouteWithoutTheVersionTemplateContributesNoRoute()
     {

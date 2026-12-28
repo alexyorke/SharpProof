@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `typeof(X)` loads the runtime's Type object for X: no effect, no fault,
-// no allocation, and X's type initializer does not run. Which object it is
-// stays unknown, so nothing about its identity or nullness is proven.
 [TestFixture]
 public sealed class TypeOfOperandTests
 {
@@ -39,8 +36,6 @@ public sealed class TypeOfOperandTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The Type object is not modeled: neither its identity nor that it is
-    // non-null is proven, and an effect beside it still counts.
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() != null); return typeof(string); }")]
     [TestCase(
         "public static bool M() { Contract.Ensures(Contract.Result<bool>()); return (object)typeof(string) == (object)typeof(string); }"

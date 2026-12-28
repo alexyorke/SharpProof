@@ -7,9 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// With one non-constant operand, `value + ""` (or `"" + value`, `value + null`)
-// is emitted as `value ?? ""`: it keeps the operand's reference, unlike
-// String.Concat, which canonicalizes two empty operands to the "" literal.
 [TestFixture]
 public sealed class SingleOperandConcatenationIdentityTests
 {
@@ -127,7 +124,6 @@ public sealed class SingleOperandConcatenationIdentityTests
             context.Unload();
         }
 
-        // The proof artifact and the CLR oracle use this same compilation.
         var discovery = new ClaimManifestBuilder(compilation).Build();
         var artifact = CompilerManifestArtifactProducer.Create(
             compilation,

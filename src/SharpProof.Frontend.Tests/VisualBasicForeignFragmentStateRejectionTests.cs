@@ -58,9 +58,6 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
         Assert.That(home.Context.OwnsBody(home.Graph.OriginalOperation), Is.True);
         Assert.That(home.Context.Variables, Is.Empty);
 
-        // Deliberately invalid raw API composition: a real foreign fragment
-        // enters the real home context through expression lowering only.
-        // This is never a valid compiler preparation or executable proof input.
         var fragment = home.LowerRead(foreign.Read);
 
         Assert.That(fragment.Classification.IsExact, Is.True);
@@ -79,7 +76,6 @@ public sealed class VisualBasicForeignFragmentStateRejectionTests
         Assert.That(lowered.IsExact, Is.False);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedControlFlow));
         Assert.That(lowered.ConstructionLimitExceeded, Is.False);
-        // No interpreter or proof consumes this intentionally invalid state.
     }
 
     private sealed class OwnedSubject : IDisposable

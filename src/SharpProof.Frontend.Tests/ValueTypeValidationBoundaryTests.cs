@@ -136,8 +136,6 @@ public sealed class ValueTypeValidationBoundaryTests
         var local = await LocalAsync(compilation, "broken");
 
         Assert.That(local.Type.TypeKind, Is.EqualTo(TypeKind.Error));
-        // Retain an authentic compiler local already bound in the lowering
-        // context, so the whole-program route must refuse its default storage.
         context.Variable(local);
 
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context);

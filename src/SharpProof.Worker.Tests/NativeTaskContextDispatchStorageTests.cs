@@ -36,8 +36,6 @@ internal sealed class NativeTaskContextDispatchStorageTests
         Assert.That(carriers.BookkeepingUpper!.Constant, Is.EqualTo(taskBookkeeping + expected));
         Assert.That(carriers.RequiredRuntimeModel, Is.EqualTo(ResourceTaskFaultCarrierCatalog.Model));
         Assert.That(carriers.RequiredContextDispatchInstanceModel, Is.EqualTo(context.RequiredRuntimeModel));
-        // Captures construct candidates; restores only copy the separately
-        // budgeted arrays. Including both here would double the instance count.
         Assert.That(carriers.ContextTraceCaptureCountUpper, Is.EqualTo(children + (configured ? 1 : 0)));
         Assert.That(carriers.ContextTraceRestoreCountUpper, Is.EqualTo(children + (configured ? 1 : 0)));
         Assert.That(carriers.CombinedDispatchArrayCopiesUpper, Is.EqualTo(6 * children + (configured ? 8 : 0)));

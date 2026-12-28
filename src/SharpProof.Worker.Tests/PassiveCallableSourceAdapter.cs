@@ -8,8 +8,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Worker.Test;
 
-// This trusted adapter is test-only. The worker receives immutable IR and never
-// loads source assemblies. Mixed source origins cannot enroll a candidate.
 internal sealed record PassiveSourceSubject(
     TotalLoweringContext Context,
     TotalContractBindingResult Binding,

@@ -4,8 +4,6 @@ using System.Numerics;
 
 namespace SharpProof.Analyzer;
 
-// Advisory transfer for Total integer terms. These facts do not enter VCs.
-// UInt64 cannot be represented by the signed Int64 interval carrier.
 internal static class CoreIrScalarIntervalTransfer
 {
     internal static bool TryTypeRange(IrTypeInfo type, out IntervalValue range)

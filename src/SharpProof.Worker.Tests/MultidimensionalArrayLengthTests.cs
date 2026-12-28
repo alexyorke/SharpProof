@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Total IR keeps a multidimensional array as an opaque reference, so its
-// Length is not the intrinsic sequence length that single-dimensional arrays
-// and strings lower to.
 [TestFixture]
 internal sealed class MultidimensionalArrayLengthTests
 {

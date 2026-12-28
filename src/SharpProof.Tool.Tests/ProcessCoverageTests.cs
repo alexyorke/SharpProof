@@ -119,7 +119,6 @@ public sealed class ProcessCoverageTests
     {
         RequireLinux();
 
-        // Exercise the production 30-second deadline rather than replacing it with caller cancellation.
         await Assert.ThatAsync(
             async () =>
                 _ = await ToolProcess.RunAsync(

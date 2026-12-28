@@ -20,8 +20,6 @@ internal sealed partial class NativeResourceContractTests
                         + $"credit{suffix}++; while(credit{suffix}>0) {{credit{suffix}--;}} }}";
                 })
         );
-        // Each independent loop enters its outer body at most max(0,n) times
-        // and drains that many credits. The metadata call adds no entries.
         var coefficient = (2 * loopCount).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var source =
             "using SharpProof.Attributes; public static class C { "

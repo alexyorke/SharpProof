@@ -2,8 +2,6 @@ using System.Text;
 
 namespace SharpProof.Analyzer;
 
-// A JSON number exactly as written. OpenAPI bounds are compared only when the
-// text is an integer, so the parser keeps the text rather than a rounded value.
 internal sealed class JsonNumber
 {
     public JsonNumber(string text)
@@ -14,9 +12,6 @@ internal sealed class JsonNumber
     public string Text { get; }
 }
 
-// Parses the JSON an OpenAPI document uses into dictionaries, lists, strings,
-// booleans, JsonNumber, and null. Syntax errors, depth beyond the limit, and
-// trailing text fail the whole parse, so a damaged document is never compared.
 internal static class JsonDocumentParser
 {
     private const int MaximumDepth = 64;

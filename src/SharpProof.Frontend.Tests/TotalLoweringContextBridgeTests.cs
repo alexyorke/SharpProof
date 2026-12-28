@@ -11,8 +11,6 @@ public sealed class TotalLoweringContextBridgeTests
     [Test]
     public void BridgeValueAbstainsInsteadOfCrashingOnAnInadmissibleCast()
     {
-        // An integer value has no cast to object in the IR. The bridge must end the region as an
-        // abstention; before the fix it threw ArgumentException and crashed the analyzer.
         var compilation = CSharpCompilation.Create(
             "BridgeAbstention",
             [CSharpSyntaxTree.ParseText("public static class Subject { public static void F() { } }")],

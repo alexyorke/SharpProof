@@ -169,7 +169,6 @@ public sealed class RoslynSymbolFactsCompilerSymbolTests
 
         var (type, possibleBase, includeSelf, compareDefinitions, expected) = selection;
 
-        // This query follows named-type BaseType links, not interface or constraint assignability.
         Assert.That(RoslynSymbolFacts.IsOrDerivesFrom(type, possibleBase, includeSelf, compareDefinitions), Is.EqualTo(expected));
 
         using var image = new MemoryStream();

@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A delegate over a generic static method runs nothing when it is made.
-// Running it is an unknown call.
 [TestFixture]
 public sealed class GenericMethodGroupTests
 {
@@ -14,8 +12,6 @@ public sealed class GenericMethodGroupTests
         "public static int Count; static void Bump<T>() { Count++; } "
         + "static void Tick() { Count++; } static Action Pick(bool b) { if (b) { return null; } return Bump<int>; } ";
 
-    // A static method group is an opaque boundary, generic or not (see Tick):
-    // nothing past it is refuted, and the static it may run past is not kept.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Count = 0; Action a = Bump<int>; a(); return Count; }",
         "Unknown"

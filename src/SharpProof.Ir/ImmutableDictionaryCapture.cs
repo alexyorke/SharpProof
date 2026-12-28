@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 
 namespace SharpProof.Ir;
 
-// Preserve Dictionary.Add's rejection of identical duplicate key/value pairs.
 internal static class ImmutableDictionaryCapture
 {
     internal static ImmutableDictionary<TKey, TValue> AddUnique<TKey, TValue>(

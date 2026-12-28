@@ -1,18 +1,7 @@
 namespace SharpProof.Compiler.Semantics;
 
-// The callables whose shape the verifier can represent at all: synchronous
-// unless the caller admits async roots, non-generic, by-value signatures over managed types, outside unsafe code.
-// Whether their bodies are supported is decided by lowering.
 internal static class CallableSubset
 {
-    // With allowOutParameter, one out parameter of a bool, integer or enum
-    // type is admitted: its postconditions can be verified, but writes to it
-    // are writes to the caller's storage, which effect claims do not model.
-    // With allowAsync, an async method the lowering admits as a root
-    // (TotalLoweringContext.IsAdmittedAsync) is supported; whether its body
-    // never awaits is decided by lowering.
-    // The compiler can also check calls from a root that forwards ref-like
-    // inputs. This does not enable ref-like returns or change analyzer admission.
     internal static bool IsSupported(IMethodSymbol method, SyntaxNode declaration, bool allowOutParameter = false, bool allowAsync = false,
         bool allowRefLikeInputs = false)
     {
@@ -56,7 +45,6 @@ internal static class CallableSubset
         { return true; }
         if (type is IArrayTypeSymbol array)
         { return IsUnsupportedType(array.ElementType); }
-        // Non-null compiler types surviving the kind filter are arrays or named types.
         var named = (INamedTypeSymbol)type;
         return named.IsRefLikeType || named.TypeArguments.Any(IsUnsupportedType);
     }

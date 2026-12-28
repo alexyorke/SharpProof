@@ -3,8 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// An enum value lowers as its underlying integer. Each case runs on the CLR
-// and through the lowered program, which must agree.
 [TestFixture]
 public sealed class EnumValueLoweringTests
 {
@@ -28,7 +26,6 @@ public sealed class EnumValueLoweringTests
     [TestCase("int Target(int x) { switch ((Flags)x) { case Flags.A: return 10; case Flags.B: return 20; default: return 0; } }", 2, 20)]
     [TestCase("int Target(int x) => (Flags)x is Flags.C ? 1 : 0;", 4, 1)]
     [TestCase("int Target(int x) { Flags f = default; return f == Flags.None ? x : -x; }", 7, 7)]
-    // Complement at the underlying width of narrow enums.
     [TestCase("int Target(int x) => (int)~(Small)x;", 1, 254)]
     [TestCase("int Target(int x) => (int)~(Signed)x;", -128, 127)]
     [TestCase("int Target(int x) => (int)~(Signed)x;", 5, -6)]
@@ -53,8 +50,6 @@ public sealed class EnumValueLoweringTests
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
-    // A checked enumeration conversion faults like the underlying conversion
-    // (Roslyn reports IsChecked for numeric conversions only).
     [TestCase("int Target(int x) => (int)checked((Small)x);", 300)]
     [TestCase("int Target(int x) => checked((int)(Wide)x);", -1)]
     [TestCase("int Target(int x) => checked((int)unchecked((Wide)x));", -1)]
@@ -84,8 +79,6 @@ public sealed class EnumValueLoweringTests
         EnumValuesReplayLikeTheRuntime(members, input, expected);
     }
 
-    // Enum arithmetic and increments, and boxing (a boxed enum is not a boxed
-    // integer), are not modeled.
     [TestCase("int Target(int x) => (int)((Small)x + 1);")]
     [TestCase("int Target(int x) => (int)((Small)x - Small.A);")]
     [TestCase("int Target(int x) { var e = (Small)x; e++; return (int)e; }")]

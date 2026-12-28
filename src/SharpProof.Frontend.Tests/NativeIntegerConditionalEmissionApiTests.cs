@@ -23,10 +23,6 @@ public sealed class NativeIntegerConditionalEmissionApiTests
 {
     private static readonly ImmutableArray<string> EnabledSymbols = ["ABSENT"];
 
-    // SP-NATIVE-CONDITIONAL-001. Frozen before production changes at f1195945502a9393621576f4fc305513e9dbf840.
-    // Roslyn's TypeDefinitions_FromSource fixture emits the same minimal core-library family:
-    // https://github.com/dotnet/roslyn/blob/8edf7bcd4f1594c3d68a6a567469f41dbd33dd1b/src/Compilers/CSharp/Test/Semantic/Semantics/NativeIntegerTests.cs#L113
-    // Both images below are ordinary C# Emit output. The custom core-library images are never CLR-loaded.
     private const string CoreLibrarySource = """
         namespace System
         {
@@ -116,14 +112,12 @@ public sealed class NativeIntegerConditionalEmissionApiTests
         Assert.That(MetadataTokens.Handle(raw.MetadataToken).Kind, Is.EqualTo(HandleKind.MethodDefinition));
         Assert.That(MetadataTokens.GetRowNumber((MethodDefinitionHandle)MetadataTokens.Handle(raw.MetadataToken)), Is.GreaterThan(0));
         Assert.That(method.MetadataToken, Is.EqualTo(native ? 0 : raw.MetadataToken));
-        // The wrapper forwards conditional decoding, but its public attribute list is empty.
         Assert.That(method.GetAttributes(), Has.Length.EqualTo(native ? 0 : 1));
         Assert.That(SymbolEqualityComparer.Default.Equals(method.ContainingModule, raw.ContainingModule), Is.True);
 
         var metadata = method.ContainingModule.GetMetadata();
 
         Assert.That(metadata, Is.Not.Null);
-        // Borrow the compilation-owned metadata only; it is not disposed by this fixture.
         Assert.That(metadata!.GetMetadataReader().MethodDefinitions.Count, Is.GreaterThan(0));
         Assert.That(attribute.AttributeClass!.ToDisplayString(), Is.EqualTo("System.Diagnostics.ConditionalAttribute"));
         Assert.That(attribute.ApplicationSyntaxReference, Is.Null);
@@ -153,7 +147,6 @@ public sealed class NativeIntegerConditionalEmissionApiTests
             )
         );
 
-        // Valid compiler-produced metadata must preserve conditional omission through the native wrapper.
         var policy = new CSharpInvocationEmissionPolicy(compilation);
         bool elided = false;
 

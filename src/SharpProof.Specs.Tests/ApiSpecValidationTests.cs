@@ -431,8 +431,6 @@ internal sealed class ApiSpecValidationTests
         }
     }
 
-    // A record's init accessor accepts what its constructor refuses, so a null operand or constant can
-    // be forged with a `with` expression; the table validates it where it would have been read.
     [Test]
     public void NullsForgedPastTheConstructorsCannotEnterTrustedSpecTables()
     {

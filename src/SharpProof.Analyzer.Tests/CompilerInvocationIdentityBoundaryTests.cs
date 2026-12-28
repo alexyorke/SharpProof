@@ -8,7 +8,6 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
-// These exercise the independent identity API, not admitted contract clauses.
 [TestFixture]
 public sealed class CompilerInvocationIdentityBoundaryTests
 {

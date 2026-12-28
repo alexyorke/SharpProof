@@ -280,8 +280,6 @@ internal sealed class ClosedContractAttributeBindingAdditionalDomainTests
         );
     }
 
-    // An attribute read from another assembly has no source text, so the display is built from what
-    // the validation knows: the range's bounds, or the attribute's name, followed by the value.
     [Test]
     public void MetadataAttributeDisplayIsBuiltFromTheValidationAndBoundedByTheDisplayLimit()
     {
@@ -306,7 +304,6 @@ internal sealed class ClosedContractAttributeBindingAdditionalDomainTests
         {
             Assert.That(Display("InRangeAttribute", "count"), Is.EqualTo("[InRange(1, 3)] count"));
             Assert.That(Display("PositiveAttribute", "count"), Is.EqualTo("[Positive] count"));
-            // The text, a separator and the name fit exactly at the limit and not one character past it.
             Assert.That(Display("PositiveAttribute", new string('n', limit - "[Positive]".Length - 1)), Has.Length.EqualTo(limit));
             Assert.That(
                 Display("PositiveAttribute", new string('n', limit - "[Positive]".Length)),

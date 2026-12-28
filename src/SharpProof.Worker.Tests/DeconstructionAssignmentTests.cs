@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `var (a, b) = value` of a framework tuple evaluates the value and gives each local an unknown value of its
-// type. A claim that does not depend on those values is proven; a value the deconstruction overwrote is not kept,
-// a swap proves nothing about the swapped values, and the value's own effects and faults stay.
 [TestFixture]
 public sealed class DeconstructionAssignmentTests
 {
@@ -68,8 +65,6 @@ public sealed class DeconstructionAssignmentTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A local that the deconstruction overwrote is not kept, the elements are unknown, a swap proves nothing about
-    // the swapped values, and the tuple's own effects and faults stay.
     [TestCase(
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 5); int a = 5; string b; (a, b) = Globals.Pair(x); return a; }"
     )]

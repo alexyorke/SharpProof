@@ -27,8 +27,6 @@ public sealed class WorkerCallPreconditionInputCoverageTests
 
         Assert.That(exception!.ParamName, Is.EqualTo("ordinal"));
 
-        // The ordinal is rejected before replay inputs are read. No model or
-        // witness is constructed or accepted by this invalid-input call.
         var replayException = Assert.Throws<ArgumentOutOfRangeException>(
             new Action(() => plan!.ReplayCallPrecondition(ordinal, null!, TestContext.CurrentContext.CancellationToken))
         );

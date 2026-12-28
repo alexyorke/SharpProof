@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Scalar instance fields of explicit receivers are modeled: stores carry
-// their values, objects are compared by identity, and Contract.Old reads the
-// fields as the callable entered.
 [TestFixture]
 internal sealed class WorkerVcFieldTests
 {

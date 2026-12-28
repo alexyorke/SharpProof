@@ -6,8 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Instance field reads (and properties that only return a field) run no code.
-// Their one fault is a null receiver; the value read is an approximation.
 [TestFixture]
 internal sealed class NativeFieldReadTests
 {
@@ -75,8 +73,6 @@ internal sealed class NativeFieldReadTests
     [Test]
     public async Task CounterexampleReadsTheFieldItsObjectEntersWith()
     {
-        // A caller may pass a cell whose Value is 0; the counterexample's
-        // object carries that entry value, so replay divides by zero.
         var preparation = Prepare(
             "[DoesNotThrow] public static int Target(Cell cell) { " + "Contract.Requires(cell != null); return 10 / cell.Value; }"
         );
@@ -89,7 +85,6 @@ internal sealed class NativeFieldReadTests
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
     }
 
-    // A dispatched getter is an opaque call.
     [TestCase("return cell.Virtual;", WorkerClaimReason.CounterexampleNotReplayable)]
     public async Task DispatchedReadsStayUnknown(string body, WorkerClaimReason reason)
     {
@@ -108,8 +103,6 @@ internal sealed class NativeFieldReadTests
         Assert.That(result.Reason, Is.EqualTo(reason));
     }
 
-    // An increment or compound assignment reads the field, faulting on a null
-    // receiver, and writes it back.
     [TestCase("Contract.Requires(cell != null); cell.Value++; cell.Value += 2; return cell.Value;", typeof(ProvenOutcome))]
     [TestCase("cell.Value *= 3; return 0;", typeof(RefutedOutcome))]
     public async Task FieldMutationsFaultOnlyOnNull(string body, Type outcome)
@@ -135,7 +128,6 @@ internal sealed class NativeFieldReadTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
 
-        // The write is reached concretely; it is never a proof.
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 

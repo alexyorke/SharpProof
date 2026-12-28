@@ -6,10 +6,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// The review sidecar: a claim a local or hosted model proposed from documentation is
-// used only after a person accepts it, a proposal awaiting review is reported, and an
-// entry whose key does not match its own parameter text is ignored. The analyzer reads
-// no documentation prose itself, so the text here is only the key a proposal is about.
 [TestFixture]
 public sealed class DocumentedValidationReviewTests
 {
@@ -18,8 +14,6 @@ public sealed class DocumentedValidationReviewTests
 
     private const string DocumentedText = "Page number, zero through one hundred.";
 
-    // SHA-256 of "page", a newline, and DocumentedText, computed by the extractor's
-    // PowerShell rule. A match here means the two sides agree on the key.
     private const string PageKey = "81982AE61ED9937E932C81083F71821B8638CDA22E08B5FD29D493613FDE1239";
 
     private const string Source = """
@@ -86,7 +80,6 @@ public sealed class DocumentedValidationReviewTests
         );
     }
 
-    // Contradictory prose such as "between 5 and 1" admits nothing to compare with.
     [Test]
     public async Task AContradictoryClaimIsNotCompared()
     {
@@ -129,7 +122,6 @@ public sealed class DocumentedValidationReviewTests
         Assert.That(ClaimReviewSidecar.KeyFor("page", DocumentedText), Is.EqualTo(PageKey));
     }
 
-    // Every status of an entry is read, an entry with another status is dropped, and no file reads as empty.
     [Test]
     public void EachStatusOfAnEntryIsReadAndAnUnknownOneIsDropped()
     {

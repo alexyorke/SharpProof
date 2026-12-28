@@ -3,13 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Async methods returning Task, Task<T>, ValueTask or ValueTask<T>. Calling
-// one runs its body up to the first await of an operation that has not
-// completed; an awaited source async callee runs its body in place; any other
-// await is an unknown call; an exception that leaves the root faults its task
-// and may later run UnobservedTaskException handlers. Effect claims describe
-// the call's effects; exception claims, postconditions and resource bounds
-// stay Unknown.
 [TestFixture]
 public sealed class AsyncMethodTests
 {
@@ -45,7 +38,6 @@ public sealed class AsyncMethodTests
         }
         """;
 
-    // Each body's whole execution has no effect a caller can observe.
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return x + 1; }")]
     [TestCase("[EnforcePure] public static async Task M() { }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { await Task.CompletedTask; return value; }")]
@@ -69,7 +61,6 @@ public sealed class AsyncMethodTests
     [TestCase(
         "[EffectContract(SharpProofEffect.Allocates, Complete = true)] public static async Task<int> M(int x) { return await Inner.Next(x); }"
     )]
-    // An awaited task that is complete when created does not suspend.
     [TestCase(
         "[EnforcePure] public static async Task M() { await Task.CompletedTask; await ValueTask.CompletedTask.ConfigureAwait(false); }"
     )]
@@ -78,8 +69,6 @@ public sealed class AsyncMethodTests
     [TestCase(
         "[EnforcePure] public static async Task<int> M(int x) { var y = await Task.FromResult(x).ConfigureAwait(false); return await Inner.Next(y); }"
     )]
-    // A call whose task is not awaited runs its body until it suspends; its
-    // exceptions fault that task.
     [TestCase("[EnforcePure] public static void M() { _ = Inner.Next(1); }")]
     [TestCase("[EnforcePure] public static Task<int> M(int x) { return Inner.Next(x); }")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { var t = Inner.Next(x); return await Inner.Next(x); }")]
@@ -96,8 +85,6 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A store the body makes before it could suspend, directly or in an
-    // awaited callee, happens within the call.
     [TestCase("[EnforcePure] public static async Task M() { Inner.S = 2; }")]
     [TestCase(
         "[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] public static async ValueTask M() { Inner.S = 2; }"
@@ -118,9 +105,6 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // Unknown awaitables, suspension and resumption, a fault that nothing may
-    // observe, the returned task's allocation, and every exception,
-    // postcondition and resource claim stay Unknown, never Proven or Refuted.
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t; }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) => ((dynamic)value).Read();")]
     [TestCase(
@@ -163,7 +147,6 @@ public sealed class AsyncMethodTests
     )]
     [TestCase("[EnforcePure] public static int M() { return Inner.Next(1).Result; }")]
     [TestCase("[EnforcePure] public static async Task M(BoxHolder c) { await c.Bump(); }")]
-    // A detached callee that may suspend is an unknown call.
     [TestCase("[DoesNotThrow] public static Task M(Task t) { return Inner.Wait(t); }")]
     public async Task UnmodeledAsyncBehaviorStaysUnknown(string member)
     {
@@ -272,17 +255,12 @@ public sealed class AsyncMethodTests
         Assert.That(target.Total, Is.Null);
     }
 
-    // SuppressThrowing completes the await without rethrowing the fault, so
-    // the store after it runs; only ConfigureAwait(bool) is a plain await.
     [TestCase(
         "[EnforcePure] public static async Task M() { try { await Inner.Fail().ConfigureAwait(System.Threading.Tasks.ConfigureAwaitOptions.SuppressThrowing); Inner.S = 1; } catch (System.InvalidOperationException) { } }"
     )]
-    // The callee's finally runs before its task faults, so the caller's filter
-    // sees b.F == 1 and the store runs (UnwoundCalleeFaultRunsTheFilteredHandler).
     [TestCase(
         "[EnforcePure] public static async Task M() { var b = new Box(); try { await Inner.Unwinds(b); } catch (System.InvalidOperationException) when (b.F == 1) { Inner.S = 5; } catch (System.InvalidOperationException) { } }"
     )]
-    // The caller goes on once Spin suspends, though Spin never ends.
     [TestCase("[EnforcePure] public static void M(Task t) { _ = Inner.Spin(t); Inner.S = 1; }")]
     public async Task FaultsThatTheAwaitMaySeeDifferentlyAreNotProven(string member)
     {
@@ -317,8 +295,6 @@ public sealed class AsyncMethodTests
         }
     }
 
-    // On an async method DoesNotThrow states that the returned task never
-    // faults or is canceled; AllowedExceptions bounds what it may hold.
     [TestCase("[DoesNotThrow] public static async Task M() { }", "Proven")]
     [TestCase("[DoesNotThrow] public static async Task<int> M(int x) { return await Inner.Next(x); }", "Proven")]
     [TestCase("[DoesNotThrow] public static async Task<int> M(int x) { return await Inner.Caught(x); }", "Proven")]
@@ -331,7 +307,6 @@ public sealed class AsyncMethodTests
         "Proven"
     )]
     [TestCase("[AllowedExceptions(typeof(System.ArgumentException))] public static async Task M() { await Inner.Fail(); }", "Refuted")]
-    // An unknown await may fault with anything, which no replay shows.
     [TestCase("[DoesNotThrow] public static async Task M(Task t) { await t; }", "Unknown")]
     [TestCase("[DoesNotThrow] public static async Task M(Task t) { await Inner.Wait(t); }", "Unknown")]
     public async Task ExceptionClaimsDescribeTheReturnedTask(string member, string outcome)

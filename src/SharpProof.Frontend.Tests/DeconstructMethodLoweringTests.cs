@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// `var (a, b) = value` through a `Deconstruct` method, and `foreach (var (a, b) in items)`: the method runs as
-// an unknown call and each local target then takes an unknown value. A tuple element needs no call.
 [TestFixture]
 public sealed class DeconstructMethodLoweringTests
 {
@@ -50,8 +48,6 @@ public sealed class DeconstructMethodLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // A static initializer would run unaccounted, a struct the heap model holds
-    // could change in place, and a conversion or a nested deconstruction runs code this does not model.
     [TestCase("System.Random v", "var (a, b) = v; return a;")]
     [TestCase("Loose v", "var (a, b) = v; return a;")]
     [TestCase("Pt v", "var (a, b) = __refvalue(__makeref(v), Pt); return a;")]
@@ -66,7 +62,6 @@ public sealed class DeconstructMethodLoweringTests
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
-    // One unknown call per deconstruction, and one unknown value per local target.
     [Test]
     public void TheMethodRunsOnce()
     {

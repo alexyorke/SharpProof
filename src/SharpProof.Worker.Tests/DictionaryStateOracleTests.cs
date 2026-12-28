@@ -277,9 +277,6 @@ public sealed class DictionaryStateOracleTests
         {
             image.Position = 0;
             var actual = runtime.LoadFromStream(image).GetType("Probe")!.GetMethod("Target")!.Invoke(null, inputs.ToArray());
-            // Primitive operations use observed replay authority. Generic-key
-            // initialization selects a bounded normal model choice and must
-            // remain approximation-dependent, never trusted native replay.
             var options = new IrProgramReplayOptions(request =>
             {
                 ArgumentNullException.ThrowIfNull(request);

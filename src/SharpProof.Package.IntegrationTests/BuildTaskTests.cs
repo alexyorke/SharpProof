@@ -792,7 +792,6 @@ public sealed class BuildTaskTests
             "manifest" => manifest,
             _ => throw new InvalidOperationException("Unknown oversized protocol member."),
         };
-        // Compiler manifests have their own, larger bound.
         var limit = oversizedMember == "manifest" ? WorkerProtocolJson.MaximumCompilerManifestBytes : WorkerProtocolJson.MaximumJsonBytes;
         using (var stream = new FileStream(oversizedPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
         {
@@ -816,9 +815,6 @@ public sealed class BuildTaskTests
         );
     }
 
-    // A build of SharpProof.Worker.Tests wrote a valid compiler
-    // manifest above 16 MiB (one line map entry per source line), and the
-    // publication validator rejected it with the protocol JSON bound.
     [Test]
     [Platform("Linux")]
     public async System.Threading.Tasks.Task PublishedResultValidatorAcceptsCompilerManifestsAboveTheProtocolJsonBound()
@@ -986,15 +982,11 @@ public sealed class BuildTaskTests
             Assert.That(processId, Is.GreaterThan(0));
             Assert.That(await IsProcessRunningAsync(processId), Is.True);
             Assert.That(execution.IsCompleted, Is.False);
-            // Observe the actual child deadline independently of bounded publication cleanup. The
-            // child's deadline runs from its launch, which under load can trail this task's start by
-            // several seconds, so the window is anchored at the moment its PID is published.
             var childDeadline = elapsed.Elapsed + TimeSpan.FromMilliseconds(expectedTimeout + 10_000);
             while (await IsProcessRunningAsync(processId) && elapsed.Elapsed < childDeadline && !execution.IsCompleted)
             {
                 await System.Threading.Tasks.Task.Delay(10);
             }
-            // The task can return before the kernel has finished ending the child it killed.
             var settled = elapsed.Elapsed + TimeSpan.FromSeconds(5);
             while (await IsProcessRunningAsync(processId) && elapsed.Elapsed < settled)
             {
@@ -1036,7 +1028,6 @@ public sealed class BuildTaskTests
         }
         finally
         {
-            // Cleanup cancellation happens only after the deadline observation.
             task.Cancel();
             await execution.WaitAsync(TimeSpan.FromSeconds(5));
         }
@@ -1910,8 +1901,6 @@ public sealed class BuildTaskTests
         ];
         try
         {
-            // Anchor completion to the parent operation so helper startup consumes
-            // the sleep interval rather than delaying completion past the deadline.
             await File.WriteAllTextAsync(
                 Path.Combine(directory.FullName, "completion-deadline.txt"),
                 (Stopwatch.GetTimestamp() + Stopwatch.Frequency * 29).ToString(CultureInfo.InvariantCulture),
@@ -2243,8 +2232,6 @@ public sealed class BuildTaskTests
             var result = compilation.Emit(stream);
             CompilationAssert.EmitSucceeded(result);
         }
-        // Platform metadata references come from this test host's runtime. The
-        // generated executable must select that same framework.
         var runtimeVersion = Environment.Version;
         await File.WriteAllTextAsync(
             Path.ChangeExtension(assemblyPath, ".runtimeconfig.json"),
@@ -2294,9 +2281,6 @@ public sealed class BuildTaskTests
         }
         catch (IOException)
         {
-            // The kernel reports a process that exited between the existence check and the read as
-            // ESRCH ("No such process"), which surfaces as a plain IOException rather than a
-            // FileNotFoundException. An exited process is not running.
             return false;
         }
     }

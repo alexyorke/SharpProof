@@ -863,9 +863,6 @@ public sealed class ConstructedGenericContractTests
             compilation.GetSemanticModel(tree).GetSymbolInfo(invocation).Symbol as IMethodSymbol
             ?? throw new InvalidOperationException(invocation.ToString());
 
-        // Expression failures belong to the Total binder, which may reject
-        // the whole target before reaching the expression; either way the
-        // clause never becomes proof evidence.
         if (expectedFailure == ContractBindingFailure.UnsupportedExpression)
         {
             var factory = new IrFactory();

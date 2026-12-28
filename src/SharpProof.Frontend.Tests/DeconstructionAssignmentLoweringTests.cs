@@ -8,9 +8,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// `(a, b) = value` and `var (a, b) = value` of a framework tuple: the value is evaluated, each local target then
-// takes an unknown value of its type, and a discard stores nothing. With by-value parameter targets, literal elements
-// are captured before the first store. See DeconstructMethodLoweringTests for `Deconstruct`.
 [TestFixture]
 public sealed class DeconstructionAssignmentLoweringTests
 {
@@ -68,7 +65,6 @@ public sealed class DeconstructionAssignmentLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // The tuple is evaluated once and its effects stay, and each target is stored once.
     [Test]
     public void TheTupleRunsOnceAndEachLocalIsStoredOnce()
     {

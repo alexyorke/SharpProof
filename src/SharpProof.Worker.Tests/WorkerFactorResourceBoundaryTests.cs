@@ -11,8 +11,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Fixed integral factor theorem: a real proof is accepted, and an exhausted
-// default native query must abstain with exact resource accounting.
 [TestFixture]
 public sealed class WorkerFactorResourceBoundaryTests
 {

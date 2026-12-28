@@ -27,11 +27,6 @@ internal sealed record LibraryBuildReport(
     public ImmutableSortedDictionary<string, int> Diagnostics { get; init; } = Diagnostics ?? throw new ArgumentNullException(nameof(Diagnostics));
 }
 
-// Builds one pinned source as a user would: its whole pinned tree, with
-// [EnforcePure] on every method the importer could select, as a project that
-// references the SharpProof package from a local feed, verified in advisory
-// mode. The report records what such a build costs and finds. It is
-// advisory: only a build that crashes, or runs out of time, fails it.
 internal static partial class LibraryBuild
 {
     internal const long ManifestLimitBytes = 32L * 1024 * 1024;
@@ -62,8 +57,6 @@ internal static partial class LibraryBuild
             .Select(static match => match.Groups["version"].Value)
             .SingleOrDefault() ?? throw new InvalidDataException("The feed has no single SharpProof package: " + feed);
         Directory.CreateDirectory(output);
-        // Restored packages and build outputs stay in a private workspace;
-        // only reports and the worker result are exported.
         var work = Path.Combine(root, "artifacts", "tmp", "library-" + sourceId);
         if (Directory.Exists(work))
         {
@@ -71,12 +64,9 @@ internal static partial class LibraryBuild
         }
         var result = Path.Combine(output, "result.json");
         var manifest = Path.Combine(work, "compiler-manifest.json");
-        // A run that stops before verification must not report an earlier run's result.
         File.Delete(result);
         var project = Path.Combine(work, "project");
         Directory.CreateDirectory(project);
-        // Stand alone like a user's project: do not inherit the repository's
-        // build or central package configuration.
         foreach (var name in (string[])["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"])
         {
             await File.WriteAllTextAsync(Path.Combine(work, name), name == "Directory.Packages.props"
@@ -118,10 +108,6 @@ internal static partial class LibraryBuild
             .GroupBy(static key => key, StringComparer.Ordinal)
             .ToImmutableSortedDictionary(static group => group.Key, static group => group.Count(), StringComparer.Ordinal);
         var results = response?.ClaimResults ?? [];
-        // A build that fails only on refuted claims (SP0051) or on the
-        // compiler manifest size limit (SP0049 with that message) is a
-        // finding. Any other error, including an SP0049 for an unexpected
-        // collector exception, is a crash.
 
         var report = new LibraryBuildReport(
             sourceId,

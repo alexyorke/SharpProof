@@ -8,7 +8,6 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class NestedLocalCfgExceptionBoundaryTests
 {
-    // SP-COV-NESTED-CFG-EH-001: lexical declaration regions belong to the caller.
     [TestCase(false, 2)]
     [TestCase(false, 0)]
     [TestCase(true, 2)]

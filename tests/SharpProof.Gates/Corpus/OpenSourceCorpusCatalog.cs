@@ -123,7 +123,6 @@ internal static class OpenSourceCorpusCatalog
         return Path.Combine(GetCorpusDirectory(repositoryRoot), "sources.json");
     }
 
-    // Every source's files parse with that source's preprocessor symbols.
     internal static CSharpParseOptions GetParseOptions(
         OpenSourceCorpusCompilationOptions options)
     {
@@ -133,8 +132,6 @@ internal static class OpenSourceCorpusCatalog
             : AnalyzerGateHost.ParseOptions.WithPreprocessorSymbols(options.PreprocessorSymbols);
     }
 
-    // Documents built by tests may omit their source entries; those files
-    // compile with the default options.
     internal static OpenSourceCorpusCompilationOptions GetCompilationOptions(
         OpenSourceCorpusDocument document,
         string sourceId)

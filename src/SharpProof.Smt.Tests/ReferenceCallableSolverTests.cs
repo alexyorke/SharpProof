@@ -115,8 +115,6 @@ public sealed class ReferenceCallableSolverTests
         );
         var result = await session.CheckAsync(query, TestContext.CurrentContext.CancellationToken);
 
-        // Distinct empty strings exist on the CLR (string.Copy("") is not ""),
-        // so two non-aliased empty strings are a satisfiable, replayable witness.
         Assert.That(result.Status, Is.EqualTo(BackendCheckStatus.Satisfiable));
 
         var model = result.Model!.Assignments;
@@ -323,8 +321,6 @@ public sealed class ReferenceCallableSolverTests
             Assert.That(actual, Is.LessThanOrEqualTo(64));
         }
         AssertAssumptions(factory, query, result.Model.Assignments);
-        // Reuse the session: a failed bounded preference cannot turn a later
-        // large-input counterexample into a proof or leak a previous goal.
         var wrong = Query(factory, query.Assumptions, factory.Binary(IrBinaryOperator.LessThan, length, factory.Integer(minimum)), [input]);
 
         Assert.That(
@@ -478,7 +474,6 @@ public sealed class ReferenceCallableSolverTests
                 Is.TypeOf<RefutedOutcome>()
             );
         }
-        // A preference selector cannot restrict a subsequent universal proof.
         var largeProof = Query(
             factory,
             assumptions,
@@ -587,14 +582,10 @@ public sealed class ReferenceCallableSolverTests
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var requiredAlias = Query(factory, assumptions.Add(Assume(factory, alias)), factory.Boolean(false), variables);
 
-        // The nominal retry is UNSAT here. The original uncertified SAT
-        // alias remains rejected; this retry never turns UNSAT into a proof.
         Assert.That(
             await new ProofKernel(session).VerifyAsync(requiredAlias, TestContext.CurrentContext.CancellationToken),
             Is.TypeOf<UnknownOutcome>()
         );
-        // Rechecking the same rejected preference must preserve abstention;
-        // cached selectors cannot turn that required alias into a proof.
         Assert.That(
             await new ProofKernel(session).VerifyAsync(requiredAlias, TestContext.CurrentContext.CancellationToken),
             Is.TypeOf<UnknownOutcome>()
@@ -648,8 +639,6 @@ public sealed class ReferenceCallableSolverTests
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var query = Query(factory, assumptions.ToImmutable(), factory.Boolean(false), variables.ToImmutable());
 
-        // A capped candidate search can abstain, but cannot prove this false
-        // claim about a feasible entry with 68 independent non-null views.
         Assert.That(
             await new ProofKernel(session).VerifyAsync(query, TestContext.CurrentContext.CancellationToken),
             Is.Not.TypeOf<ProvenOutcome>()

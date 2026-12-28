@@ -3,7 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP-REQ-001: an unreachable unsupported operand must not discard an exact contract clause.
 [TestFixture]
 public sealed class ContractShortCircuitUnsupportedCallRegressionTests
 {

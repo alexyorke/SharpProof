@@ -5,10 +5,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Date and time values: a user-defined operator declared in another assembly
-// lowers as a call to its operator method, and the default catalog bounds the
-// documented pure getters and comparison operators of DateTime, DateOnly,
-// TimeOnly, TimeSpan and DateTimeOffset.
 [TestFixture]
 public sealed class CalendarValueSpecificationTests
 {
@@ -32,10 +28,6 @@ public sealed class CalendarValueSpecificationTests
         Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
     }
 
-    // An operator no longer closes the body, so a definite violation beside
-    // it is refuted. A replayed witness stops at the first violating site; it
-    // never runs through an opaque call site, cataloged or not, so a write
-    // after the comparison stays unreplayable.
     [TestCase("[EnforcePure] public static bool Target(DateTime a, DateTime b) { s_mark = 1; return a > b; }", true)]
     [TestCase("[EnforcePure] public static bool Target(DateTime a, DateTime b) { var later = a > b; s_mark = 1; return later; }", false)]
     public async Task AStaticWriteBesideACatalogedComparisonIsAViolation(string member, bool replayable)
@@ -45,10 +37,6 @@ public sealed class CalendarValueSpecificationTests
         Assert.That(result.Outcome, replayable ? Is.TypeOf<RefutedOutcome>() : Is.Null, result.Reason.ToString());
     }
 
-    // Each of these reaches a member that is not modeled: an operator the
-    // catalog does not list, a validating constructor, the clock, culture
-    // formatting, a lifted uncataloged operator, and a generic-math
-    // operator. None may prove, and none has a definite violation.
     [TestCase("[EnforcePure] public static bool Target(DateTimeOffset a, DateTimeOffset b) => a > b;")]
     [TestCase(
         "[EnforcePure] public static bool Target(DateTimeOffset a, DateTimeOffset b) { var later = a > b; s_mark = 1; return later; }"
@@ -66,7 +54,6 @@ public sealed class CalendarValueSpecificationTests
         Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>().And.Not.TypeOf<RefutedOutcome>(), result.Reason.ToString());
     }
 
-    // An operator declared on a source readonly struct is inlined.
     [Test]
     public async Task SourceReadonlyStructOperatorIsInlined()
     {

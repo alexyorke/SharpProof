@@ -3,8 +3,6 @@ using Microsoft.CodeAnalysis;
 
 namespace SharpProof.Gates.Audit;
 
-// The per-file options of a project's analyzer config files, as the compiler
-// applies them: diagnostic severities and the `generated_code` marker.
 internal sealed class AuditTreeOptions : SyntaxTreeOptionsProvider
 {
     private readonly AnalyzerConfigSet _configs;

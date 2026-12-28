@@ -12,7 +12,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class NativeSynchronizationProjectionTests
 {
-    // A permitted lock is no violation; a forbidden one refutes when reached.
     [TestCase("reachable", false, "Refuted")]
     [TestCase("unreachable", false, "Proven")]
     [TestCase("reachable", true, "Proven")]

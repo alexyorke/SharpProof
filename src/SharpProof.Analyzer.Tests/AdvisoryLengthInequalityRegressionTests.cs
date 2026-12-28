@@ -3,7 +3,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP-LEN-003: a captured length inequality can establish an empty sequence.
 [TestFixture]
 public sealed class AdvisoryLengthInequalityRegressionTests
 {

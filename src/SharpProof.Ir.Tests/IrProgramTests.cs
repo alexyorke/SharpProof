@@ -516,7 +516,6 @@ internal sealed class IrProgramTests
         return builder.Build();
     }
 
-    // Reading an unbound variable stops evaluation; Total arithmetic never faults.
     private static IrVariableTerm UnboundRead(IrFactory factory)
     {
         ArgumentNullException.ThrowIfNull(factory);

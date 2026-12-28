@@ -19,8 +19,6 @@ public sealed class NightlyRefutationRegressionTests
     [Test]
     public async Task ResultDependentEnsuresOnUnconditionalThrowIsVacuous()
     {
-        // Derived from nightly RefutedNotObserved seed 2059086 (source SHA-256
-        // 42035bae3b03600cd7522d5a5d8b8742b7caa2f5aaae2890021e11a6735741cf).
         const string source = """
             using System;
             using SharpProof.Attributes;
@@ -35,9 +33,6 @@ public sealed class NightlyRefutationRegressionTests
             }
             """;
 
-        // Compile the same method for the CLR with contracts erased, as the
-        // nightly runtime oracle does. Both admitted values throw; the source
-        // has no normal-return statement, so this holds for all admitted x.
         var runtime = TestCompilation.CreateExact("NightlyRefutationRuntime", [("Subject.cs", "#undef SHARPPROOF_CONTRACTS\n" + source)]);
         CompilationAssert.NoErrors(runtime);
         using var image = new MemoryStream();

@@ -4,10 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A declared constructor of a class that the lowerer does not expand runs as an unknown call. The frame it is
-// prepared with admits an `in` parameter of a struct as an unexpanded method's frame does: the call forgets the
-// argument afterwards. The callee check below is the signature check of the production callback, which the
-// default test callback does not make, so a struct parameter that the frame refuses shows here.
 [TestFixture]
 public sealed class UnknownConstructorInStructLoweringTests
 {
@@ -46,13 +42,10 @@ public sealed class UnknownConstructorInStructLoweringTests
 
         var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
 
-        // The creation of `P` allocates and is one unknown call; building the struct through its own constructor adds more.
         Assert.That(instructions.OfType<IrAllocationInstruction>().Count(), Is.GreaterThanOrEqualTo(1));
         Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.GreaterThanOrEqualTo(1));
     }
 
-    // A place that something may write while the call runs, a `ref` argument and a creation in a protected region
-    // keep their refusal.
     [TestCase(Modeled + " public static class Holder { public static S F; }", "object Target() => new P(in Holder.F);")]
     [TestCase(Modeled + " public sealed class Box { public S F; }", "object Target(Box b) => new P(in b.F);")]
     [TestCase(Modeled, "object Target(S[] a) => new P(in a[0]);")]
@@ -71,8 +64,6 @@ public sealed class UnknownConstructorInStructLoweringTests
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
-    // A direct constructor taking a struct by `in` still keeps its narrow expansion frame (not expanded without opaque
-    // calls), and falls back to an unknown call when opaque calls are allowed.
     [Test]
     public void ADirectConstructorFallsBackToAnUnknownCallForInStruct()
     {

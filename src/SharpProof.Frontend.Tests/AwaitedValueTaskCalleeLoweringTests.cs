@@ -3,8 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// An awaited source async callee runs its body. A generic callee returning a ValueTask of a constructed type cannot be
-// expanded: the call is then an unknown call that may do anything, and its await an unknown await.
 [TestFixture]
 public sealed class AwaitedValueTaskCalleeLoweringTests
 {
@@ -22,14 +20,12 @@ public sealed class AwaitedValueTaskCalleeLoweringTests
         var unknown = Lower(subject);
 
         Assert.That(unknown.IsExact, Is.True, unknown.Classification.Abstention.ToString());
-        // The call to the callee and the await of its task are two unknown calls.
         Assert.That(
             unknown.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(),
             Is.GreaterThanOrEqualTo(2)
         );
     }
 
-    // A callee returning a Task, or a non-generic ValueTask, expands, and is never refused its body.
     [TestCase("Task", "int")]
     [TestCase("Task", "Box<int>")]
     public void AnAwaitedTaskCalleeExpands(string task, string argument)
@@ -80,7 +76,6 @@ public sealed class AwaitedValueTaskCalleeLoweringTests
         return new(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true, AdmitsAsync = true };
     }
 
-    // One lowering with the work LowerCandidate gives a session.
     private static (FrontendProgramLoweringResult Result, TotalSourceCallSession Session) Attempt(TypedProgramSubject subject)
     {
         var session = TotalSourceCallSession.CreatePrepared(

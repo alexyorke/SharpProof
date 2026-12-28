@@ -103,7 +103,6 @@ public sealed class LongFuzzHitArtifactRegressionTests
         }
     }
 
-    // The run log must be enough to reproduce a failure, without its files.
     [Test]
     public async Task TheEventLogCarriesTheSourceOfTheFirstFailuresOfEachKind()
     {

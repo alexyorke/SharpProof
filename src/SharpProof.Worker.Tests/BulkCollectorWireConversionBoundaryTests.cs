@@ -67,8 +67,6 @@ public sealed class BulkCollectorWireConversionBoundaryTests
         Assert.That(runtimeTree.ToString(), Is.EqualTo(tree.ToString()));
         Execute(compilation.ReplaceSyntaxTree(tree, runtimeTree), contractCallsEnabled: false);
 
-        // Undefined input exists only at this conversion API boundary. It is
-        // never written into a binding, IR object, manifest or proof result.
         var error = evidence
             ? Assert.Throws<ArgumentOutOfRangeException>(
                 () => CompilerLoweringWireMappings.ToWorkerEvidence((BoundContractEvidence)int.MaxValue)

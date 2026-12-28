@@ -145,8 +145,6 @@ internal sealed class ContractBinderTests
         );
     }
 
-    // A default value matches by its exact bits: a float's sign of zero and a decimal's scale
-    // are part of it, though the values compare equal.
     [TestCase("float", "-0.0f", "0.0f", false)]
     [TestCase("float", "0.0f", "-0.0f", false)]
     [TestCase("float", "-0.0f", "-0.0f", true)]
@@ -193,7 +191,6 @@ internal sealed class ContractBinderTests
         );
     }
 
-    // Only a class or an interface, or an unbound generic of one, can be the target of a companion.
     [TestCase("Cls", true, false)]
     [TestCase("Itf", true, false)]
     [TestCase("Generic<>", true, true)]
@@ -1605,7 +1602,6 @@ internal sealed class ContractBinderTests
             return _binder.Bind(method);
         }
 
-        // Expression semantics belong to the Total binder.
         internal TotalContractBindingResult BindTotal(string typeName, string methodName)
         {
             ArgumentNullException.ThrowIfNull(methodName);

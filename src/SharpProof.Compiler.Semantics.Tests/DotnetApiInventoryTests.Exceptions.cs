@@ -62,8 +62,6 @@ public sealed partial class DotnetApiInventoryTests
             {
                 return false;
             }
-            // Select a normal constructor path only for this differential probe.
-            // This approximation is not native replay authority or a proof premise.
             var allocations = 0;
             var options = new IrProgramReplayOptions(request =>
             {

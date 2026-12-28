@@ -21,10 +21,6 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
-    // This deliberately requires a visible array-to-interface conversion.
-    // A statically typed List can be subclassed and reimplement its interfaces;
-    // a scalar SZ array has one known implementation and cannot be covariant.
-    // A matching `as` conversion preserves the same reference, including null.
     internal static IOperation? ArrayCollectionReceiver(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
@@ -52,8 +48,6 @@ internal static partial class CSharpOperationSemantics
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
         index = RepositoryParameterGuard.NotNull(index, nameof(index));
         var guard = ElementGuard(factory, receiver, index, null);
-        // The array interface differs from direct array indexing. Keep the exact
-        // framework fault so catch dispatch and AllowedExceptions agree with .NET.
         return new(guard.Value, [guard.Throws[0], new(IrExceptionKind.ArgumentOutOfRange, guard.Throws[1].Condition)], guard.Classification);
     }
 }

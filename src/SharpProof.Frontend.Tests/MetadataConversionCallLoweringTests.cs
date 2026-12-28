@@ -8,9 +8,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A user-defined conversion declared in another assembly is a call to its static conversion method, made once the operand has
-// been evaluated: `"name"` as an XName is `XName.op_Implicit("name")`. It is an unknown call like any other metadata call. A
-// conversion whose source declares it, a lifted one, and one with a standard conversion around the call stay unlowered.
 [TestFixture]
 public sealed class MetadataConversionCallLoweringTests
 {
@@ -85,7 +82,6 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(opaque.Count(static member => member.Contains("op_", StringComparison.Ordinal)), Is.GreaterThanOrEqualTo(1));
     }
 
-    // The operand is evaluated, with its effects and its faults, before the conversion's call.
     [Test]
     public void TheOperandIsEvaluatedBeforeTheConversion()
     {
@@ -106,7 +102,6 @@ public sealed class MetadataConversionCallLoweringTests
         }
     }
 
-    // A conversion in a loop, a branch and an argument list is one call each time it runs.
     [Test]
     public void AConversionInAnArgumentListIsEvaluatedInOrder()
     {
@@ -119,11 +114,9 @@ public sealed class MetadataConversionCallLoweringTests
 
         var members = OpaqueMembers(subject, lowering);
 
-        // The `a` conversion, the `b` conversion, `Attribute`, then the constructor.
         Assert.That(members, Has.Length.EqualTo(4), string.Join(", ", members));
     }
 
-    // An unknown call may do anything: all effects.
     [Test]
     public void TheConversionMayDoAnything()
     {
@@ -137,7 +130,6 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
-    // Opaque calls are not admitted: the conversion stays unlowered, as a metadata call does.
     [Test]
     public void WithoutOpaqueCallsTheConversionIsNotLowered()
     {
@@ -146,7 +138,6 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
-    // An operand that cannot be lowered leaves the conversion unlowered, and no call is made.
     [Test]
     public void AnOperandTheModelCannotLowerLeavesTheConversionUnlowered()
     {
@@ -162,7 +153,6 @@ public sealed class MetadataConversionCallLoweringTests
         );
     }
 
-    // The same operand under an operator of another assembly leaves the operator unlowered too.
     [Test]
     public void AnOperandTheModelCannotLowerLeavesAMetadataOperatorUnlowered()
     {
@@ -178,7 +168,6 @@ public sealed class MetadataConversionCallLoweringTests
         );
     }
 
-    // A callee holding the conversion is expanded.
     [Test]
     public void ACalleesConversionBinds()
     {
@@ -199,7 +188,6 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // The body being verified admits it as one unknown call.
     [Test]
     public void TheVerifiedBodyAdmitsAConversion()
     {
@@ -219,7 +207,6 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(OpaqueMembers(subject, lowered), Has.Length.EqualTo(1));
     }
 
-    // A scalar operand and a struct result are values too.
     [Test]
     public void AStructResultIsAnUnknownValue()
     {
@@ -230,8 +217,6 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(OpaqueMembers(subject, lowering), Has.Length.EqualTo(2));
     }
 
-    // The conversion the source declares runs its body, a lifted one is not a call of the method, and a conversion to a
-    // by-reference struct has no value to hold.
     [TestCase("object Target(int? n) { Wrapper w = n; return w; }")]
     [TestCase("object Target(int? n) { System.Index? i = n; return i; }")]
     [TestCase("int Target(string s) { System.ReadOnlySpan<char> span = s; return span.Length; }")]

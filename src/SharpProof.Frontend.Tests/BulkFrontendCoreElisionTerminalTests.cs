@@ -146,8 +146,6 @@ public sealed class BulkFrontendCoreElisionTerminalTests
                 model.GetOperation(syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>().Single())!;
             Assert.That(emission.IsElided(mutation), Is.False);
 
-            // Freeze the actual runtime contract before the first CI attempt.
-            // Omitted arguments return; enabled arguments throw before Log.
             await WriteOwnedGraphAsync(
                 graph,
                 source,

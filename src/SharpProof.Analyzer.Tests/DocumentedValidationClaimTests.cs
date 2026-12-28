@@ -4,10 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// SP0061 compares the validation a reviewer accepted from XML documentation with the
-// declared SharpProof contract on the same value. The analyzer reads no documentation
-// prose itself, so each test supplies the accepted claim in a review sidecar and pins
-// either a consistent pair or one clear mismatch.
 [TestFixture]
 public sealed class DocumentedValidationClaimTests
 {
@@ -295,8 +291,6 @@ public sealed class DocumentedValidationClaimTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    // Prose that no reviewer has accepted is not a claim, so it is never compared, even
-    // when the guards would contradict a reading of it.
     [Test]
     public async Task ProseWithoutAnAcceptedEntryIsNotCompared()
     {
@@ -329,7 +323,6 @@ public sealed class DocumentedValidationClaimTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    // An accepted entry whose bounds contradict each other is not a claim.
     [Test]
     public async Task AContradictoryAcceptedRangeIsNotCompared()
     {
@@ -462,11 +455,6 @@ public sealed class DocumentedValidationClaimTests
         );
     }
 
-    // The strict profile is the consumer default and always runs symbol analysis. The
-    // advisory profile runs it only in files that use SharpProof attributes, so these
-    // tests must not depend on that gate. The documentation check reports and proves
-    // nothing, so the advisory profile runs it too, even in a file with no SharpProof
-    // attributes.
     [Test]
     public async Task AdvisoryProfileRunsDocumentationChecksWithoutSharpProofAttributes()
     {
@@ -485,8 +473,6 @@ public sealed class DocumentedValidationClaimTests
         AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
     }
 
-    // A local function's postcondition is its own contract, so it does not bound the enclosing return
-    // value. The enclosing method's documented positive return is still unsupported.
     [Test]
     public async Task ANestedCallablesPostconditionDoesNotBoundTheEnclosingReturn()
     {
@@ -514,8 +500,6 @@ public sealed class DocumentedValidationClaimTests
         );
     }
 
-    // A valid SharpProofSuppress on the method suppresses its documentation checks, as it does the
-    // other SharpProof reports.
     [Test]
     public async Task ASuppressedMethodsDocumentationIsNotChecked()
     {

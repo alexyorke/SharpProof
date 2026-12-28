@@ -16,9 +16,6 @@ public sealed class BulkCollectorCallableInitializationTests
     [TestCase("invalid", -1)]
     public async Task EmittedScriptEventRetainsCompilerGeneratedDesignationField(string input, int expected)
     {
-        // Script events can introduce a static expression variable without a
-        // VariableDeclaratorSyntax. This tests the SDK declaration boundary;
-        // it makes no claim about script admission by an MSBuild host.
         ArgumentNullException.ThrowIfNull(input);
 
         var tree = CSharpSyntaxTree.ParseText(
@@ -77,8 +74,6 @@ public sealed class BulkCollectorCallableInitializationTests
             runtime.Unload();
         }
 
-        // The event's initializer calls int.TryParse and stores into the
-        // event's mutable backing field, so entry effects are incomplete.
         var body = Prepare(compilation);
 
         Assert.That(body.EffectsCompleteAtEntry, Is.False);

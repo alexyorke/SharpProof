@@ -8,11 +8,9 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Construction and capture shapes the frontend refuses to read through.
 [TestFixture]
 public sealed class InitializerBoundaryTests
 {
-    // A by-reference argument inside a cached type can alias its private storage.
     [TestCase("", true)]
     [TestCase(
         "private static int s_value; private Held(ref int other) { _value = other; } public Held(char c) : this(ref s_value) { }",
@@ -54,7 +52,6 @@ public sealed class InitializerBoundaryTests
         );
     }
 
-    // The owner of a field initializer that captures a primary-constructor parameter has no body to scan.
     [Test]
     public async Task APrimaryConstructorCaptureHasNoBodyToScan()
     {
@@ -96,7 +93,6 @@ public sealed class InitializerBoundaryTests
         );
     }
 
-    // A method with both kinds of body does not compile, and its graph holds a region that is not lowered.
     [Test]
     public async Task ABodyWrittenTwiceIsNotLowered()
     {
@@ -115,7 +111,6 @@ public sealed class InitializerBoundaryTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    // The compiler splices the operand of an identity cast as it does the hole itself.
     [Test]
     public async Task AnIdentityCastDoesNotHideAnInterpolationHole()
     {
@@ -132,7 +127,6 @@ public sealed class InitializerBoundaryTests
         );
     }
 
-    // A returned lambda's frame is only the parameters and the prelude locals, read and never written.
     [TestCase("public static System.Func<int> Target(object o) { var found = o is var seen; return () => seen is null ? 0 : 1; }")]
     [TestCase(
         "public static System.Func<int> Target(int x) { var start = x; return () => start.Read(); } public static int Read(this in int value) => value;"
@@ -145,7 +139,6 @@ public sealed class InitializerBoundaryTests
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
-    // The root body and the returned lambda share one allowance of operations.
     [TestCase(6, false)]
     [TestCase(1000, true)]
     public void AClosureBodyPastTheWorkAllowanceIsNotPlanned(int terms, bool refused)
@@ -167,8 +160,6 @@ public sealed class InitializerBoundaryTests
         );
     }
 
-    // Each call to a callee this size costs its expansion's work, so a body with this many calls lowers only
-    // with every callee run as an unknown call, under the enlarged budget.
     [Test]
     public async Task ALargeBodyOfCallsIsExactWithEveryCalleeUnexpanded()
     {

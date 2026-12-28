@@ -95,9 +95,6 @@ public sealed class ObservedDelegateAllocationTests
             cancellationToken: TestContext.CurrentContext.CancellationToken
         );
         var preparation = preparations.Single();
-        // Closures and mutable ref calls do not enroll a complete native body.
-        // Exercise the same expression lowerer directly to ensure their observed
-        // delegate initializers retain allocation when surrounded by those uses.
         var tree = compilation.SyntaxTrees.Single();
         var model = CompilationModelProvider.GetSemanticModel(compilation, tree);
         var targetSyntax = (await tree.GetRootAsync())

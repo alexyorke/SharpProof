@@ -44,13 +44,12 @@ public sealed class ActualWorkerHostLifecycleAdmissionTests
         Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(budgets.MethodRlimit, Is.EqualTo(20_000_000));
         Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
-        Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
-        Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
+        Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+        Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
 
         using var callerBoundary = new CancellationTokenSource();
         callerBoundary.CancelAfter(budgets.ProjectWallTimeMilliseconds);
         using var worker = SharpProofWorker.Create(budgets);
-        // This proposed internal ownership boundary disposes supplied workers exactly as the default Host disposes its created worker.
         var healthy = await WorkerHost.VerifyAsync(project.Request, callerBoundary.Token, project.Snapshot, ownedWorker: worker);
 
         Assert.That(healthy.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
@@ -63,8 +62,6 @@ public sealed class ActualWorkerHostLifecycleAdmissionTests
         );
 
         var requestJson = WorkerProtocolJson.SerializeRequest(project.Request);
-        // The same genuine worker was disposed by the maintained using scope above.
-        // Its raw SDK ObjectDisposedException is caught by the original protected Host handler.
         var rejected = await WorkerHost.VerifyAsync(project.Request, callerBoundary.Token, project.Snapshot, ownedWorker: worker);
 
         Assert.That(rejected.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));

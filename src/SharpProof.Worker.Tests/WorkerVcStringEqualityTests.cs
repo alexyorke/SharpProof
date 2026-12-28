@@ -4,7 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `string == string` compares content; reference identity stays separate.
 [TestFixture]
 internal sealed class WorkerVcStringEqualityTests
 {
@@ -133,7 +132,6 @@ internal sealed class WorkerVcStringEqualityTests
         );
     }
 
-    // A string equal in content to a literal need not be the literal's object.
     [Test]
     public void ContentEqualityDoesNotProveReferenceIdentity()
     {

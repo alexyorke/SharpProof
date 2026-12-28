@@ -267,7 +267,6 @@ internal sealed class NativeAliasingBoundaryTests
             }
             """;
 
-        // Target<int,int>(shared, shared) observes the second assignment.
         Assert.That(await VerifyAsync(source), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 

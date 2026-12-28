@@ -16,7 +16,6 @@ public sealed class FuzzTypedDomainRegressionTests
         var variable = factory.CreateVariable("value", type);
         var formula = factory.Binary(IrBinaryOperator.Equal, factory.Variable(variable), factory.Integer(type, 1));
 
-        // The concrete domain [-2,-1,0,1,2] contains 1 for both signed widths.
         var result = await FiniteDomainSmtDifferentialOracle.CompareAsync(
             factory,
             formula,

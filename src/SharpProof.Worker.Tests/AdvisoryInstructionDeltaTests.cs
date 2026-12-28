@@ -8,8 +8,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class AdvisoryInstructionDeltaTests
 {
-    // Independent syntactic output facets: these are deltas, not completed
-    // callable summaries. Neutral instructions assert every coordinate is zero.
     [TestCase("Allocation", (int)SourceMayEffect.Allocation, 0, 0, false, false, false)]
     [TestCase("Lock", (int)SourceMayEffect.Synchronization, 0, 0, false, false, false)]
     [TestCase("WriteStatic", (int)SourceMayEffect.NonlocalWrite, 0, 0, false, false, false)]
@@ -47,8 +45,6 @@ public sealed class AdvisoryInstructionDeltaTests
         AssertDelta(actual, may, unknown, exceptions, unknownExceptions, mayDiverge, completionUnknown);
     }
 
-    // Existing real compiler source producers provide these annotations.
-    // The test never writes an opaque-operation description or body flags.
     [TestCase("int[] Root() => System.Array.Empty<int>();", (int)IrOpaqueCallEffects.Allocates, (int)SourceMayEffect.Allocation)]
     [TestCase("int[] Root(int n) => new int[n];", (int)IrOpaqueCallEffects.Throws, 0)]
     public void CompilerProducedSpecialHavocRetainsOnlyItsDeclaredDelta(string method, int effect, int expectedUnknown)

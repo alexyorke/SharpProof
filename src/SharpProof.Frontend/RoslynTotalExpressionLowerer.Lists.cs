@@ -66,8 +66,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IImplicitIndexerReferenceOperation read when IsElementValueUse(read) => read,
             _ => null
         };
-        // Class and struct elements use the same typed storage as ordinary
-        // list indexing. Interface stores can invoke runtime cast callbacks.
         if (fromEnd is { } target && (target.Type?.TypeKind is TypeKind.Class or TypeKind.Struct) &&
             AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
             target.Argument is IUnaryOperation
@@ -81,8 +79,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return ListFromEnd(operation, target, item, offset, block, depth); }
         if (CSharpOperationSemantics.IsEmptyListCreation(operation))
         {
-            // The framework initializer allocates its empty array and writes its
-            // own cache, without calling element constructors or callbacks.
             var constructor = CSharpOperationSemantics.EmptyCreationConstructor(operation)!;
             block = ListRuntimeEffects(operation, constructor, [], _factory.Boolean(false), block, initialization: true);
             return AllocateValue(operation, block);
@@ -151,16 +147,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, added, previous.Value);
             _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField,
                 _factory.Binary(IrBinaryOperator.Add, previous.Value, _factory.Integer(1)));
-            // The interface array store can run arbitrary code after the
-            // size update. Do not overwrite its effects with a known count.
             return new(_factory.Boolean(false), asksObject ? AskObject(operation, values[0], block) : block, FrontendSubsetClassification.Exact);
         }
         var itemResult = ListItem(property!.Property, operation, owner, values[0], count, contents, assigned == null ? null : values[1], block);
         return asksObject ? new(itemResult.Value, AskObject(operation, values[1], itemResult.Continuation), itemResult.Classification) : itemResult;
     }
 
-    // The setter uses the original receiver and index. It checks the current
-    // count again because the right-hand side may have changed the list.
     private TotalBodyValue ListFromEnd(IOperation operation, IImplicitIndexerReferenceOperation target,
         IPropertySymbol property, int offset, IrBlockId block, int depth)
     {
@@ -175,8 +167,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var count = ListCount(owner);
         var index = Pin(target.Argument, _factory.Binary(IrBinaryOperator.Subtract, count, _factory.Integer(offset)), block);
         var contents = ListField("value", _context.Type(property.Type));
-        // The simple setter's bounds check follows its value. A compound
-        // assignment or increment first invokes the getter.
         IrTerm? postfix = null;
         TotalBodyValue next;
         if (operation is ISimpleAssignmentOperation assignment)
@@ -212,8 +202,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var outside = _factory.Binary(IrBinaryOperator.OrElse,
             _factory.Binary(IrBinaryOperator.LessThan, index, _factory.Integer(0)),
             _factory.Binary(IrBinaryOperator.GreaterThanOrEqual, index, count));
-        // The invalid accessor retains resource/culture callback effects and
-        // arbitrary ancillary faults before ArgumentOutOfRangeException.
         block = ArrayInterfaceBoundsEffects(property, operation, index, outside, block);
         if (assigned != null)
         {
@@ -254,7 +242,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var length = values[1];
         block = ListRangeBounds(operation, method, owner, values,
             _factory.Binary(IrBinaryOperator.LessThan, length, _factory.Integer(0)), IrExceptionKind.ArgumentOutOfRange, block);
-        // Subtraction follows the runtime check and avoids index + length overflow.
         block = ListRangeBounds(operation, method, owner, values,
             _factory.Binary(IrBinaryOperator.LessThan, _factory.Binary(IrBinaryOperator.Subtract, count, index), length),
             IrExceptionKind.Argument, block);
@@ -282,9 +269,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var previous = _factory.Binary(IrBinaryOperator.Subtract, position, _factory.Integer(1));
         var from = reverse ? previous : _factory.Binary(IrBinaryOperator.Add, index, position);
         var next = reverse ? previous : _factory.Binary(IrBinaryOperator.Add, position, _factory.Integer(1));
-        // Peel a short prefix so small concrete copies need no heap invariant.
-        // The residual loop retains every remaining element: this is an exact
-        // control-flow optimization, not a maximum supported collection length.
         for (var peeled = 0; peeled < 4; peeled++)
         {
             var copy = _builder.CreateBlock("list:copy-prefix");
@@ -315,8 +299,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var invalid = _builder!.CreateBlock("list:range-invalid");
         var valid = _builder.CreateBlock("list:range-valid");
         _builder.Branch(block, site, outside, invalid, valid);
-        // Framework resource lookup can invoke CultureInfo callbacks, mutate
-        // reachable state, allocate, or throw before the intended argument fault.
         ImmutableArray<IrTerm> arguments = [owner, .. values];
         var member = OpaqueCallMember(method, arguments, method.ReturnsVoid ? _factory.BooleanType : _context.Type(method.ReturnType), out var display);
         _builder.CallSnapshot(invalid, _context.OpaqueCallSite(operation, IrOpaqueCallSite.WithCapabilities(IrOpaqueCallEffects.All | IrOpaqueCallEffects.ReadsAmbient, int.MaxValue), display + ":bounds"), null, member, null, arguments);
@@ -339,14 +321,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var normal = _builder.CreateBlock("list:growth-normal");
         _builder.Branch(block, site, _factory.Binary(IrBinaryOperator.OrElse, _factory.Variable(fails),
             full), failure, normal);
-        // Preserve independently reviewed effect facets just as an ordinary
-        // bound call does. Missing facets still use the opaque fallback.
         var effects = EmitOpaqueCall(operation, method, values, failure, null,
             OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All).Continuation;
         _builder.Throw(effects, site, IrExceptionKind.Unknown,
             ExceptionTarget?.Invoke(IrExceptionKind.Unknown, site) ?? _exceptionalExit);
-        // Growth is possible, not guaranteed. A successful scalar/reference copy
-        // invokes no element callbacks and preserves the existing logical entries.
         var grows = _context.Temporary(_factory.BooleanType);
         _builder.Havoc(normal, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, grows);
         var allocation = _builder.CreateBlock("list:growth-allocation");

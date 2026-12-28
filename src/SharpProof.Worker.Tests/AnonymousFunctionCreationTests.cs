@@ -4,10 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Converting a lambda to a delegate runs none of its body. It makes a
-// delegate: a capturing one is new each time, a non-capturing one is the
-// compiler's cached instance. Invoking the delegate is an unknown call, and
-// no function may change a variable it captures.
 [TestFixture]
 public sealed class AnonymousFunctionCreationTests
 {
@@ -129,8 +125,6 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // The invocation is an unknown call and can reflect into the shared frame,
-    // even when the lambda body itself only reads the captured variable.
     [TestCase(
         "public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n); int x = n; System.Func<int> f = () => x; f(); return x; }"
     )]
@@ -146,8 +140,6 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // An invocation the method cannot see may run a function that changes a
-    // captured variable, so these never prove the stale value.
     [TestCase("int x = n; System.Action a = () => x++; a(); return x;")]
     [TestCase("int x = n; System.Action a = () => { x = 0; }; a(); return x;")]
     [TestCase("int x = n; System.Action a = () => Increment(ref x); a(); return x;")]
@@ -157,7 +149,6 @@ public sealed class AnonymousFunctionCreationTests
     [TestCase("Counter c = default; c.Value = n; System.Action a = () => { c.Value++; }; a(); return c.Value;")]
     [TestCase("int x = n; System.Action a = () => { ref int r = ref x; r++; }; a(); return x;")]
     [TestCase("int x = n; int y = 0; System.Action a = () => { (x, y) = (y, x); }; a(); return x;")]
-    // A dynamic call may take its argument by reference.
     [TestCase("object d = new object(); int x = n; System.Action a = () => ((dynamic)d).Bump(ref x); a(); return x;")]
     public async Task CapturedWritesStayUnknown(string body)
     {
@@ -174,8 +165,6 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // A call the compiler omits takes every lambda inside it with it, so no
-    // closure frame is made for them.
     [Test]
     public async Task LambdasInsideAnOmittedCallAllocateNothing()
     {
@@ -187,10 +176,6 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A capturing lambda allocates its delegate every time. A non-capturing
-    // one allocates only on its first evaluation, and a closure frame is
-    // allocated where the captured variable's scope begins, whether or not
-    // the lambda is ever reached: neither is a definite allocation.
     [TestCase("public static System.Func<int> M(int n) { if (n < 0) { n = 0; } return () => n; }", true)]
     [TestCase("public System.Func<int> M() { return () => field; }", true)]
     [TestCase("public static System.Func<int,int> M() { return x => x + 1; }", false)]
@@ -208,10 +193,6 @@ public sealed class AnonymousFunctionCreationTests
         );
     }
 
-    // A lambda that captures nothing has no closure frame. The owner's reads of
-    // a reference-valued captured variable after a function are refused only
-    // because a capturing delegate could expose that frame, so this lambda's
-    // conversion does not block the proof.
     [Test]
     public async Task NonCapturingLambdaDoesNotBlockOwnerStorageProof()
     {
@@ -223,7 +204,6 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The same owner with a capturing lambda keeps the reference-storage refusal.
     [Test]
     public async Task CapturingLambdaStillRefusesOwnerReferenceStorage()
     {
@@ -235,7 +215,6 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // An owner too large to inventory refuses its lambdas, including ones that capture nothing.
     [Test]
     public async Task NonCapturingLambdaIsRefusedWhenTheOwnerInventoryIsIncomplete()
     {
@@ -250,7 +229,6 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Building an expression tree runs library code.
     [TestCase("[EnforcePure] public static System.Linq.Expressions.Expression<System.Func<int>> M() { return () => 1; }")]
     public async Task ExpressionTreesStayUnknown(string member)
     {

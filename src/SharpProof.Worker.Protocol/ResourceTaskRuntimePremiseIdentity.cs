@@ -43,8 +43,6 @@ internal sealed record WorkerResourceTaskRuntimeDeclarations(string RootCallable
         ? throw new ArgumentException("Quantities must be initialized.", nameof(Quantities)) : Quantities;
 }
 
-// These are caller declarations, not facts inferred from a compiler reference
-// pack or observed on the machine executing the worker. Values have no defaults.
 internal static class ResourceTaskRuntimePremiseIdentity
 {
     internal const string Model = "declared-task-runtime-premises-v1";

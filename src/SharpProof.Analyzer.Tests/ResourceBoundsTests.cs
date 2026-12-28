@@ -122,8 +122,6 @@ public sealed partial class ResourceBoundsTests
     [Test]
     public void CanonicalCounterExecutionAgreesWithIndependentSmallInputCounts()
     {
-        // Independently execute the algorithm and observe allocation events and
-        // elements for negative, empty and positive iteration domains.
         for (int n = -2; n <= 8; n++)
         {
             for (int m = -2; m <= 8; m++)

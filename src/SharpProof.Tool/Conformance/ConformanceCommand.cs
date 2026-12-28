@@ -5,9 +5,6 @@ using System.Text.Json;
 
 namespace SharpProof.Tool;
 
-// The black-box conformance command. It sends the requests a running service answers and compares
-// what the service accepts or rejects with the integer bounds its OpenAPI document declares. It reads
-// the service only through HTTP, so it needs no knowledge of the framework that serves it.
 internal static class ConformanceCommand
 {
     internal const string SchemaName = "SharpProof.Conformance";
@@ -15,7 +12,6 @@ internal static class ConformanceCommand
 
     private static readonly JsonSerializerOptions ReportOptions = new() { WriteIndented = true };
 
-    // The handler is the network by default. Tests pass a handler so the whole command runs against a fake service.
     internal static async Task<int> RunAsync(string[] args, TextWriter output, CancellationToken cancellationToken, HttpMessageHandler? handler = null)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -64,8 +60,6 @@ internal static class ConformanceCommand
     }
 }
 
-// The options of one conformance run. The base URL must name a local host unless the caller says the
-// probes may go elsewhere, because the probes send real requests, and writes only with an explicit opt-in.
 internal sealed class ConformanceOptions
 {
     public ConformanceOptions(
@@ -205,7 +199,6 @@ internal sealed class ConformanceOptions
     }
 }
 
-// The report written with --output. It records what was observed, so a later run can be compared.
 internal sealed class ConformanceReport
 {
     public ConformanceReport(

@@ -13,9 +13,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var effects = _builder.CreateBlock("convert:framework-initialization");
         var initialized = _builder.CreateBlock("convert:initialized");
         _builder.Branch(block, site, _factory.Variable(initialize), effects, initialized);
-        // Beforefieldinit does not establish a warmed Convert/DBNull singleton.
-        // Its initialization can allocate, store static state, synchronize or
-        // fail, but cannot reach caller objects through these scalar arguments.
         var arguments = ImmutableArray.Create(argument);
         var member = OpaqueCallMember(invocation.TargetMethod, arguments, _factory.BooleanType, out var display);
         _builder.CallSnapshot(effects, _context.OpaqueCallSite(invocation, IrOpaqueCallEffects.All & ~IrOpaqueCallEffects.Writes,
@@ -36,8 +33,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var invalid = _builder!.CreateBlock("convert:overflow-resource");
         var continuation = _builder.CreateBlock("convert:within-int64");
         _builder.Branch(block, site, outside, invalid, continuation);
-        // The managed overflow helper resolves resources through user culture
-        // code, which can mutate caller memory or throw before OverflowException.
         var effects = IrOpaqueCallSite.WithCapabilities(IrOpaqueCallEffects.All | IrOpaqueCallEffects.ReadsAmbient, int.MaxValue);
         var arguments = ImmutableArray.Create(argument);
         var member = OpaqueCallMember(invocation.TargetMethod, arguments, _factory.BooleanType, out var display);

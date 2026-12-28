@@ -548,8 +548,6 @@ internal sealed partial class NativeResourceContractTests
             }
             alternatives = combined;
         }
-        // Both orders declare the same valid upper bound. A direct comparison
-        // can finish early; exhausting the bounded search must publish Unknown.
         var limit = directComparisonFirst ? ResourceExpression.Max(input, alternatives[0]) : ResourceExpression.Max(alternatives[0], input);
         var constraint = claim.Constraint.ResourceUpperBound! with { UpperBound = ResourceExpressionCodec.Encode(limit, cancellation) };
         claim = claim with { Constraint = claim.Constraint with { ResourceUpperBound = constraint } };
@@ -633,8 +631,6 @@ internal sealed partial class NativeResourceContractTests
             }
             alternatives = combined;
         }
-        // The same valid task bound either proves immediately or exhausts the
-        // comparison budget before reaching the final direct alternative.
         var limit = directComparisonFirst ? ResourceExpression.Max(input, alternatives[0]) : ResourceExpression.Max(alternatives[0], input);
         var constraint = claim.Constraint.ResourceUpperBound! with { UpperBound = ResourceExpressionCodec.Encode(limit, cancellation) };
         claim = claim with { Constraint = claim.Constraint with { ResourceUpperBound = constraint } };

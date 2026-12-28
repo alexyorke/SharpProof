@@ -9,12 +9,9 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Direct checks of the fallback branches in the anonymous-function storage analysis
-// that the worker tests do not reach.
 [TestFixture]
 public sealed class AnonymousFunctionCreationBranchTests
 {
-    // Outside a control flow graph the operand is the lambda itself.
     [TestCase("x => x > 0", false)]
     [TestCase("x => x > n", true)]
     public async Task ExpressionTreeReportsWhetherItCaptures(string lambda, bool captures)
@@ -842,7 +839,6 @@ public sealed class AnonymousFunctionCreationBranchTests
     [Test]
     public async Task LocalFunctionCapturingAParameterExhaustsTheFrameCaptureWorkBudget()
     {
-        // The function is never invoked, so the owner-wide reference scan finds no use and runs out of work.
         var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(n); ", 250));
         var (compilation, tree) = Compile(
             "public static class C { public static void Target(int n) { void Local() { System.GC.KeepAlive(n); } " + reads + "} }"
@@ -891,9 +887,6 @@ public sealed class AnonymousFunctionCreationBranchTests
     [Test]
     public async Task LargeFunctionCountExhaustsTheFrameCaptureBudget()
     {
-        // A local function spends one step per syntax node, most of the budget
-        // here, so few lambdas are needed to run past it. Each lambda costs a
-        // data-flow analysis of the whole body.
         var statements = string.Concat(Enumerable.Repeat("x = 0; ", 1000));
         var functions = string.Concat(Enumerable.Range(0, 100).Select(static index => $"System.Func<int> f{index} = () => 0; "));
         var (compilation, tree) = Compile(
@@ -901,7 +894,6 @@ public sealed class AnonymousFunctionCreationBranchTests
         );
         var body = compilation.GetSemanticModel(tree).GetOperation(await MethodBodyAsync(tree, "Target"))!;
 
-        // None of the lambdas captures, so only the exhausted budget keeps the body.
         Assert.That(
             AnonymousFunctionCreation.FrameCapture(body, await MethodOfAsync(compilation, tree, "Target"), null, Token),
             Is.SameAs(body)
@@ -925,8 +917,6 @@ public sealed class AnonymousFunctionCreationBranchTests
     [Test]
     public async Task LargeAttributedOwnerReturningItsCapturingDelegateIsNotExact()
     {
-        // The attribute arguments lie outside the body but inside the owner's declaration. The owner-wide storage
-        // scan charges the region budget for them, so lowering must stop short of admitting the returned delegate.
         var values = string.Join(", ", Enumerable.Repeat("0", 2100));
         var (compilation, tree) = Compile(
             "[System.AttributeUsage(System.AttributeTargets.Method, AllowMultiple = true)] public sealed class ProbeAttribute : System.Attribute { public ProbeAttribute(int[] values) { } } "

@@ -6,8 +6,6 @@ namespace SharpProof.Dataflow;
 namespace SharpProof;
 #endif
 
-// Shared argument validation keeps exception contracts consistent across
-// repository assemblies. Callers retain their parameter names and conditions.
 internal static class RepositoryParameterGuard
 {
     internal static T NotNull<T>(T? value, string parameterName)

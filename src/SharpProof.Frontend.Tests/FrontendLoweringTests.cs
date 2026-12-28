@@ -85,7 +85,6 @@ internal sealed class FrontendLoweringTests
         );
         var loweredOrder = order.Lower();
         var environment = order.CreateEnvironment(loweredOrder, [10L, 0L, long.MinValue, -1L]);
-        // The Total lowerer keeps faults in the safe condition.
         var orderResult = new IrInterpreter(order.Factory).Evaluate(loweredOrder.SafeCondition, environment);
 
         Assert.That(orderResult.Status, Is.EqualTo(IrEvaluationStatus.Value));

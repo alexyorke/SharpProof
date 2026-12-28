@@ -12,8 +12,6 @@ public sealed class WorkerLauncherArgumentCoverageTests
     [TestCase(true)]
     public async Task BootstrapDistinguishesSafeUsageFromUnsafeRuntimeOverrides(bool unsafeOverride)
     {
-        // This fixture runs without parallel tests: keep ambient test-host overrides
-        // private to this invocation and restore every value even when an assertion fails.
         var savedEnvironment = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
         var savedEnvironmentOrder = ImmutableArray.CreateBuilder<string>();
         var originalError = Console.Error;

@@ -7,10 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A concatenation of five or more operands, or one built from an interpolation
-// of more than four parts, creates a new string from an array, a span or an
-// interpolated string handler. It lowers as an unknown string: its content, its
-// identity and the absence of allocation are not provable.
 [TestFixture]
 public sealed class LongConcatenationTests
 {
@@ -25,8 +21,6 @@ public sealed class LongConcatenationTests
         "return ((string)(" + Padded + ") + e).Length;",
         "return ((" + Padded + " + e) + (x == 5 ? e : e)).Length;",
         "return $\"{" + Padded + "}\".Length;",
-        // A later hole with control flow captures the earlier chain, which the
-        // compiler still splices into the outer one.
         "return $\"{a + e}{e}{e}{(x == 5 ? e : e)}\".Length;",
         "return $\"{a + e + e}{e}{(x == 5 ? e : e)}\".Length;",
         "return $\"{$\"{a}{e}{e}\"}{e}{(x == 5 ? e : e)}\".Length;",
@@ -67,8 +61,6 @@ public sealed class LongConcatenationTests
         Assert.That(native.Outcome, Is.Not.TypeOf<ProvenOutcome>(), native.Reason.ToString());
     }
 
-    // Four operands or fewer keep the sole nonempty one, however the chain is
-    // split by a later operand with control flow.
     [TestCase("return $\"{a + e}{(x == 5 ? e : e)}\".Length;")]
     [TestCase("return (unchecked(a + e) + (x == 5 ? e : e)).Length;")]
     [TestCase("return ((a + e)! + (x == 5 ? e : e) + e).Length;")]
@@ -114,7 +106,6 @@ public sealed class LongConcatenationTests
         );
     }
 
-    // The handler copies the one operand left into a new string.
     [TestCase("object r = $\"{a}{\"\"}{\"\"}{\"\"}{\"\"}\"; return a == null || a.Length == 0 || r == (object)a ? 1 : 0;")]
     [TestCase("object r = $\"{a}{\"\"}{\"\"}{\"\"}{\"\"}\" + \"\"; return a == null || a.Length == 0 || r == (object)a ? 1 : 0;")]
     public async Task HandlerStringIsNotItsOperand(string body)

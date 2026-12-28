@@ -54,7 +54,6 @@ public sealed class NativeSequenceIndexAdmissionTests
         builder.ElementStore(block, site, factory.Variable(parameter.Current), factory.Integer(indexType, 0L), factory.Integer(1));
         builder.Return(block, site, factory.SequenceAccess(factory.Variable(parameter.Current), factory.Integer(0)));
         var entry = factory.Variable(parameter.Entry);
-        // ElementStore requires its caller to establish nullness and range.
         var requires = factory.Binary(
             IrBinaryOperator.AndAlso,
             factory.Binary(IrBinaryOperator.NotEqual, entry, factory.Null(sequenceType)),

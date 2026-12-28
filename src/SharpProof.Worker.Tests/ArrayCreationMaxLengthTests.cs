@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// The CLR rejects an array longer than its maximum element count with
-// OutOfMemoryException ("Array dimensions exceeded supported range") whatever
-// memory is free, so a nonnegative length alone does not make creation safe.
 [TestFixture]
 internal sealed class ArrayCreationMaxLengthTests
 {

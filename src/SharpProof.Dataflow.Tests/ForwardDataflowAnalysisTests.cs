@@ -63,8 +63,6 @@ public sealed class ForwardDataflowAnalysisTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.GetOutputState(1), Is.EqualTo(2));
-            // The two joins are the predecessor/input propagation joins. No
-            // strict-growth output update invokes Join.
             Assert.That(domain.JoinCallCount, Is.EqualTo(2));
         }
     }
@@ -313,8 +311,6 @@ public sealed class ForwardDataflowAnalysisTests
     {
         var domain = IntervalDomain.Instance;
 
-        // A self-loop that keeps incrementing never reaches a fixed point while
-        // widening is disabled, so the solver must hit its iteration bound.
         var graph = new DataflowGraph<IntervalValue>(
             [new(0, value => value), new(1, value => AddConstant(domain, value, 1))],
             [new(0, 1), new(1, 1)]
@@ -336,8 +332,6 @@ public sealed class ForwardDataflowAnalysisTests
     [Test]
     public void ConvergenceFailureExposesTheStandardExceptionSurface()
     {
-        // CA1032 requires the full constructor set on a public exception type,
-        // so the surface is exercised rather than left as untested ceremony.
         var inner = new InvalidOperationException("inner");
         var withMessage = new DataflowConvergenceException("explicit");
         var withInner = new DataflowConvergenceException("wrapped", inner);

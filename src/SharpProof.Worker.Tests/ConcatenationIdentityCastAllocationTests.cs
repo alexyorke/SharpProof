@@ -7,10 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An explicit identity cast to string emits no code, so the compiler splices
-// a `+` concatenation beneath it into the enclosing chain. With more than four
-// spliced operands it calls the array overload, which allocates even when only
-// one operand is nonempty.
 [TestFixture]
 public sealed class ConcatenationIdentityCastAllocationTests
 {

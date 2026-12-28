@@ -3,15 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// End-to-end soundness tests in SharpProofWorker for:
-// - beforefieldinit instance methods (independent postconditions prove; opaque
-//   calls never falsely prove purity/no-throw/zero-alloc/heap preservation;
-//   static-touching instance methods stay refused).
-// - explicit static constructor calls (awaited, ref/out, constructors, static
-//   writes, mutations, volatile reads, static events) — independent
-//   postconditions prove, while effect claims and heap preservation stay conservative.
-// - newly admitted initializers (Task.CompletedTask, Task.Delay(0), SseLine,
-//   PdfName, BigInteger shift, Math.ScaleB, RuntimeHelpers.IsReferenceOrContainsReferences).
 [TestFixture]
 public sealed class StaticStateAndTypeInitializerSoundnessTests
 {
@@ -99,9 +90,6 @@ public sealed class StaticStateAndTypeInitializerSoundnessTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // No false proofs: effect claims and heap-preservation claims stay
-    // conservative across opaque/explicit-cctor calls, and beforefieldinit
-    // static-touching instance methods stay refused.
     [TestCase(
         "public static int M(BeforeInit c) { Contract.Requires(c != null); Contract.Ensures(Contract.Result<int>() == 1); _ = c.ReadsStatic(); return 1; }"
     )]

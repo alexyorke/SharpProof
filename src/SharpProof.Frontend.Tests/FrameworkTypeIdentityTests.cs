@@ -9,7 +9,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A framework type is one the framework's own assembly declares, not one that only shares its name.
 [TestFixture]
 public sealed class FrameworkTypeIdentityTests
 {
@@ -289,7 +288,6 @@ public sealed class FrameworkTypeIdentityTests
         return (lowered, factory);
     }
 
-    // The .NET Framework signs mscorlib with the ECMA key.
     [Test]
     public void ATypeOfAnEcmaSignedMscorlibIsAFrameworkType()
     {
@@ -303,9 +301,7 @@ public sealed class FrameworkTypeIdentityTests
                 cryptoPublicKey: System.Collections.Immutable.ImmutableArray.Create(key)
             )
         );
-        // The platform's own mscorlib facade has the same identity and would hide this one.
         var platform = Compile("Consumer", "public class C { }", new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        // A compiled reference: a source one would count its types as user code.
         using var image = new System.IO.MemoryStream();
 
         Assert.That(library.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken).Success, Is.True);

@@ -20,11 +20,6 @@ public sealed class SourceNativeIntegerConditionalEmissionApiTests
     private static readonly ImmutableArray<string> EnabledSymbols = ["ABSENT"];
     private static readonly ImmutableArray<byte> OmittedTargetIl = [0x1d, 0x2a];
 
-    // SP-NATIVE-CONDITIONAL-001 nearby controls, added in the green phase.
-    // These source-backed cases were NOT run on the red baseline. The original
-    // six-case metadata/CLR fixture and its expectations remain unchanged.
-    // As in Roslyn's minimal-core-library fixtures, these are real C# compilations
-    // with successful Emit. Their custom core-library images are never CLR-loaded.
     private const string CoreSource = """
         namespace System
         {

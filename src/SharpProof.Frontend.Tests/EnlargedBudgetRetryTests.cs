@@ -2,13 +2,9 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// A body is lowered with several times the region budget, and a second time
-// with fewer expansions when that is not enough.
 [TestFixture]
 public sealed class EnlargedBudgetRetryTests
 {
-    // Target calls A `calls` times, and A runs `statements` additions, so the
-    // expansions cost about calls * statements steps in all.
     private static string Members(int calls, int statements, bool unsupported = false)
     {
         var body = new System.Text.StringBuilder();

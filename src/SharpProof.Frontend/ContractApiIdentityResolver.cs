@@ -215,7 +215,6 @@ internal sealed class ContractApiIdentityResolver
 
     private System.Reflection.Metadata.MetadataReader? GetContractMetadata(IAssemblySymbol assembly)
     {
-        // Inspect the metadata Roslyn bound, including in-memory references.
         foreach (var reference in _compilation.References.OfType<PortableExecutableReference>())
         {
             if (SymbolEqualityComparer.Default.Equals(assembly, _compilation.GetAssemblyOrModuleSymbol(reference)) &&

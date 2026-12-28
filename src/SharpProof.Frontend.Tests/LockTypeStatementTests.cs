@@ -7,12 +7,9 @@ using SharpProof.Frontend.Host;
 
 namespace SharpProof.Frontend.Test;
 
-// Under nullable analysis Roslyn's graph holds an invalid operation in place of a `lock` on a System.Threading.Lock,
-// so the graph of a member with one is built from a model without that analysis.
 [TestFixture]
 public sealed class LockTypeStatementTests
 {
-    // This project's runtime has no System.Threading.Lock, so it is bound against a later one's reference assemblies.
     private static readonly Lazy<ImmutableArray<MetadataReference>> ReferencePack = new(static () =>
     {
         var directory = Directory
@@ -50,7 +47,6 @@ public sealed class LockTypeStatementTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // A callee's graph is built the same way.
     [Test]
     public async Task ACalleesLockOnALockLowers()
     {
@@ -85,7 +81,6 @@ public sealed class LockTypeStatementTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // Only a member that locks a Lock is built from another model, and that model is kept.
     [TestCase("int Target(System.Threading.Lock gate, int x) { lock (gate) { return x; } }", false)]
     [TestCase("int Target(object gate, int x) { lock (gate) { return x; } }", true)]
     [TestCase("int Target(System.Threading.Lock gate, int x) { return x; }", true)]

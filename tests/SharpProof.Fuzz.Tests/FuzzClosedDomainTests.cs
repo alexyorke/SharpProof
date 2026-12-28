@@ -196,7 +196,6 @@ public sealed class FuzzClosedDomainTests
         Assert.That(comparison.Actual, Is.Null);
         Assert.That(comparison.Detail, Is.EqualTo("SMT abstained: UnsupportedEncoding."));
 
-        // The opaque abstention term has no structure left to shrink.
         var candidates = IrStructuralShrinker.GetCandidates(factory, lowering.Term);
 
         Assert.That(candidates, Is.Empty);

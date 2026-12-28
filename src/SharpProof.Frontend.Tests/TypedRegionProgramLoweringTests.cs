@@ -180,7 +180,6 @@ public sealed class TypedRegionProgramLoweringTests
             "namespace System { public sealed class DivideByZeroException : Exception { } }"
         );
 
-        // The source type is not the runtime fault's type, so it never catches it.
         Assert.That(subject.Invoke([0]), Is.TypeOf<DivideByZeroException>());
 
         var lowered = subject.Lower();

@@ -23,7 +23,6 @@ public sealed class AuditComparisonTests
             Line("app", 2, "Gain", exact: false),
             Line("app", 3, "Lose", exact: true),
             Line("app", 4, "Vanish", exact: true),
-            // Not audited this time, so its absence is not a change.
             Line("other", 5, "Elsewhere", exact: true),
         ];
         string[] current =
@@ -44,7 +43,6 @@ public sealed class AuditComparisonTests
         }
     }
 
-    // Two lambdas on one line share a key; only the change in how many are exact counts.
     [Test]
     public void EntriesThatShareAKeyAreCountedTogether()
     {

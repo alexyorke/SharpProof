@@ -93,8 +93,6 @@ internal static class CompilerForkJoinResourceLowering
         public ControlFlowGraph Graph { get; init; } = RepositoryParameterGuard.NotNull(Graph, nameof(Graph));
     }
 
-    // Recognition admits source children before this operation boundary. Keep
-    // declaration, model and CFG together so no consumer lowers a missing body.
     internal static CompilerForkJoinProjectionResult? ReadChildBody(CSharpCompilation compilation,
         IMethodSymbol child, Func<ChildBody, CompilerForkJoinProjectionResult?> continuation, CancellationToken cancellationToken)
     {

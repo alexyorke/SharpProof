@@ -269,7 +269,6 @@ internal sealed class ExternalEffectBoundaryTests
 
     private static EffectSummary ResolveFacets(ApiSpecFacets facets)
     {
-        // This exercises translation of an already bound table, not reference-family approval.
         ArgumentNullException.ThrowIfNull(facets);
         var compilation = TestCompilation.Create("BoundSpec", "public class C { public string M(object value) { return \"\"; } }");
         var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();

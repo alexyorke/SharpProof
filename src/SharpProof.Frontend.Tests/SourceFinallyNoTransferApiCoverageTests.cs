@@ -11,7 +11,6 @@ public sealed class SourceFinallyNoTransferApiCoverageTests
     [Test]
     public void ActualUnconditionalLoopRetainsItsFinallyRegionAndExactCompilerLowering()
     {
-        // This successfully emitted source has no terminating CLR path; inspect only its compiler API.
         using var subject = TypedProgramSubject.Create("void Target() { try { for (;;) { } } finally { throw new System.Exception(); } }");
 
         Assert.That(subject.Graph.Blocks.Last().Kind, Is.EqualTo(BasicBlockKind.Exit));

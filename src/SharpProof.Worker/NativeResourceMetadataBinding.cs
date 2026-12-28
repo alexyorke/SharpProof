@@ -1,7 +1,5 @@
 namespace SharpProof.Worker;
 
-// The catalog supplies reviewed declarations; the sealed owning manifest and
-// captured compiler reference images supply their callable/runtime binding.
 internal sealed class NativeResourceMetadataBinding
 {
     private readonly CompilerCallablePreparation _target;

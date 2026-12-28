@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.CompilerArtifact;
 
-// Input binding is necessary evidence validation, not proof of a cost claim.
-// The caller must obtain the preparation from the owning manifest envelope.
 internal static class ResourceExpressionOwnership
 {
     internal static void Validate(ResourceExpression expression, string callableId,

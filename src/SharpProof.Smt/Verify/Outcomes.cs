@@ -13,9 +13,6 @@ internal enum AbstentionReason
     InternalConsistencyMayBeUndefined = 11,
     SolverIncomplete = 12,
     CounterexampleNotReplayable = 13,
-    // Replaying the candidate needs the object identity of a computed string,
-    // which the encoding takes from the contents. Such a candidate is not
-    // replayable, and nothing may be checked without the witness it would give.
     UnrepresentedIdentity = 14
 }
 

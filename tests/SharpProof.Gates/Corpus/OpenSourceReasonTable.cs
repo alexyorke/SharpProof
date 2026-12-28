@@ -58,7 +58,6 @@ internal static class OpenSourceReasonTable
         return text.ToString();
     }
 
-    // Verdict rows first, then Unknown reasons.
     private static int Rank(string row)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -99,8 +98,6 @@ internal static class OpenSourceReasonTable
         return reasons.IsEmpty ? Silent : string.Join(" + ", reasons);
     }
 
-    // A snapshot diagnostic is id@severity@location@base64-message. SP0047
-    // messages end in "': <reason>".
     private static string DescribeDiagnostic(string diagnostic)
     {
         ArgumentNullException.ThrowIfNull(diagnostic);

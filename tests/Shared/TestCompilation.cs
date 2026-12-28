@@ -77,9 +77,6 @@ internal static class TestCompilation
         return CreateCore(assemblyName, sources, outputKind: outputKind, appendUniqueAssemblySuffix: false);
     }
 
-    // Compiles against the reference pack, as a real build does. Tests that need
-    // framework method bodies use the other overloads, whose references are the
-    // loaded implementation assemblies.
     internal static CSharpCompilation CreateAgainstReferencePack(
         string assemblyName,
         ImmutableArray<(string FileName, string Source)> sources

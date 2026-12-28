@@ -6,8 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// This is an explicit native source-worker universe. The inherited analyzer
-// corpus has no postconditions and cannot establish native postcondition coverage.
 [TestFixture]
 public sealed class WorkerVcShadowSourceGateTests
 {
@@ -515,9 +513,6 @@ public sealed class WorkerVcShadowSourceGateTests
 
     internal static async Task<ImmutableArray<ShadowSourceCase>> QualificationCasesAsync()
     {
-        // Reachable-source, synchronization projection, metadata Requires, call preconditions and direct IR replay
-        // cases qualify through dedicated drivers. They are outside the frozen Phase 2 callable
-        // authority baseline; retain every original baseline case.
         var universe = await LoadUniverseAsync();
         Assert.That(universe, Has.Length.EqualTo(SourceCaseCount));
         var cases = universe.ToBuilder();

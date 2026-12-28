@@ -75,9 +75,6 @@ public sealed partial class DotnetApiInventoryTests
                 return false;
             }
             var primitive = invocation.TargetMethod.Parameters[0].Type.SpecialType.ToString();
-            // This inventory probe selects an initialized normal path for
-            // bounded semantic comparison. Only the native worker may grant
-            // concrete replay authority; this choice remains approximate here.
             var options = new IrProgramReplayOptions(request =>
             {
                 ArgumentNullException.ThrowIfNull(request);

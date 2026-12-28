@@ -11,8 +11,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Explicit bounded pilot: 4 deterministic precondition domains x 4 call paths.
-// CallerPre and CalleePre mirror the source Requires clauses for CLR admission.
 [TestFixture]
 [Explicit("Call-precondition soundness pilot; select TestCategory=CallPreconditionPilot.")]
 [Category("CallPreconditionPilot")]
@@ -322,8 +320,6 @@ public sealed class CallPreconditionPilotTests
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty, string.Join(" | ", response.Errors.Select(error => error.Code + ":" + error.Message)));
         Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
-        // Calls also produce call-precondition claims for Target. Select the
-        // generated Ensures by kind, then join its response by claim ID.
         var claims = response
             .ClaimResults.Where(result =>
                 artifact.Manifest.Claims.Any(item =>

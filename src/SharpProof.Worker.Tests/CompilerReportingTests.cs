@@ -191,7 +191,6 @@ public sealed class CompilerReportingTests
             Assert.That(mapHash, Is.EqualTo(second.LineMapSha256));
         }
 
-        // Rebinding replaces the producer's previous association.
         CompilerSourceCoordinates.RememberTree(location, 0);
 
         Assert.That(

@@ -299,7 +299,6 @@ public sealed class ExporterRegressionTests
                     })
                 );
             }
-            // Unix path spelling remains significant, even when Windows matching is tested on Linux.
             Assert.That(
                 NUnitExporter.Remap(originalInput, original.ToUpperInvariant(), consumer, isWindows: false),
                 Is.EqualTo(originalInput)

@@ -12,8 +12,6 @@ internal sealed class NativeBackendSemanticsAdmissionTests
     [TestCase(true)]
     public async Task NativeLaneChecksQueries(bool predicate)
     {
-        // A backend admission test, independent of compiler preparation and
-        // source claim publication.
         var factory = new IrFactory();
         var site = factory.CreateOperation("native-semantics-admission");
         var query = new VerificationQuery(

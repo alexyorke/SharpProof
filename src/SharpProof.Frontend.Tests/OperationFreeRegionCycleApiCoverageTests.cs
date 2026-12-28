@@ -79,7 +79,6 @@ public sealed class OperationFreeRegionCycleApiCoverageTests
             Assert.That(lowering.ConstructionLimitExceeded, Is.False);
         }
 
-        // The infinite source is compiled and inspected only, never executed.
         using var control = TypedProgramSubject.Create(
             """
             int Target(int x) {

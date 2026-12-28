@@ -1,8 +1,5 @@
 namespace SharpProof.Host;
 
-// Resolves a writable staging directory for verified native solver snapshots.
-// Enterprise environments with noexec /tmp or AppLocker/WDAC allowlists can
-// direct staging to an approved local path via SHARPPROOF_NATIVE_CACHE_DIR.
 internal static class NativeStagingDirectory
 {
     internal static DirectoryInfo CreateSubdirectory(string? configuredRoot = null)

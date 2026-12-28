@@ -5,9 +5,6 @@ using NUnit.Framework;
 namespace SharpProof.Frontend.Test;
 
 [TestFixture]
-// Static initializers that run through the closed-initializer evaluator, one per operation it has a rule for and one per
-// place it gives up. Each is classified as the evaluator decides: None or FreshValues when the initialization is closed,
-// Effectful when the evaluator stops.
 internal sealed class ClosedInitializerEvaluatorCoverageTests
 {
     private const string Shared = """
@@ -54,8 +51,6 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
             "conditional-add-omitted",
             bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"NEVER\")]", StringComparison.Ordinal)
         );
-        // No branching argument here. The implicit Add itself is the first
-        // operation at which the evaluator can detect the omitted increment.
         yield return (
             "conditional-add-omitted-direct",
             bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"NEVER\")]", StringComparison.Ordinal)
@@ -631,7 +626,6 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         var token = TestContext.CurrentContext.CancellationToken;
 
         Assert.That(TypeInitialization.Classify(compilation, type, token), Is.EqualTo(expected));
-        // An initialization the evaluator gave up on leaves no static with a value.
         foreach (var field in type.GetMembers().OfType<IFieldSymbol>().Where(static field => field.IsStatic && !field.IsConst))
         {
             var finished = TypeInitialization.InitializedStatic(compilation, field, token);
@@ -639,7 +633,6 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         }
     }
 
-    // The value a finished initialization leaves in each static, and whether a read of it is an immutable object.
     [TestCase("S", true, true)]
     [TestCase("Z", true, false)]
     [TestCase("D", false, false)]
@@ -662,8 +655,6 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, token), Is.EqualTo(immutable));
     }
 
-    // One static constructor per place the evaluator stops that the classification table does not reach. A constructor
-    // it finishes leaves a value in Done; one it gives up on leaves none.
     [TestCase("int? x = 1; var y = x ?? 2;")]
     [TestCase("string s = null; System.Xml.Linq.XName name = s;")]
     [TestCase("double d = 1.5; var m = (decimal)d;")]

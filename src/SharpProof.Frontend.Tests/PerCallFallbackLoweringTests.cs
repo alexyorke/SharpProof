@@ -3,14 +3,11 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// One lowering with a per-call fallback.
 [TestFixture]
 public sealed class PerCallFallbackLoweringTests
 {
-    // A callee that cannot be expanded: the IR has no dynamic operations.
     private const string Fill = "static void Fill(ref int x) { dynamic d = x; x = (int)d; }";
 
-    // A callee that needs more work than the callees have.
     private static readonly string Spin = "static void Spin(int x) { " + string.Concat(Enumerable.Repeat("x++; ", 6000)) + "}";
 
     [Test]
@@ -55,9 +52,6 @@ public sealed class PerCallFallbackLoweringTests
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(42)));
     }
 
-    // Callees lower and are copied from one pool, which runs out at either step.
-    // A call that cannot be copied runs unexpanded; one that cannot even be prepared ends the
-    // lowering out of work.
     [Test]
     public void CalleesThatExhaustTheirPoolNeverLeaveAnotherKindOfFailure()
     {
@@ -111,8 +105,6 @@ public sealed class PerCallFallbackLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // The body's own instructions can leave less room than the estimate keeps
-    // for them. The call whose copy would then overflow runs unexpanded.
     [Test]
     public void ABodyNearTheInstructionLimitCopiesNoCallee()
     {
@@ -134,8 +126,6 @@ public sealed class PerCallFallbackLoweringTests
         Assert.That(Exact(most - 100, "a = Step(a); "), Is.True, most.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    // A refusing session runs an eligible callee as an unknown call. One that
-    // spares the other kinds still refuses a by-value call.
     [TestCase(false)]
     [TestCase(true)]
     public void ARefusingSessionDoesNotExpandAByValueCallee(bool onlyPlainCalls)

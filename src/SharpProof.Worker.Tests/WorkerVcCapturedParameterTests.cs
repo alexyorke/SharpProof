@@ -4,8 +4,6 @@ using SharpProof.Smt;
 
 namespace SharpProof.Worker.Test;
 
-// A member's read of a primary constructor's captured parameter is an unconstrained value. A proof about what the
-// method does with it holds for every value, and an answer that depends on which value it is is neither proven nor refuted.
 [TestFixture]
 public sealed class WorkerVcCapturedParameterTests
 {
@@ -56,7 +54,6 @@ public sealed class WorkerVcCapturedParameterTests
             + "; }";
     }
 
-    // Both branches return 7, whatever the limit is.
     [Test]
     public async Task ProofThatHoldsForEveryValueOfTheParameterIsProven()
     {
@@ -73,8 +70,6 @@ public sealed class WorkerVcCapturedParameterTests
         Assert.That(outcomes[0], Is.TypeOf<ProvenOutcome>());
     }
 
-    // Either answer of the null test is possible, so neither is proven, and the one that holds for
-    // the storage this run has is not refuted either: the lowering does not know which it is.
     [Test]
     public async Task AnswerThatDependsOnTheNullTestIsNeitherProvenNorRefuted()
     {
@@ -86,8 +81,6 @@ public sealed class WorkerVcCapturedParameterTests
         Assert.That(outcomes[1], Is.Not.TypeOf<RefutedOutcome>());
     }
 
-    // The clamp equals x only when the limit is above it, which the lowering cannot decide. It reads the limit
-    // twice and relates the two reads in no way, so it does not even prove the clamp is at most x.
     [Test]
     public async Task ClaimThatNeedsTheLimitIsNotProvenOrRefuted()
     {
@@ -97,7 +90,6 @@ public sealed class WorkerVcCapturedParameterTests
         Assert.That(outcomes[0], Is.Not.TypeOf<RefutedOutcome>());
     }
 
-    // Two reads of one parameter are not related by the lowering: limit - limit is not known to be zero.
     [Test]
     public async Task TwoReadsOfOneParameterAreNotClaimedEqual()
     {

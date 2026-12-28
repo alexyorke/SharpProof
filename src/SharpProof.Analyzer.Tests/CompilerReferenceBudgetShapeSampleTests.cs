@@ -11,7 +11,6 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Analyzer.Test;
 
-// Actual compilation-reference census inputs; final PE capture is a separate boundary.
 [TestFixture]
 public sealed class CompilerReferenceBudgetShapeSampleTests
 {
@@ -60,7 +59,6 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
         {
             suffix += exceedsBudget ? "_outside" : "_inside";
         }
-        // Small CI samples measured each flat leaf as six structural nodes plus its empty statements.
         var leafStatementCounts = Enumerable
             .Range(0, leafCount)
             .Select(index => sharedSyntaxBoundary ? 65521 + (index < 7 ? 1 : 0) + (exceedsBudget && index == 0 ? 1 : 0) : statementsPerLeaf)

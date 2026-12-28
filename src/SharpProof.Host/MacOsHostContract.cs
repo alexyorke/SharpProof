@@ -82,9 +82,6 @@ internal sealed class MacOsHostContract
     {
         var library = await ResolveZ3LibraryRequiredAsync(cancellationToken).ConfigureAwait(false);
         var contract = await ValidateRequiredAsync(cancellationToken).ConfigureAwait(false);
-        // Load a private snapshot, not the package pathname that another restore
-        // may replace after validation. Revalidate the copied bytes before dyld
-        // sees them, then remove the name once the image has been mapped.
         var directory = NativeStagingDirectory.CreateSubdirectory();
         var snapshot = Path.Combine(directory.FullName, "libz3.dylib");
         try
@@ -102,7 +99,6 @@ internal sealed class MacOsHostContract
                     await destination.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
                     remaining -= count;
                 }
-                // Neither shorter nor longer than the pinned length.
                 var trailing = new byte[1];
                 _ = remaining == 0 && await source.ReadAsync(trailing, cancellationToken).ConfigureAwait(false) == 0
                     ? true : throw new InvalidDataException("The SharpProof macOS Z3 native payload changed during capture.");

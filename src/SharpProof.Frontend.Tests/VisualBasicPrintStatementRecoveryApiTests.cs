@@ -107,8 +107,6 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
         Assert.That(lowered.IsExact, Is.True);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
         Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>(), Is.Empty);
-        // Exact describes this lowering API's supported operation subset. The
-        // diagnostic-bearing recovery source failed Emit and is never executed.
         await AssertEmittedReturnControlAsync();
     }
 
@@ -196,8 +194,6 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
 
         Assert.That(context.HasScalarSignature, Is.True);
         Assert.That(context.OwnsBody(graph.OriginalOperation), Is.True);
-        // Require the same small ordinary carrier before interpreting the
-        // lowerer's fixed expression bound; no enlarged construction budget.
         Assert.That(graph.Blocks.Length, Is.LessThanOrEqualTo(8));
         Assert.That(graph.Blocks.Sum(block => block.Operations.Length), Is.LessThanOrEqualTo(8));
         Assert.That(graph.Blocks.All(block => block.ConditionKind == ControlFlowConditionKind.None), Is.True);
@@ -232,8 +228,6 @@ public sealed class VisualBasicPrintStatementRecoveryApiTests
             Assert.That(havoc.Single().Origin, Is.EqualTo(IrHavocOrigin.Approximation));
             Assert.That(havoc.Single().HavocKind, Is.EqualTo(IrHavocKind.Variables));
         }
-        // Neither diagnostic-bearing recovery candidate is executed, including
-        // the Exact-at-255 case. Only the valid neighbor supplies CLR/IR replay.
         await AssertEmittedReturnControlAsync();
     }
 

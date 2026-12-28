@@ -21,8 +21,6 @@ internal enum RegressionTestFramework
 
 internal static class NUnitExporter
 {
-    // Keep consumer types out of the test framework's namespace, including
-    // types with names such as NUnit.Framework.Assert.
     private const string ConsumerAlias = "SharpProofConsumer";
     private const string ConsumerImport = "extern alias " + ConsumerAlias + ";\n";
 
@@ -204,20 +202,12 @@ internal static class NUnitExporter
         }
 
         var call = ContainingTypeName(symbol.ContainingType) + ".@" + symbol.Name + "(" + string.Join(", ", Enumerable.Range(0, symbol.Parameters.Length).Select(static index => "_argument" + index.ToString(CultureInfo.InvariantCulture))) + ")";
-        // Bind the replay in a separate consumer, where overload priority and
-        // call-site restrictions can change the outcome even for exact inputs.
-        // A public type named @var can turn inferred locals into user-defined
-        // conversions. Use the recorded scalar types in both the probe and test.
         var resultType = ScalarTypeName(symbol.ReturnType);
         var probe = CSharpSyntaxTree.ParseText(ConsumerImport + "sealed class SharpProofRegression { void Replay() {\n" +
             string.Join("\n", variables) + "\n" + resultType + " result = " + call + ";\n} }", cancellationToken: cancellationToken);
-        // An extern alias disambiguates types, but the two assemblies must
-        // also have distinct identities when the test host loads them.
         var reserved = compilation.ReferencedAssemblyNames.Select(static identity => identity.Name)
             .Append(snapshot.AssemblyName).Append(properties.GetProperty("PackageId").GetString()!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        // Restore identities need not match assembly names, including those
-        // of transitive project references.
         if (properties.GetProperty("ProjectAssetsFile").GetString() is { Length: > 0 } assetsPath &&
             File.Exists(Path.Combine(directory, assetsPath)))
         {
@@ -246,8 +236,6 @@ internal static class NUnitExporter
         var checkedKeyword = snapshot.Options.CheckOverflow ? "checked" : "unchecked";
         var source = RenderRegressionSource(claimId, variables, resultType, call, checkedKeyword, assertion, framework);
         var testFramework = ResolveTestHostTargetFramework(snapshot.TargetFramework);
-        // The SDK can generate global usings from inherited build settings.
-        // Keep the recorded language on the project reference itself.
         var language = Enum.Parse<LanguageVersion>(snapshot.SyntaxTrees[0].LanguageVersion);
         var hostLanguage = language < LanguageVersion.CSharp10 ? LanguageVersion.CSharp10 : language;
         var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
@@ -348,7 +336,6 @@ internal static class NUnitExporter
             CompilerNullableContext.Enable => "enable",
             _ => throw new InvalidDataException("Invalid recorded nullable context.")
         };
-        // Escape list separators so the symbols reach one MSBuild global property.
         var symbols = string.Join(";", first.PreprocessorSymbols);
         var constants = symbols.Length == 0 ? string.Empty : ToolProcess.EscapeMsBuildPath(symbols);
         return "SharpProofProfile=advisory;SharpProofVerify=false;" +
@@ -729,8 +716,6 @@ internal static class NUnitExporter
 
             _unobservableParameters.Clear();
             _unobservableParameters.UnionWith(GetUnobservableStorage(_model.AnalyzeDataFlow(body)));
-            // Parentheses and checked contexts have no operation of their own.
-            // Roslyn retains the checked flag on the enclosed operators.
             while (expression is ParenthesizedExpressionSyntax or CheckedExpressionSyntax)
             {
                 expression = expression is ParenthesizedExpressionSyntax parentheses

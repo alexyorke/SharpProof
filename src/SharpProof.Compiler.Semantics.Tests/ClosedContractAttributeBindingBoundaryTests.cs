@@ -55,8 +55,6 @@ public sealed class ClosedContractAttributeBindingBoundaryTests
         Assert.That(bound.Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
     }
 
-    // A closed attribute that names SharpProof's contract API but is not the one this compilation
-    // resolved, here from a different assembly version, is neither ignored nor bound.
     [Test]
     public void ALookalikeClosedAttributeFailsTheBindingBeforeCreatingAValue()
     {

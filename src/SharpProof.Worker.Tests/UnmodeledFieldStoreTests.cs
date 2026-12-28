@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A store into a nullable field, or a field of a struct the heap model does not
-// hold, is a write effect only: every read of the field is an unknown value.
 [TestFixture]
 public sealed class UnmodeledFieldStoreTests
 {
@@ -63,8 +61,6 @@ public sealed class UnmodeledFieldStoreTests
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
-    // A branching RHS captures its target before the branch. The receiver is
-    // evaluated first, and the store goes to that object.
     [Test]
     public async Task AConditionalCanAssignAFieldOfThis()
     {
@@ -84,8 +80,6 @@ public sealed class UnmodeledFieldStoreTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // When T is int, the two fields can be one storage, so a store into a field
-    // declared as T is not admitted.
     [Test]
     public async Task AStoreThroughATypeParameterCannotProveAStaleValue()
     {
@@ -102,7 +96,6 @@ public sealed class UnmodeledFieldStoreTests
         Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // The store is still an effect, and its receiver and value still fault.
     [TestCase("[EnforcePure]", "Holder h", "h.N = 5;")]
     [TestCase("[EnforcePure]", "int x", "Holder.Shared = x;")]
     [TestCase("[EnforcePure]", "Holder h", "h.G = System.Guid.Empty;")]
@@ -135,7 +128,6 @@ public sealed class UnmodeledFieldStoreTests
         Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A store into a local struct changes nothing a caller can see.
     [Test]
     public async Task AStoreIntoALocalStructIsPure()
     {
@@ -154,7 +146,6 @@ public sealed class UnmodeledFieldStoreTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The object that holds the struct faults before the right-hand side runs.
     [Test]
     public async Task ANullHolderFaultsBeforeTheValue()
     {

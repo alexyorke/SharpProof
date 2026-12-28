@@ -10,8 +10,6 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class MetadataExpansionBudgetSweepTests
 {
-    // Expanding another assembly's body stops wherever the work runs out: at
-    // its shape, at each block, at each fault and at each precondition.
     [Test]
     public async Task AnExpandedBodyWithAFaultAndPreconditionsIsExactOnlyWithAllItsWork()
     {

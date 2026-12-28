@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A delegate over a local function can run it at any later call and change
-// what it captures. A conversion lowers, explicit or implicit, only when the
-// function writes nothing outside itself, calls no other local function that
-// could, and captures at most `this` and scalar variables.
 [TestFixture]
 public sealed class LocalFunctionDelegateTests
 {
@@ -20,7 +16,6 @@ public sealed class LocalFunctionDelegateTests
         public sealed class Source { public event System.Action? Raised; public void Raise() { Raised?.Invoke(); } }
         """;
 
-    // `items.Length == 1` is false once the delegate has run.
     private const string Prefix =
         "public static bool M(bool f) { Contract.Ensures(Contract.Result<bool>()); "
         + "var items = new int[1]; void Grow() { items = new int[2]; } ";
@@ -48,8 +43,6 @@ public sealed class LocalFunctionDelegateTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // The conversion alone puts the captured variables in a frame that the
-    // delegate's Target exposes, even when the function only reads them.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var items = new int[1]; int Read() => items.Length; "
             + "var later = new System.Func<int>(Read); return items.Length; }"
@@ -67,7 +60,6 @@ public sealed class LocalFunctionDelegateTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // The body lowers: nothing runs at the conversion.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); int Twice(int y) => y + y; System.Func<int, int> f = Twice; return 1; }"
     )]
@@ -89,7 +81,6 @@ public sealed class LocalFunctionDelegateTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Once a delegate exists, unknown code can run it or write its frame.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var x = 1; int Read() => x; System.Func<int> f = Read; x = 2; return f(); }"
     )]

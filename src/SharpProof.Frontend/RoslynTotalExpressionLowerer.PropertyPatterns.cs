@@ -6,19 +6,8 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// Recursive patterns over a reference, opaque struct or framework tuple:
-//   - `x is { P: 1 }`, `x is T { P: > 0, Q: null } t`, `x is not { P: "a" }`
-//   - nested property, type, declaration and positional subpatterns
-//   - positional `Deconstruct` patterns (`Either<L, R>.Right(var v)`)
-//   - framework tuple patterns (`(a, b) switch { (true, _) => ... }`).
-// The outer value is tested for its type and null first (when applicable), then
-// deconstructed (if positional) and each subpattern tested in left-to-right
-// order; the first subpattern that fails ends the pattern without reading or
-// deconstructing the rest.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    // The value a property subpattern's member is read from: Roslyn's implicit
-    // `PatternInput` instance of the member reference.
     private IrTerm? _patternInput;
 
     private static bool IsRecursivePatternCandidate(ITypeSymbol? inputType, IPatternOperation pattern)
@@ -30,7 +19,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return false; }
         if (IsReferenceInput(inputType))
         { return true; }
-        // A framework tuple or struct value matched by a recursive pattern.
         return inputType != null && IsFrameworkTuplePattern(inputType, recursive) ||
             IsRecursiveStructTarget(inputType, recursive);
     }
@@ -50,8 +38,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             member is IFieldReferenceOperation { Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.PatternInput } };
     }
 
-    // An extended path can start and end with a field while invoking a
-    // getter in between. Inspect the entire pattern, including implicit nodes.
     private static bool MayMutatePatternInput(IPatternOperation pattern)
     {
         pattern = RepositoryParameterGuard.NotNull(pattern, nameof(pattern));
@@ -59,8 +45,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             !CSharpOperationSemantics.IsLength(property) || part is IRecursivePatternOperation { DeconstructSymbol: not null });
     }
 
-    // A switch decision DAG may reuse a getter result or a field read made
-    // before a guard changed the field.
     private bool MayReuseMemberRead(IPatternOperation pattern, IRecursivePatternOperation recursive)
     {
         var parent = pattern.Syntax.Parent;
@@ -87,7 +71,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             canMutate |= guard != null;
             if (arm.Span.Contains(pattern.Syntax.Span))
             { continue; }
-            // An intervening getter can also change the cached value.
             canMutate = canMutate || model?.GetOperation(arm) is not IPatternOperation other || MayMutatePatternInput(other);
             foreach (var subpattern in arm.DescendantNodes().OfType<SubpatternSyntax>())
             {
@@ -127,7 +110,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var join = _builder.CreateBlock("pattern:join");
         _builder.Assign(skipped, site, result, _factory.Boolean(false));
         _builder.Goto(skipped, site, join);
-        // An empty nullable skips the entire pattern, including any getter or deconstruction.
         if (hasValue != null)
         {
             if (recursive.DeclaredSymbol is ILocalSymbol declared)
@@ -282,9 +264,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (!recursive.PropertySubpatterns.IsEmpty)
         {
-            // Extended patterns such as Child.X and Child.Y can share a
-            // single read of Child. Re-evaluating that prefix can repeat a
-            // getter or observe a field that another getter has changed.
             var reads = recursive.PropertySubpatterns.Length > 1 && MayMutatePatternInput(recursive)
                 ? new HashSet<ISymbol>(SymbolEqualityComparer.Default) : null;
             var saved = _patternInput;

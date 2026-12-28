@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An awaited generic source callee returning a ValueTask of a constructed type is not expanded. Its call is an unknown call and
-// its await an unknown await, which may do anything, throw anything and allocate. A claim is therefore proved only by what the
-// caller does without that call, such as a path that never reaches it, and is never refuted by what the callee would do.
 [TestFixture]
 public sealed class AwaitedValueTaskCalleeTests
 {
@@ -27,7 +24,6 @@ public sealed class AwaitedValueTaskCalleeTests
         }
         """;
 
-    // The awaited call is on a path no input takes.
     [TestCase(
         "[EnforcePure] public static async Task M(int x) { if (x > 0) { return; } if (x <= 0) { return; } await Gen.Pooled(); }",
         "Proven"
@@ -49,7 +45,6 @@ public sealed class AwaitedValueTaskCalleeTests
         "[DoesNotThrow] public static async Task<int> M(int x) { if (x > 0) { return x; } if (x <= 0) { return 0; } return (await Gen.Fail<int>(x)).Count; }",
         "Proven"
     )]
-    // The call is reached: it may do, throw and allocate anything, and no replay shows what the callee does.
     [TestCase(
         "[EnforcePure] public static async Task<int> M(int x) { return (await Gen.Make<string>(x).ConfigureAwait(false)).Count; }",
         "Unknown"
@@ -58,7 +53,6 @@ public sealed class AwaitedValueTaskCalleeTests
     [TestCase("[DoesNotThrow] public static async Task<int> M(int x) { return (await Gen.Fail<int>(x)).Count; }", "Unknown")]
     [TestCase("[DoesNotThrow] public static async Task<int> M(int x) { return (await Gen.Make<int>(x)).Count; }", "Unknown")]
     [TestCase("[ZeroAllocations] public static async Task<int> M(int x) { return (await Gen.Make<int>(x)).Count; }", "Unknown")]
-    // A callee with an entry clause is not run as an unknown call, so its caller is not lowered.
     [TestCase(
         "[EnforcePure] public static async Task<int> M(int x) { if (x > 0) { return x; } if (x <= 0) { return 0; } return (await Gen.Positive<int>(x)).Count; }",
         "Unknown"

@@ -10,35 +10,24 @@ internal enum AdvisoryEffectSiteKind
     Throw
 }
 
-// One effect site of a lowered body. A throw escapes when the exceptional
-// exit is reachable from it; a caught one still constructs its exception.
 internal sealed record AdvisoryEffectSite(AdvisoryEffectSiteKind Kind, Location Location)
 {
     internal IrWriteRegion Region { get; init; }
     internal IrOpaqueCallEffects Effects { get; init; }
     internal IrExceptionKind Exception { get; init; }
     internal bool Escapes { get; init; }
-    // A static field read reads ambient state.
     internal bool Static { get; init; }
-    // An explicit throw's static type and its bases.
     internal ImmutableArray<string> ThrownTypes { get; init; } = [];
     public Location Location { get; init; } = Location ?? throw new System.ArgumentNullException(nameof(Location));
 }
 
 internal sealed record AdvisoryEffectAnalysis(ImmutableArray<AdvisoryEffectSite> Sites, string? Gap)
 {
-    // False when a callee's type initialization writes mutable static state
-    // the body does not model; the worker then has no complete effect
-    // summary at entry.
     internal bool SourceInitializationEffectsComplete { get; init; } = true;
     internal bool SourceInitializationAllocates { get; init; }
     public ImmutableArray<AdvisoryEffectSite> Sites { get; init; } = Sites.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Sites)) : Sites;
 }
 
-// The effect sites of the same Total IR body the worker verifies, found by
-// graph reachability alone. A site this pass does not report cannot be
-// reached, but a reported site may be infeasible: only Z3 proves an effect
-// claim.
 internal static class AdvisoryEffectSites
 {
     internal static AdvisoryEffectAnalysis Analyze(CSharpCompilation compilation, IMethodSymbol method,
@@ -131,8 +120,6 @@ internal static class AdvisoryEffectSites
 
     private static HashSet<IrBlockId> Escaping(IrProgram program)
     {
-        // A new throw replaces the pending exception. Its own target is
-        // checked independently, including when the handler rethrows.
         var predecessors = new Dictionary<IrBlockId, List<IrBlockId>>();
         var pending = new Stack<IrBlockId>();
         foreach (var block in program.Blocks)

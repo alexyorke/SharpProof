@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `float`, `double` and `decimal` values are opaque. They flow through
-// parameters, returns, fields and calls. The admitted conversions give
-// unknown values without throwing.
 [TestFixture]
 public sealed class OpaqueFloatingPointTests
 {
@@ -49,9 +46,6 @@ public sealed class OpaqueFloatingPointTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The forwarding helpers lower; the framework call they reach has no
-    // specification, so its unknown effects keep purity Unknown, and a witness
-    // through an unknown double argument is not replayable.
     [TestCase(
         "[EnforcePure] public static System.TimeSpan M(int x) { return Seconds((double)x); } private static System.TimeSpan Seconds(double seconds) { return System.TimeSpan.FromSeconds(seconds); }"
     )]
@@ -65,7 +59,6 @@ public sealed class OpaqueFloatingPointTests
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
     }
 
-    // A fault before any floating value is computed still has a replayable witness.
     [TestCase("[DoesNotThrow] public static double M(string s) { return (double)s.Length; }")]
     [TestCase("[DoesNotThrow] public static void M(Box b, int v) { b.Value = v; } public sealed class Box { public double Value; }")]
     public async Task FaultsBeforeFloatingValuesAreRefuted(string member)
@@ -87,9 +80,6 @@ public sealed class OpaqueFloatingPointTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // A claim that depends on a floating result is neither proven nor
-    // refuted: the comparison is unknown, NaN is not equal to itself, and a
-    // witness that relies on a chosen comparison result cannot be replayed.
     [TestCase(
         "[DoesNotThrow] public static int M(int x) { double d = x; if (d != d) { throw new System.InvalidOperationException(); } return 1; }"
     )]
@@ -107,7 +97,6 @@ public sealed class OpaqueFloatingPointTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // Conversions that can overflow and decimal arithmetic are not proven free of faults.
     [TestCase("[DoesNotThrow] public static int M(double x) { return checked((int)x); }")]
     [TestCase("[DoesNotThrow] public static decimal M(double x) { return (decimal)x; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal x) { return x + 1m; }")]

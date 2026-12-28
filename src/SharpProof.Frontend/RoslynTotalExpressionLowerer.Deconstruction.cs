@@ -4,9 +4,6 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    // `(a, b) = value` and `var (a, b) = value` where `value` is a framework
-    // tuple. C# evaluates the entire right side before storing into locals or
-    // owned by-value parameters, from left to right. A discard stores nothing.
     private TotalBodyValue? Deconstruction(IDeconstructionAssignmentOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -55,8 +52,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(lowered.Value, block, FrontendSubsetClassification.Exact);
     }
 
-    // Capture all target locations before the right side. The array stores
-    // themselves check null and bounds after the right side.
     private TotalBodyValue ArrayDeconstruction(IDeconstructionAssignmentOperation operation,
         ImmutableArray<IOperation> targets, IrBlockId block, int depth)
     {
@@ -72,8 +67,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } tuple)
         { return LowerTupleLiteral(tuple, block, depth + 1, targets, discardResult: true); }
 
-        // A computed tuple has no modeled components. Evaluate it once, then
-        // assign unknown values of the declared types from left to right.
         var result = LowerBodyValue(operation.Value, block, depth + 1);
         for (var index = 0; index < targets.Length && result.Classification.IsExact; index++)
         {
@@ -90,9 +83,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return result;
     }
 
-    // Roslyn includes the element conversions. Keep their effects and faults
-    // in source order, pinning each value before the next element can change it.
-    // The tuple itself is opaque even when its components are available here.
     private TotalBodyValue LowerTupleLiteral(ITupleOperation tuple, IrBlockId block, int depth,
         ImmutableArray<IOperation> targets = default, bool discardResult = false)
     {
@@ -115,8 +105,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (targets[i] is IArrayElementReferenceOperation element)
                 {
                     var store = ElementAccess(element, element, block, depth + 1, tupleElement: (tuple.Elements[i], values[i]));
-                    // Array targets occur only in standalone statements. The
-                    // final store completes the statement and its value is unused.
                     if (!store.Classification.IsExact || i == targets.Length - 1)
                     { return store; }
                     block = store.Continuation;
@@ -144,7 +132,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
     }
 
-    // Each target of a computed tuple takes an unknown value of its type.
     private void StoreUnknownElements(ImmutableArray<IOperation> targets, IrBlockId block, bool byCall)
     {
         foreach (var target in targets)
@@ -157,7 +144,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (!TryStorage(target, out var storage))
             { continue; }
             StoreLocal(target, target, storage, new(UnknownTupleElement(target, block), block, FrontendSubsetClassification.Exact));
-            // A handler's filter forgets what a call has written, as for an out argument.
             if (byCall)
             { _builder!.CallWritten.Add(storage); }
         }
@@ -170,8 +156,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return _factory.Variable(element);
     }
 
-    // The store of `right` to a local or an owned parameter, and to the field of
-    // the root closure's frame that holds a captured local.
     private void StoreLocal(IOperation site, IOperation targetOperation, IrVarId target, TotalBodyValue right)
     {
         var mutation = _builder!.Assign(right.Continuation, _context.Site(site), target, _context.BridgeValue(right.Value, _factory.GetVariableInfo(target).Type));

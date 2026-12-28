@@ -54,8 +54,6 @@ public sealed class NativeEffectModuleAdmissionTests
             [new(value, safe, site)],
             []
         );
-        // Both clauses use legal factory-owned entry terms. This module limit
-        // test makes no claim that compiler lowering admits the over-depth case.
         var result = await NativeEffectSiteVerifier.VerifyEffectContractProjectionAsync(
             candidate,
             new CompilerEffectConstraintArtifact(),
@@ -104,8 +102,6 @@ public sealed class NativeEffectModuleAdmissionTests
         Assert.That(execution.Unsupported, Is.Null);
         Assert.That(execution.Exception, Is.Null);
 
-        // Typed owned IR is accepted by the builder; the mismatched callable
-        // result declaration is rejected by the existing VC admission policy.
         var checkedEffect = await NativeEffectSiteVerifier.VerifyEffectContractProjectionAsync(
             candidate,
             new CompilerEffectConstraintArtifact(),

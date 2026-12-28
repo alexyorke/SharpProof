@@ -25,7 +25,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var preconditions = MetadataCallee?.Invoke(invocation.TargetMethod);
         var values = ImmutableArray.CreateBuilder<IrTerm>(2);
         values.Count = 2;
-        // Roslyn preserves source argument order; ordinals retain named bindings.
         foreach (var argument in invocation.Arguments)
         {
             var lowered = LowerBodyValue(argument.Value, block, depth + 1);
@@ -72,7 +71,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var primitive = CSharpOperationSemantics.IsIntegerCompareTo(invocation.TargetMethod) || _context.IsConstrainedIntegerComparable(invocation);
         if (!primitive && !_context.IsDefaultIntegerComparison(invocation))
         { return null; }
-        // Evaluate Default first, retaining cache initialization effects and faults.
         var receiver = LowerBodyValue(invocation.Instance!, block, depth + 1);
         if (!receiver.Classification.IsExact)
         { return Approximate(invocation, receiver.Continuation, receiver.Classification.Abstention); }
@@ -89,8 +87,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             values[argument.Parameter!.Ordinal] = lowered.Value;
             block = lowered.Continuation;
         }
-        // A proven default-or-null receiver still faults when it is null.
-        // Invocation arguments have already run before this receiver check.
         if (!primitive)
         {
             block = ApplyRule(invocation, new TotalScalarRule(_factory.Boolean(true),

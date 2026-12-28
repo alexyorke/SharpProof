@@ -32,8 +32,6 @@ internal sealed class SequenceCardinalityDomain : CanonicalAbstractDomain<Sequen
 
     protected override bool IsCanonical(SequenceCardinalityValue value)
     {
-        // The value constructor is internal and every public factory creates
-        // the canonical kind/length pair.
         return true;
     }
 

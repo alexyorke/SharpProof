@@ -4,9 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// The forms a runtime guard can take. Each guard is read as the set of values it lets
-// through. Undocumented guards are reported with that set, so the message shows what the
-// reader concluded. A form the reader does not canonicalize must stay silent.
 [TestFixture]
 public sealed class DocumentedValidationGuardFormTests
 {

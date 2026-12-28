@@ -244,8 +244,6 @@ public sealed class ContractAuthoringCodeFixTests
 
         Assert.That(updatedText, Does.Contain("using SharpProof.Attributes;").And.Contain(expectedRequires).And.Contain(guardStatement));
 
-        // Saving and reopening reparses the text. Roslyn can otherwise retain
-        // a generated expression tree that does not match operator precedence.
         var reopened = document.WithText(Microsoft.CodeAnalysis.Text.SourceText.From(updatedText));
         var compilation = await reopened.Project.GetCompilationAsync(TestContext.CurrentContext.CancellationToken);
 
@@ -425,7 +423,6 @@ public sealed class ContractAuthoringCodeFixTests
         var prologueProvider = new ContractPrologueRefactoringProvider();
         var guardProvider = new MirrorGuardAsRequiresRefactoringProvider();
 
-        // Cursor outside method identifier -> declined
         var actions = new List<CodeAction>();
         await prologueProvider.ComputeRefactoringsAsync(
             new CodeRefactoringContext(doc, method.Body!.Span, actions.Add, TestContext.CurrentContext.CancellationToken)
@@ -433,14 +430,12 @@ public sealed class ContractAuthoringCodeFixTests
 
         Assert.That(actions, Is.Empty);
 
-        // Method already has prologue -> declined
         await prologueProvider.ComputeRefactoringsAsync(
             new CodeRefactoringContext(doc, method.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken)
         );
 
         Assert.That(actions, Is.Empty);
 
-        // Guard after existing prologue -> inserts after existing prologue and preserves existing using
         await guardProvider.ComputeRefactoringsAsync(
             new CodeRefactoringContext(doc, method.Body.Statements[1].Span, actions.Add, TestContext.CurrentContext.CancellationToken)
         );
@@ -448,7 +443,6 @@ public sealed class ContractAuthoringCodeFixTests
         Assert.That(actions, Has.Count.EqualTo(1));
         actions.Clear();
 
-        // Non-statement (type declaration) -> declined
         var typeDecl = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax>().Single();
         await guardProvider.ComputeRefactoringsAsync(
             new CodeRefactoringContext(doc, typeDecl.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken)
@@ -456,7 +450,6 @@ public sealed class ContractAuthoringCodeFixTests
 
         Assert.That(actions, Is.Empty);
 
-        // Local values, unsupported helpers and non-throwing branches are ineligible.
         for (var i = 2; i < method.Body.Statements.Count - 1; i++)
         {
             await guardProvider.ComputeRefactoringsAsync(
@@ -465,7 +458,6 @@ public sealed class ContractAuthoringCodeFixTests
             Assert.That(actions, Is.Empty);
         }
 
-        // Shadowed Contract type causes compile error -> declined by both providers
         var shadowed = """
             using System;
             public static class Shadow
@@ -500,7 +492,6 @@ public sealed class ContractAuthoringCodeFixTests
 
         Assert.That(actions, Is.Empty);
 
-        // Project without SharpProof.Attributes -> declined by both providers
         var bareProject = workspace.AddProject(
             ProjectInfo.Create(ProjectId.CreateNewId(), VersionStamp.Create(), "Bare", "Bare", LanguageNames.CSharp)
         );
@@ -753,7 +744,6 @@ public sealed class ContractAuthoringCodeFixTests
             Assert.That(updatedText, Does.Contain("Contract.Requires(wide >= long.MinValue && wide <= 5000000000L);"));
         }
 
-        // Constant arguments only -> no clauses to propagate
         var constFixes = new List<CodeAction>();
         await provider.RegisterCodeFixesAsync(
             new CodeFixContext(
@@ -766,7 +756,6 @@ public sealed class ContractAuthoringCodeFixTests
 
         Assert.That(constFixes, Is.Empty);
 
-        // Non-invocation location -> declined
         var classDecl = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>().Single();
         await provider.RegisterCodeFixesAsync(
             new CodeFixContext(
@@ -779,7 +768,6 @@ public sealed class ContractAuthoringCodeFixTests
 
         Assert.That(constFixes, Is.Empty);
 
-        // C# 8 language version uses != null for non-string reference types
         var cs8Doc = CreateDocument(workspace, source, LanguageVersion.CSharp8);
         var cs8Root = (await cs8Doc.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
         var cs8Call = cs8Root
@@ -806,7 +794,6 @@ public sealed class ContractAuthoringCodeFixTests
 
         Assert.That(cs8Text, Does.Contain("Contract.Requires(obj != null);"));
 
-        // Shadowed Contract causes compile error -> declined
         const string shadowedSource = """
             using SharpProof.Attributes;
             public static class Shadowed
@@ -834,7 +821,6 @@ public sealed class ContractAuthoringCodeFixTests
 
         Assert.That(shadowedFixes, Is.Empty);
 
-        // Project without SharpProof.Attributes -> declined
         var bareProject = workspace.AddProject(
             ProjectInfo.Create(ProjectId.CreateNewId(), VersionStamp.Create(), "BareProp", "BareProp", LanguageNames.CSharp)
         );
@@ -852,7 +838,6 @@ public sealed class ContractAuthoringCodeFixTests
 
         Assert.That(shadowedFixes, Is.Empty);
 
-        // Binary guard with non-constant local secondary operand is declined by MirrorGuardAsRequires
         const string localOperandSource = """
             using System;
             public static class LocalOperand

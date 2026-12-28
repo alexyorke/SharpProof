@@ -5,12 +5,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// The runtime and HTTP-entry checks: a documented validation is compared with the
-// guards the body runs, with the DataAnnotations and required-ness an ASP.NET Core
-// handler declares, and with an OpenAPI 3 document. The documented claim is an accepted
-// entry in a review sidecar, since the analyzer reads no documentation prose itself.
-// ASP.NET Core types are declared in each test source, so the analyzer sees the same
-// full names the framework uses.
 [TestFixture]
 public sealed class DocumentedValidationRuntimeTests
 {
@@ -180,9 +174,6 @@ public sealed class DocumentedValidationRuntimeTests
         );
     }
 
-    // The leading run of guards ends at the first statement that is not a rejection, so
-    // a later guard is not read. The mention makes page Unknown, which keeps the analyzer
-    // silent instead of reporting "no runtime check".
     [Test]
     public async Task GuardAfterOtherWorkIsNotReadAndStaysSilent()
     {
@@ -312,7 +303,6 @@ public sealed class DocumentedValidationRuntimeTests
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Parameter 'id' is checked at runtime and admits 1 through 100");
     }
 
-    // Without validation registered the annotation is not checked at runtime, so there is nothing to report.
     [Test]
     public async Task AnAnnotationThatTheHostDoesNotCheckIsNotReported()
     {
@@ -609,8 +599,6 @@ public sealed class DocumentedValidationRuntimeTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    // The accepted clause is the reviewed source text, here "from 0-100" after the
-    // description, and it is compared with the guards like any other accepted range.
     [Test]
     public async Task AcceptedClauseIsComparedWithTheGuards()
     {
@@ -734,8 +722,6 @@ public sealed class DocumentedValidationRuntimeTests
         );
     }
 
-    // Required restates non-nullability on a request-bound parameter, so on its own it
-    // is not reported as runtime validation the documentation omits.
     [Test]
     public async Task RequiredAloneOnAnHttpEntryIsNotReportedAsUndocumentedValidation()
     {
@@ -793,8 +779,6 @@ public sealed class DocumentedValidationRuntimeTests
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id}");
     }
 
-    // The real MapGet takes a System.Delegate handler, not a Func. A method group passed
-    // to it is still an HTTP entry, so its documented range is compared with its guards.
     [Test]
     public async Task MethodGroupPassedAsADelegateIsAnHttpEntry()
     {

@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A user-defined conversion declared in another assembly, such as the string to XName conversion, is an unknown call made once
-// its operand has been evaluated. It may throw (an invalid name), allocate, write, return null for a null operand and return an
-// object that already exists (XName instances are shared). A claim is therefore proved only by what the body does without it,
-// such as a path that never reaches it, and is never proved or refuted by what the conversion would return.
 [TestFixture]
 public sealed class MetadataConversionCallTests
 {
@@ -15,7 +11,6 @@ public sealed class MetadataConversionCallTests
         using System.Xml.Linq;
         """;
 
-    // The conversion is on a path no input takes.
     [TestCase(
         "[EnforcePure] public static int M(int x, string s) { if (x > 0) { return x; } if (x <= 0) { return 0; } XName n = s; return x; }",
         "Proven"
@@ -28,7 +23,6 @@ public sealed class MetadataConversionCallTests
         "[ZeroAllocations] public static int M(int x, XElement e) { if (x > 0) { return x; } if (x <= 0) { return 0; } return (int)e; }",
         "Proven"
     )]
-    // The conversion is reached: it may do, throw and allocate anything.
     [TestCase("[DoesNotThrow] public static int M(string s) { XName n = s; return 1; }", "Unknown")]
     [TestCase("[EnforcePure] public static int M(string s) { XName n = s; return 1; }", "Unknown")]
     [TestCase("[ZeroAllocations] public static int M(string s) { XName n = s; return 1; }", "Unknown")]
@@ -37,9 +31,7 @@ public sealed class MetadataConversionCallTests
     [TestCase("[EnforcePure] public static bool M(XElement e) { return (bool)e; }", "Unknown")]
     [TestCase("[DoesNotThrow] public static object M(XElement e) { return e.Attribute(\"name\"); }", "Unknown")]
     [TestCase("[DoesNotThrow] public static object M(XElement e, string a) { return e.Element(a); }", "Unknown")]
-    // The operand is evaluated first, so the call of the operand throws before the conversion runs and nothing is claimed of it.
     [TestCase("[DoesNotThrow] public static int M(string s) { XName n = s.Trim(); return 1; }", "Unknown")]
-    // What the conversion returns is unknown: null for a null operand, and an object that may already exist.
     [TestCase(
         "public static object M(string s) { XName n = s; Contract.Ensures(Contract.Result<object>() != null); return n; }",
         "Unknown"
@@ -60,7 +52,6 @@ public sealed class MetadataConversionCallTests
         "public static bool M(XName a, string s) { Contract.Ensures(Contract.Result<bool>()); XName b = s; return object.ReferenceEquals(a, b); }",
         "Unknown"
     )]
-    // A branch that returns the conversion's result under a condition the claim refutes is not proved either.
     [TestCase(
         "public static object M(string s) { Contract.Ensures(Contract.Result<object>() == null); if (s == null) { return null; } XName n = s; return n; }",
         "Unknown"
@@ -90,8 +81,6 @@ public sealed class MetadataConversionCallTests
         Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
     }
 
-    // A source callee returns the conversion's result under a branch. The branch that returns null is refuted by what the callee
-    // does without the conversion; the branch that converts proves and refutes nothing about the result. The tests use `is not null`: XName overloads `!=`, which would be an unknown call of its own.
     [TestCase(
         "public static bool M(string s) { Contract.Ensures(Contract.Result<bool>()); return Names.Pick(true, s) is not null; }",
         "Refuted"

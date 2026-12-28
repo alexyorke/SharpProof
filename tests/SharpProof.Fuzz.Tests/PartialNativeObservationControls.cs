@@ -105,8 +105,6 @@ public sealed class PartialNativeObservationControls
             Is.Null
         );
 
-        // Deliberately project another query's real refutation against Target's
-        // actual reference. This is component rejection, not an oracle mismatch.
         var rejected = PartialTermSmtDifferentialOracle.ObserveBackend(
             expected,
             PartialTermSmtDifferentialOracle.Classify(negative),

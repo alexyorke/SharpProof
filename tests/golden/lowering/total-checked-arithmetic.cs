@@ -1,5 +1,3 @@
-// golden-mode: Total
-// golden-contracts: true
 using SharpProof.Attributes;
 public static class Subject
 {

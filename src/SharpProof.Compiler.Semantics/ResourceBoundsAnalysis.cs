@@ -2,8 +2,6 @@ using System.Numerics;
 
 namespace SharpProof.Compiler.Semantics;
 
-// This is a closed structural proof system. Never descend through an unknown
-// operation: doing so could omit a call, an allocation, or a nonterminating path.
 internal sealed partial class ResourceBoundsAnalysis
 {
     internal sealed record Bound
@@ -130,8 +128,6 @@ internal sealed partial class ResourceBoundsAnalysis
         {
             return new(null, "MissingBody");
         }
-        // The body alone does not show what its type's initializer costs when
-        // a call runs it. Source callees apply the same rule.
         if (!method.ContainingType.StaticConstructors.IsEmpty)
         {
             return new(null, "EntryTypeInitializationUnknown");
@@ -385,9 +381,6 @@ internal sealed partial class ResourceBoundsAnalysis
         return property.Instance?.Type?.SpecialType == SpecialType.System_String && CSharpOperationSemantics.IsLength(property);
     }
 
-    // Reading a size charges nothing, and loop headers and array dimensions are
-    // never visited, so an operand may allocate only if the caller has already
-    // charged its evaluation.
     private Bound? Size(IOperation operation, bool charged = false)
     {
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));

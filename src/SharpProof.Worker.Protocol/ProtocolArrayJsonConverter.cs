@@ -5,8 +5,6 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace SharpProof.Worker.Protocol;
 
-// The wire schema distinguishes an explicitly null array from an empty array
-// while JsonRequired on each protocol property rejects omitted arrays.
 internal sealed class ProtocolArrayJsonConverter : JsonConverterFactory
 {
     public override bool CanConvert(Type typeToConvert)

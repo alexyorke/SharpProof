@@ -4,9 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A T? over a scalar is a reference to an immutable object holding the value,
-// and null is "no value". Each case runs on the CLR and through the lowered
-// program, which must agree, including on which inputs throw.
 [TestFixture]
 public sealed class NullableValueLoweringTests
 {
@@ -131,7 +128,6 @@ public sealed class NullableValueLoweringTests
     [TestCase(
         "int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return d == System.DayOfWeek.Monday ? 1 : d < System.DayOfWeek.Friday ? 2 : 0; }"
     )]
-    // The variable holds the value, not a copy of a mutable cell.
     [TestCase("int Target(int x) { " + Maybe + "var m = n; n = null; return (m ?? -1) * 10 + (n ?? -1); }")]
     [TestCase("int Target(int x) { " + Maybe + "n++; return n ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "var a = n++; return (a ?? -1) * 1000 + (n ?? -1); }")]
@@ -167,8 +163,6 @@ public sealed class NullableValueLoweringTests
     )]
     [TestCase("int Target(int x) { var d = (System.DayOfWeek)x; return (int)(d + 2) * 10 + (d - System.DayOfWeek.Tuesday); }")]
     [TestCase("int Target(int x) { var d = (System.DayOfWeek)x; d++; return (int)d; }")]
-    // Operations on a null literal and on a value made present, the type patterns of a nullable,
-    // a boxed object compared through Equals, and a unary minus over a char?.
     [TestCase("int Target(int x) { " + Maybe + "int? r = n + null; return r ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "return (n + null) ?? 7; }")]
     [TestCase("int Target(int x) { return ((int?)x).Value; }")]
@@ -183,8 +177,6 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "n += Get(x); return n ?? 0; } static int? Get(int x) => x % 2 == 0 ? null : x;")]
     [TestCase("int Target(int x) { " + Maybe + "return (Get(x) + n) ?? 0; } static int? Get(int x) => x % 2 == 0 ? null : x;")]
     [TestCase("int Target(int x) { " + Maybe + "return -Get(x) ?? 0; } static int? Get(int x) => x % 2 == 0 ? null : x;")]
-    // A null literal operand, a constant empty or present value, patterns over the value and the type, and conversions through
-    // another nullable type.
     [TestCase("int Target(int x) { " + Maybe + "return (n + null) ?? 5; }")]
     [TestCase("int Target(int x) { " + Maybe + "return (null + n) ?? 5; }")]
     [TestCase("int Target(int x) { " + Maybe + "int? m = n + null; return m.HasValue ? 1 : 0; }")]
@@ -196,7 +188,6 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is int and > 1 ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is not (> 1 and < 5) ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is (< 1 or > 5) and not 3 ? 1 : 0; }")]
-    // `{ }` tests that the value is present, with or without a variable for it.
     [TestCase("int Target(int x) { " + Maybe + "return n is { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is not { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } v ? v + 1 : -1; }")]
@@ -247,7 +238,6 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x, int y) { " + Pair + "return (a & b) ?? -1; }")]
     [TestCase("int Target(int x, int y) { " + Pair + "return (a | b) ?? -1; }")]
     [TestCase("int Target(int x, int y) { " + Pair + "return (a << b) ?? -1; }")]
-    // Dividing by a zero value faults only when the dividend has a value too.
     [TestCase("int Target(int x, int y) { " + Pair + "return (a / b) ?? -1; }")]
     [TestCase("int Target(int x, int y) { " + Pair + "return (a % b) ?? -1; }")]
     [TestCase("int Target(int x, int y) { " + Pair + "return checked(a * b * 1000000) ?? -1; }")]
@@ -258,7 +248,6 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x, int y) { " + Pair + "return (a ?? b) ?? -1; }")]
     [TestCase("int Target(int x, int y) { " + Pair + "a += b; return a ?? -1; }")]
     [TestCase("int Target(int x, int y) { " + Pair + "return a.Equals((object)b) ? 1 : 0; }")]
-    // bool? & and | are three-valued: false & null is false, true | null is true.
     [TestCase("int Target(int x, int y) { " + Bools + "var r = p & q; return r == true ? 1 : r == false ? 0 : -1; }")]
     [TestCase("int Target(int x, int y) { " + Bools + "var r = p | q; return r == true ? 1 : r == false ? 0 : -1; }")]
     [TestCase("int Target(int x, int y) { " + Bools + "var r = p ^ q; return r == true ? 1 : r == false ? 0 : -1; }")]
@@ -274,7 +263,6 @@ public sealed class NullableValueLoweringTests
         }
     }
 
-    // Checked lifted steps and conversions fault only when a value is present.
     [TestCase("int Target(int x) { int? n = x < 0 ? null : int.MaxValue - x; checked { n++; } return n ?? -1; }")]
     [TestCase("int Target(int x) { int? n = x < 0 ? null : x * 100; byte? b = checked((byte?)n); return b ?? -1; }")]
     [TestCase("int Target(int x) { int? n = x < 0 ? null : x * 100; return x < 0 ? -1 : checked((byte)n); }")]
@@ -287,8 +275,6 @@ public sealed class NullableValueLoweringTests
         }
     }
 
-    // Formatting a present value goes through the current culture: an unknown
-    // call. An empty value formats as "".
     [TestCase("int Target(int x) { " + Maybe + "return n.ToString().Length; }")]
     [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return d.ToString().Length; }")]
     [TestCase("int Target(int x) { Flag? d = x < 0 ? null : (Flag)x; return d.ToString().Length; } enum Flag : byte { A, B }")]
@@ -303,9 +289,6 @@ public sealed class NullableValueLoweringTests
         Assert.That(replay.Status != IrProgramExecutionStatus.Returned || replay.ConsumedApproximation, Is.True);
     }
 
-    // Reading the value of an empty T? builds an InvalidOperationException
-    // through runtime resources: the lowered program reaches an unknown call
-    // there and never returns a value.
     [TestCase("int Target(int x) { " + Maybe + "return n.Value; }")]
     [TestCase("int Target(int x) { " + Maybe + "return (int)n; }")]
     public void ReadingAnEmptyValueDoesNotReturn(string members)
@@ -383,17 +366,12 @@ public sealed class NullableValueLoweringTests
         );
     }
 
-    // Equals with an argument of another type, hash codes whose formula
-    // depends on the runtime, conversions into enums, byte-sized enum arithmetic (which promotes and narrows),
-    // and other underlying types stay closed.
     [TestCase("bool Target(int x) { int? n = x; return n.Equals(3L); }")]
     [TestCase("int Target(int x) { long? n = x; return n.GetHashCode(); }")]
     [TestCase("int Target(int x) { int? n = x; System.DayOfWeek? d = (System.DayOfWeek?)n; return (int)(d ?? 0); }")]
     [TestCase("int Target(int x) { Small? s = (Small)x; s++; return (int)(s ?? 0); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { var s = (Small)x; return (int)(s + 1); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { decimal? n = x; return n > 1 ? 1 : 0; }")]
-    // A type that is not the value's own, a variable below `and`, a boxed value whose conversion may change it, a nullable element of an
-    // array and the operands that do not lower are not modeled.
     [TestCase("int Target(int x) { " + Maybe + "return n is { } v and > 2 ? v : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is System.ValueType { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)(int)(double?)x) ? 1 : 0; }")]

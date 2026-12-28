@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Default API table rows for concrete List and Dictionary members and static
-// string members, as a metadata call through a parameter or argument sees
-// them. U has a user Equals and GetHashCode, so any member that consults the
-// element or key comparer could run user code.
 [TestFixture]
 public sealed class CollectionAndStringCatalogTests
 {
@@ -38,7 +34,6 @@ public sealed class CollectionAndStringCatalogTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A null receiver still faults before Clear runs.
     [TestCase("[DoesNotThrow] public static void M(List<int> l) { l.Clear(); }")]
     [TestCase("[DoesNotThrow] public static void M(Dictionary<int, int> d) { d.Clear(); }")]
     public async Task UnguardedReceiversAreRefuted(string member)
@@ -50,8 +45,6 @@ public sealed class CollectionAndStringCatalogTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // Clear writes the receiver, and no row relates a result to its inputs. Members that consult a comparer, or call
-    // ToString on elements, have no row, so user code keeps them Unknown.
     [TestCase("[EnforcePure] public static void M(List<int> l) { if (l != null) { l.Clear(); } }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return string.CompareOrdinal(\"a\", \"b\"); }")]
     [TestCase("[DoesNotThrow] public static bool M(List<U> l, U x) { return l != null && l.Contains(x); }")]
@@ -68,8 +61,6 @@ public sealed class CollectionAndStringCatalogTests
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    // Concat over more than two strings throws OutOfMemoryException past the
-    // maximum string length, so it is not proven not to throw.
     [TestCase("[DoesNotThrow] public static string M(string a, string b, string c) { return string.Concat(a, b, c); }")]
     [TestCase("[DoesNotThrow] public static string M(string a, string b, string c, string d) { return string.Concat(a, b, c, d); }")]
     public async Task LongConcatenationsAreNotProvenThrowFree(string member)
@@ -91,8 +82,6 @@ public sealed class CollectionAndStringCatalogTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // Clear's opaque write must invalidate what the body knew about the
-    // collection's contents, whether it built them itself or assumed them.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var l = new List<int>(); l.Add(1); l.Clear(); return l.Count; }"
     )]

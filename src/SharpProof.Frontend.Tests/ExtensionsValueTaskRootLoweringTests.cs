@@ -6,10 +6,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// On an older target the ValueTask types come from the extensions package, whose assembly supplies the same structs as the core
-// library's: awaited through the same awaiter and built by the same default builder. An async method returning one is lowered as
-// one returning the core library's ValueTask is. The stub (tests/Shared/ExtensionsValueTaskStub.cs) carries the package's name,
-// as the package's assembly does.
 [TestFixture]
 public sealed class ExtensionsValueTaskRootLoweringTests
 {
@@ -48,7 +44,6 @@ public sealed class ExtensionsValueTaskRootLoweringTests
         "public async ext::System.Threading.Tasks.ValueTask<int> Target(int x) { if (x == 0) { throw new System.InvalidOperationException(\"x\"); } return x; }",
         true
     )]
-    // Another assembly's struct of the same name is not the package's and a method-level builder runs its own code.
     [TestCase("Another.Package", "public async ext::System.Threading.Tasks.ValueTask<int> Target(int x) { return x + 1; }", false)]
     [TestCase(
         "System.Threading.Tasks.Extensions",
@@ -67,15 +62,12 @@ public sealed class ExtensionsValueTaskRootLoweringTests
         {
             return;
         }
-        // The task is a possible allocation, as a core ValueTask's is.
         var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
 
         Assert.That(instructions.OfType<IrCallInstruction>().Any(), Is.True);
         Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
     }
 
-    // The shape of RestSharp's ExecuteAsync on an older target: a root awaiting a generic callee that returns the package's
-    // ValueTask of a constructed type. It runs as an unknown call, as one returning the core library's does.
     [TestCase("string")]
     [TestCase("Box<int>")]
     public async Task AnAwaitedGenericExtensionsValueTaskCalleeRunsAsAnUnknownCall(string argument)

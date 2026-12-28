@@ -257,7 +257,6 @@ internal sealed class NativeExceptionConstraintTests
         var row = total.ExceptionConstraints.Single();
         if (mutation == "unknown-kind")
         {
-            // Inject an invalid wire value; producer enum validation rejects it too.
             var node = JsonNode.Parse(
                 CompilerManifestArtifactJson.SerializeProducerValidated(
                     artifact,

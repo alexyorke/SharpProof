@@ -59,8 +59,6 @@ internal static class CompilerSourceLocationProjection
         var sourceDirectory = string.IsNullOrEmpty(sourcePath)
             ? null
             : Path.GetDirectoryName(sourceDirectoryPath);
-        // An unmapped relative path already includes its source directory.
-        // Only an explicit #line filename is relative to that directory.
         return string.IsNullOrEmpty(sourceDirectory)
             ? normalizedPath
             : mapped.HasMappedPath

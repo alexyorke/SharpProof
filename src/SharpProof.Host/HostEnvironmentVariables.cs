@@ -1,6 +1,5 @@
 namespace SharpProof.Host;
 
-// Keep contract readers and the trusted child-process allowlist in agreement.
 internal static class HostEnvironmentVariables
 {
     internal const string Container = "SHARPPROOF_CONTAINER";

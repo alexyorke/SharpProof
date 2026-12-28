@@ -4,13 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// A string given by value to a ReadOnlySpan<char> parameter, in the body being
-// verified. The framework conversion does not allocate or throw, and gives an
-// empty span for null. The string is evaluated, then nothing is known of the
-// span, not even its length, which would need an assumption.
-//
-// Only an argument is admitted, so the span is never held in a variable. A
-// callee keeps its earlier handling, so what a root can expand does not change.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? StringSpanArgument(IConversionOperation conversion, IrBlockId block, int depth)

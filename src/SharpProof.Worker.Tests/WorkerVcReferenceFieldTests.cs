@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Reference-typed instance fields (objects, strings and arrays) are modeled
-// like scalar ones, and a counterexample's objects carry their decoded entry
-// values, referenced objects included.
 [TestFixture]
 internal sealed class WorkerVcReferenceFieldTests
 {

@@ -11,9 +11,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Bounded div/rem edge pilot, deliberately outside the nightly category.
-// The CLR executes the same body before and after claim insertion, including
-// operand conversions, and is the oracle for value or exception behavior.
 [TestFixture]
 [Explicit("Div/rem edge pilot; select with TestCategory=LongFuzzDivRemPilot.")]
 [Category("LongFuzzDivRemPilot")]

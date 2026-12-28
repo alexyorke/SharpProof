@@ -39,8 +39,6 @@ public sealed class FieldIncrementApiDomainCoverageTests
         Assert.That(field.Field.Type.SpecialType, Is.EqualTo(floating ? SpecialType.System_Decimal : SpecialType.System_Int32));
         Assert.That(field.Instance, Is.AssignableTo<ILocalReferenceOperation>());
         Assert.That(CSharpOperationSemantics.IsSupportedFieldRead(field.Field), Is.True);
-        // A decimal field can be stored, and its increment lowers to an
-        // unknown value that may overflow.
         Assert.That(CSharpOperationSemantics.IsSupportedFieldWrite(field.Field, subject.Compilation.Assembly), Is.True);
 
         var builder = new IrProgramBuilder(subject.Factory);

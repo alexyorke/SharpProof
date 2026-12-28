@@ -6,8 +6,6 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
-    // Nominal field slots require an owner whose instance storage cannot
-    // overlap. Source pseudoattributes and metadata flags are separate authority.
     internal static bool HasIndependentFieldStorage(IFieldSymbol field)
     {
         if (field.IsStatic)
@@ -36,8 +34,6 @@ internal static partial class CSharpOperationSemantics
                 { return false; }
                 if (attributeType.Name != "StructLayoutAttribute" || !HasLayoutQualifier(attributeType))
                 { continue; }
-                // The short overload and uncertain matching forms stay outside
-                // this value model; assembly identity is not a pseudoattribute test.
                 if (attributeType.ContainingType != null ||
                     attribute.AttributeConstructor is not { Parameters.Length: 1 } constructor ||
                     constructor.Parameters[0].RefKind != RefKind.None ||
@@ -73,12 +69,6 @@ internal static partial class CSharpOperationSemantics
         return (method.MethodImplementationFlags & System.Reflection.MethodImplAttributes.Synchronized) != 0;
     }
 
-    // A plain assignment needs no old value. Like a floating-point field, a
-    // nullable or other unmodeled struct field records only the write effect.
-    // Each read is independent. Increments and compound assignments still
-    // require a supported operation on the old value.
-    // initializing: the field is the backing field of an `init` accessor, which
-    // the compiler declares readonly because only that accessor stores it.
     internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false, bool initializing = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
@@ -87,16 +77,9 @@ internal static partial class CSharpOperationSemantics
             field.ContainingType.IsReferenceType && !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
                 simpleAssignment && IsStructFieldType(field.Type) && !IsModeledStruct(field.Type)) &&
-            // Only a static store can trigger the declaring type's initializer.
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
 
-    // The backing field of an auto-property of a class whose value is a type
-    // parameter or a modeled struct, stored by a plain assignment. Only the
-    // accessor can write it, so a modeled struct is stored with its value. A T
-    // slot has no field member, so its store forgets every field: at a
-    // construction of the type it can be a modeled one.
-    // readOnlyStore: the caller is an init accessor or constructor store.
     internal static bool IsAutoPropertyValueStore(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool readOnlyStore = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
@@ -106,37 +89,20 @@ internal static partial class CSharpOperationSemantics
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly);
     }
 
-    // An open type parameter can alias a modeled field at a concrete
-    // instantiation. Only a known struct type is eligible here.
     private static bool IsStructFieldType(ITypeSymbol type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false };
     }
 
-    // A source struct whose instance fields hold scalars, references or other
-    // such structs. Its value is modeled as a reference to an immutable
-    // object, and null stands for default(S): the two cannot be told apart,
-    // because every modeled read of a struct value is guarded and returns the
-    // field's default for null, boxing yields an unconstrained reference, and
-    // C# has no reference comparison of struct values. Construction is the
-    // only store into such an object. A readonly struct has no other
-    // mutation; a mutation of a variable of a mutable one builds a new object
-    // and assigns it to the variable, which is value semantics.
     internal static bool IsModeledStruct(ITypeSymbol? type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Struct } named &&
             s_modeledStructs.GetValue(named, static asked => new(IsModeledStruct(asked, 0))).Value;
     }
 
-    // The declaration alone decides it, and every read of a field and every
-    // call of a member asks. A nested field's answer depends on its depth, so
-    // only the answer for the type itself is kept.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<INamedTypeSymbol, System.Runtime.CompilerServices.StrongBox<bool>>
         s_modeledStructs = new();
 
-    // A modeled struct that is not readonly: a store into one of its fields,
-    // or a call of one of its members that is not readonly, can change a
-    // variable that holds it.
     internal static bool IsMutableModeledStruct(ITypeSymbol? type)
     { return type is INamedTypeSymbol { IsReadOnly: false } && IsModeledStruct(type); }
 
@@ -153,8 +119,6 @@ internal static partial class CSharpOperationSemantics
                 Name: "StructLayoutAttribute", ContainingNamespace: { Name: "InteropServices" }
             }))
         { return false; }
-        // A primary constructor's parameters can be state that no declared
-        // field holds.
         if (!named.IsReadOnly && named.DeclaringSyntaxReferences.Any(static reference =>
             reference.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.StructDeclarationSyntax { ParameterList: null }))
         { return false; }
@@ -168,13 +132,6 @@ internal static partial class CSharpOperationSemantics
         return true;
     }
 
-    // C# lets only an instance constructor or `init` accessor of the declaring
-    // type assign a readonly instance field, and only through its own `this`:
-    // the object under construction. Such a store is modeled like any other
-    // instance store. A store through another instance of the type, or from any
-    // other member, is not. A constructor of a mutable modeled struct stores any
-    // of its own fields through `this` the same way. A struct's `init` accessor
-    // stays out.
     internal static bool IsConstructorReadOnlyStore(IFieldSymbol field, IOperation? instance, IMethodSymbol target, IAssemblySymbol sourceAssembly)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
@@ -191,8 +148,6 @@ internal static partial class CSharpOperationSemantics
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
     }
 
-    // The backing field of a get-only auto-property, which a constructor of
-    // its type assigns by assigning the property.
     internal static IFieldSymbol? GetOnlyAutoPropertyField(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
@@ -205,9 +160,6 @@ internal static partial class CSharpOperationSemantics
             .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
     }
 
-    // The backing field of an instance auto-property of a mutable modeled
-    // struct whose accessors are both compiler-implemented: its setter, or
-    // init accessor, only stores that field.
     internal static IFieldSymbol? StructAutoPropertyField(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
@@ -228,8 +180,6 @@ internal static partial class CSharpOperationSemantics
         }
     }
 
-    // The backing field of a static get-only auto-property, whose getter
-    // only reads it.
     internal static IFieldSymbol? StaticGetOnlyAutoPropertyField(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
@@ -242,10 +192,6 @@ internal static partial class CSharpOperationSemantics
             .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
     }
 
-    // An instance field read runs no code; its only fault is a null receiver.
-    // A static field read runs no code when its type has no initializer.
-    // A scalar or reference instance field of a class is modeled; any other
-    // field read is an approximation.
     internal static bool IsSupportedFieldRead(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
@@ -254,11 +200,6 @@ internal static partial class CSharpOperationSemantics
                 : field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
     }
 
-    // A static field read whose type has an initializer: the read first runs
-    // that initializer, so only a caller that admits it may model the read.
-    // A [ThreadStatic] field holds a separate value on each thread, so the
-    // initializer's stores reach only the thread that runs it; such a read is
-    // not modeled this way.
     internal static bool IsStaticFieldReadAfterInitialization(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
@@ -271,12 +212,6 @@ internal static partial class CSharpOperationSemantics
             IsValueDomain(field.Type);
     }
 
-    // A store into a mutable static of a class whose type has an
-    // initializer: the store first runs that initializer, so only a caller
-    // that admits it may model the store, which is then the same static
-    // write as in a type with no initializer. A readonly static stays out:
-    // only the type's own initialization may store it. A thread-static one
-    // stays out too: each thread runs its initializer's stores on its own.
     internal static bool IsStaticFieldWriteAfterInitialization(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
@@ -299,26 +234,17 @@ internal static partial class CSharpOperationSemantics
         return FieldWrite(factory, value, receiver);
     }
 
-    // The field a nonvirtual property getter returns directly: an
-    // auto-property's backing field, or a getter whose whole body returns one
-    // field of the same instance or type.
-    // `base.Property` calls the getter without virtual dispatch.
     internal static bool IsBaseAccess(IOperation? instance)
     {
         return instance is IInstanceReferenceOperation && instance.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax;
     }
 
-    // A read-modify-write through the property calls its getter too, so the
-    // backing field stands for that read only when the getter is also
-    // compiler-implemented. A C# 14 `field`-backed property may pair an
-    // automatic setter with a getter that has a body.
     private static bool IsAutoGetter(IMethodSymbol? getter)
     {
         return getter is { } method && !HasSynchronizedEntry(method) && method.DeclaringSyntaxReferences.Length == 1 &&
             method.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null };
     }
 
-    // The backing field a nonvirtual auto-property's setter stores.
     internal static IFieldSymbol? SetterField(IPropertySymbol property, bool readsValue = false)
     {
         if (property.IsIndexer || property.IsVirtual || property.IsOverride || property.IsAbstract ||
@@ -332,10 +258,6 @@ internal static partial class CSharpOperationSemantics
             .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
     }
 
-    // The backing field an `init` accessor of a nonvirtual auto-property of a
-    // class stores. C# lets only an object initializer, a `with` expression and
-    // the type's own constructors and init accessors call it, so a store here
-    // is the one a `set` accessor of the same property would make.
     internal static IFieldSymbol? InitSetterField(IPropertySymbol property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
@@ -348,8 +270,6 @@ internal static partial class CSharpOperationSemantics
         return BackingField(property);
     }
 
-    // admits: which backing or returned field the read may stand for;
-    // IsSupportedFieldRead when none is given.
     internal static IFieldSymbol? GetterField(IPropertySymbol property, bool nonVirtual = false, Func<IFieldSymbol, bool>? admits = null)
     {
         admits ??= IsSupportedFieldRead;
@@ -360,8 +280,6 @@ internal static partial class CSharpOperationSemantics
         return ReturnedField(property, getter, BackingField(property), admits);
     }
 
-    // Build the backing-field map for a type in one O(N) pass so types with
-    // thousands of properties do not scan GetMembers() quadratically.
     private static IFieldSymbol? BackingField(IPropertySymbol property)
     {
         var map = s_typeBackingFields.GetValue(property.ContainingType, static type =>
@@ -387,8 +305,6 @@ internal static partial class CSharpOperationSemantics
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<INamedTypeSymbol, Dictionary<IPropertySymbol, IFieldSymbol>>
         s_typeBackingFields = new();
 
-    // The field a property's getter only returns: its backing field, or a
-    // field of its own type that its whole body names.
     private static IFieldSymbol? ReturnedField(IPropertySymbol property, IMethodSymbol getter, IFieldSymbol? backing,
         Func<IFieldSymbol, bool> admits)
     {
@@ -411,12 +327,6 @@ internal static partial class CSharpOperationSemantics
             admits(field) ? field : null;
     }
 
-    // The receiver of a read of an instance field, or of a property whose
-    // getter only returns one, of a struct the heap model does not hold. A
-    // struct is a value, so nothing read from one copy says anything about
-    // another: the value read is unknown. The read runs no code, since a
-    // getter is one only where its type declares no static constructor for the
-    // call to run.
     internal static IOperation? UnmodeledStructReadReceiver(IOperation operation)
     {
         return operation switch
@@ -433,15 +343,9 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
-    // A source-defined ValueTuple can run arbitrary constructor code, so each
-    // constructed type must be the framework's. Past seven elements the
-    // compiler nests the rest in the eighth parameter, whose check a nested
-    // framework tuple always passes.
     internal static ITupleOperation? FrameworkTupleLiteral(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        // A target-typed literal may have a conversion that only changes
-        // element names. All actual conversions must be in the elements.
         if (operation is IConversionOperation
             {
                 OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false },
@@ -463,12 +367,6 @@ internal static partial class CSharpOperationSemantics
         return false;
     }
 
-    // The targets of `(a, b) = value` or `var (a, b) = value`, when `value` is
-    // a framework tuple of two to seven elements and every target is a local
-    // or by-value parameter of its element's type, a vector element, an
-    // instance field, an auto-property or a discard. A conversion
-    // between an element and its target, a nested tuple and a deconstruction
-    // through a `Deconstruct` method are not admitted. Default when not.
     internal static ImmutableArray<IOperation> FrameworkDeconstruction(IDeconstructionAssignmentOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -529,17 +427,12 @@ internal static partial class CSharpOperationSemantics
             HasUnmodeledContents(field.ContainingType) && IsValueDomain(field.Type);
     }
 
-    // A ref struct is not modeled either. A value read from one of its plain
-    // fields is as unknown as one read from any other such struct.
     private static bool HasUnmodeledContents(ITypeSymbol type)
     {
         return IsUnmodeledStruct(type) ||
             type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: true, SpecialType: SpecialType.None };
     }
 
-    // A C# 14 `field` getter can do more than return the field that backs it,
-    // as `get => field + 1` does, so the field stands for it only when it does
-    // not. A positional record property has no accessor syntax of its own.
     private static bool ReturnsItsBackingField(IMethodSymbol getter)
     {
         return getter.DeclaringSyntaxReferences.All(static reference => reference.GetSyntax() switch
@@ -550,8 +443,6 @@ internal static partial class CSharpOperationSemantics
         });
     }
 
-    // A getter of a property with a backing field that does more than return
-    // that field.
     internal static bool IsComputingFieldGetter(IMethodSymbol getter)
     {
         getter = RepositoryParameterGuard.NotNull(getter, nameof(getter));
@@ -559,7 +450,6 @@ internal static partial class CSharpOperationSemantics
             BackingField(property) != null;
     }
 
-    // The expression a getter's whole body returns.
     private static Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? ReturnedExpression(SyntaxNode getter)
     {
         var expression = getter switch

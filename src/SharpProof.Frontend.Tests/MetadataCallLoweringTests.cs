@@ -8,7 +8,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Calls into another assembly whose body is expanded: their arguments, and the obligations they record.
 [TestFixture]
 public sealed class MetadataCallLoweringTests
 {
@@ -46,7 +45,6 @@ public sealed class MetadataCallLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // A clause without a source position, or evidence that is not a digest, cannot be named; the call is then not proved.
     [TestCase("source")]
     [TestCase("metadata")]
     [TestCase("exported")]
@@ -61,7 +59,6 @@ public sealed class MetadataCallLoweringTests
     [TestCase("string[] items = null; Library.Text(items)", true)]
     [TestCase("Library.Text(new string[1])", true)]
     [TestCase("Library.Items(new object[1])", true)]
-    // A covariant array argument is not lowered for the expansion, and creating it closes the block.
     [TestCase("Library.Items(new string[1])", false)]
     public void AnArgumentLowersWithItsCall(string call, bool exact)
     {
@@ -72,8 +69,6 @@ public sealed class MetadataCallLoweringTests
         Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
     }
 
-    // A call that is not expanded is lowered as an unknown call, which lowers the arguments again. An argument
-    // that stores must not be lowered twice: the unknown call would count its effect a second time.
     [TestCase("int x = 0; string[] items = null; Library.Counted(x++, items); return x;", false)]
     [TestCase("int x = 0; Library.Counted(x++, new string[1]); return x;", false)]
     [TestCase("int x = 0; Library.Counted(0, new string[1]); return x;", false)]
@@ -205,7 +200,6 @@ public sealed class MetadataCallLoweringTests
                 {
                     var factory = frame.Factory;
                     var holds = factory.Boolean(true);
-                    // Only the call's own site has a source position.
                     var site =
                         kind == "source" && nameable ? context.Site(model.GetOperation(syntax, token)!) : factory.CreateOperation("clause");
                     if (kind == "source")

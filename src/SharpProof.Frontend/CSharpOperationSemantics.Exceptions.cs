@@ -5,14 +5,11 @@ internal static partial class CSharpOperationSemantics
     private static readonly ImmutableArray<IrExceptionKind> RuntimeExceptionKinds =
         Enum.GetValues(typeof(IrExceptionKind)).Cast<IrExceptionKind>().ToImmutableArray();
 
-    // Resolve the runtime assembly that owns System.Object. A source-defined
-    // same-name exception must never impersonate a local scalar fault.
     internal static bool TryCatchKinds(Compilation compilation, ITypeSymbol? catchType,
         out ImmutableArray<IrExceptionKind> kinds)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
-        // Roslyn represents a bare catch with the canonical System.Object.
         if (catchType != null && catchType.SpecialType != SpecialType.System_Object &&
             !DerivesFrom(catchType, core.GetTypeByMetadataName("System.Exception")))
         {
@@ -51,8 +48,6 @@ internal static partial class CSharpOperationSemantics
         return false;
     }
 
-    // The thrown expression below any implicit conversion to System.Exception,
-    // which keeps the reference.
     internal static IOperation ThrownOperand(IOperation thrown)
     {
         thrown = RepositoryParameterGuard.NotNull(thrown, nameof(thrown));
@@ -69,8 +64,6 @@ internal static partial class CSharpOperationSemantics
             DerivesFrom(type, compilation.GetTypeByMetadataName("System.Exception")) ? type : null;
     }
 
-    // Admission is separate from resource-message effects. A framework resource
-    // lookup can call user culture overrides, even during exception construction.
     internal static bool IsCoreExceptionCreation(IObjectCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
@@ -84,13 +77,6 @@ internal static partial class CSharpOperationSemantics
             !RejectsPossiblyNullInnerException(creation, exception);
     }
 
-    // A source exception constructor that only forwards its parameters, in
-    // order, to a core exception constructor of its direct base type:
-    // `Derived(string message) : base(message) { }`. Its type declares no
-    // member but such constructors and has no static initialization, so no
-    // override or field can run during construction, and `new Derived(...)`
-    // allocates a Derived and runs exactly that base constructor. Returns the
-    // base constructor, or null.
     internal static IMethodSymbol? ForwardedCoreExceptionConstructor(IObjectCreationOperation creation, Compilation? compilation,
         CancellationToken cancellationToken)
     {
@@ -123,7 +109,6 @@ internal static partial class CSharpOperationSemantics
                 !SymbolEqualityComparer.Default.Equals(parameter.Type, target.Parameters[ordinal].Type))
             { return null; }
         }
-        // The base constructor must itself be one the core exception rules admit.
         var exception = CoreException(type)!;
         return (SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, exception.ContainingAssembly) ||
                 IsAuditedMessageExceptionDeclaration(target)) &&
@@ -148,10 +133,6 @@ internal static partial class CSharpOperationSemantics
             ExceptionInitializationKind(constructor) != null;
     }
 
-    // -1 is callback-free for the audited inputs; a nonnegative ordinal requires
-    // a nonnull message. Unlisted signatures retain full runtime effects.
-    // The pinned .NET 10.0.16 profiles are checked against actual CLR culture
-    // and inner-exception callbacks by ExceptionConstructorProfileOracleTests.
     internal static int? ExceptionConstructorMessageGuard(IMethodSymbol constructor)
     {
         constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
@@ -415,24 +396,17 @@ internal static partial class CSharpOperationSemantics
         return constructors.ToImmutable();
     }
 
-    // constructed is the type whose constructor runs: the created type, or
-    // the core base type a forwarding source constructor delegates to.
     private static bool RejectsPossiblyNullInnerException(IObjectCreationOperation creation, INamedTypeSymbol exception,
         ITypeSymbol? constructed = null)
     {
         if (!SymbolEqualityComparer.Default.Equals(constructed ?? creation.Type,
                 exception.ContainingAssembly.GetTypeByMetadataName("System.AggregateException")))
         { return false; }
-        // AggregateException(string, Exception) throws ArgumentNullException
-        // for a null innerException. Only a new object is known nonnull here;
-        // other values require a precise constructor model before admission.
         return creation.Arguments.Any(argument =>
             SymbolEqualityComparer.Default.Equals(argument.Parameter?.Type, exception) &&
             ThrownOperand(argument.Value) is not IObjectCreationOperation);
     }
 
-    // The core library's System.Exception among type's base classes, found
-    // through System.Object's assembly.
     private static INamedTypeSymbol? CoreException(ITypeSymbol? type)
     {
         INamedTypeSymbol? exception = null;

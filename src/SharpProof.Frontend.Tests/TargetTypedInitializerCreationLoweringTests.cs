@@ -3,9 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A target-typed `new(arguments) { Member = value }` of a class. The control-flow graph captures the created object,
-// runs the initializer's assignments on the capture, and converts the captured reference to the type it creates. The
-// conversion keeps the reference, as it does for `new(arguments)` without an initializer and for `new T(arguments) { ... }`.
 [TestFixture]
 public sealed class TargetTypedInitializerCreationLoweringTests
 {
@@ -16,30 +13,23 @@ public sealed class TargetTypedInitializerCreationLoweringTests
     [TestCase(AutoProperties, "P q = new() { A = x, B = x + 1 }; return q.A * 10 + q.B;", 3, 34)]
     [TestCase(Fields, "P q = new() { A = x, B = x + 1 }; return q.A * 10 + q.B;", 3, 34)]
     [TestCase(Constructed, "P q = new(x) { B = x + 1 }; return q.A * 10 + q.B;", 3, 34)]
-    // The constructor's stores stay when the initializer does not name them.
     [TestCase(Constructed, "P q = new(x) { }; return q.A * 1000 + q.B;", 3, 3100)]
-    // The initializer runs after the constructor, so it replaces what the constructor stored.
     [TestCase(Constructed, "P q = new(x) { B = 7 }; return q.B;", 3, 7)]
-    // Values evaluate in order, and an increment in one of them reaches the next and the caller.
     [TestCase(Fields, "P q = new() { A = x++, B = x }; return q.A * 100 + q.B * 10 + x;", 3, 344)]
-    // The object is built in a callee and returned as a target-typed creation.
     [TestCase(Fields, "return Make(x).B + Make(x).A;", 3, 4, "static P Make(int x) => new() { B = x + 1 };")]
     [TestCase(Constructed, "return Make(x).B + Make(x).A;", 3, 7, "static P Make(int x) => new(x) { B = x + 1 };")]
-    // A setter that runs code runs it on the captured object.
     [TestCase(
         "public sealed class P { int a; public int A { get => a; set => a = value + 1; } }",
         "P q = new() { A = x }; return q.A;",
         3,
         4
     )]
-    // A field of a source base class.
     [TestCase(
         "public class Base { public int X; } public sealed class P : Base { public int A; }",
         "P q = new() { X = x, A = 1 }; return q.X * 10 + q.A;",
         3,
         31
     )]
-    // Two objects stay apart.
     [TestCase(Fields, "P q = new() { A = x }; P r = new() { A = x + 1 }; q.B = 5; return q.A * 100 + r.A * 10 + r.B;", 3, 340)]
     public void TheCapturedObjectKeepsTheCompiledFieldValues(string declaration, string body, int input, int expected, string members = "")
     {
@@ -62,7 +52,6 @@ public sealed class TargetTypedInitializerCreationLoweringTests
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
-    // A value that faults stops the creation before the object is used.
     [TestCase(AutoProperties, "P q = new() { A = 10 / x }; return q.A;")]
     [TestCase(Fields, "P q = new() { A = 1, B = 10 / x }; return q.A;")]
     [TestCase(Constructed, "P q = new(x) { B = 10 / x }; return q.A;")]
@@ -81,7 +70,6 @@ public sealed class TargetTypedInitializerCreationLoweringTests
         Assert.That(subject.Execute(lowering, [0]).Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
     }
 
-    // The creation is one allocation, whatever the initializer stores.
     [Test]
     public void TheCreationAllocatesOnce()
     {
@@ -95,7 +83,6 @@ public sealed class TargetTypedInitializerCreationLoweringTests
         );
     }
 
-    // A callee holding the target-typed creation is expanded.
     [Test]
     public void ACalleesTargetTypedCreationBinds()
     {
@@ -118,8 +105,6 @@ public sealed class TargetTypedInitializerCreationLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // Callees whose creations bind can together need more work than there is:
-    // the rest then run as unknown calls.
     [Test]
     public void ABodyWhoseCalleesCreationsExceedTheWorkStillLowers()
     {

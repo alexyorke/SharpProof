@@ -19,8 +19,6 @@ internal sealed record AllocationOracleObservation(string RuntimeOracle, string 
     public string IlOracle { get; init; } = IlOracle ?? throw new System.ArgumentNullException(nameof(IlOracle));
 }
 
-// All argument materialization, delegate construction and warmup occur outside
-// the measured calls. The source image does not derive from the candidate IR.
 internal sealed class NativeAllocationWitnessOracle(CSharpCompilation compilation) : IDisposable
 {
     private readonly CSharpCompilation _compilation = compilation ?? throw new ArgumentNullException(nameof(compilation));
@@ -69,7 +67,6 @@ internal sealed class NativeAllocationWitnessOracle(CSharpCompilation compilatio
             var values = new object?[parameters.Length];
             var aliases = ImmutableDictionary.CreateBuilder<object, object>();
             var concrete = true;
-            // Materialize nominal objects before object-typed aliases.
             foreach (var ordinal in Enumerable.Range(0, parameters.Length).OrderBy(index => parameters[index].ParameterType == typeof(object)))
             {
                 if (!TryValue(parameters[ordinal].ParameterType, inputs[preparation.Parameters[ordinal].Entry], aliases, out values[ordinal]))
@@ -98,9 +95,6 @@ internal sealed class NativeAllocationWitnessOracle(CSharpCompilation compilatio
 
     private Assembly EnsureAssembly(WorkerClaimOutcome outcome, CancellationToken cancellationToken)
     {
-        // Positive checks must execute the same compilation that was proved.
-        // Negative observations retain the separate Debug policy that preserves
-        // source allocation sites; they do not confirm Release emission behavior.
         var optimization = outcome == WorkerClaimOutcome.Proven ? _compilation.Options.OptimizationLevel : OptimizationLevel.Debug;
         if (_assemblies.TryGetValue(optimization, out var existing))
         { return existing.Assembly; }

@@ -405,7 +405,6 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(factory.GetTypeInfo(frame.Type(other.TypeParameters[0])).Kind, Is.EqualTo(IrTypeKind.Reference));
         Assert.That(frame.Type(null), Is.EqualTo(factory.ObjectType));
 
-        // Reusing a syntax tree does not establish the same compilation owner.
         var foreign = compilation.WithAssemblyName("ForeignLocalElementOwner").GetSemanticModel(tree);
         var foreignRead = (IMethodSymbol)foreign.GetDeclaredSymbol(locals[0])!;
 

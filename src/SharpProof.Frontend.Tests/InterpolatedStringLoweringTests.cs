@@ -3,9 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// The lowering of interpolated strings whose holes are enums, built-in value
-// types, nullables of those, structs or type parameters, with or without an
-// alignment or format clause: see RoslynTotalExpressionLowerer.Interpolation.cs.
 [TestFixture]
 public sealed class InterpolatedStringLoweringTests
 {
@@ -153,7 +150,6 @@ public sealed class InterpolatedStringLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    // Holes outside those shapes stay refused: a dynamic operand or ill-formed UTF-16 text.
     [TestCase("string Target(dynamic d) => $\"{d}\";", "")]
     [TestCase("string Target(int x) => $\"\\uD800{x}\";", "")]
     [TestCase("string Target(object o, bool f) => $\"{(dynamic)o}{(f ? 1 : 2)}\";", "")]
@@ -173,8 +169,6 @@ public sealed class InterpolatedStringLoweringTests
         Assert.That(lowering.IsExact, Is.False);
     }
 
-    // The handler formats a hole before it evaluates a later hole with control
-    // flow, so the hole is appended where the graph captures its value.
     [TestCase("string Target(object o, bool f) => $\"{o}{(f ? \"a\" : \"b\")}\";", "")]
     [TestCase("string Target(int x, string s) => $\"{x}: {s ?? \"none\"}\";", "")]
     [TestCase("string Target(object o, object p, int x) => $\"a {o} b {p?.ToString()} c {x}\";", "")]
@@ -203,8 +197,6 @@ public sealed class InterpolatedStringLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    // Without unknown calls no hole is appended at its capture, so even the
-    // length check of an earlier string cannot be placed.
     [TestCase("string Target(object o, bool f) => $\"{o}{(f ? 1 : 2)}\";")]
     [TestCase("string Target(string a, char c, bool f) => $\"{a}{c}{(f ? c : 'z')}\";")]
     public void AHoleBeforeAHoistedHoleNeedsUnknownCalls(string member)
@@ -214,10 +206,6 @@ public sealed class InterpolatedStringLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
-    // A callee whose struct, nullable or formatted hole binds is expanded where it used to be an
-    // unknown call, and with it the calls in its other holes, which are lowered only when the
-    // interpolation is. That can leave the calls after it without the work they need. The lowering
-    // is then repeated without those holes, so the body is exact, as it was before they were admitted.
     [TestCase("public struct P { public override string ToString() => \"p\"; }", "P p", "$\"{p}{H(n)}\"")]
     [TestCase("", "int? p", "$\"{p}{H(n)}\"")]
     [TestCase("", "int p", "$\"{p:D4}{H(n)}\"")]

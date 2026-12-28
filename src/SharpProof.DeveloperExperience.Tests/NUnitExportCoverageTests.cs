@@ -864,7 +864,6 @@ public sealed class NUnitExportCoverageTests
     public async Task PublicationFailureRemovesTheCompletedTemporaryProject()
     {
         using var fixture = await ExportFixture.CreateAsync();
-        // Linux permits this path syntactically but cannot publish a directory component over 255 bytes.
         fixture.OutputPath = Path.Combine(fixture.Root, new string('x', 300));
 
         await Assert.ThatAsync(
@@ -1207,7 +1206,6 @@ public sealed class NUnitExportCoverageTests
             Directory.CreateDirectory(directory);
             try
             {
-                // A property-only MSBuild project evaluates without imports, targets, or consumer execution.
                 var project = new XDocument(
                     new XElement(
                         "Project",

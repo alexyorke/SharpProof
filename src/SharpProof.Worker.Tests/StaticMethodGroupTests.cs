@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A static method group converted to a delegate runs nothing: its value is an unknown reference, which the compiler may
-// have cached, and the method's body runs only when the delegate is invoked, by this body or by a callee that receives
-// it. A claim that depends on what the delegate does, on whether two conversions give one object, or on the state the
-// target changes is never Proven. Each case also proves a tautology about the same body, so a body that stops lowering
-// cannot pass the refusals by being Unknown.
 [TestFixture]
 public sealed class StaticMethodGroupTests
 {
@@ -19,15 +14,11 @@ public sealed class StaticMethodGroupTests
         + "public static System.Func<int, int> Pick(bool b) { return b ? Twice : null; } "
         + "public static bool Same(System.Func<int, int> a, System.Func<int, int> b) { return (object)a == b; } ";
 
-    // The conversion itself changes nothing the body can observe.
     [TestCase("int", "int x", "System.Func<int, int> f = Twice; return x + 1;", "Contract.Result<int>() == x + 1", "Proven")]
     [TestCase("int", "int x", "Hook(Bump); return x + 1;", "Contract.Result<int>() == x + 1", "Proven")]
-    // The target runs when a callee invokes the delegate, so a fact about its effect is not proved, even where the callee
-    // shown here never invokes it: the delegate may be kept and invoked later.
     [TestCase("int", "", "var before = Count; Hook(Bump); return Count == before ? 1 : 0;", "Contract.Result<int>() == 0", "NotProven")]
     [TestCase("int", "", "var before = Count; Run(Bump); return Count == before ? 1 : 0;", "Contract.Result<int>() == 1", "NotProven")]
     [TestCase("int", "", "var before = Count; Run(Bump); return Count == before ? 1 : 0;", "Contract.Result<int>() == 0", "NotProven")]
-    // The same through a delegate held in a local, which this body invokes itself.
     [TestCase(
         "int",
         "",
@@ -43,15 +34,11 @@ public sealed class StaticMethodGroupTests
         "NotProven"
     )]
     [TestCase("int", "int x", "System.Func<int, int> f = Twice; return f(x);", "Contract.Result<int>() == x + x", "NotProven")]
-    // The target's result is unknown to the body.
     [TestCase("int", "int x", "return Apply(Twice, x);", "Contract.Result<int>() == x + x", "NotProven")]
     [TestCase("int", "int x", "return Apply(Twice, x);", "Contract.Result<int>() == x + 1", "NotProven")]
-    // Two conversions of one method group may or may not be one object.
     [TestCase("bool", "", "return Same(Twice, Twice);", "!Contract.Result<bool>()", "NotProven")]
     [TestCase("bool", "", "return Same(Twice, Twice);", "Contract.Result<bool>()", "NotRefuted")]
-    // The conversion never gives null, which the model does not know.
     [TestCase("bool", "", "return Same(Twice, null);", "Contract.Result<bool>()", "NotProven")]
-    // A callee that returns the delegate under a branch, and claims that branch refutes.
     [TestCase("int", "bool b", "var f = Pick(b); return f == null ? 0 : 1;", "Contract.Result<int>() == 1", "NotProven")]
     [TestCase("int", "bool b", "var f = Pick(b); return f == null ? 0 : 1;", "Contract.Result<int>() == 0", "NotProven")]
     [TestCase("int", "bool b", "var f = Pick(b); return f == null ? 0 : 1;", "Contract.Result<int>() == (b ? 1 : 0)", "NotRefuted")]

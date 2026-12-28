@@ -316,7 +316,6 @@ public sealed class NativeSmtRegressionTests
         var choice = factory.CreateVariable("choice", factory.BooleanType);
         var value = factory.Conditional(factory.Variable(choice), factory.Integer(type, int.MaxValue), factory.Integer(type, 1));
         var wrapped = factory.Binary(IrBinaryOperator.Add, value, factory.Integer(type, 1));
-        // The selected maximum wraps to a negative signed bitvector.
         await AssertRefutedAsync(
             factory,
             factory.Binary(IrBinaryOperator.GreaterThan, wrapped, factory.Integer(type, 0)),
@@ -451,7 +450,6 @@ public sealed class NativeSmtRegressionTests
             Assert.That(afterExpensive, Is.GreaterThan(0));
             Assert.That(inexpensiveCost, Is.GreaterThanOrEqualTo(0));
             Assert.That(inexpensiveCost, Is.LessThanOrEqualTo(queryLimit));
-            // A fresh snapshot must not be charged for the previous query's 256 assumptions.
             Assert.That(inexpensiveCost, Is.LessThan(afterExpensive));
         }
     }

@@ -6,9 +6,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// An array initializer or collection expression of class, interface, string or object elements allocates the array,
-// then evaluates each element and stores it, in order. Direct string and params object array
-// arguments retain their elements for replay. Other reference stores name the array and forget memory.
 [TestFixture]
 public sealed class ReferenceArrayInitializerLoweringTests
 {
@@ -53,7 +50,6 @@ public sealed class ReferenceArrayInitializerLoweringTests
         }
     }
 
-    // The array is allocated before its elements run and each element is one write that names it.
     [Test]
     public void EachElementIsOneElementWriteOfTheAllocatedArray()
     {
@@ -128,7 +124,6 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // A callee holding an array is not expanded. It stays an unknown call, as it was, so expanding it spends no work.
     [Test]
     public void ACalleeHoldingAnArrayStaysAnUnknownCall()
     {
@@ -148,7 +143,6 @@ public sealed class ReferenceArrayInitializerLoweringTests
         );
     }
 
-    // The body being verified lowers its array when callees are expanded too.
     [Test]
     public void TheVerifiedBodyLowersItsArrayWithSourceCalls()
     {
@@ -212,7 +206,6 @@ public sealed class ReferenceArrayInitializerLoweringTests
             Is.EqualTo(count)
         );
 
-        // Scalar boxes have a concrete runtime type and a distinct allocation for each element.
         var box = RuntimeTypeRelations.BoxType(subject.Factory, subject.Compilation.GetSpecialType(scalar));
 
         Assert.That(
@@ -312,7 +305,6 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([3])));
     }
 
-    // An array handed to a call, directly or through a conversion, keeps what the call did with it before.
     [TestCase("int Target(int x) { return Use(new object[] { x, \"s\" }); } static int Use(object[] a) { return 1; }")]
     [TestCase("int Target(int x) { return Use([Name(x), \"s\"]); } static int Use(string[] a) { return 1; }")]
     [TestCase(
@@ -330,9 +322,6 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false).IsExact, Is.False);
     }
 
-    // The initializers of a class the body constructs are that class's code: an array in one is not expanded (it stays
-    // refused without opaque calls and runs as an unknown call with them), and the body's own array after the construction
-    // is lowered again.
     [Test]
     public void AnArrayInAConstructedClassInitializerKeepsItsRefusal()
     {
@@ -378,7 +367,6 @@ public sealed class ReferenceArrayInitializerLoweringTests
         );
     }
 
-    // A conversion that is not a call's argument leaves the array lowered.
     [Test]
     public void AnArrayConvertedForAVariableIsLowered()
     {

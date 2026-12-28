@@ -15,8 +15,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A distinct, prospectively pinned method-reservation boundary. No calibration or retry.
-// Counts below cover the actual supplied session, not independent Horn proposal sessions.
 [TestFixture]
 public sealed class CountUpHoudiniResourceBoundaryTests
 {
@@ -200,8 +198,8 @@ public sealed class CountUpHoudiniResourceBoundaryTests
 
         Assert.That(budgets.QueryRlimit, Is.EqualTo(3_000_000));
         Assert.That(budgets.MethodRlimit, Is.EqualTo(BoundaryMethodRlimit));
-        Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
-        Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
+        Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
+        Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
         Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
         await File.WriteAllTextAsync(Path.Combine(output, "source.cs.txt"), Source, new UTF8Encoding(false));
         await File.WriteAllTextAsync(Path.Combine(output, "artifact.json"), artifactJson, new UTF8Encoding(false));
@@ -353,7 +351,6 @@ public sealed class CountUpHoudiniResourceBoundaryTests
             readSnapshot = reads.ToImmutable();
             budgetSnapshot = budgetReads.ToImmutable();
             querySnapshot = recorder.Values.ToImmutable();
-            // One post-session-disposal file. No per-query console or file writes.
             var payload = new
             {
                 captureComplete = true,
@@ -537,7 +534,6 @@ public sealed class CountUpHoudiniResourceBoundaryTests
             Frames.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Frames)) : Frames;
     }
 
-    // No manufactured BackendCheckResult: exactly one real call, exact returned object.
     private sealed class RecordingNativeBackend(CallableSolverSession session, long baseline, QueryRecords records) : ISmtBackend
     {
         private readonly QueryRecords _guarded_records = records ?? throw new System.ArgumentNullException(nameof(records));

@@ -680,8 +680,6 @@ public sealed class ApiSpecTests
         ArgumentNullException.ThrowIfNull(targetFramework);
 
         var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(CreateTargetFrameworkCompilation(targetFramework));
-        // DateOnly and TimeOnly first ship in .NET 6; on older surfaces their
-        // rows stay unresolved, so those members stay unmodeled there.
         ImmutableArray<string> absent =
             targetFramework == "net8.0"
                 ? []

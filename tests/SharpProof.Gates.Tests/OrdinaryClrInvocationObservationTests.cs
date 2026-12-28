@@ -67,8 +67,6 @@ public sealed class OrdinaryClrInvocationObservationTests
         }
     }
 
-    // An async method stores its exception in the task it returns: the oracle
-    // observes the task's fault, or its cancellation exception.
     [TestCase(
         "System.Threading.Tasks.Task",
         "throw new System.InvalidOperationException(\"async-fault\");",

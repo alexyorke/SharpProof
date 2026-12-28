@@ -8,10 +8,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// On an older target the ValueTask types come from the extensions package. Its struct is the core library's, so an async method
-// returning one is verified exactly as one returning the core library's is: each case runs with both and must give the expected
-// outcome with both. Where a claim is not proved, the same body with the core type is not proved either, so a body that stops
-// lowering cannot pass as Unknown. The stub is ExtensionsValueTaskStub (tests/Shared).
 [TestFixture]
 public sealed class ExtensionsValueTaskRootTests
 {
@@ -41,8 +37,6 @@ public sealed class ExtensionsValueTaskRootTests
         "[AllowedExceptions(typeof(System.ArgumentException))] public static async VT M() { throw new System.InvalidOperationException(\"x\"); }",
         "Refuted"
     )]
-    // An awaited generic callee returning a ValueTask of a constructed type runs as an unknown call: a claim is proved by a
-    // path that never reaches it, and is not proved, or refuted, by what the callee would do.
     [TestCase(
         "[EnforcePure] public static async Task<int> M(int x) { if (x > 0) { return x; } if (x <= 0) { return 0; } return (await Make<string>(x).ConfigureAwait(false)).Count; } private static async VT<Cell<T>> Make<T>(int x) { return new Cell<T>(); }",
         "Proven"
@@ -55,11 +49,9 @@ public sealed class ExtensionsValueTaskRootTests
         "[DoesNotThrow] public static async Task<int> M(int x) { return (await Make<int>(x)).Count; } private static async VT<Cell<T>> Make<T>(int x) { throw new System.InvalidOperationException(\"x\"); }",
         "Unknown"
     )]
-    // An unknown await may do and throw anything.
     [TestCase("[EnforcePure] public static async VT<int> M(VT<int> t) { return await t; }", "Unknown")]
     [TestCase("[DoesNotThrow] public static async VT M(VT t) { await t; }", "Unknown")]
     [TestCase("[EnforcePure] public static async Task M(VT t) { await t.ConfigureAwait(false); }", "Unknown")]
-    // The returned task is a possible allocation: an allocation claim is never proved, and no replay shows the allocation.
     [TestCase("[ZeroAllocations] public static async VT<int> M(int x) => x * 2;", "Unknown")]
     public async Task AnExtensionsValueTaskIsVerifiedAsTheCoreOneIs(string member, string outcome)
     {
@@ -84,7 +76,6 @@ public sealed class ExtensionsValueTaskRootTests
             + member.Replace("VT", prefix, StringComparison.Ordinal)
             + " }\n";
         using var directory = new TempDirectory("sharpproof-extensions-");
-        // The helper that compiles a test source requires it to have no error before a reference can be added.
         var compilation = CSharpCompilation.Create(
             "TotalArtifact",
             [

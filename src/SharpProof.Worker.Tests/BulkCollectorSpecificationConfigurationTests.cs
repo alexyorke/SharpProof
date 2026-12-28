@@ -67,8 +67,6 @@ public sealed class BulkCollectorSpecificationConfigurationTests
             runtime.Unload();
         }
 
-        // This configuration is rejected input, never accepted model or proof authority.
-        // Preserve every resolved field except the caller-supplied catalog version.
         {
             configuration = configuration with { SpecificationPackCatalogVersion = configuration.SpecificationPackCatalogVersion + 1 };
         }

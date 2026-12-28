@@ -303,8 +303,6 @@ internal sealed class DeveloperCommandsCoverageTests
                 },
             ],
         };
-        // The recorded result exercises transport and export binding. Source and reference hashes come
-        // from the semantic fixture, and the exporter independently rebinds the original contract.
         recorded.Artifact = export.Artifact with
         {
             Manifest = manifest,

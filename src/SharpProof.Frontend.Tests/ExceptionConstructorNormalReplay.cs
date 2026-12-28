@@ -5,9 +5,6 @@ namespace SharpProof.Frontend.Test;
 
 internal static class ExceptionConstructorNormalReplay
 {
-    // These CLR/IR elision probes deliberately choose a normal constructor
-    // path. Resource callbacks remain possible in the universal model, and
-    // the consumed approximation cannot authorize a native refutation.
     internal static IrProgramReplayOptions Options(IrFactory factory)
     {
         ArgumentNullException.ThrowIfNull(factory);

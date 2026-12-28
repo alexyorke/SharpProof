@@ -6,8 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An API specification narrows an opaque call to its declared facets; a call
-// without one, or a dispatched call, may do anything.
 [TestFixture]
 internal sealed partial class NativeSpecifiedCallTests
 {

@@ -4,11 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A captured variable is one piece of storage that the owner and its delegates
-// share. An unknown call may run a delegate,
-// keep it for later or reflect into its target, so after it the owner knows no
-// captured value. Each case first proves the claim without the call, so a
-// refusal to lower cannot pass for an invalidation.
 [TestFixture]
 public sealed class CapturedStorageTests
 {
@@ -35,8 +30,6 @@ public sealed class CapturedStorageTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // An invoking callee, a retaining one followed by a later call, one that
-    // reflects into the delegate's target, and two delegates over one variable.
     [TestCase("int x = n; System.Func<int> f = () => x; Invoke(f); return x;")]
     [TestCase("int x = n; System.Func<int> f = () => x; f(); return x;")]
     [TestCase("int x = n; System.Func<int> f = () => x; Keep(f); x = n; System.Console.Read(); return x;")]
@@ -44,7 +37,6 @@ public sealed class CapturedStorageTests
     [TestCase("int x = n; System.Func<int> f = () => x; System.Func<int> g = () => x + 1; Invoke(g); return x;")]
     [TestCase("int y = n; for (int i = 0; i < 2; i++) { int x = y; System.Func<int> f = () => x; Invoke(f); y = x; } return y;")]
     [TestCase("int x = n; { int z = x; System.Func<int> f = () => x + z; Invoke(f); x = z; } return x;")]
-    // The read on the left happens before the call on the right changes x.
     [TestCase("int x = n; System.Func<int> f = () => x; return x - (f() * 0 + x) + n;")]
     public async Task UnknownCallsForgetCapturedValues(string body)
     {
@@ -56,9 +48,6 @@ public sealed class CapturedStorageTests
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
     }
 
-    // A filter runs before the finally blocks below its frame, and those can
-    // run the delegate before the handler does, so what the filter learned
-    // about a captured variable does not hold in the handler.
     [TestCase(
         "int x = n; System.Func<int> f = () => x; try { ThrowThenRun(f); } catch (System.InvalidOperationException) when (x == n) { return x; } return n;"
     )]
@@ -86,7 +75,6 @@ public sealed class CapturedStorageTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A lambda that writes a captured scalar leaves it alone until invoked.
     [TestCase("int x = n; System.Action a = () => x++; return x;")]
     [TestCase("int x = 0; System.Action a = () => { x = 1; }; x = n; return x;")]
     public async Task AnUninvokedWritingLambdaKeepsTheValue(string body)
@@ -116,7 +104,6 @@ public sealed class CapturedStorageTests
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
     }
 
-    // The finally below the filter runs the writing lambda before the handler.
     [TestCase(
         "int x = n; System.Func<int> a = () => x++; try { ThrowThenRun(a); } catch (System.InvalidOperationException) when (x == n) { return x; } return n;"
     )]
@@ -132,7 +119,6 @@ public sealed class CapturedStorageTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // An expanded callee's captured cells are forgotten as the root's are.
     [TestCase("", true)]
     [TestCase("a(); ", false)]
     public async Task ACalleesCapturedCellIsItsOwnSharedStorage(string call, bool proven)

@@ -4,8 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A variable that names storage something else can reach is not a new object
-// or a private copy, and no claim may be proven as if it were.
 [TestFixture]
 public sealed class AliasedStorageSoundnessTests
 {

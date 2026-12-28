@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `s is { } t` and `a is int[] b` over a string or an array already of that type bind the same reference, so a claim
-// about the variable is decided; an object tested for a string or an array has no such bridge and is not.
 [TestFixture]
 public sealed class OwnTypePatternVariableTests
 {

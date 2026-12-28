@@ -13,11 +13,6 @@ namespace SharpProof.Analyzer.Test;
 
 internal static class AnalyzerTestHost
 {
-    // SharpProofAnalyzer keeps all compilation state in the analyzer session
-    // created by the engine, so the Roslyn analyzer object itself is safe to
-    // share between independent fixture compilations. Reusing it avoids an
-    // allocation on every test-host invocation without sharing mutable
-    // compilation state.
     private static readonly SharpProofAnalyzer DefaultAnalyzer = new();
     private static readonly ImmutableHashSet<string> SharpProofIds = DefaultAnalyzer
         .SupportedDiagnostics.Select(static d => d.Id)
@@ -256,8 +251,6 @@ internal static class AnalyzerTestHost
             )
         );
         var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(cancellationToken);
-        // Run the full analyzer. A focused assertion selects its requested rules
-        // from the results and still sees analyzer failures such as AD0001.
         var requested = compilation.Options.SpecificDiagnosticOptions;
         return
         [

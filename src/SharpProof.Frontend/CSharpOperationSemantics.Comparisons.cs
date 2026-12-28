@@ -2,8 +2,6 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
-    // Native integers have no fixed width in the IR. The four built-in
-    // ordered comparisons have no effects at either runtime width.
     internal static bool IsNativeIntegerComparison(IBinaryOperation binary)
     {
         binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
@@ -17,7 +15,6 @@ internal static partial class CSharpOperationSemantics
         } && left.SpecialType == right.SpecialType;
     }
 
-    // Smaller integer implementations can return subtraction, not -1/0/1.
     internal static bool IsIntegerCompareTo(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -108,8 +105,6 @@ internal static partial class CSharpOperationSemantics
         return false;
     }
 
-    // Public key tokens 7cec85d7bea7798e, b77a5c561934e089, b03f5f7f11d50a3a
-    // and cc7b13ffcd2ddd51, compared as bytes so no hex text is built.
     private static readonly byte[] CoreLibToken = [0x7c, 0xec, 0x85, 0xd7, 0xbe, 0xa7, 0x79, 0x8e];
     private static readonly byte[] EcmaToken = [0xb7, 0x7a, 0x5c, 0x56, 0x19, 0x34, 0xe0, 0x89];
     private static readonly byte[] MicrosoftToken = [0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a];
@@ -134,8 +129,6 @@ internal static partial class CSharpOperationSemantics
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         left = RepositoryParameterGuard.NotNull(left, nameof(left));
         right = RepositoryParameterGuard.NotNull(right, nameof(right));
-        // CoreLib's 8/16-bit CompareTo returns the promoted difference, not its sign.
-        // Both operand domains fit Int32, so this subtraction cannot overflow.
         if (factory.GetTypeInfo(left.Type) is { Kind: IrTypeKind.Integer, Width: < 32 })
         { return factory.Binary(IrBinaryOperator.Subtract, factory.Cast(factory.IntegerType, left), factory.Cast(factory.IntegerType, right)); }
         return factory.Conditional(factory.Binary(IrBinaryOperator.LessThan, left, right), factory.Integer(-1),

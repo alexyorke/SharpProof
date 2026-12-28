@@ -55,8 +55,6 @@ public sealed class NativeOpaqueTermAdmissionTests
         Assert.That(result.Outcome, opaque ? Is.Null : Is.TypeOf<ProvenOutcome>());
         Assert.That(result.Reason, Is.EqualTo(opaque ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
 
-        // The maintained native backend independently rejects unsupported opaque
-        // goals; this is a module admission test, not a source proof claim.
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var outcome = await new ProofKernel(session).VerifyAsync(
             new VerificationQuery(
@@ -130,7 +128,6 @@ public sealed class NativeOpaqueTermAdmissionTests
                 var storageType = factory.GetOrCreateSequenceType(factory.IntegerType);
                 var storage = factory.CreateVariable("storage", storageType);
                 builder.Allocate(block, site, storageType, storage, factory.Integer(1));
-                // The fresh array is non-null and position0 is within its length1.
                 builder.ElementStore(block, site, factory.Variable(storage), factory.Integer(0), expression);
                 break;
             case "argument":
@@ -142,8 +139,6 @@ public sealed class NativeOpaqueTermAdmissionTests
                     isStatic: true,
                     [factory.IntegerType]
                 );
-                // No effect declaration is manufactured: an unspecified call
-                // retains every may-effect, all permitted in this projection.
                 builder.Call(block, site, null, callee, null, expression);
                 break;
             case "assignment":

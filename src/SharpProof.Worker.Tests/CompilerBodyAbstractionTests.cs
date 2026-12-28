@@ -196,8 +196,6 @@ public sealed class CompilerBodyAbstractionTests
     [TestCase("int[]")]
     public async Task UnknownBodyCannotPreserveUnmodeledHeapObservations(string type)
     {
-        // A reference passes through an opaque call exactly; no body
-        // abstraction is needed to preserve its heap.
         ArgumentNullException.ThrowIfNull(type);
 
         using var project = await ShadowTestProject.CreateAsync(

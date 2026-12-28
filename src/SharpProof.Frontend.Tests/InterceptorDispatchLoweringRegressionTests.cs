@@ -108,7 +108,6 @@ public sealed class InterceptorDispatchLoweringRegressionTests
         var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!);
         var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, TestContext.CurrentContext.CancellationToken);
 
-        // Inlining the bound target would verify Helper while Replace runs.
         Assert.That(lowered.IsExact, Is.False);
     }
 

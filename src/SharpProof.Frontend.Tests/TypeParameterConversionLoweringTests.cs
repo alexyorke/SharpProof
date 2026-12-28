@@ -3,8 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A built-in conversion to or from a type parameter may box or unbox: it may allocate where the value is not known to be a
-// reference, an explicit one may throw, and between reference types it keeps the object. `x as T` throws nothing.
 [TestFixture]
 public sealed class TypeParameterConversionLoweringTests
 {
@@ -40,8 +38,6 @@ public sealed class TypeParameterConversionLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
 
         var all = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
-        // Where the target may be an interface, the value is asked for it: an
-        // unknown call that may write and throw.
         var asked = all.OfType<IrCallInstruction>()
             .Where(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All)
             .ToArray();
@@ -65,7 +61,6 @@ public sealed class TypeParameterConversionLoweringTests
         }
     }
 
-    // `??`, `?.` and `using` test a type-parameter value for null.
     [TestCase("string Target<T>(T v) { return v?.ToString(); }")]
     [TestCase("T Target<T>(T v, T w) { return v ?? w; }")]
     [TestCase("T Target<T>(T v) { return v ?? throw new System.ArgumentNullException(); }")]
@@ -80,7 +75,6 @@ public sealed class TypeParameterConversionLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // The compiler tests a value-type T through `box`, which only an optimizing JIT folds.
     [TestCase(Microsoft.CodeAnalysis.OptimizationLevel.Release, 0)]
     [TestCase(Microsoft.CodeAnalysis.OptimizationLevel.Debug, 1)]
     public void ANullTestMayAllocateInADebugBuild(Microsoft.CodeAnalysis.OptimizationLevel optimization, int allocations)
@@ -95,7 +89,6 @@ public sealed class TypeParameterConversionLoweringTests
         );
     }
 
-    // An operand that does not lower still blocks the conversion.
     [TestCase("T? Target<T>(int x) where T : struct { return (T?)(object)((nint)x + 1).ToString(); }")]
     [TestCase("T Target<T>(int x) { return (T)(object)((nint)x + 1).ToString(); }")]
     public void OtherConversionsStayUnlowered(string members)

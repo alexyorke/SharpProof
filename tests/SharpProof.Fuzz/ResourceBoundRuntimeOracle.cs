@@ -27,8 +27,6 @@ internal sealed record ResourceBoundFuzzCoverage(int Cases, int ProvenCases, int
         TightCases >= 0 && TightCases <= ProvenCases && NativeBounds >= 0 && NativeBounds <= ProvenCases && Executions >= 0 &&
         ExceptionalExecutions >= 0 && ExceptionalExecutions <= Executions && SkippedInputs >= 0 &&
         ShapeMask is > 0 and <= AllShapes && ProvenShapeMask >= 0 && (ProvenShapeMask & ~ShapeMask) == 0;
-    // The provable shapes must keep proving, or a regression to Unknown would
-    // leave the oracle comparing nothing and still passing.
     [JsonIgnore]
     public bool HasExpandedCategories => ShapeMask == AllShapes && (ProvenShapeMask & ProvableShapes) == ProvableShapes &&
         TightCases > 0 && NativeBounds > 0 && Executions > 0 && ExceptionalExecutions > 0;
@@ -45,7 +43,6 @@ internal sealed record ResourceBoundFuzzSummary(int SchemaVersion, int Cases, in
         Coverage.ViolatingCases == 0 && Failures.IsEmpty;
 }
 
-// One proved cost, from one proof route, for one generated method.
 internal sealed record ResourceBoundClaim(string Route, ResourceExpression Entries, ResourceExpression Arrays, ResourceExpression Elements)
 {
     public string Route { get; init; } = Route ?? throw new System.ArgumentNullException(nameof(Route));
@@ -79,22 +76,12 @@ internal sealed record ResourceBoundInput(int N, int M, long W, int[]? Values, s
 
 internal delegate void ResourceBoundTarget(int n, int m, long w, int[]? values, string? text);
 
-// Compares proved resource bounds with compiled-CLR execution. The proofs read the
-// generated source. The counts come from that same syntax tree, rewritten to count
-// each loop body entry and array, so they never depend on the analysis under test.
-// The unrewritten build is measured too, in bytes, because that sees allocations
-// the rewriter does not mark, such as strings. Each batch owns its assemblies and
-// their static counters, and allocated bytes are per thread, so batches can overlap.
 internal static class ResourceBoundRuntimeOracle
 {
     private const int BatchSize = 128;
     private const string GeneratedType = "ResourceBoundGenerated";
-    // Fuel for a method that a false proof calls terminating, and a skip for
-    // proved bounds too large to execute cheaply. The grid keeps most far below.
     private const long MaximumEntries = 2_000_000;
-    // A CLR array has a 24-byte header and rounds up to 8 bytes.
     private const int ArrayOverheadBytes = 24 + 7;
-    // Only a repeated excess counts. A first call can pay for loading and tiering.
     private const int ByteMeasurements = 3;
     private const string ProbeSource = """
         public sealed class ResourceProbeStop : System.Exception { }
@@ -135,7 +122,6 @@ internal static class ResourceBoundRuntimeOracle
             cases < FuzzOptions.DefaultCases || coverage.HasExpandedCategories, total.Failures.ToImmutable());
     }
 
-    // A test can replace a claim to confirm that a bound below the real cost fails.
     internal static ResourceBoundBatch Check(ImmutableArray<ResourceBoundCase> cases, int seed,
         Func<ResourceBoundClaim, ResourceBoundClaim> claims, CancellationToken cancellationToken)
     {
@@ -206,9 +192,6 @@ internal static class ResourceBoundRuntimeOracle
         return proofs.ToImmutable();
     }
 
-    // The verified cost is the upper bound that the worker's Proven path compares
-    // with a declared contract. The contract itself cannot state a bound like n * m,
-    // so any declaration serves here. It only makes the collector carry the program.
     private static ImmutableDictionary<string, ResourceBoundClaim> NativeClaims(ImmutableArray<ResourceBoundCase> proven,
         Func<ResourceBoundClaim, ResourceBoundClaim> claims, CancellationToken cancellationToken)
     {
@@ -289,8 +272,6 @@ internal static class ResourceBoundRuntimeOracle
         return string.Create(CultureInfo.InvariantCulture, $"{metric} {observed} exceeds the proved {bound.ToDisplayString()} = {evaluated} at {input}");
     }
 
-    // True when the body completed. A method the proof calls cheaper than it is
-    // stops at the limit, so a false proof of termination cannot hang the run.
     private static bool Count(ResourceBoundTarget target, ResourceBoundInput input, ResourceProbeHandle probe, long entryLimit)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
@@ -306,8 +287,6 @@ internal static class ResourceBoundRuntimeOracle
         { return false; }
     }
 
-    // Null when the build stays within the ceiling. The rewriter's counts cannot
-    // see these bytes in the generated grammar: only arrays are meant to allocate.
     private static long? AllocatedBytes(ResourceBoundTarget target, ResourceBoundInput input, BigInteger ceiling)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
@@ -384,7 +363,6 @@ internal static class ResourceBoundRuntimeOracle
         return context.LoadFromStream(image);
     }
 
-    // The tree the proofs read, with a count at each loop body entry and array.
     private sealed class ProbeRewriter : CSharpSyntaxRewriter
     {
         private static readonly StatementSyntax Enter = SyntaxFactory.ExpressionStatement(SyntaxFactory.InvocationExpression(Member("Enter")));

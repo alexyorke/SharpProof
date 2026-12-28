@@ -2,8 +2,6 @@ using System.Reflection;
 
 namespace SharpProof.Tool;
 
-// The consumer container scaffold has one source: the standard template's
-// compose and output-isolation files, embedded into this tool at build time.
 internal static class ContainerScaffold
 {
     private const string ImagePlaceholder = "__SHARPPROOF_CONSUMER_IMAGE__";

@@ -594,8 +594,6 @@ internal sealed class NativeAllocationEffectTests
         Assert.That(result.AllocationWitness, Is.Null);
     }
 
-    // A capturing lambda makes a new delegate every time it is evaluated, and
-    // a build that is not optimized keeps the unread local that holds it.
     [Test]
     public async Task CapturingLambdasAllocateTheirDelegate()
     {
@@ -1310,7 +1308,6 @@ internal sealed class NativeAllocationEffectTests
         {
             var method = context.LoadFromStream(image).GetType("C")!.GetMethod("Target")!;
             var run = method.CreateDelegate<Func<int, int>>();
-            // Create delegates and warm JIT/exception machinery before measuring.
             for (var repeat = 0; repeat < 3; repeat++)
             {
                 try

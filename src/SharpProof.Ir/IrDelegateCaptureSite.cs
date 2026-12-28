@@ -1,7 +1,5 @@
 namespace SharpProof.Ir;
 
-// A closed instance binding owns one immutable target edge. The following
-// scoped store is mandatory; a delegate allocation marker cannot omit it.
 internal static class IrDelegateCaptureSite
 {
     internal const string Description = "InstanceDelegateAllocation";

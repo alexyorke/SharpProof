@@ -6,14 +6,6 @@ namespace SharpProof.Frontend;
 
 internal static partial class AnonymousFunctionCreation
 {
-    // Whether an owner may read captured references after a delegate over them
-    // exists, because forgetting each forgettable variable after writes covers
-    // all that can replace it (a delegate run by unknown code, or reflection
-    // into its target) while any remaining non-scalar capture (such as a
-    // string or source struct) is never read after exposure. The object a
-    // forgettable variable held keeps its identity, and unknown calls already
-    // forget its contents. So each forgotten variable must be read and written
-    // by name only, and nothing may keep a fact about it by symbol.
     internal static HashSet<ISymbol>? ForgettableCapturedReferences(IMethodSymbol owner, ImmutableArray<ISymbol> storage, Compilation compilation,
         Func<ITypeSymbol, ITypeSymbol?> specialize, CancellationToken cancellationToken)
     {
@@ -43,9 +35,6 @@ internal static partial class AnonymousFunctionCreation
             _ => (declaration as ArrowExpressionClauseSyntax)?.Expression
         };
         var remaining = MaximumWork;
-        // A constructor initializer is a region the body's graph does not hold.
-        // A by-reference parameter refers to storage that exists before the
-        // call, so it never aliases this invocation's closure frame.
         if (!IsAdmittedOwner(owner) || body == null || !compilation.ContainsSyntaxTree(body.SyntaxTree) ||
             declaration is ConstructorDeclarationSyntax { Initializer: not null } ||
             declaration is BaseMethodDeclarationSyntax { Modifiers: var modifiers } && modifiers.Any(SyntaxKind.UnsafeKeyword) ||
@@ -65,8 +54,6 @@ internal static partial class AnonymousFunctionCreation
                 IParameterReferenceOperation parameter => parameter.Parameter,
                 _ => null
             };
-            // A by-reference argument hands out the variable itself. A lambda
-            // that assigns a captured reference is refused at its creation.
             if (--remaining < 0 || variable != null && references.Contains(variable) &&
                 (operation.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
                     operation.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 }))
@@ -75,9 +62,6 @@ internal static partial class AnonymousFunctionCreation
         return references;
     }
 
-    // A reference other than a string, or a value from another assembly that
-    // no member can change. A struct of the compilation may have its members
-    // expanded over its own storage, so it stays out.
     private static bool IsForgettableCell(ITypeSymbol type)
     {
         return type.SpecialType != SpecialType.System_String &&

@@ -70,9 +70,6 @@ public sealed class NativeReturnDomainAdmissionTests
                 declared == "Boolean" ? factory.Boolean(true) : factory.Integer(1)
             )
             : factory.Boolean(true);
-        // The IR program is typed and owned. Mismatched callable return/result
-        // coupling must fail this internal module admission boundary; compiler
-        // artifact decoding rejects such coupling before worker enrollment.
         var candidate = new PassiveCallableCandidate(
             "return-domain-admission",
             program,

@@ -413,8 +413,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
             var before = GC.GetAllocatedBytesForCurrentThread();
             var exception = new OutOfMemoryException();
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            // A single sample can include allocation-context refills unrelated to this object,
-            // so the smallest sample measures what the constructor itself allocates.
             smallestAllocation = Math.Min(smallestAllocation, allocated);
             Assert.That(exception.Message.Length, Is.LessThanOrEqualTo(61));
             Assert.That(ReferenceEquals(previous, exception.Message), Is.False);
@@ -528,7 +526,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
             var before = GC.GetAllocatedBytesForCurrentThread();
             var instance = RuntimeHelpers.GetUninitializedObject(typeof(OutOfMemoryException));
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            // As above: the smallest sample, not any single one, is the object's own allocation.
             smallestAllocation = Math.Min(smallestAllocation, allocated);
             Assert.That(message.GetValue(instance), Is.Null);
             GC.KeepAlive(instance);
@@ -631,8 +628,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
         Assert.That(fault, Is.TypeOf(expected));
 
         var trace = (byte[])typeof(Exception).GetField("_stackTrace", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fault)!;
-        // Inspect the raw VM trace, including hidden frames, rather than the
-        // formatted StackTrace API. Only the source and this catch are active.
         var frames = BitConverter.ToUInt64(trace, 0);
 
         Assert.That(frames, Is.InRange(1UL, 2UL));
@@ -868,9 +863,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
             allocated += GC.GetAllocatedBytesForCurrentThread() - before;
         }
         var trace = (byte[])traceField.GetValue(exception)!;
-        // The trace only extends in this control. Its final count bounds all
-        // appended frames. Although capture preparation is outside measured
-        // intervals, budget both capture and restore copies for the whole prefix.
         var frames = checked((int)BitConverter.ToUInt64(trace, 0));
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var layout = new ResourceRuntimeLayoutContext("CoreCLR", "8.0.32", "x64", 8);
@@ -936,7 +928,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
             generator = next.GetILGenerator();
             generator.Emit(OpCodes.Ldarg_0);
             generator.Emit(OpCodes.Call, method);
-            // Work after the call prevents tail calls without boxing or allocating.
             generator.Emit(OpCodes.Ldarg_0);
             generator.Emit(OpCodes.Call, keepAlive);
             generator.Emit(OpCodes.Ret);
@@ -1077,7 +1068,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
             var before = GC.GetAllocatedBytesForCurrentThread();
             CaptureRawTrace(depth, exception);
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            // Reflection and inspection occur outside the measured interval.
             var trace = (byte[])traceField.GetValue(exception)!;
             Assert.That(resolverField.GetValue(exception), Is.Null);
             var frames = checked((int)BitConverter.ToUInt64(trace, 0));
@@ -1129,7 +1119,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
 
         var traceField = typeof(Exception).GetField("_stackTrace", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var resolverField = typeof(Exception).GetField("_dynamicMethods", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        // Prepare runtime/JIT paths before creating the fresh closed collection.
         for (var index = 0; index < 64; index++)
         {
             var warm = new InvalidOperationException("raw-trace-control");
@@ -1160,7 +1149,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
 
         Assert.That(resolverField.GetValue(exception), Is.Null);
         Assert.That(BitConverter.ToUInt64(trace, 8), Is.Not.EqualTo(originalOwner));
-        // One restore clone and an affinity copy both copy the original capacity.
         Assert.That(bytes, Is.GreaterThanOrEqualTo(2 * ((24L + original.Length + 7) & ~7L)));
 
         var result = ResourceTaskFaultCarrierCatalog.BoundRawTraceBuffers(
@@ -1288,8 +1276,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
                 GC.KeepAlive(ExceptionDispatchInfo.Capture(exception));
             }
             bytes += GC.GetAllocatedBytesForCurrentThread() - before;
-            // Restore marks a pending foreign raise. Consume it outside the
-            // measured interval; this throw has separate trace-growth costs.
             if (restoring)
             {
                 ConsumeRestoredDispatch(dispatch);
@@ -1297,7 +1283,6 @@ internal sealed class ExceptionStackTraceRuntimeTests
         }
 
         Assert.That(bytes, Is.GreaterThan(0));
-        // Capture also constructs the fixed dispatch object; restore does not.
         Assert.That(bytes, Is.LessThanOrEqualTo(128 * (payload + (restoring ? 0 : 64))));
 
         static long ArrayBytes(int length, int elementBytes)

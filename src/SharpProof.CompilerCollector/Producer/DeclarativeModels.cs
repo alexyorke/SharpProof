@@ -7,19 +7,12 @@ internal sealed partial record ClaimManifestBuildResult(
 {
     public WorkerClaimManifest Manifest { get; init; } = Manifest ?? throw new ArgumentNullException(nameof(Manifest));
     public ImmutableDictionary<IMethodSymbol, ManifestCallableTarget> Targets { get; init; } = Targets ?? throw new ArgumentNullException(nameof(Targets));
-    // Null means the optional source census was not requested.
     internal CompilerPotentialCallInventory? PotentialCalls { get; init; }
-    // Bodies that call a method with a Requires and declare nothing themselves.
-    // Lowering decides which of them have an obligation to publish.
     internal ImmutableArray<ManifestCallableTarget> ContractCallers { get; init; } = [];
-    // Every source call whose callee declares a precondition the compiler can see.
     internal ImmutableArray<WorkerSourceLocation> PreconditionCallSites { get; init; } = [];
-    // What that census bound. A body with no node here stayed unbound.
     internal ImmutableArray<SyntaxNode> BoundCallSyntax { get; init; } = [];
 }
 
-// The first source census covers outer static scalar methods. It is separate
-// from mandatory claim membership and does not authorize a native proof.
 internal sealed record CompilerPotentialCallInventory(
     ImmutableArray<CompilerPotentialCallOwner> Owners,
     ImmutableArray<CompilerPotentialCallGap> Gaps)
@@ -51,7 +44,6 @@ internal sealed record CompilerPotentialCallGap(int TreeOrdinal, int Start, int 
     public string Reason { get; init; } = Reason ?? throw new ArgumentNullException(nameof(Reason));
 }
 
-// Compiler-owned preparation only; it cannot enter mandatory worker routing.
 internal sealed record CompilerShadowPreparation(CompilerTotalCallablePreparation Body)
 {
     public CompilerTotalCallablePreparation Body { get; init; } = Body ?? throw new ArgumentNullException(nameof(Body));

@@ -461,8 +461,6 @@ internal sealed class WorkerVcSourceAssumeTests
                 ),
             };
         }
-        // Re-encoding keeps the graph canonical: this must reject placement,
-        // rather than relying on a stale operation or term index.
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(
             artifact,
             cancellationToken: TestContext.CurrentContext.CancellationToken

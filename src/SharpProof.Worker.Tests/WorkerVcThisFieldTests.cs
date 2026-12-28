@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Scalar fields of `this` in a class instance member are modeled like those
-// of any other object: `this` is a never-null trailing input, a value, and
-// the receiver of inlined instance callees.
 [TestFixture]
 internal sealed class WorkerVcThisFieldTests
 {

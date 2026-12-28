@@ -1,4 +1,3 @@
-// golden-scenario: total-claim-results
 using SharpProof.Attributes;
 
 public static class Subject

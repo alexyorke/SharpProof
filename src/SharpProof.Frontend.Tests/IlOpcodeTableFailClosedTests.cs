@@ -3,8 +3,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// The IL lowering tables give a meaning only to the opcodes they name. An
-// opcode outside them must abstain rather than be read as some other one.
 [TestFixture]
 public sealed class IlOpcodeTableFailClosedTests
 {

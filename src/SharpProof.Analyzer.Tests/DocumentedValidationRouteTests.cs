@@ -4,9 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// Which handlers the analyzer recognizes as HTTP entries. Each test pairs the handler with
-// an OpenAPI bound the handler contradicts, so a recognized route is reported with its verb
-// and path, and an unrecognized one stays silent.
 [TestFixture]
 public sealed class DocumentedValidationRouteTests
 {
@@ -478,7 +475,6 @@ public sealed class DocumentedValidationRouteTests
             .AddSyntaxTrees(groups.SyntaxTrees.Single());
         if (sharedTree)
         {
-            // A tree shared with a source reference has no unambiguous owner.
             compilation = compilation.AddReferences(groups.ToMetadataReference(aliases: ["other"]));
         }
 
@@ -682,8 +678,6 @@ public sealed class DocumentedValidationRouteTests
         );
     }
 
-    // A request body DTO whose property the handler checks, and the OpenAPI document whose
-    // request body declares the property with the given maximum.
     private const string BodyTypes = """
         namespace System.ComponentModel.DataAnnotations
         {
@@ -747,8 +741,6 @@ public sealed class DocumentedValidationRouteTests
         );
     }
 
-    // A collection body binds each element, so the element's DataAnnotations are compared with
-    // the OpenAPI request body elements, and the finding names them as elements.
     [Test]
     public async Task ACollectionBodysElementsAreComparedWithTheOpenApiRequestBodyElements()
     {
@@ -769,8 +761,6 @@ public sealed class DocumentedValidationRouteTests
         );
     }
 
-    // A minimal API validates a body's DataAnnotations only once validation is registered. Without it
-    // the annotation is not enforced, so the entry admits every quantity.
     [Test]
     public async Task AMinimalApiBodysAnnotationIsNotEvidenceUntilValidationIsRegistered()
     {
@@ -829,8 +819,6 @@ public sealed class DocumentedValidationRouteTests
         );
     }
 
-    // An ASP.NET Core controller validates its parameters' DataAnnotations under [ApiController]. Without
-    // that attribute the annotation is not enforced, so the entry admits every id.
     [Test]
     public async Task AnApiControllersParameterAnnotationIsEvidence()
     {
@@ -1096,7 +1084,6 @@ public sealed class DocumentedValidationRouteTests
         );
     }
 
-    // A controller with the given class attribute and one action whose id carries a 1 through 50 annotation.
     private static string ControllerItems(string attribute)
     {
         return """
@@ -1115,7 +1102,6 @@ public sealed class DocumentedValidationRouteTests
             """.Replace("ATTRIBUTE", attribute, StringComparison.Ordinal);
     }
 
-    // The OpenAPI document declares the id parameter of GET /items/{id} as 1 through the given maximum.
     private static string ParameterDocument(int maximum)
     {
         return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items/{id}\":{\"get\":{\"parameters\":[{\"name\":\"id\",\"in\":\"path\",\"required\":true,"
@@ -1124,7 +1110,6 @@ public sealed class DocumentedValidationRouteTests
             + "}}]}}}}";
     }
 
-    // A minimal API program that registers validation before its routes.
     private static string ValidatedProgram(string registration)
     {
         return Program("Microsoft.Extensions.DependencyInjection.ValidationServiceExtensions.AddValidation(app);\n" + registration);
@@ -1150,7 +1135,6 @@ public sealed class DocumentedValidationRouteTests
             + "}}}}}}";
     }
 
-    // Two documents, as a versioned API has one per version, each declaring the route.
     [Test]
     public async Task EveryVersionDocumentIsComparedAndNamed()
     {
@@ -1534,8 +1518,6 @@ public sealed class DocumentedValidationRouteTests
             """.Replace("REGISTRATION", registration, StringComparison.Ordinal);
     }
 
-    // The OpenAPI document declares the route's id parameter as 1 through 1000, while the
-    // handler admits 1 through 90, so the route, when recognized, is reported.
     private static Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string verb, string route)
     {
         var openApi = OpenApi(verb, route, 1000);

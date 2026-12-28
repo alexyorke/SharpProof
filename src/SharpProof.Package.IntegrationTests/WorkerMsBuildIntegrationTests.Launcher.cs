@@ -99,8 +99,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var requestPath = project.VerifyOutputPath("net8.0", "in-process-unclassified-request.json");
         var resultPath = project.VerifyOutputPath("net8.0", "in-process-unclassified-result.json");
 
-        // An exception outside the containment and request categories used to
-        // escape Main, so the process died without a fail-closed result.
         var exitCode = await Program.RunMain(
             [
                 "verify",
@@ -443,10 +441,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 ArgumentNullException.ThrowIfNull(message);
                 if (message.Message?.StartsWith("SharpProof evidence:", StringComparison.Ordinal) == true)
                 {
-                    // The message must follow promotion and binding validation;
-                    // the success fixture deliberately starts without a stable result.
                     Assert.That(scenario, Is.EqualTo("success"));
-                    // Exercise the synchronous MSBuild entry point while the notification is being logged.
                     var validate = new SharpProof.BuildTasks.ValidatePublishedVerificationResult
                     {
                         BuildEngine = new BuildTaskTests.RecordingBuildEngine(),

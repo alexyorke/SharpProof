@@ -9,8 +9,6 @@ using SharpProof.BuildTasks;
 
 namespace SharpProof.Package.Test;
 
-// Runs the stamping task in this test host. The packed-consumer tests only
-// run it inside MSBuild child processes.
 [TestFixture]
 public sealed class StampContractsExportTests
 {
@@ -222,15 +220,12 @@ public sealed class StampContractsExportTests
         var task = await CreateTaskAsync(directory, engine, Export);
         var execution = System.Threading.Tasks.Task.Run(task.Execute);
 
-        // A pipe opens for writing only once the task is reading the image.
         await using (
             var writer = await System
                 .Threading.Tasks.Task.Run(() => new FileStream(pipe, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
                 .WaitAsync(TimeSpan.FromSeconds(30))
         )
         {
-            // Supply a valid image, then cancel while the reader still awaits EOF.
-            // Once canceled the reader can close its end of the pipe immediately.
             await writer.WriteAsync(image, TestContext.CurrentContext.CancellationToken);
             await writer.FlushAsync(TestContext.CurrentContext.CancellationToken);
             task.Cancel();
@@ -247,7 +242,6 @@ public sealed class StampContractsExportTests
         return Path.Combine(directory.FullName, "obj", "contracts-export.json");
     }
 
-    // A null export leaves the unstamped file absent.
     private static async System.Threading.Tasks.Task<StampContractsExport> CreateTaskAsync(
         TempDirectory directory,
         BuildTaskTests.RecordingBuildEngine engine,
@@ -321,7 +315,6 @@ public sealed class StampContractsExportTests
         ];
     }
 
-    // A PE32 image with no sections and no CLI header.
     private static byte[] NativeImage()
     {
         var image = new byte[0x40 + 4 + 20 + 224];

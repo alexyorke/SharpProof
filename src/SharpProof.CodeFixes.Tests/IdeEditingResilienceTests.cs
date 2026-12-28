@@ -197,7 +197,6 @@ public sealed class IdeEditingResilienceTests
             }
             catch (OperationCanceledException)
             {
-                // Standard cancellation path.
             }
         }
 
@@ -211,7 +210,6 @@ public sealed class IdeEditingResilienceTests
             }
             catch (OperationCanceledException)
             {
-                // Standard cancellation path.
             }
         }
     }

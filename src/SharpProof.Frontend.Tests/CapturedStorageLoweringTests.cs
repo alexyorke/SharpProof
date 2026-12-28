@@ -7,8 +7,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// The owner's variable is the cell its delegates share, so reads and writes by
-// the owner are ordinary ones, and only an unknown call forgets the cell.
 [TestFixture]
 public sealed class CapturedStorageLoweringTests
 {
@@ -26,7 +24,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(forgotten, Is.Empty);
     }
 
-    // The delegate escapes to a parameter delegate, which may run or keep it.
     [TestCase("int x = n; System.Func<int> f = () => x; sink(f); return x;", "x")]
     [TestCase("int x = n; System.Func<int> f = () => x; System.Func<int> g = () => x + 1; sink(g); return x;", "x")]
     [TestCase("int y = n; for (int i = 0; i < 2; i++) { int x = y; System.Func<int> f = () => x; sink(f); y = x; } return y;", "x")]
@@ -42,8 +39,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',')));
     }
 
-    // A write in a lambda happens only when a delegate is invoked, so it
-    // changes nothing by itself and is forgotten with the cell after a call.
     [TestCase("int x = n; System.Func<int> f = () => x++; return x;", "")]
     [TestCase("int x = n; System.Func<int> f = () => x++; sink(f); return x;", "x")]
     [TestCase("int x = n; System.Func<int> f = () => x = 1; sink(f); return x;", "x")]
@@ -63,9 +58,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',', StringSplitOptions.RemoveEmptyEntries)));
     }
 
-    // A local function runs by direct call, an async lambda keeps running after
-    // its invocation, a ref-returning one hands out the cell, and a ref local
-    // or a dynamic call is not a direct write.
     [TestCase("int x = n; void Bump() { x++; } System.Func<int> f = () => x; Bump(); return x;")]
     [TestCase("int x = n; System.Func<int> f = () => x; System.Action g = () => { void Bump() { x++; } Bump(); }; return x;")]
     [TestCase(
@@ -74,7 +66,6 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; var f = ref int (ref int r) => { x++; return ref r; }; return x;")]
     [TestCase("int x = n; System.Func<int> f = () => { ref int r = ref x; return r; }; return x;")]
     [TestCase("int x = n; object d = 1; System.Action f = () => ((dynamic)d).Bump(ref x); return x;")]
-    // A write beside a captured string that is read after exposure.
     [TestCase("int x = n; string s = n.ToString(); System.Func<int> f = () => x++ + s.Length; sink(f); return x + s.Length;")]
     [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1++; return p.Item2;")]
     public async Task OtherWritesAreRefused(string body)
@@ -84,8 +75,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }
 
-    // The owner reads a captured reference after its delegate escapes, so the
-    // variable is forgotten as a captured scalar is.
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); return a.Length;", "a")]
     [TestCase("object o = n; System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode();", "o")]
     [TestCase("int x = n; object o = n; System.Func<int> f = () => x++ + o.GetHashCode(); sink(f); return x + o.GetHashCode();", "o,x")]
@@ -115,9 +104,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',')));
     }
 
-    // A string's characters can change in place, a by-reference use hands out
-    // the variable, a lambda that assigns a reference is not admitted, a local
-    // function runs by direct call, and a mutable struct can change in place.
     [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); return s.Length;")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); System.Array.Resize(ref a, 2); return a.Length;")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => { a = null; return 0; }; sink(f); return a.Length;")]
@@ -131,9 +117,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }
 
-    // A by-reference parameter refers to storage that exists before the call,
-    // so it never aliases the frame. A store through it is a write, after
-    // which the captured reference is forgotten.
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); return a.Length;", ", ref int r", "a")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); r = 1; return a.Length;", ", ref int r", "a")]
     [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); r = a.Length; return 0;", ", out int r", "a")]
@@ -155,7 +138,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That((await LowerAsync(body, ", out int r")).Lowered, Is.EqualTo(expected));
     }
 
-    // A property's accessor owns its captures like a method does.
     [TestCase("public static int P { get { var a = new int[1]; System.Func<int> f = () => a[0]; Keep(f); return a.Length; } }")]
     [TestCase("public static int this[int[] a] => Keep(() => a[0]) + a.Length;")]
     public async Task AnAccessorForgetsCapturedReferences(string member)
@@ -200,7 +182,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // An expression tree takes the same rules, so a captured string stays refused.
     [Test]
     public async Task AnExpressionTreeOverAStringReadLaterIsRefused()
     {
@@ -214,9 +195,6 @@ public sealed class CapturedStorageLoweringTests
         );
     }
 
-    // Non-captured using disposables, earlier non-capturing lambdas, loop-local
-    // captures unread in the owner, and unread lambda writes (including async
-    // and reference writes) are admitted soundly.
     [TestCase(
         "using var stream = new System.IO.MemoryStream(); var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); return 0;"
     )]
@@ -246,8 +224,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That((await LowerAsync(body)).Lowered, Is.True);
     }
 
-    // A captured using resource is read by its implicit Dispose at scope exit,
-    // and a captured string read in a loop before exposure can repeat after it.
     [TestCase("var s = n.ToString(); for (var i = 0; i < 2; i++) { if (s.Length > 0) { sink(() => s.Length); } } return 0;")]
     [TestCase(
         "int x = 0; for (var i = 0; i < 2; i++) { if (x > 0) { System.GC.KeepAlive((System.Func<System.Threading.Tasks.Task>)(async () => { await System.Threading.Tasks.Task.Yield(); x++; })); } } return 0;"
@@ -259,7 +235,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That((await LowerAsync(body)).Lowered, Is.False);
     }
 
-    // A null-coalescing expression over a captured type parameter is read-only.
     [Test]
     public async Task CoalescingCapturedTypeParameterInExpressionTreeLowers()
     {
@@ -293,7 +268,6 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // The names of the variables that receive an unknown value after a call.
     private static async Task<(bool Lowered, string[] Forgotten)> LowerAsync(string body, string parameters = "")
     {
         var token = TestContext.CurrentContext.CancellationToken;

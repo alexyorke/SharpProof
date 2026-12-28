@@ -5,8 +5,6 @@ internal static class TotalIlStack
     internal static bool Supported(SpecialType type)
     { return TotalIlStackType.TryFromSpecialType(type, out _); }
 
-    // Validate every reachable merge before allocating frame/stack storage.
-    // Unknown opcodes also close unreachable code, rather than hiding evidence.
     internal static bool TryValidate(TotalIlBody body, Func<int, bool> spend,
         out ImmutableArray<ImmutableArray<TotalIlStackType>?> shapes)
     {
@@ -80,8 +78,6 @@ internal static class TotalIlStack
     private static bool Transfer(TotalIlBody body, TotalIlInstruction instruction, ImmutableArray<TotalIlStackType>.Builder stack)
     {
         var code = instruction.Code;
-        // An operand outside the int range can never name a parameter or local;
-        // -1 makes the bounds checks below reject it instead of truncating it.
         var ordinal = instruction.Operand is >= int.MinValue and <= int.MaxValue
             ? (int)instruction.Operand
             : -1;
@@ -163,7 +159,6 @@ internal static class TotalIlStack
                 stack.Add(unary.WidenBooleanCompatibleI4());
                 return true;
             case "Call":
-                // Decode resolves every Call to an admitted method definition.
                 var method = instruction.Method!;
                 for (var parameter = method.Parameters.Length - 1; parameter >= 0; parameter--)
                 { if (!Pop().Accepts(method.Parameters[parameter].Type)) { return false; } }

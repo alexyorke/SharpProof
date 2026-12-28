@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An extension method named through its class converts like any static method.
-// A closed extension delegate binds its receiver as the first argument.
 [TestFixture]
 public sealed class ExtensionMethodGroupTests
 {

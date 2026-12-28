@@ -8,11 +8,9 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A call-precondition claim that cannot be decided is published unknown, with why.
 [TestFixture]
 public sealed class CallPreconditionRefusalTests
 {
-    // A call claim cannot be kept without the program it is about, nor an export carry an assumption.
     [Test]
     public void ACallClaimWithoutItsProgramIsRejected()
     {

@@ -6,8 +6,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Analyzer.Test;
 
-// The analyzer checks the lambda's own body. Its enclosing class instance
-// can be an input, but shared locals and parameters require a closure frame.
 [TestFixture]
 public sealed class LambdaEffectTests
 {
@@ -192,8 +190,6 @@ public sealed class LambdaEffectTests
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Stop<int>()");
     }
 
-    // A precondition on a lambda is not enforced where the delegate is called,
-    // so the write it would rule out is not assumed away.
     [TestCase(
         "public static class Subject { public static int State; public static void Configure() { "
             + "var f = [EnforcePure] static (int x) => { Contract.Requires(x > 0); if (x <= 0) { State = x; } return x; }; } }"
@@ -212,7 +208,6 @@ public sealed class LambdaEffectTests
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Advisory:UnsupportedCallable");
     }
 
-    // A receiver input cannot model a shared variable or a nested closure.
     [TestCase("public static class Subject { public static void Configure(int k) { var f = [EnforcePure] (int x) => x + k; } }")]
     [TestCase("public static class Subject { public static void Configure(int k) { var f = [EnforcePure] async (int x) => x + k; } }")]
     [TestCase(

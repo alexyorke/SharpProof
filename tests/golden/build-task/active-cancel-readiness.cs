@@ -1,4 +1,3 @@
-// golden-scenario: active-cancel-readiness
 using System;
 using System.Globalization;
 using System.IO;

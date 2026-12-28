@@ -4,8 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A callee called several times is translated once and copied, each copy with
-// its own variables. A claim must come out as if every call were translated.
 [TestFixture]
 public sealed class RepeatedCalleeTests
 {
@@ -47,7 +45,6 @@ public sealed class RepeatedCalleeTests
         }
     }
 
-    // Loops and recursion are not proven, and a right claim is never refuted.
     [TestCase("var s = 0; for (var i = 1; i < 4; i++) s = s * 100 + Twice(i); return s;", 20406)]
     [TestCase("return Down(2) + Down(2) + Down(2) + 5;", 5)]
     [TestCase("return Fail(1) + Fail(2) + Fail(4) + Fail(3);", 0)]
@@ -59,7 +56,6 @@ public sealed class RepeatedCalleeTests
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
-    // Every call makes its own string and delegate.
     [TestCase("var a = Join(\"a\"); var b = Join(\"a\"); var c = Join(\"a\"); return ReferenceEquals(b, c) ? 1 : 0;")]
     [TestCase("var a = Later(1); var b = Later(1); var c = Later(1); return ReferenceEquals(b, c) ? 1 : 0;")]
     public async Task TwoCopiesDoNotShareAnObject(string body)

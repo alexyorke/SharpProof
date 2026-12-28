@@ -4,8 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// `a.P += x` and `a.P++` call the getter, evaluate x, apply the operator and call the setter with the result. The receiver
-// is evaluated once, first, and a null one faults at the getter.
 [TestFixture]
 public sealed class PropertyMutationLoweringTests
 {
@@ -21,7 +19,6 @@ public sealed class PropertyMutationLoweringTests
         + "public sealed class Hold { public Acc Inner { get; set; } = null!; } "
         + "public static class H { public static Acc Pick(Acc a, Acc b, int i) { return i == 0 ? a : b; } }";
 
-    // The compiled result is the truth.
     [TestCase("var a = new Acc(); var r = a.Count++; return (r ?? -1) * 10000 + a.Calls * 100 + a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 5; var r = a.Count++; return (r ?? -1) * 10000 + a.Calls * 100 + a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 5; var r = --a.Count; return (r ?? -1) * 10000 + a.Calls * 100 + a.Plain;")]
@@ -33,41 +30,32 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("var a = new Acc(); a.Plain = 6; a.Plain |= 9; a.Plain &= 13; a.Plain ^= 3; return a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 3; a.Plain <<= 2; a.Plain >>= 1; return a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain++; ++a.Plain; a.Plain--; --a.Plain; a.Plain++; return a.Plain;")]
-    // The value is the one read for a postfix operator, and the one stored for the others.
     [TestCase("var a = new Acc(); a.Plain = 5; var r = a.Plain++; return r * 100 + a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 5; var r = ++a.Plain; return r * 100 + a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 5; var r = a.Plain--; return r * 100 + a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 5; var r = --a.Plain; return r * 100 + a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 5; var r = (a.Plain += 4); return r * 100 + a.Plain;")]
-    // The getter ran once, and the setter once.
     [TestCase("var a = new Acc(); a.Plain += 5; return a.Calls;")]
     [TestCase("var a = new Acc(); a.Plain++; return a.Calls;")]
     [TestCase("var a = new Acc(); a.Plain = 3; a.Plain += a.Plain; return a.Calls;")]
-    // The operator reads the value the getter gave before the right-hand side ran.
     [TestCase("var a = new Acc(); a.Plain = 3; a.Plain += (a.Plain = 10); return a.Plain;")]
     [TestCase("var a = new Acc(); a.Plain = 3; a.Plain += a.Plain; return a.Plain;")]
     [TestCase("int i = 1; var a = new Acc(); a.Plain += i++ + i++; return a.Plain * 10 + i;")]
-    // A receiver with an effect is evaluated once, first.
     [TestCase("int i = 0; var a = new Acc(); var b = new Acc(); H.Pick(a, b, i++).Plain += 5; return i * 100 + a.Plain * 10 + b.Plain;")]
     [TestCase("int i = 1; var a = new Acc(); var b = new Acc(); H.Pick(a, b, i--).Plain++; return i * 100 + a.Plain * 10 + b.Plain;")]
-    // The receiver is the object the variable named when the statement began.
     [TestCase(
         "var a = new Acc(); var c = new Acc(); a.Plain = 1; c.Plain = 100; var p = a; p.Plain += (p = c).Plain; return a.Plain * 1000 + c.Plain;"
     )]
-    // A null receiver faults at the getter, before the right-hand side runs.
     [TestCase("int i = 0; Acc? a = null; try { a!.Plain += i++; } catch (System.NullReferenceException) { } return i;")]
     [TestCase("int i = 0; Acc? a = null; try { a!.Plain++; } catch (System.NullReferenceException) { i = 5; } return i;")]
-    // The result wraps, or faults before the setter runs.
     [TestCase("var a = new Acc(); a.Plain = int.MaxValue; a.Plain++; return a.Plain == int.MinValue ? 1 : 0;")]
     [TestCase(
         "var a = new Acc(); a.Plain = int.MaxValue; int r = 0; try { checked { a.Plain++; } } catch (System.OverflowException) { r = 1; } return r * 10 + (a.Plain == int.MaxValue ? 1 : 0);"
     )]
-    // A narrower property converts the result back.
     [TestCase("var a = new Acc(); a.Small = 200; a.Small += 100; return a.Small;")]
     [TestCase("var a = new Acc(); a.Small = 255; a.Small++; return a.Small;")]
     [TestCase("var a = new Acc(); a.Flag |= true; return a.Flag ? 1 : 0;")]
     [TestCase("var a = new Acc(); a.Flag = true; a.Flag &= false; return a.Flag ? 1 : 0;")]
-    // A receiver that is a property of another object.
     [TestCase("var a = new Acc(); var h = new Hold { Inner = a }; h.Inner.Plain += 3; return a.Plain;")]
     public void AMutatedPropertyRunsLikeTheCompiledCode(string body)
     {
@@ -89,7 +77,6 @@ public sealed class PropertyMutationLoweringTests
         );
     }
 
-    // A callee that holds the mutation is not expanded. It stays an unknown call, as it was, so expanding it spends no work.
     [TestCase("var a = new Acc(); return a.Bump();")]
     [TestCase("var a = new Acc(); a.Plain = 9; return a.Down();")]
     public void ACalleeHoldingAMutatedPropertyIsNotExpanded(string body)
@@ -121,24 +108,18 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(Other o, Other p) { (o ?? p).Explicit += 1; }", true)]
     [TestCase("void Target(System.Func<Other> f) { f().Explicit += 1; }", true)]
     [TestCase("void Target(Hold h) { h.Inner.Explicit -= 2; }", true)]
-    // A virtual or metadata property runs unknown accessors.
     [TestCase("void Target(Virt v) { v.V += 1; }", true)]
     [TestCase("void Target(Virt v) { v.V++; }", true)]
     [TestCase("void Target(System.Text.StringBuilder sb) { sb.Length += 1; }", true)]
-    // A getter that cannot be expanded runs as an unknown call.
     [TestCase("void Target(Other o) { o.Lam += 1; }", true)]
-    // A property with a compiler-implemented setter is modeled through its field when the receiver is a variable.
     [TestCase("void Target(Other o) { o.Auto += 1; }", true)]
     [TestCase("void Target(Other o) { o.N++; }", true)]
     [TestCase("int? Target(Other o) => checked(--o.N);", true)]
-    // Other operators on non-scalar values stay outside this path.
     [TestCase("void Target(Other o) { o.D += 1.0; }", false)]
     [TestCase("void Target(Other o) { o.N += 1; }", false)]
-    // Something in the statement that does not lower: the receiver, the getter, the right-hand side or the operator.
     [TestCase("void Target(Other o) { Util.First(new Other[][] { new Other[1] }[0]).Explicit += 1; }", false)]
     [TestCase("void Target(Other o) { o.Explicit += Util.First(new Other[][] { new Other[1] }[0]).Auto; }", false)]
     [TestCase("void Target(Other o) { o.State += 1; }", false)]
-    // A static property, an indexer and a struct receiver keep the earlier refusal.
     [TestCase("void Target() { Other.S += 1; }", false)]
     [TestCase("void Target(Other o) { o[0] += 1; }", false)]
     [TestCase("void Target(Sv s) { s.P += 1; }", false)]
@@ -164,7 +145,6 @@ public sealed class PropertyMutationLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
-    // Without unknown calls, an accessor that is virtual or from a framework cannot be run.
     [TestCase("void Target(Virt v) { v.V += 1; }")]
     [TestCase("void Target(System.Text.StringBuilder sb) { sb.Length++; }")]
     public void APropertyOfAnUnknownCallIsNotMutatedWithoutUnknownCalls(string member)

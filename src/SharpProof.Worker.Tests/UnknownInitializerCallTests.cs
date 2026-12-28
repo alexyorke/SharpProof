@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A call into another type whose initializer is not admitted lowers as an
-// unknown call when that type declares a static constructor: the constructor
-// runs at the type's first use, so the unknown call covers its effects where
-// they happen. A type with only field initializers may be initialized earlier,
-// so a static call must be independent of their state.
 [TestFixture]
 public sealed class UnknownInitializerCallTests
 {
@@ -51,8 +46,6 @@ public sealed class UnknownInitializerCallTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The constructor and the callee may change anything the caller can reach,
-    // and the call's result and the callee's postcondition are not assumed.
     [TestCase("int before = b.Value; Explicit.Run(); return before == b.Value ? 1 : 0;")]
     [TestCase("int before = b.Value; var v = Explicit.AutoValue; return before == b.Value ? 1 : 0;")]
     [TestCase("return Explicit.One();")]
@@ -68,8 +61,6 @@ public sealed class UnknownInitializerCallTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // Field initializers alone may run before the call, and a precondition
-    // would be checked before the constructor runs.
     [TestCase("FieldsOnly.Read(); return 1;")]
     [TestCase("var x = Explicit.Positive(1); return 1;")]
     [TestCase("Explicit.AttributedValue = 1; return 1;")]
@@ -83,8 +74,6 @@ public sealed class UnknownInitializerCallTests
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
-    // The constructor may throw, so a violation after the call is not reported
-    // as one: it would need a replay that reaches it.
     [Test]
     public async Task AViolationAfterAThrowingConstructorIsNotRefuted()
     {

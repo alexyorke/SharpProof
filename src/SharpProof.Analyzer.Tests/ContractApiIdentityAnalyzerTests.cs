@@ -373,7 +373,6 @@ public sealed class ContractApiIdentityAnalyzerTests
         var copied = Path.Combine(temporary.FullName, "SharpProof.Attributes.dll");
         File.Copy(attributesPath, copied);
 
-        // Roslyn already owns the metadata when the file disappears.
         var reference = MetadataReference.CreateFromFile(copied);
         File.Delete(copied);
 

@@ -112,14 +112,10 @@ internal static class ForwardDataflowAnalysis
         }
         catch (DataflowMonotonicityException exception)
         {
-            // Preserve the public contract's established exception type while
-            // keeping an internal discriminator for analyzer degradation.
             throw new InvalidOperationException(exception.Message, exception);
         }
     }
 
-    // Advisory callers receive a typed failure without inspecting private exception names.
-    // Existing Analyze/AnalyzeWithoutResult behavior is preserved.
     internal static bool TryAnalyze<T>(DataflowGraph<T> graph, IAbstractDomain<T> domain, T initialState,
         out DataflowAnalysisResult<T>? result, out DataflowAnalysisFailure failure,
         ForwardDataflowAnalysisOptions? options = null)
@@ -163,9 +159,6 @@ internal static class ForwardDataflowAnalysis
         }
         catch (DataflowMonotonicityException)
         {
-            // Analyzer callers must degrade to an incomplete result when a
-            // transfer function violates its order contract. Public callers
-            // still receive the contract failure from Analyze.
             return false;
         }
     }

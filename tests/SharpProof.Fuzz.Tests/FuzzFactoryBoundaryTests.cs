@@ -25,8 +25,6 @@ public sealed class FuzzFactoryBoundaryTests
             _ => source.Conditional(condition, sum, source.Integer(2)),
         };
 
-        // This public argument mismatch uses two otherwise ordinary factories.
-        // Rebuilds must retain the factory's normal ownership validation.
         var candidates = IrStructuralShrinker.GetCandidates(destination, term);
         var sameFactoryCandidates = IrStructuralShrinker.GetCandidates(source, term);
 

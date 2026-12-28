@@ -28,7 +28,6 @@ public sealed class AnonymousStaticLocalFunctionTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // The write happens when the delegate is invoked, an unknown call.
     [Test]
     public void ALambdaMayPassACapturedScalarByReference()
     {

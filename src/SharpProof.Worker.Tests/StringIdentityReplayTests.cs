@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// The object identity of a string concatenated at run time is not modeled. A
-// candidate violation whose replay needs it stays unknown: it neither refutes
-// the claim nor fails the run, and nothing is proved without it.
 [TestFixture]
 public sealed class StringIdentityReplayTests
 {
@@ -39,7 +36,6 @@ public sealed class StringIdentityReplayTests
     )]
     [TestCase("[DoesNotThrow] public static void M(Box b) { Contract.Requires(b != null); var v = b.P + \"x\"; b.P = v; }", "Unknown")]
     [TestCase("[DoesNotThrow] public static void M(Box b) { Contract.Requires(b != null); b.P += \"x\"; }", "Unknown")]
-    // A false claim over such a callee is never proved.
     [TestCase(
         "public static bool M() { object first = Names.Text(); object second = Names.Text(); Contract.Ensures(Contract.Result<bool>()); return first == second; }",
         "Unknown"
@@ -50,7 +46,6 @@ public sealed class StringIdentityReplayTests
         "Unknown"
     )]
     [TestCase("public static void M(string s) { Contract.Ensures(false); var made = Names.Argument(s); }", "Unknown")]
-    // A violation that does not depend on such an identity is still refuted.
     [TestCase(
         "public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); return Names.Pick(true, b) != null; }",
         "Refuted"

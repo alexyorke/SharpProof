@@ -3,13 +3,9 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// A framework tuple literal past seven elements constructs nested `Rest` tuples. Its elements run as those of a
-// shorter literal do, and every nested level must be the framework's type.
 [TestFixture]
 public sealed class LongTupleLiteralLoweringTests
 {
-    // The last element faults, so the replay observes every write before it
-    // without reaching the unknown tuple.
     [TestCase(
         "int n = 0; try { var t = (n++, n++, n++, n++, n++, n++, n++, n++, x / (x - x)); } catch (System.DivideByZeroException) { return n * 10 + x; } return 0;"
     )]
@@ -47,7 +43,6 @@ public sealed class LongTupleLiteralLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // The compiler builds `Rest` from the source type, whose constructor can run any code.
     [Test]
     public void ASourceDefinedNestedTupleKeepsTheRefusal()
     {

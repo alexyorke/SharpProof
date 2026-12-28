@@ -12,10 +12,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Each seed selects one type-correct feature family. The CLR first evaluates
-// the generated body, then the same body is checked with a true or false
-// postcondition (or DoesNotThrow for a fault). The witness is retained in the
-// hit source, rather than inferred from a separate model of C# semantics.
 [TestFixture]
 [Explicit("Long-running fuzz campaign; select with TestCategory=LongFuzz.")]
 [Category(LongFuzzSession.Category)]
@@ -41,8 +37,6 @@ public sealed class TypedFeatureLongFuzzTests
         "enum-conversion",
         "user-conversion",
         "math-clamp",
-        // Keep each unsupported-path family in the cycle, and spend an equal
-        // additional share on the families that yielded concrete verdicts.
         "bitwise-shifts",
         "checked-arithmetic",
         "checked-conversion",
@@ -54,7 +48,6 @@ public sealed class TypedFeatureLongFuzzTests
     [Test]
     public async Task GeneratedTypedClaimsAgreeWithClr()
     {
-        // This fixture runs first and consumes one quarter of the shared budget.
         var session = await LongFuzzSession.CreateAsync(Harness, harnessIndex: 0, harnessCount: 6);
         await foreach (var seed in session.SeedsAsync())
         {

@@ -799,8 +799,6 @@ public sealed class SetupInitializerConfigurationCoverageTests
         );
     }
 
-    // NuGet prefers the longest matching prefix, so "*" on nuget.org does not
-    // outrank Sharp* on another feed; only an explicit SharpProof* entry does.
     [Test]
     public async Task WildcardMappingStillGetsAnExplicitSharpProofEntry()
     {
@@ -865,7 +863,6 @@ public sealed class SetupInitializerConfigurationCoverageTests
         }
 
         Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(applied));
-        // Without --local-feed the same mapping is still a conflict.
         await AssertRejectedAsync<InvalidOperationException>(fixture, "already mapped");
     }
 
@@ -930,7 +927,6 @@ public sealed class SetupInitializerConfigurationCoverageTests
     public async Task InheritedAuthenticationConfigurationIsNotCopiedOrRewritten()
     {
         using var fixture = await ConfigurationFixture.CreateAsync();
-        // An environment reference supplies no credential and makes no request.
         const string inherited =
             "<configuration><packageSources><add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" /></packageSources><packageSourceCredentials><nuget.org><add key=\"Username\" value=\"fixture\" /><add key=\"ClearTextPassword\" value=\"%SHARPPROOF_TEST_PASSWORD_REFERENCE%\" /></nuget.org></packageSourceCredentials></configuration>";
         await fixture.WriteAsync("NuGet.Config", inherited);

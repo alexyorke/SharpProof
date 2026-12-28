@@ -38,8 +38,6 @@ internal sealed class NativeTaskRuntimeZeroPremiseTests
     [TestCase(OptimizationLevel.Release, true)]
     public async Task ExplicitZeroRuntimeQuantitiesRetainCompilerCostsAndEveryUsedPremise(OptimizationLevel optimization, bool configured)
     {
-        // These are explicit synthetic hypotheses, not observed zero runtime
-        // allocation or defaults inferred from the empty source child.
         ImmutableArray<long> quantities = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         var target = Prepare(optimization, configured, quantities);
         await AssertConditionalWorkflowAsync(target, quantities, BigInteger.Zero);
@@ -53,8 +51,6 @@ internal sealed class NativeTaskRuntimeZeroPremiseTests
     {
         ImmutableArray<long> quantities = [2, 0, 3, 0, 0, 0, 0, 0, 0, 0, 5];
         var target = Prepare(optimization, configured, quantities);
-        // Under the declared x64 layout, byte[0] and object[0] each have a
-        // 24-byte header. Five episodes attempt two raw and three resolver arrays.
         var runtimeBytes = new BigInteger(5) * (2 * 24 + 3 * 24);
         await AssertConditionalWorkflowAsync(target, quantities, runtimeBytes);
     }
@@ -138,8 +134,6 @@ internal sealed class NativeTaskRuntimeZeroPremiseTests
     {
         ArgumentNullException.ThrowIfNull(projection);
         var shapes = projection.Carriers!.Shapes!;
-        // Independently sum the owned Task[] header/references, delegate
-        // instances and pointer-slot upper layout for compiler carrier fields.
         BigInteger bytes = 24 + 8 * new BigInteger(projection.Children.Length) + 64 * new BigInteger(shapes.MatchedCallbacks);
         foreach (var frame in shapes.CallbackFrames)
         {

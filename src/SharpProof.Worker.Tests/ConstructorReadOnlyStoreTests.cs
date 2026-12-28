@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A constructor's stores to its own readonly fields, and to its get-only
-// auto-properties, are modeled like any other store into the object under
-// construction, so a later read sees the stored value.
 [TestFixture]
 public sealed class ConstructorReadOnlyStoreTests
 {
@@ -65,8 +62,6 @@ public sealed class ConstructorReadOnlyStoreTests
         Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // Roslyn captures the target of a store whose value branches. Such a store
-    // is a write whose value is not kept.
     [TestCase("[DoesNotThrow] public static int M(bool f) { return new Picked(f).Size; }")]
     [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s != null); return new Picked(s).Name; }")]
     public async Task ABranchingStoreLowers(string member)
@@ -78,8 +73,6 @@ public sealed class ConstructorReadOnlyStoreTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Neither the earlier store, the zero the object started with nor a null
-    // test the constructor already failed is assumed past a branching store.
     [TestCase("public static int M(bool f) { Contract.Ensures(Contract.Result<int>() == 1); return new Picked(f).Size; }")]
     [TestCase("public static int M(bool f) { Contract.Ensures(Contract.Result<int>() == 0); return new Picked(f).Size; }")]
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return new Picked(true).On; }")]
@@ -91,7 +84,6 @@ public sealed class ConstructorReadOnlyStoreTests
         Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // Neither the constructor's value nor any other is assumed past an `init` accessor's store.
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); return new Initialized { Size = x }.Size; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 0); return new Initialized { Size = x }.Size; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return new Initialized { Size = 2 }.Size; }")]

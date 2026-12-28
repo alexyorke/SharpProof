@@ -1,21 +1,7 @@
 namespace SharpProof.Frontend;
 
-// A value of a mutable modeled struct is an immutable object, as a readonly
-// struct's is. A store into a field or auto-property of a struct variable
-// builds a new object that holds the variable's fields with that one
-// replaced, and assigns it to the variable. Every other variable, element or
-// box that held the old value keeps it: C#'s copy semantics. A mutating call
-// on a variable runs on the callee's own copy of `this`, which the caller
-// assigns back to the variable on normal return. An async method keeps
-// the receiver copy in its state machine without a write back.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    // The variable a mutation through `instance` changes: a local or by-value
-    // parameter of this frame, or `this` owned by an inlined frame or an
-    // async state machine. A field of an object, an element, a ref local or parameter, a
-    // readonly local (whose members C# calls on a copy), a variable another
-    // frame or the root closure shares, and a synchronous root's own
-    // `this`, the caller's storage, are not.
     internal bool TryStructStorage(IOperation? instance, out IrVarId storage)
     {
         storage = default;
@@ -48,10 +34,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return true;
     }
 
-    // A receiver C# copies before calling a member that is not readonly: the
-    // value of a call or `new`, a property's value, a foreach or using
-    // variable, or `this` of a readonly member. A mutation changes only the
-    // copy.
     internal bool IsCopiedStructReceiver(IOperation instance)
     {
         instance = RepositoryParameterGuard.NotNull(instance, nameof(instance));
@@ -63,15 +45,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ILocalReferenceOperation { Local: { RefKind: RefKind.None } and ({ IsForEach: true } or { IsUsing: true }) };
     }
 
-    // Whether an unknown call of `method` on `instance` could change the
-    // place that holds a mutable modeled struct: the struct's own member
-    // that is not readonly, an interface member it may implement, or a
-    // virtual member of object or ValueType it overrides with one. Any other
-    // inherited member runs on a boxed copy.
     private bool MayMutateStructPlace(IMethodSymbol method, IOperation? instance)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        // A type-parameter receiver is the struct its frame specializes it to.
         if (instance == null || _context.SpecializeSourceType(instance.Type) is not INamedTypeSymbol type || method.IsStatic || method.IsReadOnly ||
             !CSharpOperationSemantics.IsMutableModeledStruct(type) || IsCopiedStructReceiver(instance))
         { return false; }
@@ -89,10 +65,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return false;
     }
 
-    // `s.F = v`, `s.F += v`, `s.F++` and the same through an auto-property,
-    // for a variable `s` of a mutable modeled struct. C# evaluates the
-    // right-hand side, which may itself change `s`, before the store, so the
-    // new value copies the variable's fields as they are then.
     private TotalBodyValue? StructMutation(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -110,10 +82,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             field = fieldTarget.Field;
             instance = fieldTarget.Instance;
         }
-        // A setter is a method of the struct, so calling it runs the type's
-        // initializer (ECMA-335 II.10.5.3.1); a store of its backing field
-        // stands for it only when that initializer has no effect, or when
-        // the caller belongs to the struct and has run it already.
         else if (target is IPropertyReferenceOperation { Arguments.Length: 0 } propertyTarget &&
             CSharpOperationSemantics.StructAutoPropertyField(propertyTarget.Property) is { } backing &&
             (backing.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
@@ -123,7 +91,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             field = backing;
             instance = propertyTarget.Instance;
         }
-        // A constructor stores into the object it is building.
         if (field == null || instance == null || field.ContainingType is not { } owner ||
             !CSharpOperationSemantics.IsMutableModeledStruct(owner) || !SymbolEqualityComparer.Default.Equals(instance.Type, owner) ||
             _context.Target.MethodKind == MethodKind.Constructor && IsImplicitThis(instance) ||
@@ -138,7 +105,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             ReplaceStructField(operation, storage, owner, field, right.Value, right.Continuation);
             return new(right.Value, right.Continuation, FrontendSubsetClassification.Exact);
         }
-        // The old value is read before the right-hand side runs.
         var old = Pin(operation, new TotalBodyValue(StructField(operation, owner, field, _factory.Variable(storage), block), block,
             FrontendSubsetClassification.Exact));
         TotalBodyValue next;
@@ -163,11 +129,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : new(next.Value, next.Continuation, FrontendSubsetClassification.Exact);
     }
 
-    // `s.F = v` and `s.A.F = v` for a struct the heap model does not hold.
-    // Every read of a field of such a struct is unknown, so the store only
-    // has to make what holds the struct unknown: a variable of this frame, or
-    // a field of an object. An array element, a by-reference parameter, a
-    // static field, a struct's own `this` and a tuple element are not admitted.
     private TotalBodyValue? UnmodeledStructFieldStore(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -188,8 +149,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Field: { IsStatic: false, IsVolatile: false, ContainingType.IsReferenceType: true }
             } || held != null && !CSharpOperationSemantics.HasIndependentFieldStorage(held.Field))
         { return null; }
-        // C# takes the address of the struct before the right-hand side runs,
-        // so a null object that holds it faults first.
         IrTerm? receiver = null;
         if (!local && !IsImplicitThis(held!.Instance))
         {
@@ -204,8 +163,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var right = LowerBodyValue(assignment.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return right; }
-        // Only a temporary may be forgotten: a parameter's storage is then
-        // assigned from it.
         var changed = _context.Temporary(local ? _factory.GetVariableInfo(storage).Type : _context.Type(held!.Type));
         _builder!.Havoc(right.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, changed);
         if (local)
@@ -235,8 +192,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         } && CSharpOperationSemantics.IsUnmodeledStruct(reference.Field.ContainingType);
     }
 
-    // Every instance field of the struct is a modeled slot, so a copy can
-    // hold each of them.
     private bool CanReplaceStructField(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
@@ -249,8 +204,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return slots;
     }
 
-    // A field of the struct value `owner`. It is a pure read of the
-    // immutable object, approximated where field reads are.
     private IrTerm StructField(IOperation operation, INamedTypeSymbol type, IFieldSymbol field, IrTerm owner, IrBlockId block)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -266,9 +219,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return _factory.Variable(value);
     }
 
-    // Allocates a new value holding the fields `storage` holds now, with
-    // `changed` set to `value`, and assigns it to `storage`. The stores write
-    // an object nothing else has seen; the assignment is a local write.
     private void ReplaceStructField(IOperation operation, IrVarId storage, INamedTypeSymbol type, IFieldSymbol changed, IrTerm value,
         IrBlockId block)
     {
@@ -295,13 +245,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { stored = _context.BridgeValue(value, _factory.GetMemberInfo(slot).ReturnType); }
             else
             {
-                // A copied field is read into a temporary, as any other read
-                // is, so the entry value it may name is part of the model.
                 var copied = _context.Temporary(_factory.GetMemberInfo(slot).ReturnType);
                 _builder!.Assign(block, _context.Site(operation), copied, StructField(operation, type, field, current, block));
                 stored = _factory.Variable(copied);
             }
-            // Every modeled slot of a struct can be copied into a fresh value.
             RepositoryParameterGuard.ThrowIfInvalid(!StoreInitializer(field, created, operation, stored, block, fresh: true), nameof(changed));
         }
         var assigned = _builder.Assign(block, _context.Site(operation), storage, _context.BridgeValue(created, _factory.GetVariableInfo(storage).Type));

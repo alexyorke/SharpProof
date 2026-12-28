@@ -4,8 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Each case pairs a verifier claim with the compiled CLR behaviour that
-// decides it, so a wrong outcome cannot be blamed on the expectation.
 [TestFixture]
 internal sealed class SoundnessReviewRegressionTests
 {

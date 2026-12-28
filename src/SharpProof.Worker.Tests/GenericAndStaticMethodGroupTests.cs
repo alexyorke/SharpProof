@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Soundness checks for generic, external-instance, static-local-function,
-// unmodeled-initializer, and static-abstract/virtual interface method groups.
 [TestFixture]
 public sealed class GenericAndStaticMethodGroupTests
 {
@@ -18,8 +16,6 @@ public sealed class GenericAndStaticMethodGroupTests
         + "public static class EffectfulInit { public static int Count; static EffectfulInit() { Console.WriteLine(); } public static int Twice(int x) { Count++; return x + x; } }\n"
         + "public interface IStaticOp<T> { static abstract int Apply(int x); static virtual int Default(int x) { return x; } }\n";
 
-    // Generic classes, generic interfaces, generic methods, external non-virtual instance methods,
-    // arrays, and reference-constrained type parameters preserve exact null-check and allocation semantics.
     [TestCase("[DoesNotThrow] public Func<int, int> M(Generic<int> g) { return g.Echo; }", "Refuted")]
     [TestCase("[DoesNotThrow] public Func<int, int> M(Generic<int> g) { Contract.Requires(g != null); return g.Echo; }", "Proven")]
     [TestCase(
@@ -66,7 +62,6 @@ public sealed class GenericAndStaticMethodGroupTests
         "Proven"
     )]
     [TestCase("[DoesNotThrow] public Func<int, int> M<T>(T x) where T : GenericBase<int> { return x.Virtual; }", "Refuted")]
-    // Static local functions and generic static method groups with type parameters in the delegate type.
     [TestCase("[DoesNotThrow] public static Func<int, int> M() { static int Local(int x) { return x + x; } return Local; }", "Proven")]
     [TestCase("[EnforcePure] public static Func<int, int> M() { static int Local(int x) { return x + x; } return Local; }", "Proven")]
     [TestCase("[ZeroAllocations] public static Func<int, int> M() { static int Local(int x) { return x + x; } return Local; }", "Unknown")]
@@ -77,7 +72,6 @@ public sealed class GenericAndStaticMethodGroupTests
     [TestCase("[DoesNotThrow] public static Func<T, T> M<T>() { return GenericStatic<T>.Echo; }", "Proven")]
     [TestCase("[EnforcePure] public static Func<T, T> M<T>() { return GenericStatic<T>.Echo; }", "Proven")]
     [TestCase("[ZeroAllocations] public static Func<T, T> M<T>() { return GenericStatic<T>.Echo; }", "Unknown")]
-    // Unmodeled static constructors and static abstract/virtual interface method groups stay conservative unknown calls.
     [TestCase("[DoesNotThrow] public static Func<int, int> M() { return EffectfulInit.Twice; }", "Unknown")]
     [TestCase("[EnforcePure] public static Func<int, int> M() { return EffectfulInit.Twice; }", "Unknown")]
     [TestCase("[ZeroAllocations] public static Func<int, int> M() { return EffectfulInit.Twice; }", "Unknown")]

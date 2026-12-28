@@ -418,8 +418,6 @@ internal sealed class ProtocolJsonTests
         }
 
         _ = measure(CreateValidationScalingResponse(4));
-        // The fastest of three runs: one garbage collection or a busy runner
-        // otherwise decides the result. A rescan is 64 times slower, not 16.
         var small = Fastest(measure, CreateValidationScalingResponse(smallSize));
         var large = Fastest(measure, CreateValidationScalingResponse(largeSize));
         var maximumLarge = small * 16 + TimeSpan.FromMilliseconds(250);
@@ -634,7 +632,6 @@ internal sealed class ProtocolJsonTests
             }
             catch (TimeoutException)
             {
-                // Cleanup below releases a regressed blocking FIFO read.
             }
         }
         finally
@@ -652,7 +649,6 @@ internal sealed class ProtocolJsonTests
             }
             finally
             {
-                // Always join the operation before disposing the directory it reads.
                 await read;
             }
         }
@@ -3397,7 +3393,7 @@ internal sealed class ProtocolJsonTests
             )
         );
 
-        request.Budgets.MethodWallTimeMilliseconds = 0;
+        request.Budgets.MethodWallTimeMilliseconds = -1;
 
         Assert.That(
             Assert.Throws<ArgumentException>(() => WorkerExecutionEnvelope.MaximumElapsedMilliseconds(request, 1000))!.ParamName,

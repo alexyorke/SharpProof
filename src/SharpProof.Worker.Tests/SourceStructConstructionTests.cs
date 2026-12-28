@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `new S(arguments)` of a source struct whose fields the IR cannot model, such
-// as one with a `double`, evaluates its arguments left to right and runs the
-// declared constructor as an unknown call. The struct it builds is unknown, and
-// the constructor may have changed memory the caller can see or thrown.
 [TestFixture]
 public sealed class SourceStructConstructionTests
 {
@@ -33,22 +29,17 @@ public sealed class SourceStructConstructionTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The arguments run before the constructor, and each one once.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); int i = 0; var created = new Dv(i++); return i; }")]
-    // The constructor may throw, so nothing after it is certain.
     [TestCase(
         "public static int M(double n) { Contract.Ensures(Contract.Result<int>() == 1); int r = 0; try { var created = new Guarded(n); r = 1; } catch (System.ArgumentException) { r = 2; } return r; }"
     )]
     [TestCase(
         "public static int M(double n) { Contract.Ensures(Contract.Result<int>() == 2); int r = 0; try { var created = new Guarded(n); r = 1; } catch (System.ArgumentException) { r = 2; } return r; }"
     )]
-    // The value the constructor builds is unknown.
     [TestCase("public static double M(double n) { Contract.Ensures(Contract.Result<double>() == n); return new Dv(n).V; }")]
-    // The constructor may write to an object it is given.
     [TestCase(
         "public static int M(Box box) { Contract.Requires(box != null); Contract.Ensures(Contract.Result<int>() == 1); box.N = 1; var created = new Holder(1, box); return box.N; }"
     )]
-    // A struct whose type initializer is not admitted keeps the verifier's refusal.
     [TestCase("public static int M(double n) { Contract.Ensures(Contract.Result<int>() == 1); var created = new Late(n); return 1; }")]
     public async Task ConstructingASourceStructIsAnUnknownCall(string member)
     {
@@ -59,7 +50,6 @@ public sealed class SourceStructConstructionTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The constructor's `Requires` is an obligation of its caller, as for any source call.
     [Test]
     public async Task AConstructorRequiresClauseIsCheckedAtTheCall()
     {

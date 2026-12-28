@@ -74,9 +74,6 @@ public sealed partial class PackageLayoutSmokeTests
                 Is.EqualTo(expectedDependencies[package.Id]),
                 package.Id
             );
-            // The main package hands the verifier's build files to its direct
-            // consumer only: include="All" widens that one edge, and no
-            // dependency filters assets.
             var main = package.Id == PackagedProductFeed.MainPackageId;
             foreach (var dependency in dependencies)
             {

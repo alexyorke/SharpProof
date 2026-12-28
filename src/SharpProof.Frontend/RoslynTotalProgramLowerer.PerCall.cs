@@ -1,20 +1,12 @@
 namespace SharpProof.Frontend;
 
-// Expansion of one isolated call.
 internal sealed partial class RoslynTotalProgramLowerer
 {
-    // Callees may copy into a program what MaximumRegionSteps leaves after the
-    // body's own instructions, which are estimated by its calls: each may run
-    // as an unknown call.
     private const int OwnInstructions = MaximumRegionSteps / 4;
     private const int InstructionsPerCall = 6;
     private int _inlinedInstructions;
     private int _inlinedLimit = MaximumRegionSteps - OwnInstructions;
-    // What a second pass may copy, after the first overflowed: a copy can grow
-    // past its callee's size, by the caller's dispatch at each throw.
     internal const int SecondPassCopyRoom = MaximumRegionSteps / 4;
-    // A third pass copies only what cannot run unexpanded: a body's own
-    // instructions can leave less room than the estimate.
     internal int CopyRoom { get; init; } = MaximumRegionSteps;
 
     private void ReserveOwnInstructions(ControlFlowGraph graph)
@@ -25,8 +17,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         _inlinedLimit = Math.Min(CopyRoom, MaximumRegionSteps - OwnInstructions - InstructionsPerCall * calls);
     }
 
-    // A call whose expansion cannot be bound or does not lower is bound once
-    // more as an unknown call.
     private TotalBodyValue? InlineSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned = null,
         Func<IrBlockId, IrBlockId>? prelude = null, Func<IrTerm?>? constructedReceiver = null, ImmutableArray<IOperation> operands = default,
@@ -44,26 +34,18 @@ internal sealed partial class RoslynTotalProgramLowerer
         _calls.DiscardExpansion(poolMark);
         bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
             constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true);
-        // An awaited Task callee whose frame cannot be prepared, such as a
-        // recursive one, runs as an unknown call whose task is awaited as one.
-        // A trial expansion that fails is handled where it is made, and a call
-        // that ran out of work is left for a later pass to expand.
         if (bound == null && awaited && !ranOut)
         {
             _calls.DiscardExpansion(poolMark);
             bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
                 constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true, opaqueTask: true);
         }
-        // A call that found no work to expand and cannot run unexpanded ends
-        // the lowering as one out of work does.
         if (bound != null || !ranOut)
         { return bound; }
         _constructionLimitExceeded = true;
         throw new RegionIncompleteException();
     }
 
-    // Lowers a callee into its own builder, which the caller may discard, or
-    // copies the translation an earlier call of it made.
     private (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, IrInstructionMap Copy) Expand(TotalLoweringContext callee,
         ControlFlowGraph graph, bool externalFilterSearch, ImmutableArray<TotalShadowCallHop> callAncestry)
     {
@@ -77,7 +59,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         var lowerer = new RoslynTotalProgramLowerer(callee, _cancellationToken, _calls, externalFilterSearch,
             shadowAncestry: callAncestry, captureShadowCallAncestry: _captureShadowCallAncestry)
         {
-            // An inexact callee is discarded whole.
             StopAtFirstAbstention = true
         };
         var start = _context.Factory.Mark();

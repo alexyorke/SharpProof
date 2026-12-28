@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `[]` targeting List<T>, HashSet<T> or Dictionary<TKey, TValue> runs the
-// parameterless constructor and adds nothing, so it is analyzed as `new T()`.
 [TestFixture]
 public sealed class EmptyCollectionExpressionTests
 {
@@ -24,8 +22,6 @@ public sealed class EmptyCollectionExpressionTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Each `[]` agrees with the `new T()` it stands for, including where the
-    // constructor's default comparer setup keeps a claim open.
     [TestCase("[EnforcePure] public static int M() { HashSet<string> xs = []; return xs.Count; }")]
     [TestCase("[EnforcePure] public static int M() { Dictionary<string, int> xs = []; return xs.Count; }")]
     [TestCase("[ZeroAllocations] public static int M() { List<int> xs = []; return xs.Count; }")]
@@ -60,7 +56,6 @@ public sealed class EmptyCollectionExpressionTests
     private static async Task<WorkerClaimResult> ResultAsync(string member, bool constructed = false)
     {
         ArgumentNullException.ThrowIfNull(member);
-        // A class whose field initializers are empty collections.
         var holder = constructed
             ? "public sealed class Holder { private readonly List<int> _items = new List<int>(); private readonly Dictionary<int, int> _map = new Dictionary<int, int>(); public int Count() { return _items.Count + _map.Count; } }\n"
             : "public sealed class Holder { private readonly List<int> _items = []; private readonly Dictionary<int, int> _map = []; public int Count() { return _items.Count + _map.Count; } }\n";

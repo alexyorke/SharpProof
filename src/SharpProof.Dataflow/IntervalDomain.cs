@@ -15,9 +15,6 @@ internal sealed class IntervalDomain : CanonicalAbstractDomain<IntervalValue>
 
     protected override bool IsCanonical(IntervalValue value)
     {
-        // The value constructor is internal and every public factory creates
-        // the canonical representation, so every externally supplied value is
-        // canonical.
         return true;
     }
 
@@ -56,8 +53,6 @@ internal sealed class IntervalDomain : CanonicalAbstractDomain<IntervalValue>
         }
 
         var normalizedRemainder = Normalize(remainder, modulus);
-        // Find the carrier extrema in BigInteger before narrowing to Int64.
-        // Every representative differs from the first by a multiple of modulus.
         var firstRepresentable = (BigInteger)long.MinValue +
             Normalize(normalizedRemainder - long.MinValue, modulus);
         if (firstRepresentable > long.MaxValue)

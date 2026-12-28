@@ -282,9 +282,6 @@ internal static class CorpusCatalog
         var cases = ImmutableArray.CreateBuilder<CorpusCase>(Variants.Length);
         var baseline = CreateCase(seed, CorpusVariant.Baseline);
         cases.Add(baseline);
-        // Alpha-renaming is meaningful only when the seed actually contains
-        // contract formals. Do not spend a metamorphic slot on an identical
-        // source (effect seeds otherwise produced duplicate cases).
         foreach (var variant in Variants)
         {
             if (variant == CorpusVariant.Baseline)

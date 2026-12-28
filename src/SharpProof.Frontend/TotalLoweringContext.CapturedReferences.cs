@@ -4,9 +4,6 @@ internal sealed partial class TotalLoweringContext
 {
     private HashSet<ISymbol>? _forgottenReferences;
 
-    // Decided before the body is lowered, since a loop can read a variable
-    // ahead of the text that exposes it. An owner that never reads its captured
-    // references once they are exposed needs no forgetting.
     internal void PrepareCapturedReferences(ControlFlowGraph graph, TotalSourceCallSession? calls, CancellationToken cancellationToken)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
@@ -22,7 +19,6 @@ internal sealed partial class TotalLoweringContext
 
     internal bool ForgetsCapturedReferences => _forgottenReferences != null;
 
-    // A captured variable a write may replace.
     internal bool HasForgottenCell(ISymbol symbol)
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));

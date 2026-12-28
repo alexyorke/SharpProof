@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Calling an iterator runs none of its body: the call creates the compiler's
-// enumerator object, which captures the arguments, and returns it. The body,
-// argument checks included, runs only as the result is enumerated. A claim on
-// an iterator, or on a body that calls one, describes that call alone.
 [TestFixture]
 public sealed class IteratorCallTests
 {
@@ -42,7 +38,6 @@ public sealed class IteratorCallTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The enumerator is a new object on every call.
     [TestCase("[ZeroAllocations] public static IEnumerable<int> M() { yield break; }")]
     [TestCase(
         "[ZeroAllocations] public static bool M() { return Items() != null; } private static IEnumerable<int> Items() { yield break; }"
@@ -59,9 +54,6 @@ public sealed class IteratorCallTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // Contract clauses on an iterator would describe its enumeration, which
-    // is not modeled, and enumerating the result is a call on an object
-    // whose type is not known.
     [TestCase("[DoesNotThrow] public static IEnumerable<int> M(int n) { Contract.Requires(n > 0); yield return n; }")]
     [TestCase(
         "[DoesNotThrow] public static bool M() { return Items(1) != null; } private static IEnumerable<int> Items(int n) { Contract.Requires(n > 0); yield return n; }"

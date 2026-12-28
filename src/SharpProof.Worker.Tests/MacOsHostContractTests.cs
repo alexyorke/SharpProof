@@ -172,8 +172,6 @@ public sealed class MacOsHostContractTests
     [Test]
     public async Task LoaderLoadsTheVerifiedAbsolutePath()
     {
-        // Exercise the loading mechanism with a library this Linux host can load.
-        // Native macOS consumers separately exercise the pinned Mach-O libraries.
         using var payload = await Payload.CreateAsync(
             nativeBytes: (
                 await File.ReadAllBytesAsync(await ContainerContract.ResolveZ3LibraryRequiredAsync(TestContext.CurrentContext.CancellationToken), TestContext.CurrentContext.CancellationToken)

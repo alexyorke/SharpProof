@@ -1,7 +1,5 @@
 namespace SharpProof.Worker;
 
-// The compiler owns the closed task projection; this independently binds its
-// conditional runtime premise to the owning manifest and reference image.
 internal static class NativeResourceTaskBinding
 {
     internal static WorkerResourceMetadataAssumption? Bind(CompilerCallablePreparation target, CancellationToken cancellation)

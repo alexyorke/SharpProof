@@ -7,8 +7,6 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Worker.Test;
 
-// Attributes of a callee in another assembly are read only from the exact image
-// Roslyn bound; anything else leaves them unread.
 [TestFixture]
 public sealed class CompilerCapturedImageTests
 {
@@ -76,7 +74,6 @@ public sealed class CompilerCapturedImageTests
         Assert.That(result != null, Is.EqualTo(read));
     }
 
-    // A reference already captured is read again when its file is no longer what was captured.
     [Test]
     public async Task AChangedReferenceIsNotTakenFromTheCache()
     {
@@ -109,7 +106,6 @@ public sealed class CompilerCapturedImageTests
         );
     }
 
-    // A digest cut short must not leave its state to the next one.
     [Test]
     public void ACancelledDigestDoesNotDisturbTheNext()
     {

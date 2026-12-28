@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// `x is { P: 1 }` tests the type and null, then reads the members in order on the value that passed. An object the body
-// built has known members, so its claim is decided; a parameter's members, and a framework getter, are unknown.
 [TestFixture]
 public sealed class PropertyPatternTests
 {
@@ -40,7 +38,6 @@ public sealed class PropertyPatternTests
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 8); Node n = new Node { Count = 3 }; return n is { Count: 3 } m ? m.Count + 5 : -1; }"
     )]
-    // Each subpattern reads its member only when the ones before it passed, so a getter's effect is seen only then.
     [TestCase(
         "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w is { Count: 2, Seen: 2 }; return w.Sink.Reads; }"
     )]
@@ -191,7 +188,6 @@ public sealed class PropertyPatternTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A framework getter has no model, so the body is not lowered and its claim is neither proven nor refuted.
     [TestCase(
         "public static int M(System.Exception e) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); return e is System.ArgumentException { ParamName: \"a\" } ? 1 : 0; }"
     )]

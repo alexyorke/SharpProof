@@ -4,13 +4,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// `sb.Append($"...")` and `sb.AppendLine($"...")` (with or without an
-// IFormatProvider) bind to System.Text.StringBuilder's interpolated string
-// handler overloads. Roslyn's control-flow graph lowers the handler into a
-// captured `AppendInterpolatedStringHandler` construction, a sequence of
-// `AppendLiteral` and `AppendFormatted` calls in exact source order (already
-// lowered as opaque calls), and finally `sb.Append(ref handler)` or
-// `sb.AppendLine(ref handler)` passing that ephemeral capture by `ref`.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? LowerStringBuilderHandlerCreation(IObjectCreationOperation creation, IrBlockId block, int depth)
@@ -33,8 +26,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             values.Add(lowered.Value);
         }
 
-        // The 4-parameter overload takes an IFormatProvider? and calls
-        // provider.GetFormat(typeof(ICustomFormatter)), which runs user code.
         if (constructor.Parameters.Length > 3)
         {
             block = EmitOpaqueCall(creation, constructor, values.MoveToImmutable(), block, null,

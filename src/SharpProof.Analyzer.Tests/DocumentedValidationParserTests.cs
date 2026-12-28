@@ -5,9 +5,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
-// The JSON reader and the OpenAPI schema reader behind the OpenAPI comparison. A damaged
-// or unsupported document must read as nothing, and a schema the reader cannot state
-// exactly must read as Unknown, never as a bound.
 [TestFixture]
 public sealed class DocumentedValidationParserTests
 {
@@ -175,8 +172,6 @@ public sealed class DocumentedValidationParserTests
         Assert.That(document.ParameterSchemas("POST", "/items", "count"), Is.Empty);
     }
 
-    // A composition is followed three levels down, a part that is not an object is skipped, and a body that is
-    // not JSON declares nothing.
     [Test]
     public void CompositionIsBoundedAndOnlyAJsonBodyIsRead()
     {
@@ -230,7 +225,6 @@ public sealed class DocumentedValidationParserTests
         }
     }
 
-    // Documentation that is not XML has no text.
     [TestCase("not xml at all")]
     [TestCase("<member><param name=\"a\">unclosed")]
     [TestCase("   ")]
@@ -271,20 +265,16 @@ public sealed class DocumentedValidationParserTests
 
         Assert.That(document, Is.Not.Null);
 
-        // An allOf body reads the properties of each composed schema through local references.
         var size = document!.Declarations("POST", "/composed", "size", DeclarationScope.Members);
 
         Assert.That(size, Has.Length.EqualTo(1));
         Assert.That(size[0].Schema.Maximum, Is.EqualTo(8));
         Assert.That(document.Declarations("POST", "/composed", "count", DeclarationScope.Members)[0].Schema.Maximum, Is.EqualTo(5));
 
-        // A composed schema's anyOf property is not read exactly, so it is unknown.
         Assert.That(document.Declarations("POST", "/composed", "choice", DeclarationScope.Members)[0].Schema.Unknown, Is.True);
 
-        // A property two composed schemas both declare is constrained by both, so it is unknown.
         Assert.That(document.Declarations("POST", "/clash", "count", DeclarationScope.Members)[0].Schema.Unknown, Is.True);
 
-        // An array body declares its elements' properties, not properties of the body itself.
         var quantity = document.Declarations("POST", "/bulk", "quantity", DeclarationScope.Elements);
 
         Assert.That(quantity, Has.Length.EqualTo(1));

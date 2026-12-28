@@ -10,8 +10,6 @@ public sealed partial class ApiSpecRuntimeOracleTests
     private const string CalendarInputs =
         "minimum, maximum and interior values of each kind; results under the invariant culture and under a culture that counts every DateTimeFormat, Calendar, NumberFormat, CompareInfo and TextInfo read";
 
-    // Every calendar and clock row: the getters, then the six comparison
-    // operators of each compared type, as DefaultApiSpecCatalog declares them.
     private static void AddCalendarWitnesses(ImmutableDictionary<string, RowWitness>.Builder witnesses)
     {
         ArgumentNullException.ThrowIfNull(witnesses);
@@ -71,8 +69,6 @@ public sealed partial class ApiSpecRuntimeOracleTests
         AddCalendarComparisons(witnesses, "TimeSpan", spans);
     }
 
-    // A getter of an int result is read through a long-typed delegate, which
-    // widens it without boxing.
     private static void AddCalendarGetter<TValue, TResult>(
         ImmutableDictionary<string, RowWitness>.Builder witnesses,
         string type,
@@ -131,8 +127,6 @@ public sealed partial class ApiSpecRuntimeOracleTests
         );
     }
 
-    // The same values come back under a culture that records every
-    // culture-specific read, and none of those reads happens.
     private static SpecEffect ObserveCalendarEffects<TResult>(ImmutableArray<Func<TResult>> calls)
     {
         var culture = CultureInfo.CurrentCulture;

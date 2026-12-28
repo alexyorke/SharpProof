@@ -10,9 +10,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Regression tests for generic-inlining FieldStore / NarrowPatternValue crashes
-// and expression lowering coverage for nullables, runtime casts/patterns,
-// type parameters, sizeof, UTF-8 literals, ranges, record `with`, and conversions.
 [TestFixture]
 public sealed class W4CrashesAndExpressionLoweringTests
 {
@@ -60,14 +57,9 @@ public sealed class W4CrashesAndExpressionLoweringTests
         }
         """;
 
-    // P0 Crash 1: inlined generic callee stores a field-read value of caller's
-    // generic type parameter into a List<IFilterDefinition<T>> slot.
     [TestCase("void Target<T>(HeaderCell<T> cell) { cell.ApplyAdd(); }")]
     [TestCase("void Target<T>(HeaderCell<T> cell) { cell.ApplyInsert(); }")]
     [TestCase("IFilterDefinition<T>? Target<T>(HeaderCell<T> cell) => cell.ApplyIndexSet();")]
-    // P0 Crash 2: inlined generic callee narrows `is { }` on a field whose bound
-    // IR type uses the caller's generic type parameter while the pattern symbol
-    // matches the callee's generic type parameter.
     [TestCase("int Target<T>(TreeViewItem<T> item) => item.OnItemClicked();")]
     public void InlinedGenericListStoreAndPatternNarrowingDoNotCrash(string member)
     {
@@ -79,7 +71,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // Modeled struct nullable equality with null and negated declaration patterns replay identically to the CLR.
     [TestCase(
         "int Target(int x) { Pair? p = x > 0 ? new Pair(x) : null; return (p == null ? 1 : 0) + (null == p ? 2 : 0) + (p != null ? 4 : 0) + (null != p ? 8 : 0); }"
     )]
@@ -133,7 +124,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
         }
     }
 
-    // Nullable operations, conversions, patterns, lifted floating/decimal/metadata operators.
     [TestCase("int Target(int x) { System.DayOfWeek? d = x > 0 ? (System.DayOfWeek)x : null; return (int)d; }")]
     [TestCase("int Target(int x) { int? n = x > 0 ? x : null; return (int)(System.DayOfWeek)n; }")]
     [TestCase(
@@ -161,7 +151,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("int Target(System.DateTime? d) { if (d is not { } v) return 0; return v.Year; }")]
     [TestCase("int Target(System.DateTime? d) { if (d is not System.DateTime v) return 0; return v.Year; }")]
     [TestCase("System.DateTime? Target(object o) => o as System.DateTime?;")]
-    // Runtime casts, arrays, delegates, boxing, object constant patterns.
     [TestCase("int Target(object o) => o is byte[] b ? b.Length : -1;")]
     [TestCase("int Target(object[] a) => a is string[] s ? s.Length : -1;")]
     [TestCase("int Target(object o) => o is int[,] m ? 1 : 0;")]
@@ -179,7 +168,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("object Target(System.Guid g, System.DateTime? d) => g.Equals(d) ? (object)g : (object)(System.DateTime?)null;")]
     [TestCase("System.ValueType Target(System.DateTime d) => d;")]
     [TestCase("System.IComparable Target(int? n) => n;")]
-    // Type parameters: as, is, type patterns with declarations, new T().
     [TestCase("T? Target<T>(Box b) where T : class => b as T; public class Box { }")]
     [TestCase("T? Target<T>(int[] a) where T : class => a as T;")]
     [TestCase("int[]? Target<T>(T v) where T : class => v as int[];")]
@@ -194,7 +182,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("bool Target<T>(T value) => value is not (string or null);")]
     [TestCase("bool Target<T>(T value) where T : struct => value is int or long;")]
     [TestCase("bool Target<T>(T value) => value is not string and System.IDisposable;")]
-    // Refit FormValueMultimap.Create and MudBlazor MudInput.ShowClearButton.
     [TestCase("bool Target<TSource>(TSource source) => source is null or System.Collections.IDictionary;")]
     [TestCase("bool Target<T>(T readValue) => readValue is not string and not null;")]
     [TestCase("bool Target<T, U>(T value) => value is U or null;")]
@@ -202,7 +189,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("bool Target<T>(nint x) => (x > 0 ? (object)null : null) is T;")]
     [TestCase("bool Target<T>(nint x) => (x > 0 ? (object)null : null) is T or string;")]
     [TestCase("int Target<T>(T value) => value is System.IDisposable d ? 1 : 0;")]
-    // Refit GeneratedRequestRunner.CreateJsonLinesBodyContent.
     [TestCase(
         "System.Collections.IEnumerable Target<TBody>(TBody body) => body is System.Collections.IEnumerable enumerable and not string ? enumerable : null;"
     )]
@@ -218,8 +204,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("bool Target<T>(T value) => value is not string || value is { };")]
     [TestCase("T Target<T>() where T : new() => new T();")]
     [TestCase("T Target<T>() where T : class, new() => new T();")]
-    // Standalone expressions: UTF-8 string, Range, ^n, array range slice,
-    // opaque conditional/switch/tuple conversions, sealed record `with`, source conversions.
     [TestCase("System.ReadOnlySpan<byte> Target() => \"OpusHead\"u8;")]
     [TestCase("System.Range Target(int a, int b) => a..b;")]
     [TestCase("System.Range Target(int a) => ..^a;")]
@@ -368,7 +352,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(LowerClaim(subject, opaqueCalls: false).IsExact, Is.False);
     }
 
-    // Non-constant sizes in unsafe code lower under opaque calls and refuse without them.
     [TestCase("T")]
     [TestCase("nint")]
     [TestCase("void*")]
@@ -474,8 +457,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(result.ReturnValue!.Integer, Is.EqualTo(bytes));
     }
 
-    // Metadata user-defined conversion with an implicit widening before the
-    // operator (`int -> long -> Money`) and wrapping after (`Money -> Money?`).
     [Test]
     public async Task MetadataConversionWithSurroundingStandardConversionLowers()
     {
@@ -545,8 +526,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
         }
     }
 
-    // Array range slicing fault order matches RuntimeHelpers.GetSubArray:
-    // negative written bound throws ArgumentOutOfRange before null throws ArgumentNullException.
     [Test]
     public void ArrayRangeSliceFaultOrderMatchesRuntime()
     {
@@ -557,19 +536,14 @@ public sealed class W4CrashesAndExpressionLoweringTests
         var lowering = LowerClaim(subject);
 
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        // Negative bound on null throws ArgumentOutOfRangeException first.
         Assert.That(subject.Execute(lowering, [0, -1, 1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.ArgumentOutOfRange));
         Assert.That(subject.Execute(lowering, [0, 0, -1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.ArgumentOutOfRange));
-        // Valid bounds on null throws ArgumentNullException (modeled as Unknown).
         Assert.That(subject.Execute(lowering, [0, 0, 1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.Unknown));
-        // Out-of-bounds on non-null throws ArgumentOutOfRangeException.
         Assert.That(subject.Execute(lowering, [1, 0, 5]).Exception?.Kind, Is.EqualTo(IrExceptionKind.ArgumentOutOfRange));
         Assert.That(subject.Execute(lowering, [1, 2, 1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.ArgumentOutOfRange));
-        // Valid slice reaches the allocation-may-happen / havoc approximation (no fault thrown).
         Assert.That(subject.Execute(lowering, [1, 1, 3]).Status, Is.Not.EqualTo(IrProgramExecutionStatus.Exception));
     }
 
-    // `^n` throws ArgumentOutOfRangeException for negative n and does not fault for non-negative n.
     [Test]
     public void FromEndIndexThrowsOnNegativeOnly()
     {
@@ -581,7 +555,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(subject.Execute(lowering, [0]).Status, Is.Not.EqualTo(IrProgramExecutionStatus.Exception));
     }
 
-    // Array downcast null passes through as null, wrong type throws InvalidCastException.
     [Test]
     public void ArrayDowncastNullAndInvalidCastMatchRuntime()
     {
@@ -618,7 +591,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
             "SealedWithReq Target(SealedWithReq r) => r with { A = 1 }; public sealed record SealedWithReq(int A) { private SealedWithReq(SealedWithReq other) { A = other.A; } }",
             admitsUnknownCalls: true
         );
-        // Simulate a copy constructor carrying a precondition (prepareCallee returns false).
         subject.Context.AdmitsReferenceParameters = true;
         var lowered = RoslynProgramLowering.LowerCandidate(
             subject.Graph,
@@ -633,7 +605,6 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    // Soundness boundaries & error-propagation paths stay closed.
     [TestCase("bool Target(System.Guid? a, nint x) => a == ((int)x == 0 ? (System.Guid?)null : null);")]
     [TestCase("bool Target(System.Guid? a, object o) => a == ((System.Guid?[][])o)[0][0];")]
     [TestCase(

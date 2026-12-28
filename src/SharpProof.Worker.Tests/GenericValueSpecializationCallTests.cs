@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A generic source callee whose type parameter is instantiated with a string,
-// object, array or struct is inlined with the parameter specialized to that
-// type: a reference cast cannot carry such a value to the declaration. A
-// value-type T is never null, and a call through a constraint on a mutable
-// struct is not taken as leaving it unchanged.
 [TestFixture]
 public sealed class GenericValueSpecializationCallTests
 {
@@ -59,8 +54,6 @@ public sealed class GenericValueSpecializationCallTests
     [TestCase("public static bool M(DateTime d) { Contract.Ensures(!Contract.Result<bool>()); return H.IsNull(d); }")]
     [TestCase("public static string M() { Contract.Ensures(Contract.Result<string>() == null); return H.Def<string>(); }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return H.Def<P>().V; }")]
-    // Converting a value-type T to object boxes it: the box is a new,
-    // non-null object even for default(T).
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() != null); return H.BoxDef<P>(); }")]
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() != null); return H.BoxDef<int>(); }")]
     [TestCase("public static object M(P p) { Contract.Ensures(Contract.Result<object>() != null); return H.Box(p); }")]
@@ -92,9 +85,6 @@ public sealed class GenericValueSpecializationCallTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // `a == b` on a reference-constrained T compares references, which two
-    // equal strings need not share; a constrained call may change a mutable
-    // struct; a nullable value type stays unspecialized.
     [TestCase("public static bool M(string a, string b) { Contract.Ensures(Contract.Result<bool>() == (a == b)); return H.Same(a, b); }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); return H.Bumped(new Q()).V; }")]
     [TestCase("public static int? M(int? v) { Contract.Ensures(Contract.Result<int?>() == v); return H.Id(v); }")]
@@ -110,8 +100,6 @@ public sealed class GenericValueSpecializationCallTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Equal struct values built apart are distinct IR objects; the default
-    // comparer's answer on them stays unknown.
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return H.Eq(new P(1), new P(1)); }")]
     [TestCase("public static bool M(string a) { Contract.Ensures(Contract.Result<bool>()); return H.Eq(a, a); }")]
     public async Task OpaqueEqualityIsNotRefuted(string member)

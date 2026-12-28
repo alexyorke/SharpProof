@@ -21,8 +21,6 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
     private static readonly ImmutableArray<int> MetadataInputs = [3];
     private static readonly ImmutableArray<bool> ExpectedPreconditions = [true];
 
-    // A body that ran out of the default work is lowered again with eight times
-    // the work, so what the default refused at 125 negations now completes.
     [Test]
     public async Task NaturalMetadataDivisionPastTheDefaultFaultWorkBoundaryLowersThroughTheRetry()
     {
@@ -42,8 +40,6 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         await AssertCompleteControlAsync(candidate, DivisionInputs, -2);
     }
 
-    // The enlarged work is a boundary too: 1,300 negations decode, as the body is under the instruction limit,
-    // and still run out of work.
     [Test]
     public async Task NaturalMetadataDivisionStopsAtTheEnlargedFaultWorkBoundary()
     {
@@ -62,8 +58,6 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         Assert.That(body.MaximumStack, Is.EqualTo(2));
         AssertRejected(candidate.Compilation, references);
 
-        // An odd number of unchecked negations has the same integer semantics.
-        // This cheap control must complete, not merely fail at a later debit.
         using var control = await MetadataTestSubject.CreateAsync(DivisionLibrary(1), caller, includeSharpProofReference: true);
 
         Assert.That(control.Method.Invoke(null, [3, 2]), Is.EqualTo(-2));
@@ -71,7 +65,6 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         await AssertCompleteControlAsync(control, DivisionInputs, -2);
     }
 
-    // The clause work of 168 additions ran out of the default work; with eight times the work it completes.
     [Test]
     public async Task NaturalMetadataRequiresPastTheDefaultClauseWorkBoundaryLowersThroughTheRetry()
     {

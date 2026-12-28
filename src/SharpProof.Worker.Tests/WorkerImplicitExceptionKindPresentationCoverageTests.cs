@@ -48,7 +48,6 @@ internal sealed partial class WorkerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(total.IsBodyAbstraction, Is.False);
-            // The parameter's runtime type is unknown, so a type test decides the fault.
             Assert.That(
                 instructions
                     .OfType<IrBranchInstruction>()

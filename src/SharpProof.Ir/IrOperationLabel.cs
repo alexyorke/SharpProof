@@ -1,9 +1,5 @@
 namespace SharpProof.Ir;
 
-// What an operation's description says, kept as the parts its text joins: a
-// head shared by every site of a kind, a number (a position, or a call's
-// effects) and the name of a member, one string per symbol. Few sites of a
-// lowering are ever described, so the text is built when something reads it.
 internal readonly struct IrOperationLabel
 {
     private readonly string? _head;
@@ -27,14 +23,12 @@ internal readonly struct IrOperationLabel
     internal string? Text => _number is not { } number ? _head
         : _head + number.ToString(CultureInfo.InvariantCulture) + (_member == null ? "" : ":" + _member);
 
-    // The number of a site whose head is this one, without building its text.
     internal int? NumberAfter(string head)
     {
         head = RepositoryParameterGuard.NotNull(head, nameof(head));
         return string.Equals(_head, head, StringComparison.Ordinal) ? _number : null;
     }
 
-    // The text is built only when the prefix reaches past the head.
     internal bool StartsWith(string prefix)
     {
         prefix = RepositoryParameterGuard.NotNull(prefix, nameof(prefix));

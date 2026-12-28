@@ -6,7 +6,6 @@ namespace SharpProof.Analyzer;
 /// </summary>
 internal static class ContractForCompanionValidator
 {
-    // Sink adapters retain guard order while callers own diagnostic collection.
     internal static bool ValidateRelationship(
         ResolvedCompanion companion,
         ContractForSymbolMatcher.CompanionRelationshipInventory relationships,

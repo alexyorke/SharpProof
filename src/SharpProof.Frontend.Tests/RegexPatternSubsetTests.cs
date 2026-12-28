@@ -4,9 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// The checker may refuse a valid pattern but must never accept one the
-// runtime's parser rejects, so every accepted pattern of an exhaustive and a
-// random set is constructed.
 [TestFixture]
 public sealed class RegexPatternSubsetTests
 {
@@ -161,7 +158,6 @@ public sealed class RegexPatternSubsetTests
         Assert.That(accepted, Is.GreaterThan(10_000));
     }
 
-    // Every escaped ASCII character, alone and in a class, before the texts that could turn it into a backreference.
     [Test]
     public void EveryAcceptedEscapeConstructs()
     {

@@ -5,8 +5,6 @@ using SharpProof.Specs;
 
 namespace SharpProof.Compiler.Semantics.Test;
 
-// Test infrastructure: the inventory observes the production resolver and intrinsic
-// predicates. It never grants support based on an API name alone.
 internal static class DotnetApiInventory
 {
     internal const string PackVersion = "10.0.16";
@@ -29,7 +27,6 @@ internal static class DotnetApiInventory
     internal static ImmutableArray<Row> Collect(CSharpCompilation compilation)
     {
         var resolved = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
-        // Contract ghost APIs belong to SharpProof.Attributes, outside this pack.
         var failures = resolved
             .Failures.Where(failure => !failure.WitnessIdentifier.StartsWith("contract.", StringComparison.Ordinal))
             .ToImmutableArray();
@@ -69,8 +66,6 @@ internal static class DotnetApiInventory
                 continue;
             }
 
-            // Accessors are accounted for by their property/event. Inherited members
-            // are accounted for once, at their declaration. No forwarder duplicates.
             if (member is IMethodSymbol { AssociatedSymbol: not null })
             {
                 continue;

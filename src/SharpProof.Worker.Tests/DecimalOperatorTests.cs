@@ -3,10 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A built-in decimal operator gives an unknown value. `+`, `-`, `*`, `/`, `%`,
-// `++`, `--` and compound assignment may throw OverflowException in every
-// context, `/` and `%` may throw DivideByZeroException unless the divisor is a
-// nonzero constant, and comparisons and unary operators never throw.
 [TestFixture]
 public sealed class DecimalOperatorTests
 {
@@ -44,7 +40,6 @@ public sealed class DecimalOperatorTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Each arithmetic operator may throw, checked or not.
     [TestCase("[DoesNotThrow] public static decimal M(decimal a, decimal b) { return a + b; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal a, decimal b) { return a - b; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal a, decimal b) { return unchecked(a * b); }")]
@@ -60,26 +55,21 @@ public sealed class DecimalOperatorTests
     [TestCase(
         "[DoesNotThrow] public static void M(Box b) { if (b != null) { b.Total -= 1m; } } public sealed class Box { public decimal Total { get; set; } }"
     )]
-    // A divisor that is not a constant may be zero.
     [TestCase("[DoesNotThrow] public static void M(decimal a, decimal b) { try { var x = a / b; } catch (OverflowException) { } }")]
     [TestCase("[DoesNotThrow] public static void M(decimal a, decimal b) { try { var x = a % b; } catch (OverflowException) { } }")]
     [TestCase("[DoesNotThrow] public static void M(decimal a, decimal b) { try { a /= b; } catch (OverflowException) { } }")]
     [TestCase("[DoesNotThrow] public static void M(decimal a, decimal b) { try { var x = a / b; } catch (DivideByZeroException) { } }")]
     [TestCase("public static void M(decimal a, decimal b) { Contract.Ensures(false); var x = a / b; }")]
-    // Nothing is assumed about a result.
     [TestCase("[DoesNotThrow] public static void M(decimal a) { if (-(-a) != a) { throw new InvalidOperationException(); } }")]
     [TestCase(
         "[DoesNotThrow] public static void M(decimal a) { try { if (a * 1m != a) { throw new InvalidOperationException(); } } catch (OverflowException) { } }"
     )]
     [TestCase("[DoesNotThrow] public static void M(decimal a) { if (a < 0 && a > 0) { throw new InvalidOperationException(); } }")]
-    // A field or element update is a write.
     [TestCase("[EnforcePure] public static void M(Box b) { b.Total += 1m; } public sealed class Box { public decimal Total; }")]
     [TestCase("[EnforcePure] public static void M(decimal[] a) { a[0] += 1m; }")]
-    // A callee that returns a result under a branch.
     [TestCase(
         "[DoesNotThrow] public static void M(decimal a, bool c) { var y = Get(a, c); } private static decimal Get(decimal a, bool c) { if (c) { return a + a; } return 0m; }"
     )]
-    // Evaluation order: the operands run once, left to right.
     [TestCase(
         "public static int M(decimal a) { Contract.Ensures(Contract.Result<int>() == 0); var i = 0; var x = (a < i++) == (a > i++); return i; }"
     )]

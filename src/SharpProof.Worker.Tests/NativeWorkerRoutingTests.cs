@@ -217,8 +217,6 @@ internal sealed class NativeWorkerRoutingTests
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
 
-        // Generic source expansion abstains; the impersonated type must never
-        // acquire the trusted framework model or its non-null proof.
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
@@ -634,8 +632,6 @@ internal sealed class NativeWorkerRoutingTests
         }
 
         Assert.That(posts, Is.EqualTo(253));
-        // The newly modeled fresh lock receiver exposes synchronization. Its
-        // former postcondition proof now abstains; all other known results remain.
         Assert.That(known, Is.EqualTo(237));
         await TestContext.Out.WriteLineAsync($"native-worker universe: fixtures={cases.Length} posts={posts} retained-known={known}");
     }
@@ -791,7 +787,6 @@ internal sealed class NativeWorkerRoutingTests
         var pending = response.ClaimResults.Single(result => result.Outcome == WorkerClaimOutcome.Unknown);
         if (projectTimeout)
         {
-            // Both budgets expire together; either timer may signal first.
             Assert.That(pending.Reason, Is.EqualTo(WorkerClaimReason.ProjectTimeout).Or.EqualTo(WorkerClaimReason.MethodTimeout));
         }
         else

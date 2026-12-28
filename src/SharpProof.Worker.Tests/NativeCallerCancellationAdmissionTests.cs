@@ -84,7 +84,6 @@ public sealed class NativeCallerCancellationAdmissionTests
             {
                 await backend.Started.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CurrentContext.CancellationToken);
                 await caller.CancelAsync();
-                // Also unblocks the old implementation, whose query token did not follow caller cancellation.
                 backend.Release();
                 var result = await verification.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CurrentContext.CancellationToken);
                 using (Assert.EnterMultipleScope())
@@ -103,8 +102,6 @@ public sealed class NativeCallerCancellationAdmissionTests
             }
             finally
             {
-                // Cancellation callbacks can throw. Regardless of cancellation or release
-                // failure, join verification before disposing the project and token sources.
                 try
                 {
                     await caller.CancelAsync();

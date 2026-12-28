@@ -3,7 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Check both what survives an opaque call and what the call must invalidate.
 [TestFixture]
 public sealed class MetadataOutArgumentTests
 {
@@ -30,7 +29,6 @@ public sealed class MetadataOutArgumentTests
     [TestCase(
         "public static int M(string s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); var v = seed; var keep = seed; int.TryParse(s, out v); return keep; }"
     )]
-    // A protected region runs the call as an unknown one, whatever the handler does.
     [TestCase(
         "public static int M(System.Text.Encoder e, System.ReadOnlySpan<char> chars, System.Span<byte> bytes, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { e.Convert(chars, bytes, true, out _, out _, out _); } catch { return seed; } return seed; }"
     )]
@@ -91,7 +89,6 @@ public sealed class MetadataOutArgumentTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The value the callee stores is unknown.
     [TestCase(
         "public static int M(System.Text.Decoder d, System.ReadOnlySpan<byte> bytes, System.Span<char> chars) { Contract.Ensures(Contract.Result<int>() == 0); int n = 0; try { d.Convert(bytes, chars, true, out n, out _, out _); } catch { return n; } return 0; }"
     )]
@@ -159,8 +156,6 @@ public sealed class MetadataOutArgumentTests
     [TestCase(
         "[DoesNotThrow] public static bool M(string s, System.Span<byte> bytes, out int count) => System.Convert.TryFromBase64String(s, bytes, out count);"
     )]
-    // A handler could see a value stored before a throw; a field may be read
-    // by the callee itself.
     [TestCase(
         "public static int M(System.ReadOnlySpan<char> s, System.Span<byte> bytes) { Contract.Ensures(Contract.Result<int>() == 0); int n = 0; try { System.Convert.FromHexString(s, bytes, out n, out _); } catch { return n; } return 0; }"
     )]

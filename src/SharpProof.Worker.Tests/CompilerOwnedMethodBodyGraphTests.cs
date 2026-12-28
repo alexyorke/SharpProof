@@ -86,7 +86,6 @@ public sealed class CompilerOwnedMethodBodyGraphTests
         Assert.That(owner.Method.PartialImplementationPart, Is.Null);
         Assert.That(owner.Calls.Single().Target.Name, Is.EqualTo("Helper"));
         Assert.That(owner.Calls.Single().Origin, Is.InstanceOf<IInvocationOperation>());
-        // Constructors/accessors are not owners in this method-only census.
         Assert.That(inventory.Owners.All(candidate => candidate.Declaration is MethodDeclarationSyntax), Is.True);
     }
 

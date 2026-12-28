@@ -7,8 +7,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Type-parameter values are opaque: stored, passed, returned and type-tested,
-// with no operator or conversion applied. Body defaults are approximations.
 [TestFixture]
 public sealed class NativeTypeParameterTests
 {
@@ -98,7 +96,6 @@ public sealed class NativeTypeParameterTests
         );
     }
 
-    // default(int?) is the modeled "no value", null: exact, with no effects.
     [Test]
     public async Task NullableDefaultIsExactlyNoValue()
     {
@@ -215,7 +212,6 @@ public sealed class NativeTypeParameterTests
     [Test]
     public void TypeTestsOnTypeParametersDoNotAllocateAtRuntime()
     {
-        // The ZeroAllocations proof relies on the JIT folding `box T; isinst`.
         using var image = new MemoryStream();
 
         Assert.That(

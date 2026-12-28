@@ -4,17 +4,12 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A source callee whose expansion runs out of lowering work becomes an
-// unknown call: its preconditions are still checked at the call, and it may
-// do anything, throw included. The caller's own claims then go on.
 [TestFixture]
 public sealed class SourceCallBudgetFallbackTests
 {
     private const string Types = "using System;\nusing SharpProof.Attributes;\n";
     private const int Depth = 10;
 
-    // Big(x) runs 2^Depth calls of the leaf, each adding one, through helpers
-    // that call the next level twice: too many to expand within the budget.
     private static string Chain(string leaf, string requires = "")
     {
         ArgumentNullException.ThrowIfNull(leaf);
@@ -55,7 +50,6 @@ public sealed class SourceCallBudgetFallbackTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The unknown call's result is unknown, even when the body would fix it.
     [Test]
     public async Task TheCallResultIsNotProven()
     {

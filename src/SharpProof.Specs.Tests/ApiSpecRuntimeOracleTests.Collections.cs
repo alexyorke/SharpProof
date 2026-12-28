@@ -175,8 +175,6 @@ public sealed partial class ApiSpecRuntimeOracleTests
         );
     }
 
-    // Clear must change the receiver's own fields and leave it empty, twice
-    // in a row; the fixture's Clear action throws on any callback.
     private static SpecEffect ObserveClearEffects(string kind)
     {
         global::System.ArgumentNullException.ThrowIfNull(kind);

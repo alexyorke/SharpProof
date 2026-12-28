@@ -4,8 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.CompilerArtifact;
 
-// A compiler effect claim declares a contract and its constraint; Z3 decides it
-// in the worker. Only a trusted complete boundary carries an outcome.
 internal static class CompilerEffectClaimArtifactCodec
 {
     internal static void Seal(CompilerEffectClaimArtifact value)

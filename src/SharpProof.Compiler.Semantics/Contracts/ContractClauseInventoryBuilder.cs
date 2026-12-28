@@ -84,9 +84,6 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
                 implementationBody: null,
                 clauses: []);
         }
-        // An anonymous function is not kept: its bound body holds a semantic
-        // model, and with it the whole enclosing body, so a cache would grow
-        // with the square of the lambdas in one method.
         return implementationBody == null && callable.MethodKind != MethodKind.AnonymousFunction
             ? _cache.GetOrAdd(callable, value => CreateUncached(value, cancellationToken))
             : CreateCore(callable, implementationBody, cancellationToken);
@@ -125,9 +122,6 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
         IOperation? implementationBody,
         CancellationToken cancellationToken)
     {
-        // Only Requires, Ensures and Assume calls are clauses or rejected
-        // clause calls, and a call to one names it. A body that names none
-        // has an empty inventory; bind it only when its operation is read.
         if (implementationBody == null)
         {
             var declared = GetBodies(callable, null, cancellationToken);
@@ -267,9 +261,6 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
         }
     }
 
-    // The operation the eager inventory records: the first body that binds.
-    // A later reader may not own the creating caller's token, so binding
-    // here is bounded the way other token-free contract work is.
     private IOperation? BindFirstBody(ImmutableArray<SyntaxNode> bodies)
     {
         RepositoryParameterGuard.ThrowIfInvalid(bodies.IsDefault, nameof(bodies));
@@ -555,8 +546,6 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
         SyntaxNode? declaration,
         ExpressionSyntax expression)
     {
-        // These syntax wrappers have no IOperation of their own. The inner
-        // operation retains Roslyn's checked arithmetic flags and body owner.
         expression = RepositoryParameterGuard.NotNull(expression, nameof(expression));
         while (true)
         {
@@ -571,8 +560,6 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
             { break; }
             expression = inner;
         }
-        // Roslyn exposes no operation for an isolated `ref value` syntax.
-        // The declaration owns the corresponding method-body operation.
         return expression is RefExpressionSyntax ? declaration ?? expression : expression;
     }
 

@@ -205,7 +205,6 @@ public sealed class PerformanceOptimizationCoverageTests
             Assert.That(lowered.IsExact, Is.True, name);
         }
 
-        // Nullable default comparer tracking with specialized parameter + null local.
         var compSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
@@ -216,8 +215,6 @@ public sealed class PerformanceOptimizationCoverageTests
         compContext.SpecializeNullableDefaultComparerParameter(compSymbol.Parameters[0]);
         compContext.TrackDefaultComparers(compGraph);
 
-        // ExcludeSpecificationCall + RestoreSpecificationCall on lazy _specificationCalls
-        // and continuation cache invalidation on both paths.
         var specSyntax = (await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken))
             .DescendantNodes()
             .OfType<MethodDeclarationSyntax>()

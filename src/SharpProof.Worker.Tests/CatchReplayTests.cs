@@ -9,9 +9,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// The solver may let a framework initialization run and throw into any handler,
-// while replay takes the path this runtime takes. A candidate that needs the
-// other path is Unknown, and the run does not fail.
 [TestFixture]
 internal sealed class CatchReplayTests
 {
@@ -63,9 +60,7 @@ internal sealed class CatchReplayTests
             + "catch (System.ArgumentException) { n = 1; } return n;",
         1
     )]
-    // The observed path leaves the method, so replay does not return.
     [TestCase("try { " + Throw + "} catch (System.InvalidOperationException) { return 2; }", 1)]
-    // Other initializations replay observes: a scalar fault's message and a warmed collection.
     [TestCase(
         "var n = 0; try { n = System.Math.Abs(int.MinValue); } catch (System.OverflowException) { n = 1; } "
             + "catch (System.InvalidOperationException) { n = 2; } return n;",
@@ -92,7 +87,6 @@ internal sealed class CatchReplayTests
         }
     }
 
-    // A constructor given its message looks nothing up, so nothing else is thrown.
     [Test]
     public async Task HandlersAfterAStoredMessageThrowAreProven()
     {
@@ -105,7 +99,6 @@ internal sealed class CatchReplayTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // A violation on the observed path is still replayed and refuted.
     [Test]
     public async Task AViolationOnTheObservedPathIsRefuted()
     {

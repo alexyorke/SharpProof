@@ -95,7 +95,6 @@ public sealed class NestedMetadataParameterRequiresApiTests
             $"resolved dependency: present={dependencyBody != null}; rootMvid={innerBody.ModuleMvid}; dependencyMvid={dependencyBody?.ModuleMvid}; rootImage={innerBody.ImageSha256}; dependencyImage={dependencyBody?.ImageSha256}; bodyMethodEquality={SymbolEqualityComparer.Default.Equals(dependencyBody?.Method, dependency)}"
         );
 
-        // The provider resolves dependencies in its all-members compilation, whose symbols are distinct.
         Assert.That(SymbolEqualityComparer.Default.Equals(dependency, inner), Is.False);
         Assert.That(SymbolEqualityComparer.Default.Equals(dependency, allMembersInner), Is.True);
         Assert.That(dependency.MetadataToken, Is.EqualTo(inner.MetadataToken));

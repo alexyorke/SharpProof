@@ -1215,9 +1215,6 @@ public sealed class NativeTaskCarrierStorageTests
                 );
         if (bodyMutation != 0 || arrayTypeToken is not null)
         {
-            // Keep a real emitted PE/header. A malformed final opcode or missing
-            // return must discard a preceding owned call. A branch operand can
-            // also overflow before the parser checks its target range.
             var bytes = stream.ToArray();
             var section = image.PEHeaders.SectionHeaders.Single(value =>
                 probe.RelativeVirtualAddress >= value.VirtualAddress

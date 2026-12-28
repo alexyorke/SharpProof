@@ -3,11 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An interpolated string converted to string. With only string holes it is
-// String.Concat over its parts, with exact content. With char, bool, integer
-// or reference holes it is a fresh string of unknown content: integers format
-// through the ambient culture (an ambient read that cannot throw), and a
-// reference's ToString is an unknown call.
 [TestFixture]
 public sealed class InterpolatedStringTests
 {
@@ -40,8 +35,6 @@ public sealed class InterpolatedStringTests
     [TestCase("public static string M(string s) { Contract.Ensures(Contract.Result<string>() != null); return $\"{s}\"; }")]
     [TestCase("public static string M(int x) { Contract.Ensures(Contract.Result<string>() != null); return $\"{x}\"; }")]
     [TestCase("public static string M(object o) { Contract.Ensures(Contract.Result<string>() != null); return $\"{(dynamic)o}\"; }")]
-    // A string-only interpolation splices into a `+` chain and nests in holes;
-    // the length of each spliced operand is bounded by its precondition.
     [TestCase(
         "[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return \"a\" + $\"{s}\"; }"
     )]
@@ -54,8 +47,6 @@ public sealed class InterpolatedStringTests
     [TestCase(
         "[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return $\"{$\"{s}\"}{t}\"; }"
     )]
-    // A nullable, a format or alignment clause, a struct and a type parameter lower to
-    // an effect site and an unknown text: what does not depend on them is proven.
     [TestCase("public static string M(int? n) { Contract.Ensures(Contract.Result<string>() != null); return $\"{n}\"; }")]
     [TestCase("public static string M(int x) { Contract.Ensures(Contract.Result<string>() != null); return $\"{x:D4}\"; }")]
     [TestCase("public static string M(double d) { Contract.Ensures(Contract.Result<string>() != null); return $\"{d,8:N2}\"; }")]
@@ -80,9 +71,6 @@ public sealed class InterpolatedStringTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // An integer reads the ambient culture; a reference runs unknown code;
-    // the formatted text is unknown; a string hole may reach the runtime's
-    // maximum string length; alignment and format clauses are not modeled.
     [TestCase("[EnforcePure] public static string M(int x) { return $\"{x}\"; }")]
     [TestCase("[EnforcePure] public static string M(uint x) { return $\"n={x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(object o) { return $\"[{o}]\"; }")]
@@ -95,8 +83,6 @@ public sealed class InterpolatedStringTests
     [TestCase("[DoesNotThrow] public static System.FormattableString M(int x) { return $\"{x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(int x) { return \"a\" + $\"{x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(int x) { var s = \"a\"; s += $\"{x}\"; return s; }")]
-    // The compiler splices a concatenation call in a hole of a string-only
-    // interpolation; that call is not modeled, so the body is not admitted.
     [TestCase(
         "[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return $\"{string.Concat(s, t)}\"; }"
     )]
@@ -110,9 +96,6 @@ public sealed class InterpolatedStringTests
         "public static string M(bool flag) { Contract.Ensures(Contract.Result<string>() == \"True\" || Contract.Result<string>() == \"False\"); return $\"{flag}\"; }"
     )]
     [TestCase("public static int M(char c) { Contract.Ensures(Contract.Result<int>() == 1); return $\"{c}\".Length; }")]
-    // A hole with control flow is evaluated before an earlier hole is
-    // formatted in the model, but after it on the runtime: o.ToString() runs
-    // before the division that always throws.
     [TestCase("[EnforcePure] public static string M(object o, bool b) { var z = 0; return $\"{o}{(b ? 1 / z : 2 / z)}\"; }")]
     [TestCase("[EnforcePure] public static string M(object o) { return $\"{(dynamic)o}\"; }")]
     public async Task UnmodeledFormattingStaysUnknown(string member)
@@ -124,9 +107,6 @@ public sealed class InterpolatedStringTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // A struct or type-parameter hole formats a boxed copy through user code, a
-    // nullable without a value formats as no text, and an alignment or format
-    // clause may fault or give no text: none of that is proven away.
     [TestCase(
         "public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{p}\"; return Count - before; }"
     )]
@@ -166,9 +146,6 @@ public sealed class InterpolatedStringTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Formatting allocates the result; a fault after an interpolation is not
-    // hidden. The formatted value is an approximation, so a counterexample
-    // that reads it is not replayed and the claim may stay Unknown.
     [TestCase("[ZeroAllocations] public static string M(char c) { return $\"{c}\"; }")]
     [TestCase("[ZeroAllocations] public static string M(int x) { return $\"{x}\"; }")]
     [TestCase("[ZeroAllocations] public static string M(object o) { return $\"{o}\"; }")]
@@ -201,11 +178,9 @@ public sealed class InterpolatedStringTests
     [TestCase(
         "[DoesNotThrow] public static string M(string s, bool b) { int z = 0; try { return $\"{s}{s}{s,1}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }"
     )]
-    // A struct hole runs its ToString before a later hoisted hole throws.
     [TestCase(
         "public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p, bool b) { Contract.Ensures(Contract.Result<int>() == 0); var z = 0; var before = Count; try { var text = $\"{p}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { } return Count - before; }"
     )]
-    // A later hoisted hole reads what an earlier hole's ToString wrote.
     [TestCase(
         "public static int Count; public class V { public override string ToString() { Count = 1; return \"v\"; } } public static int M(V v, bool b) { Contract.Ensures(Contract.Result<int>() == 0); Count = 0; var seen = 0; var text = $\"{v}{(b ? seen = Count : seen = Count)}\"; return seen; }"
     )]

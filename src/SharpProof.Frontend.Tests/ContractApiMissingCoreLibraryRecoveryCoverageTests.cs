@@ -37,9 +37,6 @@ public sealed class ContractApiMissingCoreLibraryRecoveryCoverageTests
         Assert.That(emitted.Success, Is.False);
         Assert.That(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id), Does.Contain("CS0518"));
 
-        // This is compiler recovery evidence. The missing runtime references
-        // prevent CLR execution; the genuine metadata primitives still reach
-        // the conditional-attribute rejection in the production resolver.
         var resolver = ContractApiIdentityResolver.ForCompilation(compilation);
 
         Assert.That(resolver.Contract, Is.Null);

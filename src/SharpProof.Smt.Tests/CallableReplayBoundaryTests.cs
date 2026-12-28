@@ -149,7 +149,6 @@ public sealed class CallableReplayBoundaryTests
         var divisor = factory.CreateVariable("divisor", factory.IntegerType);
         var boxType = factory.GetOrCreateReferenceType(factory.CreateIdentity(), "Box");
         var read = factory.GetOrCreateMember(factory.CreateIdentity(), boxType, "Read", factory.IntegerType, isStatic: false);
-        // A read through a null receiver faults even in Total IR.
         var divisionByZero = factory.Binary(
             IrBinaryOperator.Equal,
             factory.PureOpaque(read, factory.Null(boxType)),

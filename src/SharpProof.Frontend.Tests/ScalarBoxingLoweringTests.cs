@@ -5,8 +5,6 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// Boxing a scalar allocates a fresh object, so the box is never null and never the same object as another box. Each case
-// runs on the CLR and through the lowered program, with and without opaque calls admitted, and the two agree.
 [TestFixture]
 internal sealed class ScalarBoxingLoweringTests
 {
@@ -47,7 +45,6 @@ internal sealed class ScalarBoxingLoweringTests
         }
     }
 
-    // Calling a member on the box runs framework code, which only an unknown call models.
     [Test]
     public void AMemberCalledOnABoxNeedsOpaqueCalls()
     {

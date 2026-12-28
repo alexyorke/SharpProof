@@ -242,7 +242,6 @@ internal sealed class ClosedContractAttributeClassification
 
     private static IrTerm CompareTotalBound(IrFactory factory, IrTerm value, IrTypeInfo type, IrBinaryOperator op, long bound)
     {
-        // Fold bounds outside the scalar domain; never truncate an attribute's long bound.
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         var minimum = type.Signed ? type.Width == 64 ? long.MinValue : -(1L << (type.Width - 1)) : 0L;
         var maximum = type.Signed ? type.Width == 64 ? (ulong)long.MaxValue : (1UL << (type.Width - 1)) - 1 :

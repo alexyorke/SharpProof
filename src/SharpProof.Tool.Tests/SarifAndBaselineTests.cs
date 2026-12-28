@@ -93,7 +93,6 @@ public sealed class SarifAndBaselineTests
                 Assert.That(unknown.GetProperty("message").GetProperty("text").GetString(), Does.Contain("SolverIncomplete"));
             }
 
-            // Relative path outside baseDirectory and blank location path
             var outsideUri = SarifExporter.NormalizeArtifactUri("/other/location/File.cs", root);
             Assert.That(outsideUri, Is.EqualTo("/other/location/File.cs"));
             Assert.That(
@@ -145,7 +144,6 @@ public sealed class SarifAndBaselineTests
             Assert.That(loaded.UnknownClaims.Select(static u => u.ClaimId), Is.EqualTo(ImmutableArray.Create("c-legacy-1", "c-legacy-2")));
             Assert.That(loaded.ProvenClaimIds, Is.EqualTo(ImmutableArray.Create("c-proven")));
 
-            // Same unknowns pass with 0 regressions; resolving one reports stale/resolved entry and still passes
             var improved = CreateResponse(
                 "C.cs",
                 [
@@ -162,7 +160,6 @@ public sealed class SarifAndBaselineTests
                 Assert.That(passEval.ResolvedBaselineEntries, Is.EqualTo(ImmutableArray.Create("c-legacy-2")));
             }
 
-            // Refuted + new Unknown + Proven->Unknown regression all fail
             var refutedLegacy = CreateResponse("C.cs", [("c-legacy-1", WorkerClaimOutcome.Refuted, WorkerClaimReason.None, [])]);
             var refutedEvaluation = BaselineRatchet.Evaluate(loaded, refutedLegacy);
             Assert.That(refutedEvaluation.RefutedClaims, Does.Contain("c-legacy-1"));
@@ -196,7 +193,6 @@ public sealed class SarifAndBaselineTests
                 );
             }
 
-            // Invalid baseline JSON & missing files
             Assert.Throws<InvalidDataException>(() => BaselineRatchet.Deserialize("null"));
             Assert.Throws<InvalidDataException>(
                 () => BaselineRatchet.Deserialize("{\"schemaVersion\": 99, \"unknownClaims\": [], \"provenClaimIds\": []}")
@@ -322,7 +318,6 @@ public sealed class SarifAndBaselineTests
             );
             await File.WriteAllTextAsync(resultPath, WorkerProtocolJson.SerializeResponse(initial), ct);
 
-            // baseline --write + --sarif via DeveloperCommands
             using var stdout = new StringWriter();
             using var stderr = new StringWriter();
             var writeExit = await DeveloperCommands.RunAsync(
@@ -359,7 +354,6 @@ public sealed class SarifAndBaselineTests
             );
             Assert.That(stdout.ToString(), Does.Not.Contain("RESOLVED BASELINE"));
 
-            // baseline --check passes on identical result
             var checkPass = await DeveloperCommands.RunAsync(
                 ["baseline", "--result", resultPath, "--check", baselinePath],
                 stdout,
@@ -368,7 +362,6 @@ public sealed class SarifAndBaselineTests
             );
             Assert.That(checkPass, Is.Zero);
 
-            // baseline --check fails on newly introduced unknown
             var regressed = CreateResponse(
                 Path.Combine(root, "C.cs"),
                 [
@@ -387,7 +380,6 @@ public sealed class SarifAndBaselineTests
             );
             Assert.That(checkFail, Is.EqualTo(1));
 
-            // baseline validation errors (neither or both --write/--check)
             Assert.That(await DeveloperCommands.RunAsync(["baseline", "--result", resultPath], stdout, stderr, ct), Is.EqualTo(2));
             Assert.That(
                 await DeveloperCommands.RunAsync(
@@ -399,7 +391,6 @@ public sealed class SarifAndBaselineTests
                 Is.EqualTo(2)
             );
 
-            // explain --sarif exports SARIF 2.1.0
             var explainSarif = Path.Combine(root, "explain.sarif");
             var explainExit = await DeveloperCommands.RunAsync(
                 ["explain", "--result", resultPath, "--only-failures", "--sarif", explainSarif],
@@ -414,7 +405,6 @@ public sealed class SarifAndBaselineTests
             Assert.That(visible.GetArrayLength(), Is.EqualTo(1));
             Assert.That(visible[0].GetProperty("ruleId").GetString(), Is.EqualTo("SP0047"));
 
-            // verify command with --sarif, --write-baseline, --baseline
             var projectPath = Path.Combine(root, "App.csproj");
             await File.WriteAllTextAsync(
                 projectPath,
@@ -526,7 +516,6 @@ public sealed class SarifAndBaselineTests
             );
             Assert.That(checkFailRun.ExitCode, Is.EqualTo(1));
 
-            // Help texts include verify and baseline
             Assert.That(ToolApplication.GetCommandHelp("verify"), Does.Contain("--sarif").And.Contain("--baseline"));
             Assert.That(ToolApplication.GetCommandHelp("baseline"), Does.Contain("--write").And.Contain("--check"));
         }

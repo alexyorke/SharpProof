@@ -1,6 +1,3 @@
-// golden-mode: Total
-// golden-contracts: true
-// golden-context: constructed
 using SharpProof.Attributes;
 internal static class Subject
 {

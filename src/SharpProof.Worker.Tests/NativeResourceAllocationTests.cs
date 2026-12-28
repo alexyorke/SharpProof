@@ -475,8 +475,6 @@ public sealed class NativeResourceAllocationTests
             default:
                 throw new ArgumentOutOfRangeException(nameof(mutation));
         }
-        // Detached inputs deliberately bypass the producer's construction API.
-        // No source execution or compiler emission is claimed for these records.
         var constructor = typeof(ResourceProgram)
             .GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .Single();

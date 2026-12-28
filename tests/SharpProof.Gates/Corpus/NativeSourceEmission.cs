@@ -2,8 +2,6 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace SharpProof.Gates.Corpus;
 
-// The caller owns the returned image. Emit options and diagnostics come from
-// the original compilation; this helper does not validate any worker claim.
 internal static class NativeSourceEmission
 {
     internal static MemoryStream EmitImage(

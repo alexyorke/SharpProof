@@ -53,13 +53,9 @@ public sealed class DictionaryOpaqueCountOracleTests
             return factory.GetVariableInfo(request.Variable).Type == factory.BooleanType ? factory.CreateBooleanValue(false) : null;
         }
 
-        // Merely selecting a successful initialization path never establishes
-        // native replay authority, even though copying the opaque atom is exact.
         var selected = new IrProgramInterpreter(factory).Execute(total.Program, inputs, 10000, new IrProgramReplayOptions(SelectNormal));
         Check(selected, approximation: true);
 
-        // Reuse only the existing fixed primitive-key observation. The value
-        // receives no observer, interpretation, conversion or callback authority.
         var observedInitializations = 0;
         var observedOptions = new IrProgramReplayOptions(SelectNormal)
         {
@@ -79,7 +75,6 @@ public sealed class DictionaryOpaqueCountOracleTests
 
         Assert.That(observedInitializations, Is.GreaterThan(0));
 
-        // A failed observation cannot certify the same selected normal path.
         var rejectedInitializations = 0;
         var rejectedOptions = new IrProgramReplayOptions(SelectNormal)
         {

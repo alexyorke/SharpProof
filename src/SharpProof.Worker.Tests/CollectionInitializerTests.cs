@@ -6,13 +6,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A type initializer may fill its readonly statics with fresh framework
-// collections, as Humanizer's ordinal tables and the caches of many
-// libraries do. The constructors and Add calls it may make run no user code
-// and cannot throw except by running out of memory, so purity and
-// capability claims accept the initializer as they accept a fresh array.
-// The collections are mutable, so a body that reads one still reads
-// ambient state.
 [TestFixture]
 public sealed class CollectionInitializerTests
 {
@@ -88,9 +81,6 @@ public sealed class CollectionInitializerTests
         }
     }
 
-    // A caller in another type inlines the callee, as for Humanizer's
-    // EnglishNumberToWordsConverter; the first call may still run the
-    // initializer, which allocates.
     [Test]
     public async Task CallersInlineCalleesUnderAFreshCollectionInitializer()
     {
@@ -105,7 +95,6 @@ public sealed class CollectionInitializerTests
         }
     }
 
-    // Each shape that may run user code, read ambient state or throw.
     [TestCase("private static readonly " + Generic + "HashSet<string> Names = new(new Loose());")]
     [TestCase("private static readonly " + Generic + "HashSet<string> Names = new(" + Generic + "EqualityComparer<string>.Default);")]
     [TestCase("private static readonly " + Generic + "HashSet<string> Names = new(System.StringComparer.CurrentCulture);")]
@@ -158,8 +147,6 @@ public sealed class CollectionInitializerTests
         Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
-    // Admitting the initializer does not make the collection's contents
-    // known: a read of it is a read of state other code can change.
     [TestCase("public static int Target(int x) { return Items.Count + x; }")]
     [TestCase("public static bool Target(long x) { return Ordinals.ContainsKey(x); }")]
     [TestCase("public static bool Target(int x) { return Reserved.Contains(\"class\"); }")]
@@ -186,9 +173,6 @@ public sealed class CollectionInitializerTests
         Assert.That(purity.Outcome, Is.Not.TypeOf<ProvenOutcome>());
     }
 
-    // Constructing the admitted collections calls no member of the element
-    // or key type and runs no initializer of it, even for a type whose
-    // members would throw.
     [Test]
     public void ConstructionRunsNoCodeOfTheElementType()
     {
@@ -220,9 +204,6 @@ public sealed class CollectionInitializerTests
         }
     }
 
-    // Dictionary.Add throws for a key it holds under its comparer, which is
-    // why the initializer's keys must differ; HashSet.Add and the indexer
-    // do not.
     [Test]
     public void DuplicateKeysThrowOnlyInDictionaryAdd()
     {
@@ -266,8 +247,6 @@ public sealed class CollectionInitializerTests
         internal static int Calls;
     }
 
-    // Spy's own statics are never touched, so its initializer runs only if a
-    // collection runs it.
     private sealed class Spy
     {
         static Spy()

@@ -1,4 +1,3 @@
-// golden-scenario: vc-shadow-reference
 using SharpProof.Attributes;
 public static class Subject
 {

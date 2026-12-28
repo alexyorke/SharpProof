@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A local function that captures nothing is the same source call as a
-// private static method: the native verifier decides a caller of either
-// alike, and a false postcondition never yields a proof.
 [TestFixture]
 internal sealed class LocalFunctionWorkflowTests
 {
@@ -37,8 +34,6 @@ internal sealed class LocalFunctionWorkflowTests
         Assert.That(actual, Is.EqualTo(expected));
     }
 
-    // Recursion, exceptions and static state behave as for the same static
-    // method, whatever the verdict.
     [TestCase("return Fall(1); static int Fall(int n) => n <= 0 ? 0 : Fall(n - 1) + 1;", "return Fall(1);", 1)]
     [TestCase("return Fall(1); static int Fall(int n) => n <= 0 ? 0 : Fall(n - 1) + 1;", "return Fall(1);", 2)]
     [TestCase(
@@ -76,11 +71,8 @@ internal sealed class LocalFunctionWorkflowTests
         Assert.That(outcome, Is.EqualTo(expected), reason);
     }
 
-    // A local function that reads its caller's state does not run from its
-    // arguments alone; a false postcondition through it is never proven.
     [TestCase("int Shift(int a) => a + input; return Shift(0);", 5)]
     [TestCase("var offset = 2; int Shift(int a) => a + offset; return Shift(0);", 2)]
-    // A local function that only calls a capturing one runs its captures too.
     [TestCase("var count = 0; void Bump() { count++; } void Run() { Bump(); } Run(); return count + 1;", 2)]
     [TestCase("var count = 0; void Bump() { count++; } void Run() { System.Action bump = Bump; bump(); } Run(); return count + 1;", 2)]
     [TestCase("var count = 0; void Bump() { count++; } void Pass() { Bump(); } void Run() { Pass(); } Run(); return count + 1;", 2)]

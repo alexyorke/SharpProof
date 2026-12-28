@@ -36,7 +36,6 @@ public sealed class SourceTypeMemberBudgetCoverageTests
         }
     }
 
-    // The members past the usual budget are read again in the larger session of the retry, which lowers the body.
     [Test]
     public void ConstantMembersPastTheUsualBudgetLowerThroughTheRetry()
     {

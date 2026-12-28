@@ -33,8 +33,6 @@ internal enum ContractBindingFailure
     UnsupportedTarget
 }
 
-// A classified contract clause: its kind, evidence and a structural key of its
-// condition. Expressions are lowered only by the Total binder.
 internal sealed class BoundContractClause
 {
     internal BoundContractClause(

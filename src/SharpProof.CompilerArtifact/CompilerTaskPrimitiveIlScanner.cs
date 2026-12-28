@@ -10,9 +10,6 @@ internal sealed record CompilerTaskPrimitiveIlInstruction(int Offset, int OpCode
 
 internal sealed record CompilerTaskPrimitiveIlScan(ImmutableArray<CompilerTaskPrimitiveIlInstruction>? Instructions, string? UnknownReason);
 
-// Lexical admission of complete compiler-emitted primitive bodies, not an IL
-// verifier or runtime helper-selection premise. This table is shared by the
-// collector and the native consumer; metadata ownership stays in the collector.
 internal static class CompilerTaskPrimitiveIlScanner
 {
     internal const int MaximumCodeBytes = 4096;
@@ -50,8 +47,6 @@ internal static class CompilerTaskPrimitiveIlScanner
             else if (width == 4)
             { operand = code[cursor] | code[cursor + 1] << 8 | code[cursor + 2] << 16 | code[cursor + 3] << 24; }
             cursor += width;
-            // Resolve collector-owned metadata at this instruction, preserving
-            // first-failure order without publishing an incomplete scan.
             if (opcode == 0x8d && validateNewArrayType?.Invoke(operand) is { } failure)
             { return new(null, failure); }
             var target = -1;

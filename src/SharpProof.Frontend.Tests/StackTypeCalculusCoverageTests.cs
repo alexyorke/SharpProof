@@ -62,7 +62,6 @@ public sealed class StackTypeCalculusCoverageTests
         [false, false, false, true, true, true],
     ];
 
-    // Target columns: Boolean, I4, I8, object, string, unsupported.
     private static readonly ImmutableArray<ImmutableArray<bool>> AcceptanceTable =
     [
         [true, true, false, false, false, false],

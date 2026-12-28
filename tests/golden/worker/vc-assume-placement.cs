@@ -1,4 +1,3 @@
-// golden-scenario: vc-assume-placement
 using SharpProof.Attributes;
 public static class Subject
 {

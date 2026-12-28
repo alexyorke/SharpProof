@@ -8,7 +8,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class CompilerOwnedBodyAbstractionEffectAdmissionTests
 {
-    // Exact established producers from CompilerBodyAbstractionTests.
     private const string ScalarSource = """
         using SharpProof.Attributes;
         public static class Subject {

@@ -276,8 +276,6 @@ internal static class AnalyzerGateHost
         return CreateReferences(FileReferences.Value);
     }
 
-    // Build the fixed corpus library against the caller's reference set.
-    // The normal cached host uses the current runtime and contract assemblies.
     internal static ImmutableArray<MetadataReference> CreateReferences(
         ImmutableArray<MetadataReference> references)
     {
@@ -318,8 +316,6 @@ internal static class AnalyzerGateHost
                         diagnostic.ToString())));
         }
 
-        // The production artifact capture requires a file-backed reference.
-        // Keep the generated image alive for this process's compilation cache.
         var directory = Directory.CreateTempSubdirectory("sharpproof-gates-reference-");
         var path = Path.Combine(directory.FullName, "SharpProof.Gates.ExternalEffects.dll");
         File.WriteAllBytes(path, stream.GetBuffer().AsSpan(0, checked((int)stream.Length)));

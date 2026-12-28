@@ -3,8 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A target-typed `new(...) { Member = value }` of a class creates one object, runs the constructor, then runs the
-// initializer's stores on it, and the result is that object.
 [TestFixture]
 public sealed class TargetTypedInitializerCreationTests
 {
@@ -26,19 +24,15 @@ public sealed class TargetTypedInitializerCreationTests
         Constructed,
         "public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + x + 1); P q = new(x) { B = x + 1 }; return q.A + q.B; }"
     )]
-    // The initializer runs after the constructor and replaces what it stored.
     [TestCase(
         Constructed,
         "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 7); P q = new(x) { B = 7 }; return q.B; }"
     )]
-    // What the constructor stored stays when the initializer does not name it.
     [TestCase(Constructed, "public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 100); P q = new(x) { }; return q.B; }")]
-    // A setter that runs code runs it on the created object.
     [TestCase(
         Setter,
         "public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); P q = new() { A = x }; return q.A; }"
     )]
-    // The target-typed object is the one returned.
     [TestCase(
         Fields,
         "static P Make(int x) => new() { B = x }; public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return Make(x).B; }"
@@ -69,10 +63,8 @@ public sealed class TargetTypedInitializerCreationTests
         Setter,
         "public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x); P q = new() { A = x }; return q.A; }"
     )]
-    // A division in the initializer can fault.
     [TestCase(Fields, "[DoesNotThrow] public static int M(int x) { P q = new() { A = 10 / x }; return q.A; }")]
     [TestCase(Constructed, "[DoesNotThrow] public static int M(int x) { P q = new(x) { B = 10 / x }; return q.A; }")]
-    // A checked sum can overflow.
     [TestCase(Fields, "[DoesNotThrow] public static int M(int x) { P q = new() { A = checked(x + 1) }; return q.A; }")]
     public async Task ATargetTypedCreationWithAnInitializerIsNotMoreThanItIs(string types, string member)
     {
@@ -84,7 +76,6 @@ public sealed class TargetTypedInitializerCreationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The creation allocates, so a claim of no allocation fails.
     [Test]
     public async Task AZeroAllocationClaimOnATargetTypedCreationIsRefuted()
     {

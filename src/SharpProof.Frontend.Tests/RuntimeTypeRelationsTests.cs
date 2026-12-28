@@ -4,8 +4,6 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Whether an object of one runtime type converts to a tested type, as the CLR decides it, where C# says the same.
-// A pair the two could disagree on is unknown, which the encoder and replay treat as unregistered.
 [TestFixture]
 public sealed class RuntimeTypeRelationsTests
 {
@@ -61,7 +59,6 @@ public sealed class RuntimeTypeRelationsTests
         return (compilation, fields);
     });
 
-    // The kind: R reference test, B box test, U unbox test.
     private static bool? Converts(string runtime, bool box, string target, char kind)
     {
         var (compilation, types) = Subject.Value;
@@ -112,7 +109,6 @@ public sealed class RuntimeTypeRelationsTests
     [TestCase("BaseValue", false, "DerivedValue", 'R', false)]
     [TestCase("ThingValue", false, "ThingInterface", 'R', true)]
     [TestCase("OtherValue", false, "ThingInterface", 'R', false)]
-    // The object's own code says which other interfaces it has; the runtime ignores the interface on a box.
     [TestCase("CastableValue", false, "ThingInterface", 'R', null)]
     [TestCase("CastableValue", true, "ThingInterface", 'R', false)]
     [TestCase("CastableValue", false, "BaseValue", 'R', false)]
@@ -152,7 +148,6 @@ public sealed class RuntimeTypeRelationsTests
         Assert.That(Converts(runtime, box, target, kind), Is.EqualTo((bool?)expected));
     }
 
-    // Without a C# compilation a reference test cannot be classified.
     [Test]
     public void AReferenceTestWithoutACompilationIsUnknown()
     {

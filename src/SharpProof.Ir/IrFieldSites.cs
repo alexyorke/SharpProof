@@ -1,8 +1,6 @@
 using System.Collections.Immutable;
 namespace SharpProof.Ir;
 
-// A field is a member whose name has this prefix. Its pure opaque
-// application to a receiver denotes the field's value as the callable entered.
 internal static class IrFieldSites
 {
     internal const string Prefix = "field:";
@@ -13,7 +11,6 @@ internal static class IrFieldSites
     internal static bool IsField(IrFactory factory, IrMemberId member)
     { factory = RepositoryParameterGuard.NotNull(factory, nameof(factory)); RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member)); return factory.GetString(factory.GetMemberInfo(member).Name).StartsWith(Prefix, StringComparison.Ordinal); }
 
-    // Framework collection state, which has one member per element type.
     internal static bool IsCollectionStorage(IrFactory factory, IrMemberId member)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
@@ -37,14 +34,10 @@ internal static class IrFieldSites
     }
 }
 
-// The identity of an object in a counterexample, with its fields' values as
-// the callable entered.
 internal sealed class IrObjectState
 {
     internal ImmutableDictionary<IrMemberId, IrValue>.Builder Fields { get; } = ImmutableDictionary.CreateBuilder<IrMemberId, IrValue>();
 
-    // The object's runtime type, when the counterexample names a registered
-    // runtime type that every view of the object admits.
     internal IrTypeId? RuntimeType { get; set; }
 
     internal ImmutableDictionary<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue>.Builder KeyedFields { get; } = ImmutableDictionary.CreateBuilder<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue>();
@@ -75,7 +68,6 @@ internal sealed class IrObjectState
     }
 }
 
-// Storage compatibility of compiler-owned primitive array types.
 internal static class IrArrayStorage
 {
     internal static bool CompatibleIntegerViews(IrFactory factory, IrTypeId left, IrTypeId right)
@@ -90,8 +82,6 @@ internal static class IrArrayStorage
         { return false; }
         var x = factory.GetTypeInfo(firstElement);
         var y = factory.GetTypeInfo(secondElement);
-        // CLR signed/unsigned integer views share bits. Char arrays remain
-        // nominally distinct despite their UInt16 scalar representation.
         return x.Kind == IrTypeKind.Integer && y.Kind == IrTypeKind.Integer &&
             x.Width is 8 or 16 or 32 or 64 && x.Width == y.Width &&
             !factory.GetString(first.Name).EndsWith("::System.Char[]", StringComparison.Ordinal) &&
@@ -99,27 +89,19 @@ internal static class IrArrayStorage
     }
 }
 
-// What an execution has stored: array contents and object fields, both by
-// identity.
 internal sealed class IrHeap
 {
     private readonly ImmutableDictionary<IrValue, ImmutableDictionary<int, IrValue>.Builder>.Builder _elements = ImmutableDictionary.CreateBuilder<IrValue, ImmutableDictionary<int, IrValue>.Builder>(IrValueIdentity.Instance);
     private readonly ImmutableDictionary<object, ImmutableDictionary<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue>.Builder>.Builder _keyedFields = ImmutableDictionary.CreateBuilder<object, ImmutableDictionary<(IrMemberId Field, IrTypeId Type, ulong Key), IrValue>.Builder>(ObjectKey.Instance);
     private readonly ImmutableHashSet<IrValue>.Builder _freshArrays = ImmutableHashSet.CreateBuilder<IrValue>(IrValueIdentity.Instance);
     private readonly ImmutableHashSet<object>.Builder _freshObjects = ImmutableHashSet.CreateBuilder<object>(ObjectKey.Instance);
-    // Arrays and objects this run allocated whose contents an unknown store
-    // replaced: no caller can see them, but their cells are not known.
     private readonly HashSet<object> _unpublished = new(ObjectKey.Instance);
     internal ImmutableDictionary<(object Identity, IrMemberId Field), IrValue>.Builder Fields { get; } = ImmutableDictionary.CreateBuilder<(object Identity, IrMemberId Field), IrValue>(FieldKey.Instance);
     internal bool ConsumedApproximation { get; private set; }
     private bool UnknownContents { get; set; }
-    // Runtime types of allocated objects and arrays. They never change, so
-    // invalidating the contents keeps them.
     private readonly Dictionary<object, IrTypeId> _objectRuntimeTypes = new(ObjectKey.Instance);
     private readonly ImmutableDictionary<IrValue, IrTypeId>.Builder _sequenceRuntimeTypes = ImmutableDictionary.CreateBuilder<IrValue, IrTypeId>(IrValueIdentity.Instance);
 
-    // A read the execution cannot answer exactly, such as a type test on an
-    // object of unknown runtime type: the run is then not a replayable witness.
     internal void ConsumeApproximation()
     { ConsumedApproximation = true; }
 
@@ -143,7 +125,6 @@ internal sealed class IrHeap
         { return false; }
         if (_objectRuntimeTypes.TryGetValue(value.Reference, out type))
         { return true; }
-        // An array widened to object keeps the array as its identity.
         if (value.Reference is IrValue array && _sequenceRuntimeTypes.TryGetValue(array, out type))
         { return true; }
         if (value.Reference is IrObjectState { RuntimeType: { } entry })
@@ -157,10 +138,6 @@ internal sealed class IrHeap
         _unpublished.Clear();
     }
 
-    // A write of an unknown value into an array this body allocated forgets
-    // every cell, since arrays of other element types may be that array, but
-    // it publishes nothing: what no caller could see stays unseen, though its
-    // contents are no longer known.
     internal void InvalidateUnpublished()
     {
         _unpublished.UnionWith(_freshArrays);
@@ -184,8 +161,6 @@ internal sealed class IrHeap
     internal void RegisterFreshObject(IrValue owner)
     { owner = RepositoryParameterGuard.NotNull(owner, nameof(owner)); _freshObjects.Add(owner.Reference); }
 
-    // Allocation identity is sufficient to reject a purity counterexample:
-    // publishing this receiver already requires a separate observable effect.
     internal bool IsFreshReceiver(IrValue value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
@@ -273,7 +248,6 @@ internal sealed class IrHeap
     }
 }
 
-// Arrays are compared by identity, as the CLR compares references.
 internal sealed class IrValueIdentity : IEqualityComparer<IrValue>
 {
     internal static IrValueIdentity Instance { get; } = new();

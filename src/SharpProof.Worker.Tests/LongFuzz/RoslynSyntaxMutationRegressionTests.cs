@@ -12,8 +12,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
 
-// Nightly syntax-mutation cases and their ordinary regression. The 16 fixed cases mutate one expression node
-// of a typed seed program, then use compilation and the CLR as admission gates.
 [TestFixture]
 public sealed class RoslynSyntaxMutationRegressionTests
 {

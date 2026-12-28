@@ -29,7 +29,6 @@ public sealed class ResourceCounterRefusalTests
         }
     }
 
-    // A probe that cannot run leaves the scalar fault unobserved.
     [Test]
     public void AProbeThatCannotRunObservesNothing()
     {

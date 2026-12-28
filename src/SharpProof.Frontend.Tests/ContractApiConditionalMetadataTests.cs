@@ -69,8 +69,6 @@ public sealed class ContractApiConditionalMetadataTests
     [Test]
     public void ConditionalAttributeFromACoreAssemblyTheCompilationDoesNotReferenceIsRejected()
     {
-        // The compilation that consumes the contract does not reference the core assembly the attribute
-        // names, so the attribute cannot be bound through any reference and its metadata must not supply it.
         var result = Read(
             ContractSource("[System.Diagnostics.Conditional(ConditionalSymbol)] public static void Requires(bool condition) { }"),
             System.Collections.Immutable.ImmutableHashSet.Create(StringComparer.Ordinal, "SharpProof.Attributes")
@@ -82,8 +80,6 @@ public sealed class ContractApiConditionalMetadataTests
     [Test]
     public void ConditionalAttributeDefinedInTheAssemblyIsRejected()
     {
-        // A type of the same name declared in the assembly is not the core library's type,
-        // so its owner must be rejected even though the blob is well formed.
         var source =
             "namespace System.Diagnostics { public sealed class ConditionalAttribute : System.Attribute "
             + "{ public ConditionalAttribute(string condition) { } } } "
@@ -96,8 +92,6 @@ public sealed class ContractApiConditionalMetadataTests
         Assert.That(result.Found, Is.False);
     }
 
-    // Each patch damages one part of the compiled attribute: the blob's prolog, its
-    // string, what follows the string, the constructor's signature or its name.
     private const string Symbol = "SHARPPROOF_CONTRACTS";
 
     [TestCase("blob-prolog")]
@@ -120,7 +114,6 @@ public sealed class ContractApiConditionalMetadataTests
             "string-past-the-end" => (blob, 2, (byte)0x7F),
             "null-string" => (blob, 2, (byte)0xFF),
             "named-argument-count" => (blob, blob.Length - 2, (byte)1),
-            // HASTHIS, one parameter, void, string.
             "static-constructor-signature" => (new byte[] { 0x20, 0x01, 0x01, 0x0E }, 0, (byte)0x00),
             _ => (System.Text.Encoding.UTF8.GetBytes(".ctor\0"), 1, (byte)'x'),
         };

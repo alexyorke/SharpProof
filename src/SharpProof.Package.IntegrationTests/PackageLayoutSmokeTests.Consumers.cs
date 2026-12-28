@@ -257,13 +257,6 @@ public sealed partial class PackageLayoutSmokeTests
             Is.EquivalentTo(ExpectedGeneratorEntryFileNames)
         );
 
-        // net472 qualification is intentionally build-only: the package
-        // supplies compiler analyzers, but this test never executes the
-        // resulting .NET Framework consumer assembly.
-        // Framework qualification only checks that the packaged project can
-        // compile on each target; analyzer diagnostics are covered by the
-        // dedicated analyzer regression fixtures below. Avoid running the
-        // analyzer for these build-only compatibility checks.
         var build = await BuildOkAsync(BuildAnalyzerConsumerAsync(workspace, runAnalyzers: false));
     }
 

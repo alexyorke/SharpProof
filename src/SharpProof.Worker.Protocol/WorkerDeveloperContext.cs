@@ -3,7 +3,6 @@ using System.Text.Json.Serialization;
 
 namespace SharpProof.Worker.Protocol;
 
-// Descriptive metadata only; neither field supplies proof authority.
 internal sealed record WorkerCallablePresentation
 {
     [JsonRequired] public string Name { get; init; } = string.Empty;

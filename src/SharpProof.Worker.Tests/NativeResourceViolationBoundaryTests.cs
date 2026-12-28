@@ -292,8 +292,6 @@ internal sealed partial class NativeResourceContractTests
     [TestCase(6, true)]
     public async Task LifetimeViolationsRequireCompletionWithinTheReplayAnalysisBudget(int metric, bool exhausted)
     {
-        // The source bound is exact for either extent. Only completed concrete
-        // executions can turn its failed comparison into a lifetime violation.
         var extent = exhausted ? PassiveCallableVcBuilder.MaximumSteps + 1 : 1;
         var source =
             "using SharpProof.Attributes; public static class C { "

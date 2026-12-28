@@ -3,8 +3,6 @@ using System.Reflection.Metadata.Ecma335;
 
 namespace SharpProof.CompilerCollector;
 
-// Captures and pairs closed-parameter evidence from supplied metadata rows.
-// Body and metadata ownership admission remain the caller's responsibility.
 internal static class CompilerClosedParameterCapture
 {
     internal static bool TryCapture(CSharpCompilation compilation, MetadataReader reader,

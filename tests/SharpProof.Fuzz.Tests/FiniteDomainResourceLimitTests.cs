@@ -7,9 +7,6 @@ namespace SharpProof.Fuzz.Test;
 [TestFixture]
 public sealed class FiniteDomainResourceLimitTests
 {
-    // Nightly seed 20956982, case 8560 (issue #453): the symbolic query asks
-    // Z3 to show that no 32-bit divisor of the prime 2^31 - 1 lies in the
-    // domain, which exhausts its resource limit.
     [Test]
     public async Task RemainderOfAPrimeByADomainVariableAgrees()
     {

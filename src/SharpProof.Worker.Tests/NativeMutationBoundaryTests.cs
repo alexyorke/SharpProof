@@ -133,9 +133,6 @@ internal sealed class NativeMutationBoundaryTests
         Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(outcome));
     }
 
-    // A store of a reference into an array is not modeled, since arrays of
-    // other element types may be the same object, but it names its array: a
-    // store into one the body allocated is no write a caller can see.
     [TestCase("public static string[] Target() { var a = new string[2]; a[0] = \"x\"; a[1] = \"y\"; return a; }", false)]
     [TestCase("public static T[] Target<T>(T x) { var a = new T[1]; a[0] = x; return a; }", false)]
     [TestCase(

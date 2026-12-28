@@ -8,8 +8,6 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class CalleeInitializationAuditTests
 {
-    // No code reads a mutable static before its initializer finishes; a
-    // per-thread one starts zeroed on every other thread.
     [TestCase("public static int State = 1;", true)]
     [TestCase("[System.ThreadStatic] public static int State = 1;", false)]
     [TestCase("public static readonly int State = 1;", true)]

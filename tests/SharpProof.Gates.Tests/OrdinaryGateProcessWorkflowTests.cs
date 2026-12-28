@@ -16,7 +16,6 @@ public sealed class OrdinaryGateProcessWorkflowTests
 
         Assert.That(process.HasExited, Is.False);
 
-        // The CLR rejects its own process tree before issuing termination signals.
         var refusal = Assert.Throws<InvalidOperationException>(() => process.Kill(entireProcessTree: true));
         Assert.That(refusal, Is.Not.Null);
         TestContext.Out.WriteLine($"Actual CLR refusal: {refusal!.Message}");

@@ -59,14 +59,10 @@ public sealed class ResourceBoundsDiagnosticBoundaryTests
         Assert.That(model.GetDeclaredSymbol(declaration, token), speculative ? Is.Null : Is.SameAs(symbol));
         Assert.That(model.GetOperation(declaration.Body!, token), Is.Not.Null);
 
-        // This exercises public SDK context admission. CompilationWithAnalyzers
-        // rejects the speculative tree, so this is not an editor driver callback.
         var options = new AnalyzerOptions([]);
         var registration = new ResourceRegistration(compilation, options, token);
         ResourceBoundsDiagnostics.Register(registration);
         var reports = new List<Diagnostic>();
-        // Roslyn 4.14 has only obsolete public context constructors. Its supported
-        // driver API cannot admit the genuine speculative model tested here.
         var context = new SyntaxNodeAnalysisContext(
             declaration,
             symbol,

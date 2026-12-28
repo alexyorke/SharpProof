@@ -94,7 +94,6 @@ internal static class CorpusSnapshotFormat
         _ = ParseCanonicalData(lines);
     }
 
-    // Both callers materialize the array or validate initialization before parsing.
     private static ImmutableArray<CorpusObservation> ParseCanonicalData(
         ImmutableArray<string> lines)
     {

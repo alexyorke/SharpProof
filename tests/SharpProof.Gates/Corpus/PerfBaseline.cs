@@ -20,9 +20,6 @@ internal sealed record PerfBaselineReport
     public ImmutableArray<WorkerCallableCost> CallableCosts { get; init; } = [];
 }
 
-// Measures verification cost on the pinned open-source corpus. Solver work
-// in Z3 rlimit units is comparable for the same solver build and input.
-// Wall time is reported for context only.
 internal static class PerfBaseline
 {
     internal const string ReferencePath = "tests/SharpProof.Gates/Corpus/perf-baseline.json";
@@ -38,7 +35,6 @@ internal static class PerfBaseline
         var document = await OpenSourceCorpusCatalog.LoadAsync(repositoryRoot, cancellationToken).ConfigureAwait(false);
         var costs = ImmutableArray.CreateBuilder<WorkerCallableCost>();
         var projectElapsed = 0L;
-        // Each corpus source compiles as its own assembly; verify them in a fixed order.
         foreach (var (compilation, _) in OpenSourceCorpusRunner.PrepareExceptionProbes(document, cancellationToken, purity: true))
         {
             WorkerVerifyResponse? observed = null;
@@ -46,7 +42,6 @@ internal static class PerfBaseline
                 new WorkerBudgets(), response => observed = response).ConfigureAwait(false);
             if (observed == null)
             {
-                // A source with no verification targets produces no worker run.
                 continue;
             }
             costs.AddRange(observed.Summary.Costs?.Callables ?? []);
@@ -62,8 +57,6 @@ internal static class PerfBaseline
         };
     }
 
-    // Compares total solver work with the reviewed reference. Returns the
-    // verdict line and whether it is a failure that the reference enforces.
     internal static async Task<(string Verdict, bool Failed)> CompareAsync(string repositoryRoot, PerfBaselineReport report, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);

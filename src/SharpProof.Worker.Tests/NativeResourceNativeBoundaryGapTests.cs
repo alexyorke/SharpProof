@@ -28,9 +28,6 @@ internal sealed partial class NativeResourceContractTests
 
         Assert.That(NativeResourceMemoryEnvelope.Admits(owner, cancellation), Is.True);
 
-        // Model constructors can represent a mismatched assignment without
-        // passing through the builder's type check. The component must reject
-        // that input before treating the reference value as a scalar transfer.
         var reference = factory.GetOrCreateSequenceType(factory.IntegerType);
         var mismatched = new IrAssignInstruction(assignment.Id, assignment.Operation, assignment.Target, factory.Null(reference));
         var block = program.Blocks.Single();
@@ -77,9 +74,6 @@ internal sealed partial class NativeResourceContractTests
             }
             alternatives = combined;
         }
-        // The final alternative is the independently summed valid byte bound.
-        // Searching its equivalent Max order must not publish partial premises
-        // when the earlier alternatives exhaust the comparison budget.
         var limit = directComparisonFirst ? ResourceExpression.Max(upper, alternatives[0]) : ResourceExpression.Max(alternatives[0], upper);
         var claim = artifact.Callables.Single().EffectClaims.Single();
         var constraint = claim.Constraint.ResourceUpperBound! with { UpperBound = ResourceExpressionCodec.Encode(limit, cancellation) };
@@ -128,8 +122,6 @@ internal sealed partial class NativeResourceContractTests
         };
         var changed = target with { ForkJoinProjection = incomplete };
         var cancellation = TestContext.CurrentContext.CancellationToken;
-        // The declared quantities still bind. Complete emitted source ownership
-        // is a separate prerequisite before the contract can use any of them.
         var binding = NativeResourceTaskRuntimeBinding.Bind(changed, cancellation);
 
         Assert.That(binding.Inputs, Is.Not.Null, binding.UnknownReason);
@@ -188,8 +180,6 @@ internal sealed partial class NativeResourceContractTests
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(input);
         var shapes = projection.Carriers!.Shapes!;
-        // One int[n], one empty child, the owned Task[] and delegate/carrier
-        // instances. Fixed runtime quantities are explicit fixture hypotheses.
         BigInteger compiler = 24 + 8 * new BigInteger(projection.Children.Length) + 64 * new BigInteger(shapes.MatchedCallbacks);
         foreach (var frame in shapes.CallbackFrames)
         {

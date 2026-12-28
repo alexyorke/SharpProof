@@ -8,9 +8,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Built-in integer |, ^ and ~ promote narrow operands to int and mixed
-// operands to the common numeric type, and never overflow. Boolean &, | and ^
-// evaluate both operands. Every expectation is checked against CLR execution.
 [TestFixture]
 public sealed class BitwiseOperatorSemanticsTests
 {

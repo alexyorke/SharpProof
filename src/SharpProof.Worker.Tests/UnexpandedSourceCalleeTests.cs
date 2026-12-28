@@ -4,15 +4,9 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A source callee that is not expanded runs as an unknown call, after its
-// preconditions are checked: one whose body does not lower, or any of them in a
-// body that does not lower with them expanded. The call may change anything the
-// callee could, so nothing read before it may be assumed after it.
 [TestFixture]
 public sealed class UnexpandedSourceCalleeTests
 {
-    // Lifted decimal increment does not lower, so a callee holding
-    // this is not expanded.
     private const string Opaque = "decimal? z = 2m; z++; ";
 
     [TestCase("", "public static int N; static void H() { N++; _ }", "int a = N; H(); return N == a;")]
@@ -85,7 +79,6 @@ public sealed class UnexpandedSourceCalleeTests
         "public sealed class Box<T> { public T V = default!; } static void H<T>(Box<T> v, T x) { v.V = x; _ }",
         "int a = b.V; H(b, a + 1); return b.V == a;"
     )]
-    // Not even its value is known.
     [TestCase("int x", "static int H(int v) { _ return v; }", "int a = H(x); return H(x) == a;")]
     public async Task NothingItMayChangeIsAssumed(string parameters, string members, string body)
     {
@@ -98,8 +91,6 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
-    // A nested local function keeps these calls opaque even when the scalar
-    // mutation alone would inline.
     [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); } Set(); return n == 1;", "Unknown")]
     [TestCase("int old = x; void Set() { void Increase() { x++; } Increase(); } Set(); return x == old;", "Unknown")]
     [TestCase(
@@ -151,7 +142,6 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    // A struct's `this` can alias storage the callee reaches.
     [TestCase("static void Alias() { All[0].X++; _ } public bool Target() { E int a = X; Alias(); return X == a; }")]
     [TestCase("readonly void Alias() { All[0].X++; _ } public bool Target() { E int a = X; Alias(); return X == a; }")]
     [TestCase("readonly int G { get { All[0].X++; _ return 0; } } public bool Target() { E int a = X; var g = G; return X == a; }")]
@@ -183,8 +173,6 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
-    // The expansions that fit use up the lowering work budget, so the caller's
-    // own statements after them do not fit. It lowers with every call unknown.
     [TestCase("return x == 300;", "Proven")]
     [TestCase("return N == 0;", "Unknown")]
     public async Task ABodyItsExpansionsLeaveNoBudgetForRunsThemAsUnknownCalls(string last, string outcome)
@@ -199,8 +187,6 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    // An async call still attempts its body on the unexpanded pass.
-    // Reclaiming the failed expansion cannot erase the call's effects.
     [TestCase("return true;", "Proven")]
     [TestCase("return N == 0;", "Unknown")]
     public async Task RecoveringDiscardedWorkKeepsTheUnknownCall(string last, string outcome)
@@ -274,7 +260,6 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("return s.Read(1) == 1;", "Unknown")]
     [TestCase("N = 0; var value = s.Computed; return N == 0;", "Unknown")]
     [TestCase("try { s.Read(-1); } catch { return false; } return true;", "Unknown")]
-    // A null or empty array faults before the unknown call. That failure can be replayed.
     [TestCase("try { a[0].Read(1); } catch { return false; } return true;", "Refuted")]
     public async Task ReadonlyStructCallsKeepEvaluationFaultsAndEffects(string body, string outcome)
     {
@@ -318,7 +303,6 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    // A source generator (`LibraryImport`) implements a declared partial method as an extern one.
     [TestCase("int n = 0; Native.Read(n++, n++); return n == 2;", "Proven")]
     [TestCase("return Native.Read(0, 1) == 0;", "Unknown")]
     [TestCase("N = 0; Native.Read(0, 1); return N == 0;", "Unknown")]

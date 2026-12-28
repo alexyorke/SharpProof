@@ -4,9 +4,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A postcondition names an out parameter's final value through
-// Contract.ValueAtReturn. The parameter may be a field the caller passed, so
-// a write to it may change memory, and effect claims stay unsupported.
 [TestFixture]
 public sealed class OutParameterPostconditionTests
 {
@@ -49,7 +46,6 @@ public sealed class OutParameterPostconditionTests
         Assert.That(outcomes, Is.EqualTo(new[] { WorkerClaimOutcome.Refuted }));
     }
 
-    // Called as Read(out Holder.Value), each method returns 1.
     [TestCase("", "Value = 0; written = 1; return Value;", TestName = "WriteToAnOutParameterMayChangeAWrittenField")]
     [TestCase("Contract.Requires(Value == 0);", "written = 1; return Value;", TestName = "WriteToAnOutParameterMayChangeAReadField")]
     public async Task WriteToAnOutParameterMayChangeAField(string requires, string body)
@@ -80,8 +76,6 @@ public sealed class OutParameterPostconditionTests
         Assert.That(outcomes, Is.EqualTo(new[] { WorkerClaimOutcome.Unknown }));
     }
 
-    // Called as Read(box, out box.Value), the write breaks both clauses even
-    // though the body itself reads no memory.
     [Test]
     public async Task ContractReadOfMemoryAnOutArgumentMayAliasIsUnknown()
     {
@@ -104,7 +98,6 @@ public sealed class OutParameterPostconditionTests
     }
 
     [Test]
-    // A store to an out parameter writes the caller's storage.
     public async Task PurityClaimOnAnOutParameterStoreIsRefuted()
     {
         var response = await VerifyAsync(

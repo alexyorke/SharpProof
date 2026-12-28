@@ -6,7 +6,6 @@ using SharpProof.CompilerCollector;
 
 namespace SharpProof.Worker.Test;
 
-// Held source proposal; requires the production FillExactly extraction.
 [TestFixture]
 public sealed class CompilerIlStreamFillTests
 {
@@ -172,8 +171,6 @@ public sealed class CompilerIlStreamFillTests
         Assert.That(stream.ReadByte(), Is.EqualTo(10));
     }
 
-    // A normal read-only, non-seekable Stream adapter that permits positive
-    // short reads; no compiler object, PE image, authority or provider hook.
     private sealed class PartialReadStream(Stream inner, int maximumRead, CancellationTokenSource? cancellation = null) : Stream
     {
         private readonly ImmutableArray<(int Offset, int Count)>.Builder _reads = (

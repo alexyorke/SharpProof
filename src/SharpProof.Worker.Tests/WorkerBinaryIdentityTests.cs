@@ -57,7 +57,6 @@ public sealed class WorkerBinaryIdentityTests
             await File.WriteAllBytesAsync(Path.Combine(flatNet10, name), bytes, TestContext.CurrentContext.CancellationToken);
             await File.WriteAllBytesAsync(Path.Combine(dedupDir, name), bytes, TestContext.CurrentContext.CancellationToken);
         }
-        // Analyzer-only assemblies in tools/shared/netstandard2.0 must not alter worker identity.
         await File.WriteAllBytesAsync(
             Path.Combine(dedupSharedNetStandard, "SharpProof.Frontend.dll"),
             [99, 98, 97],

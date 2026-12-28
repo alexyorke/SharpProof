@@ -3,9 +3,6 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// A conversion that may change the value gives an unknown value of the target
-// type. It can throw OverflowException in a checked context, and between
-// decimal and another type in every context.
 [TestFixture]
 public sealed class ValueChangingConversionTests
 {
@@ -34,16 +31,13 @@ public sealed class ValueChangingConversionTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Nothing is assumed about the result, not even that two conversions of one value agree.
     [TestCase("public static int M(double x) { Contract.Ensures(Contract.Result<int>() == 1); return (int)x; }")]
     [TestCase("public static bool M(double x) { Contract.Ensures(Contract.Result<bool>()); return (int)x == (int)x; }")]
     [TestCase("public static bool M(nuint x, nuint y) { Contract.Ensures(Contract.Result<bool>()); return x > y; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var x = 2.5; return (int)x; }")]
-    // A callee that returns the conversion under a branch.
     [TestCase(
         "public static int M(double x, bool c) { Contract.Ensures(Contract.Result<int>() == 1); return Get(x, c); } private static int Get(double x, bool c) { if (c) { return (int)x; } return 1; }"
     )]
-    // These can overflow.
     [TestCase("[DoesNotThrow] public static int M(double x) { return checked((int)x); }")]
     [TestCase("[DoesNotThrow] public static int M(decimal x) { return unchecked((int)x); }")]
     [TestCase("[DoesNotThrow] public static decimal M(double x) { return (decimal)x; }")]
@@ -56,7 +50,6 @@ public sealed class ValueChangingConversionTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A path that returns before the conversion is still refuted.
     [TestCase(
         "public static int M(double x, bool c) { Contract.Requires(c); Contract.Ensures(Contract.Result<int>() == 1); if (c) { return 2; } return (int)x; }"
     )]

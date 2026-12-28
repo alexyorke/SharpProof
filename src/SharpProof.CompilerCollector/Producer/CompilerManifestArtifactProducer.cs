@@ -1,4 +1,3 @@
-// This producer runs only in the build-time compiler collector.
 using System.Text.Json;
 
 namespace SharpProof.CompilerCollector;
@@ -34,7 +33,6 @@ internal static class CompilerManifestArtifactProducer
             SpecificationPackIds = [.. specificationPackAuthority.SpecificationPackIds],
             SpecificationPackCatalogVersion = specificationPackAuthority.SpecificationPackCatalogVersion,
             SpecificationPackCatalogSha256 = specificationPackAuthority.SpecificationPackCatalogSha256,
-            // The worker accepts an exported row only for an export recorded here.
             ContractExports = contractExports.Snapshots.IsEmpty ? default : contractExports.Snapshots
         };
         var diagnostics = compilation.GetDiagnostics(cancellationToken)
@@ -89,9 +87,6 @@ internal static class CompilerManifestArtifactProducer
         }
         var resourceSnapshot = snapshot;
         var artifact = Compose(manifest, callables, targets);
-        // Past the cap, callers selected only for their calls leave the
-        // artifact, last callable id first, and their calls count as
-        // unchecked. Declared claims always stay.
         while (!discovery.ContractCallers.IsEmpty)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -124,8 +119,6 @@ internal static class CompilerManifestArtifactProducer
             RepositoryParameterGuard.RequireInitialized(composedCallables.IsDefault, nameof(composedCallables), "Array must be initialized.");
             RepositoryParameterGuard.RequireInitialized(composedTargets.IsDefault, nameof(composedTargets), "Array must be initialized.");
             var composedSnapshot = resourceSnapshot;
-            // Preserve only reference evidence actually needed by resource metadata
-            // leaves. General compiler reference snapshots remain build-time data.
             var resourceAssemblies = new HashSet<string>(StringComparer.Ordinal);
             foreach (var callable in composedCallables)
             {
@@ -201,13 +194,6 @@ internal static class CompilerManifestArtifactProducer
         return artifact;
     }
 
-    // The compiler reports unused using directives (CS8019) and extern aliases
-    // (CS8020) after binding, at their default Hidden severity and outside the
-    // options filter: /warnaserror and analyzer config never make them fail a
-    // command-line build, which still emits the assembly. GetDiagnostics does
-    // filter them, so an unused using under WarningsAsErrors=CS8019 comes back
-    // as an error here. It does not change the program, so it is not a realized
-    // compilation error. Every other error, promoted warnings included, is.
     internal static bool IsRealizedCompilerError(Diagnostic diagnostic)
     {
         diagnostic = RepositoryParameterGuard.NotNull(diagnostic, nameof(diagnostic));

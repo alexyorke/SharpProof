@@ -5,8 +5,6 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace SharpProof.Frontend.Test;
 
-// Snapshot locations by token spelling and occurrence, independent of trivia.
-// Keep exact boundary checks so an incorrectly widened/narrowed span still fails.
 internal sealed class GoldenSourceAnchors
 {
     private readonly string _document;
@@ -94,8 +92,6 @@ internal sealed class GoldenSourceAnchors
         {
             return description;
         }
-        // Operation descriptions encode only a starting position, not a span.
-        // Preserve that precision by anchoring the token starting there.
         if (
             !int.TryParse(description.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var start)
             || !_starts.TryGetValue(start, out var token)

@@ -176,8 +176,6 @@ public sealed class AllocationOracleCompilationOptionsTests
         Assert.That(positive.RuntimeOracle, Is.EqualTo("Confirmed"));
         Assert.That(positive.AllocatedBytes, Is.Zero);
         Assert.That(positive.AllocationIlOracle, Is.EqualTo("NoReachableAllocationOpcode"));
-        // Preserve the existing Refuted oracle policy that observes source
-        // allocation sites in Debug, independently of the positive image.
         Assert.That(negative.NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         Assert.That(negative.RuntimeOracle, Is.EqualTo("Confirmed"));
         Assert.That(negative.AllocatedBytes, Is.GreaterThan(0));

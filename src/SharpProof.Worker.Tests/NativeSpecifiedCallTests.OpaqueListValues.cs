@@ -38,7 +38,6 @@ internal sealed partial class NativeSpecifiedCallTests
         );
     }
 
-    // Where T may be an interface, adding a T asks the object for it.
     [TestCase("", WorkerClaimOutcome.Unknown)]
     [TestCase("where T : struct", WorkerClaimOutcome.Proven)]
     [TestCase("where T : class", WorkerClaimOutcome.Unknown)]

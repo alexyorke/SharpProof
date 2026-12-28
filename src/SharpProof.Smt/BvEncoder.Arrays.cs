@@ -62,7 +62,6 @@ internal sealed partial class BvEncoder
         return result;
     }
 
-    // Signedness changes the numeric interpretation, not the array's bits.
     private IrTypeId ArrayStorageType(IrTypeId type)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
