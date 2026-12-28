@@ -1304,13 +1304,13 @@ internal sealed partial class WorkerTests
 
         using (Assert.EnterMultipleScope())
         {
-            // An `async void` body stays unsupported; the others allocate `new object()`.
+            // The opaque async void builder prevents a replayable witness.
             Assert.That(response.ClaimResults, Has.Length.EqualTo(3));
             foreach (var result in response.ClaimResults)
             {
                 var asynchronous = GetCallableId(response, result).Contains(".Async", StringComparison.Ordinal);
                 Assert.That(result.Outcome, Is.EqualTo(asynchronous ? WorkerClaimOutcome.Unknown : WorkerClaimOutcome.Refuted));
-                Assert.That(result.Reason, Is.EqualTo(asynchronous ? WorkerClaimReason.UnsupportedCallable : WorkerClaimReason.None));
+                Assert.That(result.Reason, Is.EqualTo(asynchronous ? WorkerClaimReason.CounterexampleNotReplayable : WorkerClaimReason.None));
                 Assert.That(result.EffectWitness?.Kind, Is.EqualTo(asynchronous ? null : "managed-allocation"));
             }
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
@@ -1320,7 +1320,7 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public async Task OriginalGenericDefinitionsProveWithoutAdmittingAsyncBodies()
+    public async Task OriginalGenericDefinitionsProveWhileAsyncPostconditionsAreUnknown()
     {
         var response = await RunAsync(WorkerTestSources.UnsupportedContractCallables, cacheEnabled: false);
         Assert.That(response.ClaimResults, Has.Length.EqualTo(2));
@@ -1329,7 +1329,7 @@ internal sealed partial class WorkerTests
         Assert.That(generic.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
         Assert.That(generic.Reason, Is.EqualTo(WorkerClaimReason.None));
         Assert.That(asynchronous.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(asynchronous.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable));
+        Assert.That(asynchronous.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
         Assert.That(response.CallableResults.Single(result => result.CallableId.Contains(".Generic", StringComparison.Ordinal)).Coverage,
             Is.EqualTo(WorkerCallableCoverage.Complete));
         Assert.That(response.CallableResults.Single(result => result.CallableId.Contains(".Async", StringComparison.Ordinal)).Coverage,
@@ -3779,7 +3779,7 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public async Task ConstructorInitializersCannotProduceAFalseRefutation()
+    public async Task ThrowingConstructorInitializerLeavesNoNormalReturn()
     {
         using var project = TestProject.Create(
             """
@@ -3804,8 +3804,9 @@ internal sealed partial class WorkerTests
         Assert.That(response.Errors, Is.Empty);
         _ = AssertClaimVerdict(
             response,
-            WorkerClaimOutcome.Unknown,
-            WorkerClaimReason.UnsupportedBody);
+            WorkerClaimOutcome.Proven,
+            WorkerClaimReason.None,
+            WorkerVacuityKind.NoModeledNormalReturn);
     }
 
     [Test]

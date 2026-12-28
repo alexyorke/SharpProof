@@ -13,6 +13,47 @@ public sealed class CoalescedStoreLoweringTests
         "public struct Sv { public K? Next { get; set; } } " +
         "public static class H { public static K Pick(K a, K b, int i) { return i == 0 ? a : b; } }";
 
+    [TestCase("string Target(string[] a, int i, string x) => a[i] ??= x;")]
+    [TestCase("string Target(string[] a, int i, string x) => a[i++] ??= x;")]
+    [TestCase("string Target(string[] a, string x) => a[0] ??= x.Split('/', '\\\\')[0];")]
+    [TestCase("string Target(string[] a, int i, string x) => a[i] ??= i == 0 ? x : null;")]
+    [TestCase("string Target(string[] a, int i, string x) => a[i] ??= ((a = null) == null ? x : null);")]
+    [TestCase("string Target(string[] a, int i, string x) => a[i] ??= ((i = -1) == -1 ? x : null);")]
+    [TestCase("string Target(int i) => (uint)i < (uint)Keys.Length ? (Keys[i] ??= GetKey(i)) : GetKey(i); static readonly string[] Keys = new string[4]; static string GetKey(int i) => i.ToString();")]
+    public void StringArrayCoalescingKeepsTheCapturedStore(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var write = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>()
+            .Single(write => write.Region == IrWriteRegion.Element);
+        Assert.That(write.Target, Is.Not.Null);
+    }
+
+    [TestCase("string Target(string[] a, int i, string x) => ((string[])((dynamic)a).GetArray())[i] ??= x;")]
+    [TestCase("string Target(string[] a, int i, string x) => a[(int)((dynamic)a).GetIndex()] ??= x;")]
+    [TestCase("string Target(string[,] a, int i, string x) => a[i, 0] ??= x;")]
+    [TestCase("object Target(object[] a, int i, object x) => a[i] ??= x;")]
+    public void StringArrayCoalescingRequiresASupportedLocation(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void StringArrayCoalescingStoresThroughTheOriginalArrayAndIndex()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "string Target(string[] a, string[] b, int i) => a[i] ??= ((a = b) == b && (i = 1) == 1 ? \"new\" : null);");
+        var first = new string[2];
+        var second = new string[2];
+        Assert.That(subject.Invoke([first, second, 0]), Is.EqualTo("new"));
+        Assert.That(first[0], Is.EqualTo("new"));
+        Assert.That(first[1], Is.Null);
+        Assert.That(second, Is.All.Null);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
+    }
+
     // The compiled result is the truth.
     [TestCase("var a = new K(); var j = new K(); a.Next ??= j; return a.Next == j ? 1 : 0;")]
     [TestCase("var o = new K(); var a = new K { Next = o }; var j = new K(); a.Next ??= j; return a.Next == o ? 1 : 0;")]

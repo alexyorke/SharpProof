@@ -11,6 +11,27 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class NativeCompilerAdmissionBoundaryTests
 {
+    [TestCase("sizeof(T)", "Contract.Result<int>() > 0")]
+    [TestCase("sizeof(Empty)", "Contract.Result<int>() > 0")]
+    [TestCase("sizeof(nint)", "Contract.Result<int>() == 4 || Contract.Result<int>() == 8")]
+    [TestCase("sizeof(void*)", "Contract.Result<int>() == 4 || Contract.Result<int>() == 8")]
+    [TestCase("sizeof(delegate*<void>)", "Contract.Result<int>() == 4 || Contract.Result<int>() == 8")]
+    public async Task UnsafeSizeOfPreservesRuntimeIndependentBounds(string expression, string condition)
+    {
+        System.ArgumentNullException.ThrowIfNull(expression);
+        System.ArgumentNullException.ThrowIfNull(condition);
+        var preparation = Prepare("using SharpProof.Attributes; public struct Empty { } public static class Subject { " +
+            "public static unsafe int Target<T>() where T : unmanaged { Contract.Ensures(" + condition + "); return " + expression + "; } }",
+            allowUnsafe: true);
+        var candidate = PassiveCallableArtifactAdapter.Enroll(preparation);
+        Assert.That(candidate, Is.Not.Null);
+        Assert.That(PassiveCallableVcBuilder.TryBuild(candidate!, out var plan, out var reason,
+            cancellationToken: TestContext.CurrentContext.CancellationToken), Is.True, reason.ToString());
+        using var solver = new PassiveCallableSolver(plan!);
+        var outcome = await solver.VerifyEnsuresAsync(0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(outcome.Outcome, Is.TypeOf<ProvenOutcome>(), outcome.Reason.ToString());
+    }
+
     [TestCase("allocation")]
     [TestCase("purity")]
     [TestCase("effects")]
@@ -108,10 +129,12 @@ public sealed class NativeCompilerAdmissionBoundaryTests
         }
     }
 
-    private static CompilerCallablePreparation Prepare(string source)
+    private static CompilerCallablePreparation Prepare(string source, bool allowUnsafe = false)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.CreateExact("NativeAdmissionBoundary", [("Subject.cs", source)]);
+        var compilation = allowUnsafe
+            ? TestCompilation.Create("NativeAdmissionBoundary", [("Subject.cs", source)], allowUnsafe: true)
+            : TestCompilation.CreateExact("NativeAdmissionBoundary", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var assembly = new MemoryStream();
         var emitted = compilation.Emit(assembly);

@@ -17,7 +17,17 @@ public sealed class AsyncMethodTests
         using System.Threading.Tasks;
         using SharpProof.Attributes;
         public sealed class Box { public int F; public int G; }
-        public struct Counter { public int N; public async Task Bump() { N++; } }
+        public struct Counter
+        {
+            public int N;
+            public async Task Bump() { N++; }
+            public async Task<int> Step() { N++; return N; }
+        }
+        public struct BoxHolder
+        {
+            public Box Value;
+            public async Task Bump() { Value.F++; }
+        }
         public static class Inner
         {
             public static int S;
@@ -38,6 +48,8 @@ public sealed class AsyncMethodTests
     // Each body's whole execution has no effect a caller can observe.
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return x + 1; }")]
     [TestCase("[EnforcePure] public static async Task M() { }")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { await Task.CompletedTask; return value; }")]
+    [TestCase("[EnforcePure] public static async ValueTask<dynamic> M(string text) => text;")]
     [TestCase("[EnforcePure] public static async ValueTask<int> M(int x) => x * 2;")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { Contract.Requires(x > 0); return x - 1; }")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return await Inner.Next(x); }")]
@@ -60,6 +72,9 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static Task<int> M(int x) { return Inner.Next(x); }")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { var t = Inner.Next(x); return await Inner.Next(x); }")]
     [TestCase("[DoesNotThrow] public static void M() { _ = Inner.Fail(); }")]
+    [TestCase("[EnforcePure] public static async Task M(Counter c) { await c.Bump(); }")]
+    [TestCase("[EnforcePure] public static async Task<int> M(Counter c) => await c.Step();")]
+    [TestCase("[EnforcePure] public static void M(Counter c) { _ = c.Bump(); }")]
     public async Task PureAsyncBodiesAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -70,6 +85,7 @@ public sealed class AsyncMethodTests
     // A store the body makes before it could suspend, directly or in an
     // awaited callee, happens within the call.
     [TestCase("[EnforcePure] public static async Task M() { Inner.S = 2; }")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { Inner.S = 2; return value; }")]
     [TestCase("[EnforcePure] public static async Task M(Box b) { if (b != null) { b.F = 1; } }")]
     [TestCase("[EnforcePure] public static async Task M() { await Inner.Store(); }")]
     [TestCase("[EnforcePure] public static async Task M() { await Inner.Nothing(); Inner.S = 3; }")]
@@ -86,6 +102,8 @@ public sealed class AsyncMethodTests
     // observe, the returned task's allocation, and every exception,
     // postcondition and resource claim stay Unknown, never Proven or Refuted.
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t; }")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) => ((dynamic)value).Read();")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(string text) { var json = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return json; }")]
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t.ConfigureAwait(false); }")]
     [TestCase("[EnforcePure] public static async Task<int> M(ValueTask<int> t) { return await t; }")]
     [TestCase("[EnforcePure] public static async Task M(System.IO.Stream s) { await s.FlushAsync(); }")]
@@ -108,20 +126,31 @@ public sealed class AsyncMethodTests
     [TestCase("[ZeroAllocations] public static async Task<int> M(int x) { return await Inner.Next(x); }")]
     [TestCase("[EffectContract(SharpProofEffect.None, Complete = true)] public static async Task M() { }")]
     [TestCase("public static async Task<int> M(int x) { Contract.Ensures(Contract.Result<Task<int>>() != null); return x; }")]
-    [TestCase("[EnforcePure] public static async void M() { }")]
     [TestCase("[EnforcePure] public static async Task M(System.Collections.Generic.IAsyncEnumerable<int> s) { await foreach (var x in s) { } }")]
     [TestCase("[EnforcePure] public static async Task M(System.IAsyncDisposable d) { await using (d) { } }")]
     [TestCase("[EnforcePure] public static async Task M(System.IAsyncDisposable d) { await using var e = d; }")]
     [TestCase("[DoesNotThrow] public static async Task M(System.IAsyncDisposable d) { await using var e = d; }")]
     [TestCase("[DoesNotThrow] public static async Task M(System.Collections.Generic.IAsyncEnumerable<int> s) { await foreach (var x in s) { } }")]
     [TestCase("[EnforcePure] public static int M() { return Inner.Next(1).Result; }")]
-    [TestCase("[EnforcePure] public static async Task M(Counter c) { await c.Bump(); }")]
+    [TestCase("[EnforcePure] public static async Task M(BoxHolder c) { await c.Bump(); }")]
     // A detached callee that may suspend is an unknown call.
     [TestCase("[DoesNotThrow] public static Task M(Task t) { return Inner.Wait(t); }")]
     public async Task UnmodeledAsyncBehaviorStaysUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[EnforcePure] public static async void M() { }")]
+    [TestCase("[EnforcePure] public static async void M() { await Task.Yield(); }")]
+    [TestCase("[DoesNotThrow] public static async void M() { }")]
+    [TestCase("[DoesNotThrow] public static async void M() { throw new System.InvalidOperationException(); }")]
+    [TestCase("[AllowedExceptions(typeof(System.InvalidOperationException))] public static async void M() { }")]
+    public async Task AsyncVoidBodyEvidenceDoesNotProveBuilderEffects(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member, requireTotal: true);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
@@ -181,10 +210,24 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    [TestCase("public int N; [EnforcePure] public async Task M() { N++; }", "Proven")]
+    [TestCase("public int N; [EnforcePure] public async ValueTask<int> M() { await ValueTask.CompletedTask; return ++N; }", "Proven")]
+    [TestCase("public Box Item; [EnforcePure] public async Task M() { Item.F++; }", "Unknown")]
+    public async Task AStructRootOwnsItsReceiverButSharesTheObjectsItHolds(string member, string outcome)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "\npublic sealed class C { " + member + " }\n");
+        System.ArgumentNullException.ThrowIfNull(outcome);
+        var result = await ResultAsync(member, structReceiver: true);
+        Assert.That(result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member, bool requireTotal = false, bool structReceiver = false)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var owner = structReceiver ? "struct" : "sealed class";
+        using var project = new ShadowTestProject(Types + "\npublic " + owner + " C { " + member + " }\n");
+        if (requireTotal)
+        { Assert.That(project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("C.M", StringComparison.Ordinal)).Total, Is.Not.Null); }
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

@@ -31,6 +31,7 @@ public sealed class InterpolatedStringTests
     [TestCase("public static string M(string s) { Contract.Requires(s == \"x\"); Contract.Ensures(Contract.Result<string>() == \"{x}\"); return $\"{{{s}}}\"; }")]
     [TestCase("public static string M(string s) { Contract.Ensures(Contract.Result<string>() != null); return $\"{s}\"; }")]
     [TestCase("public static string M(int x) { Contract.Ensures(Contract.Result<string>() != null); return $\"{x}\"; }")]
+    [TestCase("public static string M(object o) { Contract.Ensures(Contract.Result<string>() != null); return $\"{(dynamic)o}\"; }")]
     // A string-only interpolation splices into a `+` chain and nests in holes;
     // the length of each spliced operand is bounded by its precondition.
     [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return \"a\" + $\"{s}\"; }")]
@@ -46,6 +47,8 @@ public sealed class InterpolatedStringTests
     [TestCase("public static string M<T>(T t) { Contract.Ensures(Contract.Result<string>() != null); return $\"{t}\"; }")]
     [TestCase("public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 7); var text = $\"{p}\"; return 7; }")]
     [TestCase("public static int M(int? n, int x) { Contract.Ensures(Contract.Result<int>() == x); var text = $\"{n:D2}\"; return x; }")]
+    [TestCase("[DoesNotThrow] public static string M(int x, bool b) { return $\"{x}{(b ? \"a\" : \"b\")}\"; }")]
+    [TestCase("public static int M(object o, bool b, int x) { Contract.Ensures(Contract.Result<int>() == x); var text = $\"{o}{(b ? 1 : 2)}\"; return x; }")]
     public async Task AdmittedInterpolationsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -79,6 +82,7 @@ public sealed class InterpolatedStringTests
     // formatted in the model, but after it on the runtime: o.ToString() runs
     // before the division that always throws.
     [TestCase("[EnforcePure] public static string M(object o, bool b) { var z = 0; return $\"{o}{(b ? 1 / z : 2 / z)}\"; }")]
+    [TestCase("[EnforcePure] public static string M(object o) { return $\"{(dynamic)o}\"; }")]
     public async Task UnmodeledFormattingStaysUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -123,6 +127,12 @@ public sealed class InterpolatedStringTests
     [TestCase("[DoesNotThrow] public static string M(string s) { int z = 0; var values = new string[1]; try { return $\"{s}{s}{s}{s}{values[1 / z]}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
     [TestCase("[DoesNotThrow] public static string M(int n, bool b) { int z = 0; var a = new int[1]; try { return $\"{n:Q}{a[b ? 1 / z : 2 / z]}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
     [TestCase("[DoesNotThrow] public static string M(string s, bool b) { int z = 0; var a = new string[1]; try { return $\"{s}{s}{a[b ? 1 / z : 2 / z]}{s}{s}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
+    [TestCase("[DoesNotThrow] public static string M(int n, bool b) { int z = 0; try { return $\"{n:Q}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
+    [TestCase("[DoesNotThrow] public static string M(string s, bool b) { int z = 0; try { return $\"{s}{s}{s,1}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
+    // A struct hole runs its ToString before a later hoisted hole throws.
+    [TestCase("public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p, bool b) { Contract.Ensures(Contract.Result<int>() == 0); var z = 0; var before = Count; try { var text = $\"{p}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { } return Count - before; }")]
+    // A later hoisted hole reads what an earlier hole's ToString wrote.
+    [TestCase("public static int Count; public class V { public override string ToString() { Count = 1; return \"v\"; } } public static int M(V v, bool b) { Contract.Ensures(Contract.Result<int>() == 0); Count = 0; var seen = 0; var text = $\"{v}{(b ? seen = Count : seen = Count)}\"; return seen; }")]
     public async Task AllocationsAndLaterFaultsAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

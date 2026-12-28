@@ -9,6 +9,82 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class BranchingCompoundLoweringTests
 {
+    [TestCase("System.Action Target(System.Action left, System.Action right) { var local = left; return local += right; }")]
+    [TestCase("System.Action Target(System.Action left, System.Action right) { var local = left; return local -= right; }")]
+    [TestCase("System.Action Target(System.Action left, System.Action right, bool h) { var local = left; return local += h ? (local = null) : right; }")]
+    public void LocalDelegateUpdatesRetainBothOperandsAndRuntimeEffects(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(call.Arguments.Length, Is.EqualTo(2));
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrThrowInstruction>()
+            .Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+    }
+
+    [TestCase("System.Action Target(System.Action left) { var local = left; return local += (local = null); }")]
+    [TestCase("System.Action Target(System.Action left) { var local = left; return local -= (local = null); }")]
+    public void LocalDelegateUpdatesWithNullKeepTheOldReference(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        System.Action left = () => { };
+        Assert.That(subject.Invoke([left]), Is.SameAs(left));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [TestCase("System.Action<string> Target(System.Action<string> left, System.Action<string> right) { var local = left; return local += right; }")]
+    [TestCase("System.Action<string> Target(System.Action<string> left, System.Action<string> right) { var local = left; return local -= right; }")]
+    public void LocalDelegateUpdatesCanRejectDifferentRuntimeTypes(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        System.Action<object> left = _ => { };
+        System.Action<string> right = _ => { };
+        Assert.That(subject.Invoke([left, right]), Is.InstanceOf<ArgumentException>());
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
+    }
+
+    [TestCase("System.Action Target(System.Action left, System.Action right) { return left += right; }")]
+    [TestCase("System.Action Target(System.Action left, System.Action right, bool h) { return left += h ? right : null; }")]
+    [TestCase("System.Action Target(System.Action left, System.Action right) { var local = left; ref System.Action alias = ref local; return alias -= right; }")]
+    public void DelegateUpdatesOutsideOrdinaryLocalsStayRefused(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("System.Action Target(Box box, System.Action right) { return box.Handler += right; }")]
+    [TestCase("System.Action Target(Box box, System.Action right) { return box.Handler -= right; }")]
+    [TestCase("System.Action Target(Box box, System.Action right) { var copy = box; return copy.Handler += right; }")]
+    public void DelegateFieldUpdatesStoreTheResultAfterTheRuntimeCall(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public sealed class Box { public System.Action Handler; }");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>().Single().Arguments.Length, Is.EqualTo(2));
+        Assert.That(instructions.OfType<IrWriteInstruction>().Single(write => write.IsStore).Region,
+            Is.AnyOf(IrWriteRegion.Field, IrWriteRegion.Parameter));
+        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrThrowInstruction>()
+            .Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+    }
+
+    [TestCase("void Target(System.Action h) { handler += h; } static System.Action handler;")]
+    [TestCase("void Target(Box b, System.Action h) { b.Handler += h; }")]
+    [TestCase("void Target(Box b, System.Action h) { b.Property -= h; }")]
+    [TestCase("void Target(Box b, System.Action h) { b.Other += (System.Action)((dynamic)h).GetHandler(); }")]
+    public void DelegateUpdatesRequireOrdinaryInstanceFields(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public sealed class Box { public volatile System.Action Handler; public System.Action Property { get; set; } public System.Action Other; }");
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     // The compiled result is the truth: the operator reads its target before the right-hand side runs.
     [TestCase("int Target(int t, bool h) { t -= h ? 1 : 0; return t; }", 5, true)]
     [TestCase("int Target(int t, bool h) { t -= h ? 1 : 0; return t; }", 5, false)]

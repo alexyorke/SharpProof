@@ -57,8 +57,8 @@ public sealed class VerificationBoundaryTests
     {
         var factory = new IrFactory();
         var integer = factory.CreateVariable("integer", factory.IntegerType);
-        var nestedType = factory.GetOrCreateSequenceType(
-            factory.GetOrCreateSequenceType(factory.IntegerType));
+        var rowType = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var nestedType = factory.GetOrCreateSequenceType(factory.GetOrCreateSequenceType(rowType));
         var nested = factory.CreateVariable("nested", nestedType);
         var nullValue = new BackendModel(
             ImmutableDictionary<IrVarId, IrValue>.Empty.Add(integer, null!));

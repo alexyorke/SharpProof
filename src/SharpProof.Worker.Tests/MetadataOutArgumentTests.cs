@@ -11,6 +11,7 @@ public sealed class MetadataOutArgumentTests
 {
     private const string Types = "using SharpProof.Attributes;\npublic static class S { public static int F; }\n";
 
+    [TestCase("public static int M(System.ReadOnlySpan<byte> input, int seed) { Contract.Ensures(Contract.Result<int>() == seed); int v = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out v); } catch { return seed; } return seed; }")]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() >= 0); return int.TryParse(s, out var v) && v >= 0 ? v : 0; }")]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); return int.TryParse(s, out _) ? 1 : 0; }")]
     [TestCase("public static int M(System.Collections.Generic.Dictionary<string, int> d, string k) { Contract.Ensures(Contract.Result<int>() >= -1); return d != null && d.TryGetValue(k, out var v) && v >= 0 ? v : -1; }")]
@@ -18,6 +19,8 @@ public sealed class MetadataOutArgumentTests
     // A protected region runs the call as an unknown one, whatever the handler does.
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { } return 1; }")]
     [TestCase("public static int M(string s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); var keep = seed; int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { return keep; } return keep; }")]
+    [TestCase("public static int M(System.Text.Json.JsonElement e, int seed) { Contract.Ensures(Contract.Result<int>() == seed); int value = 0; try { e.TryGetInt32(out value); } catch { return seed; } return seed; }")]
+    [TestCase("public static int M(System.Text.Json.JsonElement e, string key) { Contract.Ensures(Contract.Result<int>() >= 0); try { return e.TryGetProperty(key, out var child) ? 1 : 0; } catch { return 0; } }")]
     public async Task OutArgumentsAreModeled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -29,8 +32,13 @@ public sealed class MetadataOutArgumentTests
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0); int.TryParse(s, out var v); return v; }")]
     // A handler could see a value stored before a throw; a field may be read
     // by the callee itself.
+    [TestCase("public static int M(System.ReadOnlySpan<byte> input) { Contract.Ensures(Contract.Result<int>() == 0); int value = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value); } catch { return value; } return 0; }")]
+    [TestCase("[DoesNotThrow] public static bool M(System.ReadOnlySpan<byte> input, out int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32LittleEndian(input, out value);")]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0); int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { return v; } return 0; }")]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0); int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { } return v; }")]
+    [TestCase("public static int M(System.Text.Json.JsonElement e) { Contract.Ensures(Contract.Result<int>() == 0); int value = 0; try { e.TryGetInt32(out value); } catch { return value; } return 0; }")]
+    [TestCase("public static int M(System.Text.Json.JsonElement e) { Contract.Ensures(Contract.Result<int>() == 0); int value = 0; try { e.TryGetInt32(out value); } catch { } return value; }")]
+    [TestCase("[DoesNotThrow] public static bool M(System.Text.Json.JsonElement e, string key, out System.Text.Json.JsonElement value) => e.TryGetProperty(key, out value);")]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); int.TryParse(s, out S.F); return 1; }")]
     public async Task UnknownOrUnadmittedOutArgumentsAreNotProven(string member)
     {

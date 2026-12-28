@@ -242,9 +242,10 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsLength(IPropertyReferenceOperation property)
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
-        return IsReferenceDomain(property.Instance?.Type) && property.Property.MetadataName == "Length" &&
+        return (IsReferenceDomain(property.Instance?.Type) ||
+                property.Property.MetadataName == "Length" && IsJaggedReference(property.Instance)) &&
             property.Instance?.Type is not IArrayTypeSymbol { IsSZArray: false } &&
-            property.Type?.SpecialType == SpecialType.System_Int32 && CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
+            CompilerIdentityBridge.IsIntrinsicSequenceLength(property);
     }
 
     // The framework's static string.Equals(string, string): content equality.
@@ -343,7 +344,10 @@ internal static partial class CSharpOperationSemantics
         if (operation is IPropertyReferenceOperation property && IsLength(property))
         {
             var receiver = operands[0];
-            return new(factory.Length(receiver),
+            // A vector's Int32 length widens exactly for Array.LongLength.
+            var length = factory.Length(receiver);
+            return new(property.Type?.SpecialType == SpecialType.System_Int64
+                    ? factory.Cast(factory.GetOrCreateIntegerType(64, true), length) : length,
                 [new(IrExceptionKind.NullReference, factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type)))],
                 FrontendSubsetClassification.Exact);
         }

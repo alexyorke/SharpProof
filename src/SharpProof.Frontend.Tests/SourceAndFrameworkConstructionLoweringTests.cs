@@ -11,6 +11,118 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class SourceAndFrameworkConstructionLoweringTests
 {
+    [TestCase("33", false)]
+    [TestCase("1 / Zero()", true)]
+    public void DirectConstructorRunsMemberInitializersBeforeItsBody(string property, bool throws)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        var source = "public sealed class C { int First = 11, Second = 22; public int Value { get; } = " + property +
+            "; int Last = 44; static int Zero() => 0; public C() { try { Last = 55; } catch { Last = 66; } } }";
+        var (context, lowered) = LowerConstructor(source, modelReceiver: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = context.Factory;
+        var entry = context.Receiver!.Entry;
+        var receiver = factory.CreateReferenceValue(factory.GetVariableInfo(entry).Type, new object());
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, receiver);
+        var writes = ImmutableArray.CreateBuilder<IrWriteInstruction>();
+        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000,
+            new IrProgramReplayOptions(static _ => null) { WriteObserver = writes.Add }, TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(throws ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
+        Assert.That(replay.Exception?.Kind, Is.EqualTo(throws ? IrExceptionKind.DivideByZero : (IrExceptionKind?)null));
+        Assert.That(writes, Has.Count.EqualTo(throws ? 2 : 5));
+        Assert.That(writes.Select(write => factory.GetOperationInfo(write.Operation).SourceSpan!.Start), Is.Ordered);
+        Assert.That(writes.All(write => write.IsFieldStore && !IrWriteSites.IsObservable(factory, write)), Is.True);
+    }
+
+    [Test]
+    public void ImplicitStructChainZeroesFieldsBeforeItsSingleInitializerAndBody()
+    {
+        var (context, lowered) = LowerConstructor("""
+            public readonly struct C
+            {
+                private readonly int zero;
+                private readonly int value = 11;
+                public C(int n) : this() { value = value + zero + n; }
+            }
+            """, modelReceiver: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = context.Factory;
+        var receiver = context.Receiver!.Entry;
+        var argument = context.Parameters.Single().Entry;
+        var instance = new object();
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(receiver, factory.CreateReferenceValue(factory.GetVariableInfo(receiver).Type, instance))
+            .Add(argument, factory.CreateIntegerValue(factory.GetVariableInfo(argument).Type, 2));
+        var writes = ImmutableArray.CreateBuilder<IrWriteInstruction>();
+        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000,
+            new IrProgramReplayOptions(static _ => null) { WriteObserver = writes.Add }, TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(writes, Has.Count.EqualTo(4));
+        Assert.That(writes.All(write => write.IsFieldStore && !IrWriteSites.IsObservable(factory, write)), Is.True);
+        Assert.That(replay.Heap!.Fields[(instance, writes[^1].Field!.Value)].Integer, Is.EqualTo(13));
+    }
+
+    [TestCase("public class C { int first = 1; public C() { } }", false)]
+    [TestCase("public readonly struct C { private readonly int first = 1; public C(int n) : this() { } }", false)]
+    [TestCase("public class C { int first = 1; public event System.Action E = () => { }; public C() { } }", true)]
+    [TestCase("public partial class C { int first = 1; } public partial class C { public C() { } }", true)]
+    public void DirectConstructorRequiresItsReceiverAndCompleteMemberInventory(string source, bool modelReceiver)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        Assert.That(LowerConstructor(source, modelReceiver).Lowered.IsExact, Is.False);
+    }
+
+    [TestCase("public Box() { }")]
+    [TestCase("public Box() : this(0) { } private Box(int n) { }")]
+    public void ExpandedConstructorRunsItsMemberInitializerOnlyOnce(string constructors)
+    {
+        ArgumentNullException.ThrowIfNull(constructors);
+        using var subject = TypedProgramSubject.Create("int Target() => new Box().Value;",
+            "public sealed class Box { public int Value = 43; " + constructors + " }");
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var initializer = subject.Source.IndexOf("43", StringComparison.Ordinal);
+        var stores = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>()
+            .Where(write => subject.Factory.GetOperationInfo(write.Operation).SourceSpan?.Start == initializer);
+        Assert.That(stores, Has.Exactly(1).Items);
+        Assert.That(subject.Execute(lowered, []).ReturnValue!.Integer, Is.EqualTo(43));
+    }
+
+    [Test]
+    public void EscapingReceiverPreventsAnExactFreshConstructor()
+    {
+        var (context, lowered) = LowerConstructor(
+            "public sealed class C { int value = 1; public C() { Keep(this); value = 2; } static void Keep(C c) { } }",
+            modelReceiver: true);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var syntax = context.Target.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var body = context.Compilation!.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax, token)!;
+        Assert.That(RoslynTotalProgramLowerer.KeepsConstructedReceiver(body, context.Compilation, 0, token), Is.False);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    private static (TotalLoweringContext Context, FrontendProgramLoweringResult Lowered) LowerConstructor(
+        string source, bool modelReceiver)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "C.cs");
+        var compilation = CSharpCompilation.Create("Constructor", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var target = model.GetDeclaredSymbol(syntax)!;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var graph = SourceBodyGraphs.CreateGraph(syntax, target, model, token);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(new IrFactory(), target);
+        if (modelReceiver)
+        { context.ModelReceiver(); }
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, token, opaqueCalls: true);
+        return (context, lowered);
+    }
+
     private const string SourceStructs = """
         public struct MutableDouble { public double Total; public int Count; }
         public struct MutableGeneric<T> { public T Value; public double Scale; }
@@ -29,6 +141,18 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         public ref struct RefStructWithIn { public RefStructWithIn(in int x) { } }
         public ref struct RefStructWithRef { public RefStructWithRef(ref int x) { } }
         public ref struct RefStructWithParams { public RefStructWithParams(params string[] items) { } }
+        public readonly struct Point
+        {
+            public readonly uint Value;
+            public Point(uint value) { Value = value; }
+            public static implicit operator Point(uint value) => new Point(value);
+        }
+        public struct PointSequence
+        {
+            private static readonly char[] Separators = new[] { ',', ' ' };
+            private readonly Point[] values;
+            public PointSequence(params Point[] points) { values = points; }
+        }
         """;
 
     [TestCase("MutableDouble Target() => new MutableDouble();", true)]
@@ -38,7 +162,6 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     [TestCase("System.Span<int> Target() => new System.Span<int>();", true)]
     [TestCase("System.ReadOnlySpan<byte> Target() => new();", true)]
     [TestCase("TypePair Target() => new TypePair();", true)]
-    [TestCase("int? Target() => new int?();", false)]
     public void ImplicitParameterlessStructCreationsEmitOnlyApproximationHavoc(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -123,6 +246,21 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
             var call = instructions.OfType<IrCallInstruction>().Single();
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         }
+    }
+
+    [TestCase("PointSequence Target(Point value) => new PointSequence(value);", true)]
+    [TestCase("PointSequence Target() => new PointSequence(0x1F600);", true)]
+    [TestCase("PointSequence Target() => new PointSequence(0x1F600, 0x1F601);", true)]
+    [TestCase("PointSequence Target(uint value) => new PointSequence(value);", true)]
+    [TestCase("PointSequence Target(Point[] values) => new PointSequence(values);", false)]
+    public void StructConstructorWithPointArguments(string member, bool expanded)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SourceStructs, languageVersion: LanguageVersion.CSharp13);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(calls.Any(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.EqualTo(expanded));
     }
 
     [Test]

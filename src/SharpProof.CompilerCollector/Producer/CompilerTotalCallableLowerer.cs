@@ -102,12 +102,18 @@ internal static class CompilerTotalCallableLowerer
         };
         context.ModelReceiver();
         context.ModelExtensionReceiver();
+        if (target.Method.ReturnsByRefReadonly && target.Claims.IsEmpty && !target.EffectClaims.IsEmpty &&
+            target.EffectClaims.All(static claim => claim.Entry.EffectContractKind != WorkerEffectContractKind.ResourceUpperBound))
+        {
+            context.ProjectReadOnlyFieldAddress(declaration, target.SemanticModel, cancellationToken);
+        }
         // An auto-property accessor has no body to carry contract clauses.
         var binding = autoAccessor != null ? new TotalContractBindingResult([], ContractBindingFailure.None, context.Origin)
             : new TotalContractBinder(compilation, context.Factory).BindTotal(context,
                 cancellationToken: cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!binding.IsSuccess || binding.Clauses.Length > CompilerArtifactLimits.MaximumInstructions)
+        if (!binding.IsSuccess || binding.Clauses.Length > CompilerArtifactLimits.MaximumInstructions ||
+            context.ProjectsReadOnlyFieldAddress && !binding.Clauses.IsEmpty)
         { return null; }
         var ensures = binding.Clauses.Where(clause => clause.Kind == BoundContractKind.Ensures).ToImmutableArray();
         // A postcondition on an overridable method is a contract for every
@@ -180,7 +186,8 @@ internal static class CompilerTotalCallableLowerer
         var isBodyAbstraction = false;
         if (overfull || !lowering.IsExact || lowering.Program.Blocks.Length > CompilerArtifactLimits.MaximumInstructions)
         {
-            if (overfull || lowering.ConstructionLimitExceeded || graph == null || graph.Blocks.Length > CompilerArtifactLimits.MaximumInstructions ||
+            if (context.ProjectsReadOnlyFieldAddress || overfull || lowering.ConstructionLimitExceeded || graph == null ||
+                graph.Blocks.Length > CompilerArtifactLimits.MaximumInstructions ||
                 graph.Blocks.Sum(block => block.Operations.Length) > CompilerArtifactLimits.MaximumInstructions ||
                 binding.Clauses.Any(clause => clause.Kind == BoundContractKind.Assume) ||
                 context.Receiver is { } receiver && binding.Clauses.Any(clause => IrTraversal.CollectVariables([clause.Value, clause.SafeCondition])
@@ -683,6 +690,11 @@ internal static class CompilerTotalCallableLowerer
     private static ImmutableArray<CompilerTotalExceptionConstraint> ExceptionConstraints(CSharpCompilation compilation,
         ManifestCallableTarget target, CancellationToken cancellationToken)
     {
+        // Async void delivers faults through the ambient context, whose
+        // builder callbacks can also fail. The body's exception exits do
+        // not describe either the call's exceptions or eventual delivery.
+        if (target.Method.IsAsync && target.Method.ReturnsVoid)
+        { return []; }
         bool? initializationSafe = null;
         var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
         return CompilerExceptionConstraintEvidence.Project(core, EligibleClaims());

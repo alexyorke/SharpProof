@@ -502,7 +502,7 @@ internal static partial class CSharpOperationSemantics
                 "System.Text.Encoding.Extensions" =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             // netstandard and SearchValues' reference assembly.
-            "System.Memory" or "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
+            "System.Memory" or "System.Text.Json" or "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
             _ => false
         };
     }

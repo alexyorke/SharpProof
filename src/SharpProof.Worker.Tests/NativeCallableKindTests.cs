@@ -105,12 +105,13 @@ public sealed class NativeCallableKindTests
         return preparations.Single(preparation => preparation.EffectClaims.Length != 0);
     }
 
-    // A constructor that runs no member initializers or base constructor
-    // other than object's initializes an object no caller observes until
-    // `this` escapes.
+    // A constructor initializes an object no caller observes until `this`
+    // escapes. Its member initializers also contribute their own effects.
     [TestCase("int _x; [EnforcePure, DoesNotThrow, ZeroAllocations] public C(int x) { _x = x; }", "proven")]
     [TestCase("int _x; [ZeroAllocations] public C() { var box = new object(); _x = 1; }", "refuted")]
-    [TestCase("int _x; int _y = 1; [EnforcePure] public C(int x) { _x = x; }", "unknown")]
+    [TestCase("int _x; int _y = 1; [EnforcePure] public C(int x) { _x = x; }", "proven")]
+    [TestCase("object _value = new object(); [ZeroAllocations] public C() { }", "refuted")]
+    [TestCase("int _x = 1; [EnforcePure] public C() { Keep(this); _x = 2; } static void Keep(C c) { }", "unknown")]
     [TestCase("int _x; [EnforcePure] public C(int x) { _x = x; Keep(this); } static void Keep(C c) { }", "unknown")]
     // `new C(...)` allocates, then runs a plain source constructor as written.
     [TestCase("int _x; public C(int x) { _x = x; } [ZeroAllocations] public static int Make(int y) { var c = new C(y); return y; }", "refuted")]

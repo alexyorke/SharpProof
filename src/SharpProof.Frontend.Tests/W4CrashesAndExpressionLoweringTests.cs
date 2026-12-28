@@ -163,7 +163,26 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("bool Target<T>(object o) => o is T;")]
     [TestCase("bool Target<T>(object o) where T : struct => o is T;")]
     [TestCase("bool Target<T>(object o) => !(o is T);")]
+    [TestCase("bool Target<T>(object o) => o is T or string;")]
+    [TestCase("bool Target<T>(object o) where T : struct => o is not (T or null);")]
+    [TestCase("bool Target<T>(object o) where T : class => o is T and not string;")]
+    [TestCase("bool Target<T>(T value) => value is string or int;")]
+    [TestCase("bool Target<T>(T value) => value is not (string or null);")]
+    [TestCase("bool Target<T>(T value) where T : struct => value is int or long;")]
+    [TestCase("bool Target<T>(T value) => value is not string and System.IDisposable;")]
+    // Refit FormValueMultimap.Create and MudBlazor MudInput.ShowClearButton.
+    [TestCase("bool Target<TSource>(TSource source) => source is null or System.Collections.IDictionary;")]
+    [TestCase("bool Target<T>(T readValue) => readValue is not string and not null;")]
+    [TestCase("bool Target<T, U>(T value) => value is U or null;")]
+    [TestCase("bool Target<T>(T value) where T : class => value is string or T;")]
+    [TestCase("bool Target<T>(nint x) => (x > 0 ? (object)null : null) is T;")]
+    [TestCase("bool Target<T>(nint x) => (x > 0 ? (object)null : null) is T or string;")]
     [TestCase("int Target<T>(T value) => value is System.IDisposable d ? 1 : 0;")]
+    // Refit GeneratedRequestRunner.CreateJsonLinesBodyContent.
+    [TestCase("System.Collections.IEnumerable Target<TBody>(TBody body) => body is System.Collections.IEnumerable enumerable and not string ? enumerable : null;")]
+    [TestCase("object Target<T>(T value) => value is object o and not string ? o : null;")]
+    [TestCase("bool Target<T>(T value) where T : struct => value is object o and not string && o != null;")]
+    [TestCase("bool Target<T>(T[] values, int index) => values[index++] is object o and not string && o != null;")]
     [TestCase("int Target<T>(T value) => value is not System.IDisposable d ? 0 : 1;")]
     [TestCase("int Target<T>(T value) => value is string s ? s.Length : 0;")]
     [TestCase("int Target<T>(T value) => value is int[] a ? a.Length : 0;")]
@@ -197,14 +216,113 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // Non-constant `sizeof(T)` in unsafe code lowers under opaque calls and refuses without them.
-    [Test]
-    public void UnsafeNonConstantSizeOfLowersWithOpaqueCalls()
+    [TestCase("\"\"u8", 0)]
+    [TestCase("\"OpusHead\"u8", 8)]
+    [TestCase("\"PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS\"u8", 44)]
+    [TestCase("\"lua/a.lua\\0\"u8", 10)]
+    [TestCase("\"a\\0é\\U0001F600\"u8", 8)]
+    public void Utf8LiteralLengthCountsBytesWithoutATerminator(string literal, int expected)
     {
-        var comp = TestCompilation.Create("UnsafeSizeOf", """
+        ArgumentNullException.ThrowIfNull(literal);
+        using var subject = TypedProgramSubject.Create("int Target() => " + literal + ".Length;");
+        var lowered = LowerClaim(subject, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .Any(static instruction => instruction is IrCallInstruction or IrAllocationInstruction), Is.False);
+    }
+
+    [TestCase("\"\"u8", true)]
+    [TestCase("\"\\0\"u8", false)]
+    public void Utf8LiteralIsEmptyUsesTheEncodedLength(string literal, bool empty)
+    {
+        ArgumentNullException.ThrowIfNull(literal);
+        using var subject = TypedProgramSubject.Create("bool Target() => " + literal + ".IsEmpty;");
+        var lowered = LowerClaim(subject, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True);
+        Assert.That(subject.Execute(lowered, []).ReturnValue!.Boolean, Is.EqualTo(empty));
+    }
+
+    [TestCase("i", -1, -1)]
+    [TestCase("i", int.MinValue, -1)]
+    [TestCase("i", 0, 97)]
+    [TestCase("i", 1, 0)]
+    [TestCase("i", 2, 195)]
+    [TestCase("i", 3, 169)]
+    [TestCase("i", 4, -1)]
+    [TestCase("i", int.MaxValue, -1)]
+    [TestCase("2", 0, 195)]
+    public void Utf8LiteralIndexerChecksTheByteOffset(string index, int input, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        using var subject = TypedProgramSubject.Create("int Target(int i) => \"a\\0é\"u8[" + index + "];");
+        var lowered = LowerClaim(subject, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, [input]);
+        Assert.That(replay.Status, Is.EqualTo(expected < 0 ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
+        if (expected < 0)
+        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+        else
+        {
+            Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
+            Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
+        }
+        Assert.That(replay.ConsumedApproximation, Is.False);
+    }
+
+    [Test]
+    public void Utf8LiteralIndexerEvaluatesItsOffsetOnce()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int i) => \"abcd\"u8[i++] + i;");
+        var lowered = LowerClaim(subject, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True);
+        var replay = subject.Execute(lowered, [1]);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([1])));
+    }
+
+    [TestCase('a')]
+    [TestCase('é')]
+    public void LargeUtf8LiteralIndexerKeepsTheOpaqueGetter(char character)
+    {
+        var literal = new string(character, character == 'a' ? 129 : 65);
+        using var subject = TypedProgramSubject.Create("int Target(int i) => \"" + literal + "\"u8[i];");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True);
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [Test]
+    public void Utf8LiteralReadRequiresTheBoundFrameworkType()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => \"abc\"u8.Length;");
+        var read = subject.Graph.Blocks.Single(static block => block.BranchValue != null).BranchValue!;
+        var builder = new IrProgramBuilder(subject.Factory);
+        var lowerer = new RoslynTotalExpressionLowerer(subject.Context, builder);
+        Assert.That(lowerer.LowerBodyValue(read, builder.CreateBlock()).Classification.IsExact, Is.False);
+    }
+
+    [Test]
+    public void Utf8LiteralIndexerPropagatesAnUnsupportedOffset()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => \"abc\"u8[System.Environment.TickCount];");
+        Assert.That(LowerClaim(subject, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    // Non-constant sizes in unsafe code lower under opaque calls and refuse without them.
+    [TestCase("T")]
+    [TestCase("nint")]
+    [TestCase("void*")]
+    [TestCase("delegate*<void>")]
+    public void UnsafeNonConstantSizeOfLowersWithOpaqueCalls(string operand)
+    {
+        ArgumentNullException.ThrowIfNull(operand);
+        var comp = TestCompilation.Create("UnsafeSizeOf", $$"""
             public static class Host
             {
-                public static unsafe int Target<T>() where T : unmanaged => sizeof(T);
+                public static unsafe int Target<T>() where T : unmanaged => sizeof({{operand}});
             }
             """, allowUnsafe: true);
         var tree = comp.SyntaxTrees.Single();
@@ -220,6 +338,34 @@ public sealed class W4CrashesAndExpressionLoweringTests
         var pureContext = new TotalLoweringContext(new IrFactory(), symbol) { Compilation = comp, AdmitsReferenceParameters = true };
         Assert.That(RoslynProgramLowering.LowerCandidate(graph, pureContext, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    [TestCase(SpecialType.System_Boolean, 1)]
+    [TestCase(SpecialType.System_Byte, 1)]
+    [TestCase(SpecialType.System_Char, 2)]
+    [TestCase(SpecialType.System_Int32, 4)]
+    [TestCase(SpecialType.System_UInt64, 8)]
+    [TestCase(SpecialType.System_Single, 4)]
+    [TestCase(SpecialType.System_Double, 8)]
+    [TestCase(SpecialType.System_Decimal, 16)]
+    public void SpecializedSizeOfUsesTheClosedTypeWidth(SpecialType type, int bytes)
+    {
+        var compilation = TestCompilation.Create("SpecializedSizeOf",
+            "public static class Host { public static unsafe int Target<T>() where T : unmanaged => sizeof(T); }",
+            allowUnsafe: true);
+        var tree = compilation.SyntaxTrees.Single();
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var symbol = model.GetDeclaredSymbol(method)!;
+        var context = new TotalLoweringContext(new IrFactory(), symbol) { Compilation = compilation };
+        context.BindRuntimeTypeArgument(symbol.TypeParameters.Single(), compilation.GetSpecialType(type));
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(method, model)!;
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, static _ => null, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True);
+        var result = new IrProgramInterpreter(context.Factory).Execute(lowering.Program);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(result.ReturnValue!.Integer, Is.EqualTo(bytes));
     }
 
     // Metadata user-defined conversion with an implicit widening before the
@@ -317,6 +463,18 @@ public sealed class W4CrashesAndExpressionLoweringTests
     }
 
     [Test]
+    public void JaggedDowncastDistinguishesNullAndInvalidCast()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { object o = x == 0 ? null : new object(); return ((int[][])o).Length; }",
+            admitsUnknownCalls: true);
+        var lowering = LowerClaim(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Execute(lowering, [0]).Exception?.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+        Assert.That(subject.Execute(lowering, [1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.InvalidCast));
+    }
+
+    [Test]
     public void SealedRecordCloneRefusesCopyConstructorWithPreconditions()
     {
         using var subject = TypedProgramSubject.Create(
@@ -347,8 +505,18 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("int Target(object o) => (((int[][])o)[0])[0..1].Length;")]
     [TestCase("int Target(int[] a, object o) => a[((System.Range[][])o)[0][0]].Length;")]
     [TestCase("int Target<T>(object o) => (((T[][])o)[0][0]) is string s ? s.Length : 0;")]
-    [TestCase("bool Target<T>(nint x) => (x > 0 ? (object)null : null) is T;")]
-    [TestCase("int Target(object o) => ((int[][])o).Length;")]
+    [TestCase("bool Target<T>(nint x) => (x + 1 > 0 ? (object)null : null) is T;")]
+    [TestCase("bool Target<T>(nint x) => (x + 1 > 0 ? (object)null : null) is T or string;")]
+    [TestCase("object Target<T>(T value) => value is object o and not string ? o : null;", false)]
+    [TestCase("object Target<T>(T value) => value is object o and not System.Array ? o : null;")]
+    [TestCase("object Target<T>(T value) => value is object o and { } ? o : null;")]
+    [TestCase("bool Target<T>(object o) => o is T or string;", false)]
+    [TestCase("bool Target<T>(T value) => value is int or string;", false)]
+    [TestCase("bool Target<T>(object o) => o is T and { };")]
+    [TestCase("bool Target<T>(object o) => o is T t and not null;")]
+    [TestCase("bool Target<T>(dynamic o) => o is T or string;")]
+    [TestCase("int Target(object o) => ((int[][])o).Length;", false)]
+    [TestCase("int Target(object o) => ((int[][][])o).Length;")]
     [TestCase("int[] Target(object o) => o as int[];", false)]
     [TestCase("T Target<T>() where T : new() => new T();", false)]
     [TestCase("System.Range Target(int a, int b) => a..b;", false)]

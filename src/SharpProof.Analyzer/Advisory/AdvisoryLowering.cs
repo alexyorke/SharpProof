@@ -57,18 +57,32 @@ internal static class AdvisoryLowering
         { return (null, "SourceOwnership"); }
         // An anonymous function carries only effect claims, which this pass
         // checks; the worker does not verify it.
-        if (!SourceBodyGraphs.IsBodyDeclaration(declaration) && declaration is not AnonymousFunctionExpressionSyntax)
+        var anonymous = declaration is AnonymousFunctionExpressionSyntax;
+        if (!SourceBodyGraphs.IsBodyDeclaration(declaration) && !anonymous)
         { return (null, "UnsupportedCallable"); }
         var paths = documents.Paths;
         var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), method,
             tree => paths.TryGetValue(tree, out var path) ? path : throw new InvalidOperationException("The syntax tree is not part of the compilation."))
-        { AdmitsAnonymousFunction = declaration is AnonymousFunctionExpressionSyntax };
+        {
+            AdmitsAnonymousFunction = anonymous,
+            AdmitsAsync = anonymous
+        };
+        // Instance initializers and source base calls run on the object being constructed.
+        if (method is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
+            !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken))
+        { context.ModelReceiver(); }
+        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
+        if (method.ReturnsByRefReadonly)
+        { context.ProjectReadOnlyFieldAddress(declaration, model, cancellationToken); }
         FrontendProgramLoweringResult? lowering;
         ImmutableArray<BoundTotalContractClause> clauses = [];
         if (TotalBodyLowering.AutoAccessor(declaration) is { } autoAccessor)
         { lowering = RoslynProgramLowering.LowerAutoAccessor(context, autoAccessor); }
         else
         {
+            // A this(...) call runs on the receiver of the delegating constructor.
+            if (declaration is ConstructorDeclarationSyntax && CSharpOperationSemantics.ChainsToThis(method, cancellationToken))
+            { context.ModelReceiver(); }
             var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context,
                 cancellationToken: cancellationToken);
             if (!binding.IsSuccess)
@@ -76,10 +90,9 @@ internal static class AdvisoryLowering
             clauses = binding.Clauses;
             // Nothing checks a delegate invocation against a precondition, so
             // an anonymous function's clauses are not assumed.
-            if (declaration is AnonymousFunctionExpressionSyntax && !clauses.IsEmpty)
+            if ((anonymous || context.ProjectsReadOnlyFieldAddress) && !clauses.IsEmpty)
             { return (null, "UnsupportedCallable"); }
-            var graph = SourceBodyGraphs.CreateGraph(declaration, method,
-                Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree), cancellationToken);
+            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken);
             lowering = graph == null ? null : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: stopAtFirstAbstention);
         }
         cancellationToken.ThrowIfCancellationRequested();

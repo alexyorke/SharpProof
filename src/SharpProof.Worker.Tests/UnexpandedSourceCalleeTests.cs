@@ -56,16 +56,18 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
-    [TestCase("int n = 1; void Set() { n++; } Set(); return n == 1;", "Unknown")]
-    [TestCase("int old = x; void Set() { x++; } Set(); return x == old;", "Unknown")]
-    [TestCase("int n = 1; void Set() { n++; throw new System.Exception(); } try { Set(); } catch { return n == 1; } return true;", "Unknown")]
-    [TestCase("int i = 0; void Set(int a) { x = a; } Set(i++); return i == 1;", "Proven")]
+    // A nested local function keeps these calls opaque even when the scalar
+    // mutation alone would inline.
+    [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); } Set(); return n == 1;", "Unknown")]
+    [TestCase("int old = x; void Set() { void Increase() { x++; } Increase(); } Set(); return x == old;", "Unknown")]
+    [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); throw new System.Exception(); } try { Set(); } catch { return n == 1; } return true;", "Unknown")]
+    [TestCase("int i = 0; void Set(int a) { void Assign() { x = a; } Assign(); } Set(i++); return i == 1;", "Proven")]
     [TestCase("int n = 1; void Set() { System.Action write = () => n++; write(); } Set(); return n == 1;", "Unknown")]
-    [TestCase("int n = 1; void Set() { n++; } int keep = 2; Set(); return keep == 2;", "Proven")]
-    [TestCase("int old = N; void Set() { x++; N++; } Set(); return N == old;", "Unknown")]
+    [TestCase("int n = 1; void Set() { void Increase() { n++; } Increase(); } int keep = 2; Set(); return keep == 2;", "Proven")]
+    [TestCase("int old = N; void Set() { void Increase() { x++; N++; } Increase(); } Set(); return N == old;", "Unknown")]
     [TestCase("int old = x; int Read(int i) { x++; return i == 0 ? x : Read(i - 1); } Read(1); return old == x;", "Unknown")]
-    [TestCase("void Set(int i) { Contract.Requires(i > 0); x++; } Set(0); return true;", "Unknown")]
-    [TestCase("int n = 0; void Set() { n++; throw new System.Exception(); } try { Set(); } catch when (n != 0) { return false; } return true;", "Unknown")]
+    [TestCase("void Set(int i) { Contract.Requires(i > 0); void Increase() { x++; } Increase(); } Set(0); return true;", "Unknown")]
+    [TestCase("int n = 0; void Set() { void Increase() { n++; } Increase(); throw new System.Exception(); } try { Set(); } catch when (n != 0) { return false; } return true;", "Unknown")]
     public async Task UnknownLocalCallsInvalidateCapturedCellsOnEitherExit(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -768,6 +770,20 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
         var claim = await VerifyAsync("public class Box { public int N; public bool Target() { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("int keep = 4; System.Threading.Interlocked.Increment(ref S); return keep == 4;", "Proven")]
+    [TestCase("S = 0; System.Threading.Interlocked.Increment(ref S); return S == 0;", "Unknown")]
+    [TestCase("S = 0; System.Threading.Interlocked.Increment(ref S); return S == 1;", "Unknown")]
+    [TestCase("S = 0; var r = System.Threading.Volatile.Read(ref S); return r == 0;", "Unknown")]
+    [TestCase("S = 0; try { System.Threading.Interlocked.Exchange(ref S, 1); } catch { return S == 0; } return true;", "Unknown")]
+    public async Task AnAtomicFrameworkCallMayTakeAStaticFieldOfItsOwnType(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class Box { static int S; public bool Target() { " +
             "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }

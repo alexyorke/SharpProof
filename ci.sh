@@ -76,7 +76,8 @@ docker_host_path() {
 }
 
 compose_run() {
-  local common git_directory relative pointer="" status=0 mounts=() effective_files=() override
+  local common git_directory relative pointer="" status=0 mounts=() effective_files=() override runtime=()
+  if [[ -n "${DOTNET_TieredPGO:-}" ]]; then runtime=(-e DOTNET_TieredPGO); fi
   common="$(git rev-parse --path-format=absolute --git-common-dir)" || return
   git_directory="$(git rev-parse --absolute-git-dir)" || return
   common="${common%/}"
@@ -101,7 +102,7 @@ compose_run() {
       effective_files+=(-f eng/ci/compose.clean-cache.yaml)
     fi
   fi
-  docker compose "${effective_files[@]}" run --rm "${mounts[@]}" "$@" || status=$?
+  docker compose "${effective_files[@]}" run --rm "${mounts[@]}" "${runtime[@]}" "$@" || status=$?
   if [[ -n "$pointer" ]]; then rm -f -- "$pointer"; fi
   return "$status"
 }
@@ -174,23 +175,23 @@ build_image() {
     --load --tag "$image" --label "io.sharpproof.tooling.tree=$(tooling_tag)" \
     --build-arg USER_UID=1000 --build-arg USER_GID=1000 \
     "${native_context[@]}" "${musl_context[@]}" "${freebsd_context[@]}" --progress plain .
-  local container=""
   if [[ -n "$cache" && ${#native_context[@]} -eq 0 ]]; then
-    rm -rf "$cache" && mkdir -p "$cache"
-    container="$(docker create "$image")"
-    docker cp "$container:/opt/sharpproof/windows-native" "$cache/payload"
+    save_native_payload windows-native "$cache"
   fi
   if [[ -n "$musl_cache" && ${#musl_context[@]} -eq 0 ]]; then
-    rm -rf "$musl_cache" && mkdir -p "$musl_cache"
-    if [[ -z "$container" ]]; then container="$(docker create "$image")"; fi
-    docker cp "$container:/opt/sharpproof/musl-native" "$musl_cache/payload"
+    save_native_payload musl-native "$musl_cache"
   fi
   if [[ -n "$freebsd_cache" && ${#freebsd_context[@]} -eq 0 ]]; then
-    rm -rf "$freebsd_cache" && mkdir -p "$freebsd_cache"
-    if [[ -z "$container" ]]; then container="$(docker create "$image")"; fi
-    docker cp "$container:/opt/sharpproof/freebsd-native" "$freebsd_cache/payload"
+    save_native_payload freebsd-native "$freebsd_cache"
   fi
-  if [[ -n "$container" ]]; then docker rm "$container" > /dev/null; fi
+}
+
+# Writes the payload of a stage that build_image has just compiled to <dir>/payload.
+# The stage comes from the build cache, so nothing compiles again.
+save_native_payload() {
+  rm -rf "$2" && mkdir -p "$2"
+  docker buildx build --platform linux/amd64 --file eng/container/Dockerfile --target "$1-export" \
+    --output "type=local,dest=$2" --progress plain .
 }
 
 # The tree hash selects a cache candidate. Provenance authorizes its use.
@@ -469,7 +470,7 @@ run_preflight() {
 project_coverage() {
   local report reports=(artifacts/api-coverage/{catalog,intrinsic}-test-evidence.{json,md})
   rm -f -- "${reports[@]}" || return
-  coverage_shard -CoveragePart Semantic -TaskGroup Projects || return
+  coverage_shard -CoveragePart Semantic -TaskGroup ProjectsWithoutFuzz || return
   for report in "${reports[@]}"; do
     if [[ ! -s "$report" ]]; then
       echo "Missing or empty API evidence: $report" >&2
@@ -485,24 +486,49 @@ scan_image() {
   tooling scan-image
 }
 
-# The image scan only reads the tooling image, so it runs beside the other
-# checks. Its output follows theirs, and its failure fails the lane like theirs.
-repository_checks() {
-  local status=0 scan_status=0 scan_log scan_pid
-  scan_log="$(mktemp)" || return
-  scan_image > "$scan_log" 2>&1 &
-  scan_pid=$!
-  all_of lint gates_corpus_a || status=$?
-  wait "$scan_pid" || scan_status=$?
-  echo "::group::scan_image"
-  cat "$scan_log"
-  echo "::endgroup::"
-  rm -f -- "$scan_log"
-  if ((scan_status)); then
-    echo "Failed: scan_image" >&2
-    status=1
-  fi
+# Run the last check in the foreground and the others beside it. Their output
+# follows as a group each, and any failure fails the lane.
+side_by_side() {
+  local status=0 index names=("${@:1:$#-1}") pids=() logs=()
+  # One short container creates the shared volumes first: containers that mount
+  # a new volume at the same time race to populate it.
+  tooling dev -c true || return
+  for index in "${!names[@]}"; do
+    logs[index]="$(mktemp)" || return
+    "${names[index]}" > "${logs[index]}" 2>&1 &
+    pids[index]=$!
+  done
+  all_of "${@: -1}" || status=$?
+  for index in "${!names[@]}"; do
+    local side_status=0
+    wait "${pids[index]}" || side_status=$?
+    echo "::group::${names[index]}"
+    cat "${logs[index]}"
+    echo "::endgroup::"
+    rm -f -- "${logs[index]}"
+    if ((side_status)); then
+      echo "Failed: ${names[index]}" >&2
+      status=1
+    fi
+  done
   return "$status"
+}
+
+# Lint mostly waits for the link check's requests, so the corpus and the image
+# scan run beside it.
+repository_checks() {
+  local scan=(scan_image)
+  # A pull request that leaves the image and the scan alone has nothing new to
+  # scan; advisories published since are found by the scan of every master push.
+  # Any failure to compare counts as a change.
+  if [[ -n "${SHARPPROOF_IMAGE_SCAN_BASE:-}" ]] &&
+    git diff --quiet "$SHARPPROOF_IMAGE_SCAN_BASE" HEAD -- eng/container eng/lint/package.json \
+      eng/lint/package-lock.json eng/security/scan-tools.json .grype.yaml \
+      eng/scripts/Invoke-SharpProofImageScan.ps1; then
+    echo "Image scan skipped: this pull request does not change the image or the scan."
+    scan=()
+  fi
+  side_by_side lint "${scan[@]+"${scan[@]}"}" gates_corpus_a
 }
 
 # Run every check, then fail if any did, so one CI run reports them all.
@@ -641,6 +667,7 @@ security_isolated() { tooling security -Configuration Release -IncludeIsolatedCo
 format_check() { tooling format-check; }
 self_apply_check() { tooling self-apply -Configuration Release; }
 gates_corpus_a() { coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusA; }
+gates_corpus_b() { coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusB; }
 
 default_ci_jobs() {
   local cpus=4 jobs
@@ -799,7 +826,7 @@ run_ci_lane_isolated() {
     # shellcheck disable=SC2329 # Invoked by trap below.
     cleanup_lane_resources() {
       cleanup_clean_cache
-      if [[ "$lane" == self-apply ]]; then
+      if [[ "$lane" == gates-corpus-b ]]; then
         docker image rm -f "${lane_project}-tooling-tests:local" "${lane_project}-consumer-baseline-tests:local" > /dev/null 2>&1 || true
       fi
     }
@@ -1036,19 +1063,25 @@ run_ci() {
 }
 
 run_lane() {
+  # A check lane is one pass over many short-lived .NET processes: instrumenting
+  # them for dynamic PGO costs more CPU than the reoptimized code gives back.
+  if [[ " ${lanes[*]} " == *" $1 "* ]]; then local -x DOTNET_TieredPGO=0; fi
   case "$1" in
     # Dependency audit, the full analyzer build with -warnaserror (which
     # format-check relies on for everything beyond whitespace), the isolated
     # Attributes/Fuzz-console coverage hosts over that build, and format-check.
-    build) all_of security_isolated format_check ;;
+    # The format check needs no build, so it runs beside the analyzer build.
+    build) side_by_side format_check security_isolated ;;
     # Semantic coverage groups and package partitions, balanced near 5-6 minutes.
     worker-a4) coverage_shard -CoveragePart Semantic -TaskGroup WorkerA4 ;;
     worker-b) coverage_shard -CoveragePart Semantic -TaskGroup WorkerB ;;
     projects) project_coverage ;;
-    gates-corpus-b) coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusB ;;
-    gates-shards) coverage_shard -CoveragePart Semantic -TaskGroup GatesShards ;;
+    # The corpus tests run one after another and leave room for the
+    # independent repository checks.
+    gates-corpus-b) side_by_side docs layout tooling_regressions consumer_baseline gates_corpus_b ;;
+    gates-shards) coverage_shard -CoveragePart Semantic -TaskGroup GatesShardsWithFuzz ;;
     package-[0-3]) coverage_shard -CoveragePart Package -PackagePartitionCount 4 -PackagePartition "${1#package-}" ;;
-    self-apply) all_of self_apply_check docs layout tooling_regressions consumer_baseline ;;
+    self-apply) all_of self_apply_check ;;
     repository)
       local status=0
       repository_checks || status=$?

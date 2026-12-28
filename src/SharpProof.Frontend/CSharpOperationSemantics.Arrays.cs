@@ -2,6 +2,97 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
+    // The expanded string.Split(params ReadOnlySpan<char>) overload uses a
+    // compiler-generated span. Explicit spans and other params collections
+    // require their own storage and escape rules.
+    internal static ICollectionExpressionOperation? ExpandedStringSeparators(IInvocationOperation invocation, Compilation? compilation)
+    {
+        invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
+        if (invocation is not
+            {
+                Instance.Type.SpecialType: SpecialType.System_String,
+                TargetMethod:
+                {
+                    IsStatic: false, Name: "Split", ContainingType.SpecialType: SpecialType.System_String,
+                    ReturnType: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String }
+                } method,
+                Arguments.Length: 1
+            } || !IsFrameworkCollectionMember(method) ||
+            method.GetDocumentationCommentId() != "M:System.String.Split(System.ReadOnlySpan{System.Char})")
+        { return null; }
+        return invocation.Arguments[0] is
+        {
+            ArgumentKind: ArgumentKind.ParamCollection, Parameter: { IsParams: true, RefKind: RefKind.None },
+            Value: ICollectionExpressionOperation { Type: INamedTypeSymbol { TypeArguments.Length: 1 } span } separators
+        } && span.TypeArguments[0].SpecialType == SpecialType.System_Char &&
+            IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation) &&
+            separators.Elements.All(static element => element.Type?.SpecialType == SpecialType.System_Char && element is not ISpreadOperation)
+            ? separators : null;
+    }
+
+    internal static bool IsArrayResize(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return method.Name == "Resize" && method.ContainingType.SpecialType == SpecialType.System_Array &&
+            method.IsStatic && method.ReturnsVoid && method.TypeArguments.Length == 1 && method.Parameters.Length == 2 &&
+            method.Parameters[0] is { RefKind: RefKind.Ref, Type: IArrayTypeSymbol { IsSZArray: true } array } &&
+            SymbolEqualityComparer.Default.Equals(array.ElementType, method.TypeArguments[0]) &&
+            method.Parameters[1] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 } &&
+            IsFrameworkCollectionMember(method);
+    }
+
+    // A by-value vector of vectors can carry an ordinary array identity and
+    // length. Reading a row uses the existing conservative reference-element
+    // rule. Returning or taking a managed reference to the outer array still
+    // needs the usual value domain.
+    internal static bool IsJaggedArrayInput(IParameterSymbol parameter)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        return parameter.RefKind == RefKind.None && IsJaggedVector(parameter.Type);
+    }
+
+    internal static bool IsJaggedVector(ITypeSymbol? type)
+    {
+        return type is IArrayTypeSymbol
+        {
+            IsSZArray: true,
+            ElementType: IArrayTypeSymbol { IsSZArray: true, ElementType: not IArrayTypeSymbol } row
+        } && IsReferenceDomain(row);
+    }
+
+    // Only a declaration pattern provides the matched non-null sequence.
+    // Arbitrary jagged locals and initializers remain outside the value domain.
+    internal static bool IsJaggedPatternLocal(ILocalSymbol local)
+    {
+        local = RepositoryParameterGuard.NotNull(local, nameof(local));
+        return local.RefKind == RefKind.None && IsJaggedVector(local.Type) &&
+            local.DeclaringSyntaxReferences.Length == 1 &&
+            local.DeclaringSyntaxReferences[0].GetSyntax().Parent is Microsoft.CodeAnalysis.CSharp.Syntax.DeclarationPatternSyntax;
+    }
+
+    internal static bool IsJaggedObjectCast(IConversionOperation conversion)
+    {
+        conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
+        return conversion is
+        {
+            Operand.Type.SpecialType: SpecialType.System_Object,
+            OperatorMethod: null,
+            Conversion: { IsReference: true, IsImplicit: false },
+            Parent: IPropertyReferenceOperation { Property.MetadataName: "Length" } or IIsNullOperation or IIsPatternOperation
+        } && IsJaggedVector(conversion.Type);
+    }
+
+    internal static bool IsJaggedReference(IOperation? operation)
+    {
+        return operation switch
+        {
+            IParameterReferenceOperation parameter => IsJaggedArrayInput(parameter.Parameter),
+            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local),
+            IConversionOperation conversion => IsJaggedObjectCast(conversion),
+            _ => false
+        };
+    }
+
     internal static bool IsArrayClear(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));

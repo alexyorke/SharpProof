@@ -37,7 +37,8 @@ param(
     [string]$ComparisonRef = '',
 
     [Parameter()]
-    [ValidateSet('All', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards')]
+    [ValidateSet('All', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'ProjectsWithoutFuzz',
+        'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'GatesShardsWithFuzz')]
     [string]$TaskGroup = 'All',
 
     [Parameter()]
@@ -334,36 +335,86 @@ if ($Part -eq 'Changed') {
 if ($Part -notin @('All', 'Merge')) { return }
 
 # Merge every shard's line hits by repository-relative file and line.
-$covered = [Collections.Generic.Dictionary[string, bool]]::new([StringComparer]::Ordinal)
 $shards = @(Get-ChildItem -LiteralPath $results -Recurse -Filter 'lines.tsv' -File)
 if ($shards.Count -eq 0) { throw "No coverage shards (lines.tsv) were found under $results." }
-foreach ($shard in $shards) {
-    foreach ($entry in [IO.File]::ReadLines($shard.FullName)) {
-        $key, $hit = $entry.Split("`t")
-        $covered[$key] = $hit -eq '1' -or ($covered.ContainsKey($key) -and $covered[$key])
+
+# Keep per-line work out of the PowerShell pipeline. Only project totals and
+# uncovered lines need to cross back into PowerShell for reporting.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+public sealed class SharpProofCoverageMerge
+{
+    public sealed class Project
+    {
+        public int Count;
+        public int Hits;
+    }
+
+    public readonly Dictionary<string, Project> Projects = new(StringComparer.CurrentCultureIgnoreCase);
+    public readonly List<string> Uncovered = new();
+    public int Count;
+    public int Hits;
+
+    public SharpProofCoverageMerge(string[] shards)
+    {
+        var covered = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var shard in shards)
+        {
+            foreach (var entry in File.ReadLines(shard))
+            {
+                int tab = entry.IndexOf('\t');
+                var key = entry.Substring(0, tab);
+                if (entry.AsSpan(tab + 1).SequenceEqual("1"))
+                    covered[key] = true;
+                else
+                    covered.TryAdd(key, false);
+            }
+        }
+
+        Count = covered.Count;
+        foreach (var line in covered)
+        {
+            int start = line.Key.IndexOf('/') + 1;
+            var name = line.Key.Substring(start, line.Key.IndexOf('/', start) - start);
+            if (!Projects.TryGetValue(name, out var project))
+                Projects.Add(name, project = new Project());
+            project.Count++;
+            if (line.Value)
+            {
+                project.Hits++;
+                Hits++;
+            }
+            else
+            {
+                Uncovered.Add(line.Key);
+            }
+        }
     }
 }
+'@
+$coverage = [SharpProofCoverageMerge]::new([string[]]$shards.FullName)
 
 $summary = [Text.StringBuilder]::new()
 [void]$summary.Append("# Line coverage`n`n| Project | Covered | Lines | Percent |`n| --- | ---: | ---: | ---: |`n")
-$projects = $covered.GetEnumerator() | Group-Object { $_.Key.Split('/')[1] } | Sort-Object Name
-foreach ($project in $projects) {
-    $hits = @($project.Group | Where-Object { $_.Value }).Count
+foreach ($name in ($coverage.Projects.Keys | Sort-Object)) {
+    $project = $coverage.Projects[$name]
     [void]$summary.AppendFormat([Globalization.CultureInfo]::InvariantCulture,
-        "| {0} | {1} | {2} | {3:N2} |`n", $project.Name, $hits, $project.Count, 100.0 * $hits / $project.Count)
+        "| {0} | {1} | {2} | {3:N2} |`n", $name, $project.Hits, $project.Count, 100.0 * $project.Hits / $project.Count)
 }
-$totalHits = @($covered.Values | Where-Object { $_ }).Count
-$totalPercent = 100.0 * $totalHits / $covered.Count
+$totalPercent = 100.0 * $coverage.Hits / $coverage.Count
 [void]$summary.AppendFormat([Globalization.CultureInfo]::InvariantCulture,
-    "| **Total** | {0} | {1} | {2:N2} |`n", $totalHits, $covered.Count, $totalPercent)
+    "| **Total** | {0} | {1} | {2:N2} |`n", $coverage.Hits, $coverage.Count, $totalPercent)
 [IO.File]::WriteAllText((Join-Path $results 'summary.md'), $summary.ToString(), [Text.UTF8Encoding]::new($false))
 Write-Host $summary.ToString()
 # Every line no shard covered, so a run below the floor says what to cover.
-$uncovered = @($covered.GetEnumerator() | Where-Object { -not $_.Value } | ForEach-Object { $_.Key } | Sort-Object)
+$uncovered = @($coverage.Uncovered | Sort-Object)
 [IO.File]::WriteAllLines((Join-Path $results 'uncovered-lines.txt'), $uncovered, [Text.UTF8Encoding]::new($false))
 if ($totalPercent -lt $MinimumLinePercent) {
     Write-Host ('{0} lines are uncovered; the files with the most (all of them are in uncovered-lines.txt):' -f $uncovered.Count)
     $uncovered | Group-Object { $_.Substring(0, $_.LastIndexOf(':')) } | Sort-Object Count -Descending | Select-Object -First 25 |
         ForEach-Object { Write-Host ('  {0,5}  {1}' -f $_.Count, $_.Name) }
-    throw ('Line coverage {0:N2}% ({1} of {2} lines) is below the {3}% floor.' -f $totalPercent, $totalHits, $covered.Count, $MinimumLinePercent)
+    throw ('Line coverage {0:N2}% ({1} of {2} lines) is below the {3}% floor.' -f $totalPercent, $coverage.Hits, $coverage.Count, $MinimumLinePercent)
 }

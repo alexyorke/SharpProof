@@ -85,7 +85,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { throw new RegionIncompleteException(detail: "compiler local"); }
                 if (local.RefKind != RefKind.None)
                 { throw new RegionIncompleteException(detail: "ref local"); }
-                if (!CSharpOperationSemantics.IsValueDomain(local.Type))
+                if (!CSharpOperationSemantics.IsValueDomain(local.Type) &&
+                    !CSharpOperationSemantics.IsJaggedPatternLocal(local) &&
+                    !(local.Type.TypeKind == TypeKind.Dynamic && _context.UsesAsyncDynamicStorage))
                 { throw new RegionIncompleteException(detail: "local of " + CompilerIdentityBridge.CreateSymbolDisplay(local.Type.OriginalDefinition)); }
             }
             if (region.Kind == ControlFlowRegionKind.Catch)
@@ -165,8 +167,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             ExceptionTarget = (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (EnclosingRegionFilter(_regionSource.EnclosingRegion) is { } filter
                 ? filter.Rejected : RegionExceptionTarget(_regionSource.EnclosingRegion, Token(kind, site)))
         };
+        _expressions.PlanCapturedHoles(graph);
         EmitClosureFrame(entry, graph.OriginalOperation);
-        _builder.Goto(entry, structural, _blocks[graph.Blocks[0]]);
+        // An initializer is outside the constructor body's try regions.
+        _regionSource = graph.Blocks[0];
+        var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
+        _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
         var localInitialization = _regionLocals.Count == 0 ? default : RegionLocalInitialization();
         foreach (var source in graph.Blocks)

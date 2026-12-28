@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Ir;
@@ -7,6 +8,104 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class PatternChildAdmissionCoverageTests
 {
+    [TestCase("[]")]
+    [TestCase("[..]")]
+    [TestCase("[1, 3]")]
+    [TestCase("[1, .., 3]")]
+    [TestCase("[_, .., 2, 3]")]
+    [TestCase("[.., 3]")]
+    [TestCase("[1, ..]")]
+    [TestCase("not [1, .., 3]")]
+    [TestCase("[1, .., 3] or [> 0 and < 4]")]
+    public void IntegerListPatternsReplayAgainstCompiledCode(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        using var subject = TypedProgramSubject.Create($"bool Target(int[] a) => a is {pattern};");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(entry).Type;
+        var inputs = new int[]?[] { null, [], [1], [3], [1, 3], [1, 2, 3], [0, 1, 2, 3], [1, 2, 3, 4] };
+        foreach (var input in inputs)
+        {
+            var value = input == null ? subject.Factory.CreateNullValue(type)
+                : subject.Factory.CreateSequenceValue(type, input.Select(n => subject.Factory.CreateIntegerValue(n)));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.Boolean, Is.EqualTo(subject.Invoke([input!])));
+        }
+    }
+
+    [TestCase("bool Target(int[] a) => a is [var first, ..] && first == 1;")]
+    [TestCase("bool Target(int[] a) => a is [1, .. var rest] && rest.Length == 1;")]
+    [TestCase("bool Target(int[] a) => a is [1, ..] matched && matched.Length > 0;")]
+    public void IntegerListBindingsKeepTheirRefusal(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void IntegerListPatternsRespectApproximateElementReads()
+    {
+        using var subject = TypedProgramSubject.Create("bool Target(int[] a) => a is [1, .., 3];");
+        var lowering = RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, approximateElementReads: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions);
+        Assert.That(instructions.OfType<IrHavocInstruction>().Count(), Is.EqualTo(2));
+    }
+
+    [TestCase("[]", false)]
+    [TestCase("[..]", false)]
+    [TestCase("[_, _]", false)]
+    [TestCase("[_, .., _]", false)]
+    [TestCase("['a', 'b']", true)]
+    [TestCase("['a', .., 'b']", true)]
+    [TestCase("['a', _, ..]", true)]
+    [TestCase("not ['a', ..]", true)]
+    [TestCase("['a'] or ['b', ..]", true)]
+    [TestCase("['z', '/' or '.' or ',']", true)]
+    [TestCase("\"B\" or ['x', ..] or ['X', ..]", true)]
+    public void StringListPatternsCheckLengthAndLeaveCharacterContentUnknown(string pattern, bool testsCharacters)
+    {
+        using var subject = TypedProgramSubject.Create($"bool Target(string s) => s is {pattern};");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrHavocInstruction>().Any(), Is.EqualTo(testsCharacters));
+    }
+
+    [TestCase("[]", null, false)]
+    [TestCase("[]", "", true)]
+    [TestCase("['a', .., 'b']", "a", false)]
+    [TestCase("['a', .., 'b']", "ab", true)]
+    [TestCase("['a', .., 'b']", "axb", true)]
+    [TestCase("[_, _]", "\uD83D\uDE03", true)]
+    [TestCase("not ['a', ..]", null, true)]
+    public void StringListPatternsUseUtf16UnitsAndDoNotThrowForNullOrShortStrings(string pattern, string? text, bool expected)
+    {
+        using var subject = TypedProgramSubject.Create($"bool Target(string s) => s is {pattern};");
+        Assert.That(subject.Invoke([text!]), Is.EqualTo(expected));
+    }
+
+    [TestCase("bool Target(string s) => s is [var first, ..] && first == 'a';")]
+    [TestCase("bool Target(string s) => s is ['a', .. var rest] && rest.Length == 1;")]
+    [TestCase("bool Target(string s) => s is ['a', ..] matched && matched.Length > 0;")]
+    [TestCase("bool Target(string s) => s is [> 'a', ..];")]
+    [TestCase("bool Target(string s) => s is ['a' or > 'b', ..];")]
+    [TestCase("bool Target(char[] s) => s is ['a', ..];")]
+    public void StringListPatternAdmissionExcludesBindingsAndOtherReceivers(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [Test]
     public void ActualPatternInputKeepsUnboxingClosureAndIntegerReplayControl()
     {

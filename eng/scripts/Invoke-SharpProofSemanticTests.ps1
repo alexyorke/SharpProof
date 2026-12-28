@@ -30,7 +30,8 @@ param(
     # and its complete complement. ProjectsA and ProjectsB partition the
     # Projects group, and WorkerA4 and WorkerB partition Worker.
     # Legacy groups and All preserve the existing local task selections.
-    [ValidateSet('All', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'Worker', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB')]
+    [ValidateSet('All', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'GatesShardsWithFuzz',
+        'Worker', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'ProjectsWithoutFuzz')]
     [string]$TaskGroup = 'All'
 )
 
@@ -457,7 +458,9 @@ if (-not $ArchitectureOnly) {
                     DefaultEstimatedMilliseconds = 24000L
                 }).AsReadOnly())
     }
-    $workerRemainderDefaults = @(32000L, 191000L, 192000L, 142000L, 130000L, 125000L)
+    # Start shards 5 and 6 together. They took longer than 4 in each of
+    # the last five timed coverage runs, including on the slowest runners.
+    $workerRemainderDefaults = @(32000L, 191000L, 192000L, 115000L, 145000L, 150000L)
     # Retain the upstream remainder shard policy and memory-aware slot reservation.
     for ($index = 0; $index -lt $workerRemainderShardFilters.Length; $index++) {
         $workerShardFilter = "($workerRemainderTaskFilter)&$($workerRemainderShardFilters[$index])"
@@ -511,33 +514,42 @@ if ($TaskGroup -ne 'All') {
     $workerTaskNameBuilder.Add('worker-core')
     $workerTaskNameBuilder.Add('worker-fixed-checksum')
     $workerTaskNames = $workerTaskNameBuilder.ToImmutable()
-    # WorkerA4 takes remainder shards 4..6 plus worker-core and worker-remainder-1,
-    # balancing total runner work evenly with WorkerB. WorkerB takes every other
-    # Worker task, so any new worker shard still runs exactly once.
+    # WorkerA4 runs two pairs of remainder shards. WorkerB takes the shorter
+    # remainder group and the manifest, core and fixed-checksum tasks.
     $workerA4TaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
         'worker-remainder-4', 'worker-remainder-5', 'worker-remainder-6',
-        'worker-core', 'worker-remainder-1')
+        'worker-remainder-1')
     # ProjectsA takes the four slowest suites outside Worker and Gates;
     # ProjectsB takes the rest of Projects, so a new suite runs exactly once.
     $projectsATaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
         'semantic-sharpproof.analyzer.tests', 'semantic-sharpproof.fuzz.tests',
         'semantic-sharpproof.developerexperience.tests', 'semantic-sharpproof.tool.tests')
+    # Run Fuzz on the shorter GatesShards lane so DeveloperExperience can
+    # start with the other long project suites. Keep standalone groups intact.
+    $fuzzTaskName = 'semantic-sharpproof.fuzz.tests'
     # Capture the name first: inside switch, $_ is the switch value.
     $taskSnapshot = $taskBuilder.ToImmutable()
+    if ($TaskGroup -in @('ProjectsWithoutFuzz', 'GatesShardsWithFuzz') -and
+        @($taskSnapshot | Where-Object { $_.Name -ceq $fuzzTaskName }).Count -ne 1) {
+        throw 'CI coverage requires exactly one Fuzz test task.'
+    }
     $selectedTasks = [Collections.Immutable.ImmutableArray]::CreateRange[object]([object[]]@($taskSnapshot | Where-Object {
                 $taskName = [string]$_.Name
+                $isProject = $taskName -cne 'gates-corpus' -and $taskName -cnotin $gatesRemainderTaskNames -and $taskName -cnotin $workerTaskNames
                 switch ($TaskGroup) {
                     'GatesCorpus' { $taskName -ceq 'gates-corpus' }
                     'GatesCorpusA' { $taskName -ceq 'gates-corpus' }
                     'GatesCorpusB' { $taskName -ceq 'gates-corpus' }
                     'GatesShards' { $taskName -cin $gatesRemainderTaskNames }
+                    'GatesShardsWithFuzz' { $taskName -cin $gatesRemainderTaskNames -or $taskName -ceq $fuzzTaskName }
                     'Worker' { $taskName -cin $workerTaskNames }
                     'WorkerA' { $taskName -cin $workerA4TaskNames }
                     'WorkerB' { $taskName -cin $workerTaskNames -and $taskName -cnotin $workerA4TaskNames }
                     'WorkerA4' { $taskName -cin $workerA4TaskNames }
-                    'Projects' { $taskName -cne 'gates-corpus' -and $taskName -cnotin $gatesRemainderTaskNames -and $taskName -cnotin $workerTaskNames }
+                    'Projects' { $isProject }
+                    'ProjectsWithoutFuzz' { $isProject -and $taskName -cne $fuzzTaskName }
                     'ProjectsA' { $taskName -cin $projectsATaskNames }
-                    'ProjectsB' { $taskName -cne 'gates-corpus' -and $taskName -cnotin $gatesRemainderTaskNames -and $taskName -cnotin $workerTaskNames -and $taskName -cnotin $projectsATaskNames }
+                    'ProjectsB' { $isProject -and $taskName -cnotin $projectsATaskNames }
                 }
             }))
     $taskBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()

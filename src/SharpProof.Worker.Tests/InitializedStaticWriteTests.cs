@@ -43,6 +43,11 @@ public sealed class InitializedStaticWriteTests
             public static int Count;
         }
         public sealed class Box { public int Value; }
+        public sealed class InitializedBox
+        {
+            public int Value;
+            static InitializedBox() { System.Console.WriteLine(); }
+        }
         """;
 
     private const string Bounded = "Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); ";
@@ -155,6 +160,25 @@ public sealed class InitializedStaticWriteTests
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public static int M(InitializedBox b, int x) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == x); b.Value = x; return b.Value; }")]
+    [TestCase("public static int M(InitializedBox b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 5); b.Value = 4; return ++b.Value; }")]
+    [TestCase("[DoesNotThrow] public static void M(InitializedBox b) { Contract.Requires(b != null); b.Value = 1; }")]
+    public async Task AnInstanceWriteDoesNotRunTheOwnersStaticConstructor(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow] public static void M(InitializedBox b) { b.Value = 1; }")]
+    [TestCase("[EnforcePure] public static void M(InitializedBox b) { b.Value = 1; }")]
+    public async Task AnInstanceWriteCanFaultOrChangeCallerState(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     private static async Task<WorkerClaimResult> ResultAsync(string member)

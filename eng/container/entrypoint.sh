@@ -203,47 +203,60 @@ if [[ "${source_has_git}" = "true" ]]; then
   # bits. Ignore their synthetic working-tree modes in the disposable clone;
   # real mode changes committed between Git trees remain part of comparisons.
   git -C "${task_root}" config core.filemode false
-  # The disposable clone never initializes submodules, so the parent tree is the
-  # whole source. --ignore-submodules=all keeps the comparison away from each
-  # submodule's git directory; that directory is unreachable from inside the
-  # container when the checkout is a Git worktree, and a submodule with
-  # CRLF-normalized files would otherwise look dirty.
-  # The host wrote the index, and a bind mount does not reproduce the host's
-  # inode, owner or change time, so git would read every file to compare them:
-  # about a minute on Docker Desktop for Windows. Size and modification time
-  # find the edits to copy. An edit that keeps both is missed. The checks for
-  # certifying commands above still compare contents.
-  source_diff=(git -C "${repo_root}" -c core.checkStat=minimal -c core.trustctime=false diff)
-  # Certifying tasks must keep the checked-out tree even if new edits or a
-  # commit appear on the host after the clean-source check.
-  if ! requires_clean_exact_commit_source "${command_name}" &&
-    ! "${source_diff[@]}" --quiet --ignore-submodules=all "${source_commit}" --; then
-    "${source_diff[@]}" \
-      --binary --full-index --no-ext-diff --ignore-submodules=all "${source_commit}" -- . |
-      git -C "${task_root}" apply \
-        --binary --whitespace=nowarn -
-  fi
-  while IFS= read -r -d '' untracked_path; do
-    if requires_clean_exact_commit_source "${command_name}" && [[ "${untracked_path}" != nupkgs/* ]]; then
-      continue
+  # The Windows wrapper checked tracked edits, untracked files and ignored
+  # nupkgs on the host for this invocation. Only reuse that result for the
+  # same checkout, and only for impacted preflight commands.
+  host_checked=false
+  case "${command_name}" in
+    layout | docs | format-check | lint | security | coverage-changed | test | corpus | samples)
+      if [[ "${GITHUB_ACTIONS:-}" != true && "${SHARPPROOF_PREFLIGHT_CLEAN_HEAD:-}" == "${source_commit}" ]]; then
+        host_checked=true
+      fi
+      ;;
+  esac
+  if [[ "${host_checked}" = false ]]; then
+    # The disposable clone never initializes submodules, so the parent tree is the
+    # whole source. --ignore-submodules=all keeps the comparison away from each
+    # submodule's git directory; that directory is unreachable from inside the
+    # container when the checkout is a Git worktree, and a submodule with
+    # CRLF-normalized files would otherwise look dirty.
+    # The host wrote the index, and a bind mount does not reproduce the host's
+    # inode, owner or change time, so git would read every file to compare them:
+    # about a minute on Docker Desktop for Windows. Size and modification time
+    # find the edits to copy. An edit that keeps both is missed. The checks for
+    # certifying commands above still compare contents.
+    source_diff=(git -C "${repo_root}" -c core.checkStat=minimal -c core.trustctime=false diff)
+    # Certifying tasks must keep the checked-out tree even if new edits or a
+    # commit appear on the host after the clean-source check.
+    if ! requires_clean_exact_commit_source "${command_name}" &&
+      ! "${source_diff[@]}" --quiet --ignore-submodules=all "${source_commit}" --; then
+      "${source_diff[@]}" \
+        --binary --full-index --no-ext-diff --ignore-submodules=all "${source_commit}" -- . |
+        git -C "${task_root}" apply \
+          --binary --whitespace=nowarn -
     fi
-    mkdir -p -- "${task_root}/$(dirname -- "${untracked_path}")"
-    cp -a -- \
-      "${repo_root}/${untracked_path}" \
-      "${task_root}/${untracked_path}"
-  done < <(git -C "${repo_root}" ls-files \
-    --others --exclude-standard -z --)
-  # Package jobs download immutable archives under nupkgs/. Those file
-  # extensions are intentionally ignored by Git, so the general untracked
-  # copy above cannot see them. Preserve only ignored package-job inputs;
-  # do not broaden the snapshot to other ignored build output.
-  while IFS= read -r -d '' package_path; do
-    mkdir -p -- "${task_root}/$(dirname -- "${package_path}")"
-    cp -a -- \
-      "${repo_root}/${package_path}" \
-      "${task_root}/${package_path}"
-  done < <(git -C "${repo_root}" ls-files \
-    --others --ignored --exclude-standard -z -- nupkgs/)
+    while IFS= read -r -d '' untracked_path; do
+      if requires_clean_exact_commit_source "${command_name}" && [[ "${untracked_path}" != nupkgs/* ]]; then
+        continue
+      fi
+      mkdir -p -- "${task_root}/$(dirname -- "${untracked_path}")"
+      cp -a -- \
+        "${repo_root}/${untracked_path}" \
+        "${task_root}/${untracked_path}"
+    done < <(git -C "${repo_root}" ls-files \
+      --others --exclude-standard -z --)
+    # Package jobs download immutable archives under nupkgs/. Those file
+    # extensions are intentionally ignored by Git, so the general untracked
+    # copy above cannot see them. Preserve only ignored package-job inputs;
+    # do not broaden the snapshot to other ignored build output.
+    while IFS= read -r -d '' package_path; do
+      mkdir -p -- "${task_root}/$(dirname -- "${package_path}")"
+      cp -a -- \
+        "${repo_root}/${package_path}" \
+        "${task_root}/${package_path}"
+    done < <(git -C "${repo_root}" ls-files \
+      --others --ignored --exclude-standard -z -- nupkgs/)
+  fi
 else
   tar \
     --exclude='./artifacts' \

@@ -15,7 +15,24 @@ public sealed class AsyncLoweringTests
             public static async System.Threading.Tasks.Task<int> Next(int x) { return x + 1; }
             public static async System.Threading.Tasks.Task Wait(System.Threading.Tasks.Task t) { await t; }
         }
-        public struct Counter { public int N; public async System.Threading.Tasks.Task Bump() { N++; } }
+        public struct Counter
+        {
+            public int N;
+            public async System.Threading.Tasks.Task Bump() { N++; }
+            public async void Fire() { N++; }
+            public async System.Threading.Tasks.Task<int> Step(int amount)
+            {
+                N += amount;
+                return N;
+            }
+            public async System.Threading.Tasks.ValueTask<int> Read() => N;
+            public async System.Threading.Tasks.ValueTask<int> StepAfterAwait()
+            {
+                await System.Threading.Tasks.ValueTask.CompletedTask;
+                return ++N;
+            }
+        }
+        public struct GenericCounter<T> { public T N; public async System.Threading.Tasks.Task Bump() { } }
         public static class Pooled
         {
             [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))]
@@ -48,6 +65,39 @@ public sealed class AsyncLoweringTests
                 subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:async-fault")), Is.True);
     }
 
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => value;")]
+    [TestCase("async System.Threading.Tasks.ValueTask<dynamic> Target(string text) { await System.Threading.Tasks.Task.Yield(); return text; }")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => null;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => 1;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(string text) { var result = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return result; }")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(string text) { await System.Threading.Tasks.Task.Yield(); var result = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return result; }")]
+    public void AsyncDynamicResultsCarryObjectReferences(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
+        var results = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrReturnInstruction>().Select(static ret => ret.Value).OfType<IrTerm>().ToArray();
+        Assert.That(results, Is.Not.Empty);
+        Assert.That(results.All(value => value.Type == subject.Factory.ObjectType), Is.True);
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-task"));
+        if (member.Contains("Deserialize", StringComparison.Ordinal))
+        { Assert.That(OpaqueMembers(subject, lowering).Any(static name => name.Contains("Deserialize", StringComparison.Ordinal)), Is.True); }
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => ((dynamic)value).Read();")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return x + 1; }")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return (string)x; }")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => await Read(value); static async System.Threading.Tasks.Task<dynamic> Read(object value) => value;")]
+    public void DynamicResultDoesNotAdmitRuntimeBindingOrAnAwaitedCallee(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     // A call whose task is not awaited runs its callee detached: the callee's
     // exceptions fault that task, and the value is an unknown task.
     [TestCase("System.Threading.Tasks.Task<int> Target(int x) { return Inner.Next(x); }")]
@@ -70,6 +120,51 @@ public sealed class AsyncLoweringTests
             Helpers, admitsAsync: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-fault"));
+    }
+
+    [TestCase("async void Target(int x) { if (x == 0) return; await System.Threading.Tasks.Task.CompletedTask; }")]
+    [TestCase("async void Target(int x) { if (x == 0) throw new System.InvalidOperationException(); }")]
+    [TestCase("async void Target(System.Threading.Tasks.Task task) { await task; }")]
+    public void AsyncVoidRootsRetainBuilderEffectsAtEntryAndEveryExit(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-void-start").And.Contain("async-void-complete").And.Not.Contain("async-task"));
+        var reachable = Reachable(lowering.Program).Select(lowering.Program.GetBlock).ToImmutableArray();
+        Assert.That(reachable.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Where(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)
+                .StartsWith("opaque-call:async-void-", StringComparison.Ordinal))
+            .All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        Assert.That(reachable.Any(static block => block.Terminator is IrExceptionalExitInstruction), Is.False);
+        Assert.That(reachable.Where(static block => block.Terminator is IrReturnInstruction).All(block =>
+            block.Instructions.OfType<IrCallInstruction>().Any(call =>
+                subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) is
+                    "opaque-call:async-void-complete" or "opaque-call:async-fault")), Is.True);
+    }
+
+    [Test]
+    public void ASourceDefinedAsyncVoidBuilderDoesNotAdmitTheBody()
+    {
+        using var subject = TypedProgramSubject.Create("async void Target() { }", """
+            namespace System.Runtime.CompilerServices
+            {
+                public struct AsyncVoidMethodBuilder
+                {
+                    public static AsyncVoidMethodBuilder Create() => default;
+                    public void Start<T>(ref T stateMachine) where T : IAsyncStateMachine { }
+                    public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine machine)
+                        where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine { }
+                    public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine machine)
+                        where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine { }
+                    public void SetStateMachine(IAsyncStateMachine stateMachine) { }
+                    public void SetResult() { }
+                    public void SetException(System.Exception exception) { }
+                }
+            }
+            """, admitsAsync: true);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
     [Test]
@@ -118,7 +213,7 @@ public sealed class AsyncLoweringTests
     // whose builder or receiver differs, the body is not lowered.
     [TestCase("async System.Threading.Tasks.Task<int> Target(int x) { return x + 1; }", false, true)]
     [TestCase("async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task t) { await t; }", true, false)]
-    [TestCase("async void Target(int x) { }", true, true)]
+    [TestCase("async void Target(int x) { }", false, true)]
     public void UnadmittedAsyncShapesDoNotLowerExactly(string member, bool admitsAsync, bool opaqueCalls)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -155,9 +250,58 @@ public sealed class AsyncLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // A struct member runs on the state machine's copy of `this`, and a
-    // method-level builder runs its own code.
-    [TestCase("Counter", "Bump")]
+    [TestCase("Bump")]
+    [TestCase("Step")]
+    [TestCase("Read")]
+    [TestCase("StepAfterAwait")]
+    public void AsyncStructRootsOwnTheirReceiverCopy(string name)
+    {
+        System.ArgumentNullException.ThrowIfNull(name);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", Helpers);
+        var method = subject.Compilation.GetTypeByMetadataName("Counter")!.GetMembers(name).OfType<IMethodSymbol>().Single();
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
+        context.ModelReceiver();
+        Assert.That(context.HasScalarSignature, Is.True);
+        Assert.That(context.CopiesReceiver, Is.True);
+        Assert.That(context.MutatesOwnReceiver, Is.True);
+        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph, context).IsExact, Is.True);
+    }
+
+    [TestCase("var c = new Counter(); c.N = x; await c.Bump(); return c.N;", 3)]
+    [TestCase("var c = new Counter(); c.N = x; int n = await c.Step(2); return n * 10 + c.N;", 53)]
+    [TestCase("var c = new Counter(); c.N = x; int n = await c.Step(c.N = 5); return n * 10 + c.N;", 105)]
+    [TestCase("var c = new Counter(); c.N = x; _ = c.Bump(); return c.N;", 3)]
+    [TestCase("var c = new Counter(); c.N = x; try { await c.Bump(); } finally { x = c.N; } return x;", 3)]
+    [TestCase("var c = new Counter(); c.N = x; return await c.Read();", 3)]
+    public async Task AsyncCallsReadTheReceiverAfterArgumentsAndNeverWriteItBack(string body, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(int x) { " + body + " }", Helpers, admitsAsync: true);
+        Assert.That(await (Task<int>)subject.Invoke([3])!, Is.EqualTo(expected));
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+        var inputs = ImmutableDictionaryCapture.Create(subject.Context.Parameters, binding => binding.Entry,
+            binding => subject.Value(binding.Entry, 3));
+        // The detached call produces an opaque task that the caller discards.
+        var options = new IrProgramReplayOptions(request =>
+        {
+            var type = subject.Factory.GetVariableInfo(request.Variable).Type;
+            Assert.That(type, Is.EqualTo(subject.Context.Type(subject.Compilation.GetTypeByMetadataName("System.Threading.Tasks.Task")!)));
+            return subject.Factory.CreateReferenceValue(type, new object());
+        });
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program, inputs, 10000,
+            options, TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.ToString());
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+    }
+
+    [TestCase("Counter", "Fire")]
+    [TestCase("GenericCounter`1", "Bump")]
     [TestCase("Pooled", "Run")]
     public void AsyncMembersWithAnotherReceiverOrBuilderAreNotAdmitted(string type, string name)
     {

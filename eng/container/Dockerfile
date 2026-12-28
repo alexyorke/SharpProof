@@ -16,25 +16,6 @@ FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed
 FROM rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 AS actionlint
 FROM ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 AS zizmor
 FROM lycheeverse/lychee:0.24.2@sha256:e2d19e57cf6ab037026f20b8e449a1f30d9d7f81eef4194763aab2eab20bd28d AS lychee
-FROM golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS scanners
-# Build pinned Syft and Grype from SHA-256-verified release archives with
-# Go 1.26.12 and golang.org/x/net v0.64.0 (remediating GO-2026-7051 in
-# upstream v1.58.0 / v0.124.0 binaries) so the unified toolchain and consumer
-# images carry zero fixable High/Critical CVEs without any .grype.yaml ignores.
-ADD --checksum=sha256:6c1029eee0ec6cc1f038b0114ede1d849a379b2127e41fd459577e643f1986b0 https://github.com/anchore/syft/archive/refs/tags/v1.58.0.tar.gz /tmp/syft.tar.gz
-ADD --checksum=sha256:11e45594f73761fd4442fc9c147fa28845a06bd08c87c647cb33b3036062cbd4 https://github.com/anchore/grype/archive/refs/tags/v0.124.0.tar.gz /tmp/grype.tar.gz
-RUN mkdir -p /tmp/src /out \
-    && tar -xzf /tmp/syft.tar.gz -C /tmp/src \
-    && tar -xzf /tmp/grype.tar.gz -C /tmp/src \
-    && (cd /tmp/src/syft-1.58.0 \
-        && go get golang.org/x/net@v0.64.0 \
-        && go mod tidy \
-        && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=1.58.0" -o /out/syft ./cmd/syft) \
-    && (cd /tmp/src/grype-0.124.0 \
-        && go get golang.org/x/net@v0.64.0 \
-        && go mod tidy \
-        && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=0.124.0" -o /out/grype ./cmd/grype) \
-    && rm -rf /tmp/src /tmp/syft.tar.gz /tmp/grype.tar.gz
 # Build the pinned npm lint dependencies and ApiCompat tool in a dedicated stage
 # so BuildKit runs them in parallel with the Z3 cross-builds and keeps install
 # caches out of the final toolchain layers.
@@ -181,10 +162,12 @@ RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/Install-ScriptTools.ps1 \
         -CatalogPath /opt/sharpproof/toolchain.json
 
 COPY eng/container/Prepare-NativePayload.ps1 /opt/sharpproof/Prepare-NativePayload.ps1
-COPY --from=windows-native /payload/ /opt/sharpproof/windows-native/
-COPY --from=musl-native /payload/ /opt/sharpproof/musl-native/
-COPY --from=freebsd-native /payload/ /opt/sharpproof/freebsd-native/
-RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/Prepare-NativePayload.ps1 \
+# The cross-built payloads are only mounted while they are copied into the native
+# root, so the image holds each library once.
+RUN --mount=type=bind,from=windows-native,source=/payload,target=/opt/sharpproof/windows-native \
+    --mount=type=bind,from=musl-native,source=/payload,target=/opt/sharpproof/musl-native \
+    --mount=type=bind,from=freebsd-native,source=/payload,target=/opt/sharpproof/freebsd-native \
+    pwsh -NoLogo -NoProfile -File /opt/sharpproof/Prepare-NativePayload.ps1 \
         -CatalogPath /opt/sharpproof/toolchain.json \
         -DestinationRoot /opt/sharpproof/native
 
@@ -204,8 +187,6 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=actionlint /usr/local/bin/actionlint /usr/local/bin/actionlint
 COPY --from=zizmor /usr/bin/zizmor /usr/local/bin/zizmor
 COPY --from=lychee /usr/local/bin/lychee /usr/local/bin/lychee
-COPY --from=scanners /out/syft /usr/local/bin/syft
-COPY --from=scanners /out/grype /usr/local/bin/grype
 COPY --from=lint-tools /opt/sharpproof/lint /opt/sharpproof/lint
 COPY --from=lint-tools /opt/sharpproof/tools /opt/sharpproof/tools
 ENV PATH="/opt/sharpproof/lint/node_modules/.bin:/opt/sharpproof/tools:${PATH}"
@@ -214,9 +195,7 @@ RUN node --version \
     && zizmor --version \
     && lychee --version \
     && cspell --version \
-    && apicompat --version \
-    && syft version \
-    && grype version
+    && apicompat --version
 
 COPY eng/container/Dockerfile /opt/sharpproof/Dockerfile
 COPY eng/container/New-ToolingFingerprint.ps1 /opt/sharpproof/New-ToolingFingerprint.ps1
@@ -247,6 +226,16 @@ WORKDIR /workspace/SharpProof
 USER sharpproof
 ENTRYPOINT ["/usr/local/bin/sharpproof-container"]
 CMD ["dev"]
+
+# ./ci.sh image saves freshly compiled payloads for later builds from these.
+FROM scratch AS windows-native-export
+COPY --from=windows-native /payload/ /payload/
+
+FROM scratch AS musl-native-export
+COPY --from=musl-native /payload/ /payload/
+
+FROM scratch AS freebsd-native-export
+COPY --from=freebsd-native /payload/ /payload/
 
 FROM toolchain AS consumer
 ARG SHARPPROOF_PACKAGE_VERSION
