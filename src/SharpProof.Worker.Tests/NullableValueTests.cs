@@ -19,6 +19,10 @@ public sealed class NullableValueTests
             public Span(long ticks) { this.ticks = ticks; }
             public long Ticks => ticks;
         }
+        public readonly struct Header
+        {
+            public static implicit operator string(Header value) => throw new System.InvalidOperationException();
+        }
         public readonly struct Tagged
         {
             private readonly int tag;
@@ -29,6 +33,9 @@ public sealed class NullableValueTests
         """;
 
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = x; return n.Value; }")]
+    [TestCase("[DoesNotThrow] public static string M() { Header? h = null; return h; }")]
+    [TestCase("public static bool M(Header? h) { Contract.Requires(!h.HasValue); Contract.Ensures(Contract.Result<bool>()); string text = h; return text == null; }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = Read(i++); return i == 1; } static Header? Read(int n) => null;")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new int?(x).Value; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return !new int?().HasValue; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = new int?(x++); return n.Value + 1; }")]
@@ -88,6 +95,8 @@ public sealed class NullableValueTests
     [TestCase("[EnforcePure] public static int M(int? n) { return n.Value; }")]
     [TestCase("[EnforcePure] public static int M(int? n) { return (int)n; }")]
     [TestCase("[DoesNotThrow] public static int M(int? n) { return n.Value; }")]
+    [TestCase("[DoesNotThrow] public static string M(Header? h) => h;")]
+    [TestCase("[EnforcePure] public static string M(Header? h) => h;")]
     [TestCase("[DoesNotThrow] public static nint M(nint? n) { return n.Value; }")]
     [TestCase("[EnforcePure] public static nuint M(nuint? n) { return n.Value; }")]
     // Boxing for Equals allocates; formatting reads the current culture.
