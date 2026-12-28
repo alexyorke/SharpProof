@@ -43,8 +43,10 @@ public sealed class ContractApiIdentityResolverRebuildTests
 
         var packages = PrivatePath(temporary.FullName, ["packages"]);
         StageLockedPackages(lockBytes, temporary.FullName);
+        // A reusable MSBuild node can inherit the captured output pipes and
+        // keep RunCapturedAsync waiting for EOF until that node idles out.
         var start = ProcessRunner.CreateStartInfo(root, "dotnet",
-            ["build", project, "--configuration", rebuiltConfiguration,
+            ["build", project, "--configuration", rebuiltConfiguration, "/nodeReuse:false",
                 "-p:ArtifactsDir=" + artifacts + Path.DirectorySeparatorChar, "--nologo", "-p:RunAnalyzersDuringBuild=false"]);
         start.Environment["NUGET_PACKAGES"] = packages;
         start.Environment["NUGET_HTTP_CACHE_PATH"] = PrivatePath(temporary.FullName, ["http-cache"]);
