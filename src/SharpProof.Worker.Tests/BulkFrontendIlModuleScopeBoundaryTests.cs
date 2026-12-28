@@ -226,7 +226,7 @@ public sealed class BulkFrontendIlModuleScopeBoundaryTests
             Assert.That(identity.Length, Is.EqualTo(2022));
             Assert.That(identityBytes, Is.EqualTo(2022));
             Assert.That(identityBytes, Is.LessThanOrEqualTo(4096));
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(
                 $"moduleScopeLength={moduleScopeLength}; actualScopeLength={savedScopeName.Length}; calleeIdentityBytes={identityBytes}"
             );
             var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(

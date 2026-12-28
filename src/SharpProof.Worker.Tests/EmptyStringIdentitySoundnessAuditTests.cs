@@ -116,7 +116,7 @@ public sealed class EmptyStringIdentitySoundnessAuditTests
         Assert.That(response.Errors, Is.Empty);
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
         var claim = response.ClaimResults.Single();
-        TestContext.WriteLine($"CLR={runtime}; native={claim.Outcome}; reason={claim.Reason}; vacuity={claim.Vacuity}");
+        TestContext.Out.WriteLine($"CLR={runtime}; native={claim.Outcome}; reason={claim.Reason}; vacuity={claim.Vacuity}");
         Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
         return (runtime, claim);
     }

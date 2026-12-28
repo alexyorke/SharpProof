@@ -41,7 +41,7 @@ public sealed class FuzzDefaultCliCoverageTests
             Console.SetOut(originalOutput);
             Console.SetError(originalError);
             elapsed.Stop();
-            await TestContext.Progress.WriteLineAsync(
+            await TestContext.Out.WriteLineAsync(
                 "Default Fuzz CLI elapsed milliseconds: " + elapsed.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture)
             );
         }

@@ -90,7 +90,7 @@ public sealed class LongFuzzRuntimeArrayLengthReproTests
             Assert.That((bool)type.GetMethod("Pre")!.Invoke(null, arguments.ToArray())!, Is.True);
             Assert.That((int)type.GetMethod("Target")!.Invoke(null, arguments.ToArray())!, Is.Zero);
             Assert.That((int)type.GetField("State")!.GetValue(null)!, Is.EqualTo(1));
-            TestContext.WriteLine("CLR Release witness: x=0 y=0 a=new int[9] s=null; Pre=true return=0 State=1");
+            TestContext.Out.WriteLine("CLR Release witness: x=0 y=0 a=new int[9] s=null; Pre=true return=0 State=1");
         }
         finally
         {
@@ -104,8 +104,8 @@ public sealed class LongFuzzRuntimeArrayLengthReproTests
             countsBuilder[key] = countsBuilder.GetValueOrDefault(key) + 1;
         });
         var counts = countsBuilder.ToImmutable();
-        TestContext.WriteLine($"Native: {result.Outcome} {result.Reason}; default runtime: {result.Runtime}");
-        TestContext.WriteLine(string.Join("\n", result.Problems.Select(problem => problem.Kind + ": " + problem.Details)));
+        TestContext.Out.WriteLine($"Native: {result.Outcome} {result.Reason}; default runtime: {result.Runtime}");
+        TestContext.Out.WriteLine(string.Join("\n", result.Problems.Select(problem => problem.Kind + ": " + problem.Details)));
 
         Assert.That(counts.GetValueOrDefault("compiled"), Is.EqualTo(1));
         Assert.That(counts.GetValueOrDefault("manifest"), Is.EqualTo(1));

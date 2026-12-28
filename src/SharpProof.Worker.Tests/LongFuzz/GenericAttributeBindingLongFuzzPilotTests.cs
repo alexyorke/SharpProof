@@ -122,7 +122,7 @@ public sealed class GenericAttributeBindingLongFuzzPilotTests
                 }
             ) + "\n"
         );
-        await TestContext.Progress.WriteLineAsync(string.Join("\n", outcomes));
+        await TestContext.Out.WriteLineAsync(string.Join("\n", outcomes));
     }
 
     private static CSharpCompilation Compile(string source)

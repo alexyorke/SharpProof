@@ -357,7 +357,7 @@ public sealed class NullableDefaultBoxingZeroControlAuditTests
                 WorkerProtocolJson.SharedOptions
             )
         );
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"nullable-default-null; native={claim.Outcome}; reason={claim.Reason}; "
                 + $"subjectBytes={string.Join(",", rows.Select(row => row.SubjectBytes))}; evidence={evidence}"
         );

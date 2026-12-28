@@ -84,7 +84,7 @@ public sealed class PartialDiscardSourceUnsupportedControls
 
         Assert.That(lowering.Term.Type, Is.EqualTo(factory.BooleanType));
         Assert.That(IrTermAnalysis.CollectVariables(lowering.Term), Is.Empty);
-        await TestContext.Progress.WriteLineAsync("Actual TryParse lowering abstention: " + lowering.Classification.Abstention);
+        await TestContext.Out.WriteLineAsync("Actual TryParse lowering abstention: " + lowering.Classification.Abstention);
 
         var context = new AssemblyLoadContext("DiscardTryParsePartialReference", isCollectible: true);
         bool completed;

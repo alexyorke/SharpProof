@@ -31,7 +31,7 @@ public sealed class RoslynSyntaxMutationRegressionTests
     public async Task MutatedProgramCompilesRunsAndSelectsExactClaim(int caseId)
     {
         var result = await ProbeCase(caseId);
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             $"syntax-pilot {caseId}: variant={result.Variant}, "
                 + $"x={result.Anchor}, false={result.FalseClaim}, outcome={result.Outcome}, reason={result.Reason}"
         );

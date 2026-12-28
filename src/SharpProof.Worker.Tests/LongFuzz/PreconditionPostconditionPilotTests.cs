@@ -54,7 +54,7 @@ public sealed class PreconditionPostconditionPilotTests
                 findings
             );
         }
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             "PreconditionPilot totals: "
                 + string.Join(", ", totals.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value))
         );
@@ -123,7 +123,7 @@ public sealed class PreconditionPostconditionPilotTests
                 "RefutedNotObserved " + label + " on " + observed.Admitted + " admitted inputs; reason=" + claim.Reason + "\n" + source
             );
         }
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             label
                 + ": admitted="
                 + observed.Admitted

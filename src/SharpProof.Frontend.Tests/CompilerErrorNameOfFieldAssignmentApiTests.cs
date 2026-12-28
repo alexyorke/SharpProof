@@ -66,7 +66,7 @@ public sealed class CompilerErrorNameOfFieldAssignmentApiTests
         Assert.That(errors.Single().Location.SourceSpan, Is.EqualTo(syntax.Span));
 
         var operation = model.GetOperation(syntax);
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"Actual recovery assignment: kind={operation?.Kind}, type={operation?.Type?.TypeKind}/{operation?.Type?.SpecialType}, parent={operation?.Parent?.Kind}"
         );
 

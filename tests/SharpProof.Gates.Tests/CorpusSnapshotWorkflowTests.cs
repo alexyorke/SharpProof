@@ -138,7 +138,7 @@ public sealed class CorpusSnapshotWorkflowTests
         }
         catch (InvalidOperationException exception) when (exception.Data["SharpProof.Corpus.WorkerFailure"] is string diagnostics)
         {
-            await TestContext.Progress.WriteLineAsync("corpus-worker-failure: " + diagnostics);
+            await TestContext.Out.WriteLineAsync("corpus-worker-failure: " + diagnostics);
             throw;
         }
 

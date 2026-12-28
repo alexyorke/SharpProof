@@ -391,11 +391,11 @@ public sealed class CallerBoxingInterfaceAuditTests
         );
         foreach (var native in nativeObservations)
         {
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(
                 $"{native.Method}; native={native.Outcome}; reason={native.Reason}; positive={native.AnyPositiveBytes}; allZero={native.AllSubjectZero}"
             );
         }
-        TestContext.WriteLine($"interface-boxing claims={nativeObservations.Length}; inputs=3; evidence={evidence}");
+        TestContext.Out.WriteLine($"interface-boxing claims={nativeObservations.Length}; inputs=3; evidence={evidence}");
 
         using (Assert.EnterMultipleScope())
         {

@@ -55,7 +55,7 @@ public sealed class ScalarPatternConstantApiCoverageTests
         var operand = PatternOperand(pattern.Pattern, relational);
         var factory = new IrFactory();
         var expectedType = new RoslynTypeMapper(factory).GetTypeId(pattern.Value.Type);
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"recovery operand: kind={operand.Kind}, type={operand.Type?.TypeKind}/{operand.Type?.SpecialType}, "
                 + $"constant={operand.ConstantValue.HasValue}/{(operand.ConstantValue.HasValue ? operand.ConstantValue.Value : null)}"
         );

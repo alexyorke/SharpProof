@@ -68,7 +68,7 @@ public sealed class AllocationOracleContradictionControlTests
             WorkerClaimOutcome.Proven,
             TestContext.CurrentContext.CancellationToken
         );
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             $"escaping-object; noInlining=true; directBytes32={measured.Bytes}; directIL={measured.Il}; "
                 + $"oracle={observation.RuntimeOracle}; oracleBytes32={observation.AllocatedBytes}; ILOracle={observation.IlOracle}"
         );

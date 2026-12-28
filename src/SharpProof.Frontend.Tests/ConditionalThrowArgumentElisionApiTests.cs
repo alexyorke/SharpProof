@@ -47,12 +47,12 @@ public sealed class ConditionalThrowArgumentElisionApiTests
         Assert.That(conditional.BranchValue, Is.Not.Null);
 
         var thrown = subject.Graph.Blocks.Single(block => block.FallThroughSuccessor?.Semantics == ControlFlowBranchSemantics.Throw);
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"Throw SDK compiler={typeof(Compilation).Assembly.FullName}; CSharp={typeof(Microsoft.CodeAnalysis.CSharp.CSharpCompilation).Assembly.FullName}; kind={thrown.BranchValue?.Kind}; type={thrown.BranchValue?.Type?.ToDisplayString() ?? "<null>"}; implicit={thrown.BranchValue?.IsImplicit}"
         );
         if (thrown.BranchValue is IConversionOperation convertedThrow)
         {
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(
                 $"Throw conversion exists={convertedThrow.Conversion.Exists}; identity={convertedThrow.Conversion.IsIdentity}; reference={convertedThrow.Conversion.IsReference}; numeric={convertedThrow.Conversion.IsNumeric}; operandKind={convertedThrow.Operand.Kind}; operandType={convertedThrow.Operand.Type?.ToDisplayString() ?? "<null>"}; operandImplicit={convertedThrow.Operand.IsImplicit}; constructor={(convertedThrow.Operand as IObjectCreationOperation)?.Constructor?.ToDisplayString() ?? "<none>"}"
             );
         }

@@ -77,7 +77,7 @@ public sealed class OptionalDefaultBoxingAuditTests
             boundArgument.ArgumentKind,
             Is.EqualTo(scenario == "explicit-double" ? ArgumentKind.Explicit : ArgumentKind.DefaultValue)
         );
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             "scenario=" + scenario + "; binding=" + invocation.TargetMethod.ToDisplayString() + "; argument=" + Describe(boundArgument)
         );
         using var callerImage = new MemoryStream();
@@ -138,7 +138,7 @@ public sealed class OptionalDefaultBoxingAuditTests
                 Assert.That(measured.Bytes, Is.Zero);
                 Assert.That(measured.Value, Is.Null);
             }
-            await TestContext.Progress.WriteLineAsync(
+            await TestContext.Out.WriteLineAsync(
                 "scenario="
                     + scenario
                     + "; calleeIL="
@@ -174,7 +174,7 @@ public sealed class OptionalDefaultBoxingAuditTests
 
         var claim = response.ClaimResults.Single();
         var preparation = project.Snapshot.Callables.Single();
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             "scenario="
                 + scenario
                 + "; total="

@@ -185,7 +185,7 @@ public sealed class PrimitiveArrayAliasControlTests
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
         var claim = response.ClaimResults.Single();
-        await TestContext.Progress.WriteLineAsync(claim.Outcome + ": " + claim.Reason);
+        await TestContext.Out.WriteLineAsync(claim.Outcome + ": " + claim.Reason);
         return claim;
     }
 

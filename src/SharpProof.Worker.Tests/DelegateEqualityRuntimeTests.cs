@@ -33,7 +33,7 @@ public sealed class DelegateEqualityRuntimeTests
             item.CallableId.Contains("C.M", StringComparison.Ordinal) && item.Kind == WorkerClaimKind.Postcondition
         );
         var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
-        await TestContext.Progress.WriteLineAsync($"Group={kind}, pair={pair}, outcome={result.Outcome}, reason={result.Reason}");
+        await TestContext.Out.WriteLineAsync($"Group={kind}, pair={pair}, outcome={result.Outcome}, reason={result.Reason}");
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }

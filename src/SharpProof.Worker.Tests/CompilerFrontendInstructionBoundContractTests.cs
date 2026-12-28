@@ -253,7 +253,7 @@ public sealed class CompilerFrontendInstructionBoundContractTests
     {
         ArgumentNullException.ThrowIfNull(total);
         ArgumentNullException.ThrowIfNull(source);
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             JsonSerializer.Serialize(
                 new
                 {

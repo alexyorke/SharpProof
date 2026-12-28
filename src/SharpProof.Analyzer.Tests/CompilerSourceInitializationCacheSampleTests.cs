@@ -111,7 +111,7 @@ public sealed class CompilerSourceInitializationCacheSampleTests
                 Is.All.Null
             );
         }
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             "Source getter cache sample: owners="
                 + ownerCount.ToString(CultureInfo.InvariantCulture)
                 + "; getters="

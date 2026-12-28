@@ -87,7 +87,7 @@ public sealed class CompilerMetadataApiBoundaryTests
                         TestContext.CurrentContext.CancellationToken,
                         enableMetadataRequires: true
                     );
-                    TestContext.WriteLine(
+                    TestContext.Out.WriteLine(
                         "Actual metadata API workflow: "
                             + (ReferenceEquals(caller, unavailable) ? "unavailable" : "available")
                             + "; callers="

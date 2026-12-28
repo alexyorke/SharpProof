@@ -66,7 +66,7 @@ public sealed class ConditionalElisionNestedInitializerTests
             Assert.That(subject.Invoke([input!]), Is.EqualTo(7));
         }
         var lowered = subject.Lower();
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"Nested initializer lowering exact={lowered.IsExact}; constructionLimitExceeded={lowered.ConstructionLimitExceeded}; abstention={lowered.Classification.Abstention}"
         );
 

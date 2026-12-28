@@ -58,11 +58,11 @@ public sealed class GenericCatchSemanticAgreementTests
             var exception = subject.Compilation.GetTypeByMetadataName("System.Exception")!;
             Assert.That(parameter.ConstraintTypes, Has.Length.EqualTo(1));
             Assert.That(SymbolEqualityComparer.Default.Equals(parameter.ConstraintTypes[0], exception), Is.True);
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(
                 $"Compiler SDK={typeof(Compilation).Assembly.FullName}; CSharp SDK={typeof(Microsoft.CodeAnalysis.CSharp.CSharpCompilation).Assembly.FullName}; compilation={subject.Compilation.Assembly.Identity}"
             );
             var projectedAdmission = CSharpOperationSemantics.TryCatchKinds(subject.Compilation, parameter, out var projectedKinds);
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(
                 $"SDK catch parameter BaseType={parameter.BaseType?.ToDisplayString() ?? "<null>"}; BaseKind={parameter.BaseType?.TypeKind}; constraints={string.Join("|", parameter.ConstraintTypes.Select(type => type.ToDisplayString()))}; catchAdmitted={projectedAdmission}; kindCount={(projectedKinds.IsDefault ? -1 : projectedKinds.Length)}"
             );
             Assert.That(parameter.BaseType, Is.Null);
@@ -95,7 +95,7 @@ public sealed class GenericCatchSemanticAgreementTests
         Assert.That(SymbolEqualityComparer.Default.Equals(catches[0].ExceptionType, catchType), Is.True);
 
         var catchAdmitted = CSharpOperationSemantics.TryCatchKinds(subject.Compilation, catchType, out var kinds);
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"actual catch generic={generic}; type={catchType.TypeKind}; admitted={catchAdmitted}; kinds={(kinds.IsDefault ? -1 : kinds.Length)}"
         );
         FrontendProgramLoweringResult? preparedHelper = null;
@@ -124,7 +124,7 @@ public sealed class GenericCatchSemanticAgreementTests
         Assert.That(lowering.ConstructionLimitExceeded, Is.False);
         Assert.That(session.IsActive(subject.Context.Target), Is.False);
         Assert.That(session.IsActive(helperSymbol), Is.False);
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"actual helper exact={actualHelper.IsExact}; reason={actualHelper.Classification.Abstention}; caller exact={lowering.IsExact}; reason={lowering.Classification.Abstention}"
         );
         if (!lowering.IsExact)
@@ -145,7 +145,7 @@ public sealed class GenericCatchSemanticAgreementTests
         {
             var expected = input == 0 ? 17 : 5;
             var replay = subject.Execute(lowering, [input]);
-            TestContext.WriteLine($"actual replay x={input}; status={replay.Status}; exception={replay.Exception?.Kind}");
+            TestContext.Out.WriteLine($"actual replay x={input}; status={replay.Status}; exception={replay.Exception?.Kind}");
             Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
             Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(expected)));
             Assert.That(replay.ConsumedApproximation, Is.False);

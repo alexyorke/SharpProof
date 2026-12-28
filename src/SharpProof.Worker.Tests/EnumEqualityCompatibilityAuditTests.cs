@@ -72,7 +72,7 @@ public sealed class EnumEqualityCompatibilityAuditTests
                 + $"IL={Convert.ToHexString(method.GetMethodBody()!.GetILAsByteArray()!)}; "
                 + $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(source)).ToImmutableArray())}; "
                 + $"PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}";
-            TestContext.WriteLine(runtimeObservation);
+            TestContext.Out.WriteLine(runtimeObservation);
             await File.WriteAllTextAsync(Path.Combine(evidence, caseName + ".clr.txt"), runtimeObservation + "\n");
             Assert.That(actual, Is.EqualTo(expectedRuntime), runtimeObservation);
         }
@@ -139,7 +139,7 @@ public sealed class EnumEqualityCompatibilityAuditTests
 
         var observation =
             runtimeObservation + $"; capturedTotal=True; native={claim.Outcome}; " + $"reason={claim.Reason}; vacuity={claim.Vacuity}";
-        TestContext.WriteLine(observation);
+        TestContext.Out.WriteLine(observation);
         await File.WriteAllTextAsync(Path.Combine(evidence, caseName + ".observation.txt"), observation + "\n");
 
         Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));

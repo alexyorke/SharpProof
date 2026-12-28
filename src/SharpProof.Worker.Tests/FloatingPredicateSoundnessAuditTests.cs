@@ -79,7 +79,7 @@ public sealed class FloatingPredicateSoundnessAuditTests
                 + $"IL={Convert.ToHexString(method.GetMethodBody()!.GetILAsByteArray()!)}; "
                 + $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(source)).ToImmutableArray())}; "
                 + $"PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}";
-            TestContext.WriteLine(runtimeObservation);
+            TestContext.Out.WriteLine(runtimeObservation);
             await File.WriteAllTextAsync(Path.Combine(evidence, valueType + ".clr.txt"), runtimeObservation + "\n");
             Assert.That(actual, Is.EqualTo(expectedRuntime), runtimeObservation);
         }
@@ -120,7 +120,7 @@ public sealed class FloatingPredicateSoundnessAuditTests
         Assert.That(WorkerProtocolJson.Validate(response, project.Bind().InputHash, response.Manifest).IsValid, Is.True);
         var claim = response.ClaimResults.Single();
         var nativeObservation = runtimeObservation + $"; native={claim.Outcome}; reason={claim.Reason}; vacuity={claim.Vacuity}";
-        TestContext.WriteLine(nativeObservation);
+        TestContext.Out.WriteLine(nativeObservation);
         await File.WriteAllTextAsync(Path.Combine(evidence, valueType + ".observation.txt"), nativeObservation + "\n");
         Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
         return claim;

@@ -97,7 +97,7 @@ public sealed class ConditionalElisionReceiverContinuationTests
         Assert.That(emission.IsElided(nullTest.BranchValue!), Is.EqualTo(elided));
 
         var lowered = elided ? subject.Lower() : subject.LowerSourceCalls();
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"elided={elided}, exact={lowered.IsExact}, limit={lowered.ConstructionLimitExceeded}, abstention={lowered.Classification.Abstention}"
         );
 

@@ -79,7 +79,7 @@ public sealed class AnonymousFunctionReflectionTests
                 _ = call(index);
             }
             var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-            TestContext.Progress.WriteLine($"Nested local: release={release}, allocated bytes={bytes}");
+            TestContext.Out.WriteLine($"Nested local: release={release}, allocated bytes={bytes}");
             Assert.That(call(123), Is.EqualTo(123));
         }
         finally
@@ -138,7 +138,7 @@ public sealed class AnonymousFunctionReflectionTests
                 _ = call(index);
             }
             var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-            TestContext.Progress.WriteLine($"Owner local: release={release}, allocated bytes={bytes}");
+            TestContext.Out.WriteLine($"Owner local: release={release}, allocated bytes={bytes}");
             Assert.That(call(123), Is.EqualTo(123));
         }
         finally

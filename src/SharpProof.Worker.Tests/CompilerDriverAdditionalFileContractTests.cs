@@ -160,7 +160,7 @@ public sealed class CompilerDriverAdditionalFileContractTests
             Console.SetOut(originalOutput);
         }
         var compilerOutput = output.ToString();
-        TestContext.WriteLine(compilerOutput);
+        TestContext.Out.WriteLine(compilerOutput);
         Assert.That(returned, Is.TypeOf<int>(), compilerOutput);
         return new DriverResult((int)returned!, compilerOutput, manifestPath, additionalPath);
     }

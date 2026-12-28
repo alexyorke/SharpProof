@@ -79,7 +79,7 @@ public sealed class ExpressionAccessorWrapperWorkflowAuditTests
                 Assert.That(state.GetValue(null), Is.EqualTo(mutates ? 1 : 0));
             }
         );
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             $"CLR oracle passed: indexer={indexer}; shape={shape}; wrapper={wrapper}; mutates={mutates}."
         );
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode: null, profile: "advisory", features: "effects");

@@ -279,7 +279,7 @@ public sealed class OptimizedDiscardedConcreteBoxingAuditTests
             + $"candidateAllocationSites={reachedCandidateSites}; anyPositiveBytes={observedAllocation}; allSubjectZero={allSubjectZero}; "
             + $"zeroByteRefutedNeedsWitnessReview={allSubjectZero && claim.Outcome == WorkerClaimOutcome.Refuted}; evidence={evidence}";
         await File.WriteAllTextAsync(Path.Combine(evidence, "observation.txt"), observation + "\n");
-        TestContext.WriteLine(observation);
+        TestContext.Out.WriteLine(observation);
 
         Assert.That(
             observations.All(row => row.BeforeControlBytes == 0 && row.AfterControlBytes == 0),

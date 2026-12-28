@@ -253,7 +253,7 @@ internal sealed class LongFuzzSession
     private async Task ProgressAsync(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        await TestContext.Progress.WriteLineAsync(line);
+        await TestContext.Out.WriteLineAsync(line);
         await File.AppendAllTextAsync(Path.Combine(Output, "events.log"), line + "\n");
     }
 

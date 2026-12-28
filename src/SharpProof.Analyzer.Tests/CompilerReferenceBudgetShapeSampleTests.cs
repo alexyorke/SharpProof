@@ -208,7 +208,7 @@ public sealed class CompilerReferenceBudgetShapeSampleTests
                 Assert.That(inventory.Owners.Single().DiscoveryComplete, Is.True);
             }
         }
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             JsonSerializer.Serialize(
                 new
                 {

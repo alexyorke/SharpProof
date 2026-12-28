@@ -120,7 +120,7 @@ public sealed class BitwiseOperatorSemanticsTests
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
         var claim = response.ClaimResults.Single();
-        TestContext.WriteLine($"CLR falses={falses}; native={claim.Outcome}; reason={claim.Reason}");
+        TestContext.Out.WriteLine($"CLR falses={falses}; native={claim.Outcome}; reason={claim.Reason}");
         Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
         return (falses, claim);
     }

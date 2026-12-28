@@ -78,7 +78,7 @@ public sealed class WorkerHostErrorProjectionTests
         Assert.That(response.Errors[0].Message, Is.EqualTo(prefix + " " + expectedMessage));
         var validation = WorkerProtocolJson.Validate(response);
         Assert.That(validation.IsValid, Is.True, string.Join(";", validation.Errors.Select(error => error.Code)));
-        TestContext.Progress.WriteLine(
+        TestContext.Out.WriteLine(
             "ACTUAL-SDK-ERROR-PROJECTION "
                 + System.Text.Json.JsonSerializer.Serialize(
                     new

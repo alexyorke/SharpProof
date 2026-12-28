@@ -139,7 +139,7 @@ public sealed class SourceNativeIntegerConditionalEmissionApiTests
         {
             Assert.That(targetIl, Is.EqualTo(OmittedTargetIl));
         }
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             JsonSerializer.Serialize(
                 new
                 {

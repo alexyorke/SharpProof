@@ -164,7 +164,7 @@ public sealed class SwitchExpressionTerminalElisionTests
                 Is.True
             );
         }
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             JsonSerializer.Serialize(
                 new
                 {

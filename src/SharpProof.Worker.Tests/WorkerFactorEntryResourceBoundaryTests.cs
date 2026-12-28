@@ -90,7 +90,7 @@ public sealed class WorkerFactorEntryResourceBoundaryTests
         );
         var after = session.ConsumedResourceCount;
         var projected = EffectClaimResultAssembler.Assemble(preparation, evidence, entry, TestContext.CurrentContext.CancellationToken);
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             "FACTOR-ENTRY-OBSERVATION "
                 + JsonSerializer.Serialize(
                     new

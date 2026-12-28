@@ -113,7 +113,7 @@ public sealed class CompilerReferenceStackMergeCoverageTests
         );
         foreach (var instruction in code)
         {
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(
                 $"IL {instruction.Offset}: {instruction.Code}, target={instruction.Target}, "
                     + $"method={instruction.Method?.ToDisplayString()}"
             );

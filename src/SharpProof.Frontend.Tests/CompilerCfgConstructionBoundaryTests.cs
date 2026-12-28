@@ -130,6 +130,6 @@ public sealed class CompilerCfgConstructionBoundaryTests
     private static void WriteEvidence(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        TestContext.Progress.WriteLine(line);
+        TestContext.Out.WriteLine(line);
     }
 }

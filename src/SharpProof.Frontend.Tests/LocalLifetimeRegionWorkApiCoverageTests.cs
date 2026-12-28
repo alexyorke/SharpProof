@@ -40,7 +40,7 @@ public sealed class LocalLifetimeRegionWorkApiCoverageTests
         }
         var regions = regionsBuilder.ToImmutable();
         var scopes = regions.Where(region => !region.Locals.IsEmpty).ToImmutableArray();
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"Region scan leaves={leaves}; actualScopes={scopes.Length}; totalRegions={regions.Length}; blocks={subject.Graph.Blocks.Length}; membersSha256={Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(members)))}"
         );
 
@@ -61,7 +61,7 @@ public sealed class LocalLifetimeRegionWorkApiCoverageTests
         Assert.That(regions.Length > RoslynTotalProgramLowerer.MaximumRegionSteps, Is.EqualTo(exceedsLimit));
 
         var lowered = subject.Lower();
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"Region scan exact={lowered.IsExact}; abstention={lowered.Classification.Abstention}; limited={lowered.ConstructionLimitExceeded}"
         );
 

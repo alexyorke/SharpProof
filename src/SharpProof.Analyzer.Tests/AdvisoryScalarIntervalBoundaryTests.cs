@@ -192,7 +192,7 @@ public sealed class AdvisoryScalarIntervalBoundaryTests
         var assembly = implementationType.Assembly;
         Assert.That(assembly.GetName().Name, Is.EqualTo(expectedAssembly));
         Assert.That(assembly, Is.Not.SameAs(typeof(AdvisoryScalarIntervalBoundaryTests).Assembly));
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             "SP_LINKED_TRANSFER_V1 "
                 + JsonSerializer.Serialize(
                     new

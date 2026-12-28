@@ -93,7 +93,7 @@ public sealed class CallPreconditionPilotTests
                         Vacuity = claim.Vacuity.ToString(),
                     }
                 );
-                await TestContext.Progress.WriteLineAsync(
+                await TestContext.Out.WriteLineAsync(
                     "seed="
                         + seed
                         + " "

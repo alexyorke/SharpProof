@@ -107,7 +107,7 @@ internal sealed class NativeEffectOracleGateTests
         Assert.That(report.RuntimeContradictions, Is.Zero);
         Assert.That(report.Passed, Is.True);
         Assert.That(report.Rows.Single(row => row.MethodId == "OSS0199").NativeOutcome, Is.EqualTo(WorkerClaimOutcome.Proven));
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             $"Exception oracle: {report.CheckedMethodCount} methods; {report.NativeProven} proven; "
                 + $"{report.NativeRefuted} refuted; {report.RuntimeWitnesses} runtime confirmations; {report.WallSeconds:F1}s."
         );
@@ -303,7 +303,7 @@ internal sealed class NativeEffectOracleGateTests
         Assert.That(retained.RuntimeChecks, Is.EqualTo(2));
         Assert.That(retained.AllocatedBytes, Is.Zero);
         Assert.That(report.RuntimeContradictions, Is.Zero);
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             $"Allocation oracle: {report.CheckedMethodCount} methods; {report.NativeProven} proven; "
                 + $"{report.NativeRefuted} refuted; {report.RuntimeWitnesses} runtime confirmations; {report.WallSeconds:F1}s."
         );
@@ -535,7 +535,7 @@ internal sealed class NativeEffectOracleGateTests
         );
         Assert.That(report.UniverseSha256, Has.Length.EqualTo(64));
         Assert.That(report.Passed, Is.True);
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             $"Purity oracle: {report.CheckedMethodCount} methods; {report.NativeProven} proven; {report.NativeRefuted} refuted."
         );
     }

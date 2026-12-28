@@ -168,7 +168,7 @@ public sealed class AllocationOracleCompilationOptionsTests
         var positive = report.Rows.Single(row => row.MethodId == (positiveFirst ? "a" : "b"));
         var negative = report.Rows.Single(row => row.MethodId == (positiveFirst ? "b" : "a"));
         await LogAsync($"nullReceiver={nullReceiver}; positiveFirst={positiveFirst}", measured.Bytes, measured.Il, positive);
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             $"negative native={negative.NativeOutcome}; oracle={negative.RuntimeOracle}; bytes32={negative.AllocatedBytes}; ILOracle={negative.AllocationIlOracle}"
         );
 
@@ -287,7 +287,7 @@ public sealed class AllocationOracleCompilationOptionsTests
         ArgumentNullException.ThrowIfNull(il);
         ArgumentNullException.ThrowIfNull(row);
         ArgumentNullException.ThrowIfNull(shape);
-        return TestContext.Progress.WriteLineAsync(
+        return TestContext.Out.WriteLineAsync(
             $"{shape}; directBytes32={bytes}; directIL={il}; native={row.NativeOutcome}; oracle={row.RuntimeOracle}; oracleBytes32={row.AllocatedBytes}; ILOracle={row.AllocationIlOracle}"
         );
     }

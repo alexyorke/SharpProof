@@ -69,7 +69,7 @@ public sealed class AnalyzerCoreOwnedMultiModuleLifetimeTests
                 Is.EqualTo(assemblyImage)
             );
             var result = SharpProofAnalyzerEngine.PortableReferenceContainsClosedPrecondition(reference);
-            TestContext.Progress.WriteLine(
+            TestContext.Out.WriteLine(
                 $"closed={closedPrecondition}; removed={removeModule}; helper={result}; moduleBytes={moduleImage.Length}; assemblyBytes={assemblyImage.Length}"
             );
             Assert.That(result, Is.EqualTo(removeModule || closedPrecondition));

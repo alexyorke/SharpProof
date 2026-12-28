@@ -132,7 +132,7 @@ public sealed class NativeIntegerConditionalEmissionApiTests
         Assert.That(attribute.ConstructorArguments[0].Type!.SpecialType, Is.EqualTo(SpecialType.System_String));
         Assert.That(attribute.ConstructorArguments[0].Value, Is.EqualTo("ABSENT"));
         Assert.That(calls, Has.Length.EqualTo(enabled ? 1 : 0));
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             JsonSerializer.Serialize(
                 new
                 {

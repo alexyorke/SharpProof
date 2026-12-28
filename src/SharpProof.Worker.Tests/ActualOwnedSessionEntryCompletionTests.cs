@@ -218,7 +218,7 @@ public sealed class ActualOwnedSessionEntryCompletionTests
                 Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
                 Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.ResourceLimit));
             }
-            await TestContext.Progress.WriteLineAsync(
+            await TestContext.Out.WriteLineAsync(
                 "OWNED-SESSION-LEMMA "
                     + JsonSerializer.Serialize(
                         new
@@ -263,7 +263,7 @@ public sealed class ActualOwnedSessionEntryCompletionTests
         Assert.That(result.ProofCore, Is.Empty);
         Assert.That(result.UsedAssumptionIds, Is.Empty);
         Assert.That(session.ConsumedResourceCount, Is.EqualTo(afterEntry));
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             "OWNED-SESSION-ENTRY "
                 + JsonSerializer.Serialize(
                     new

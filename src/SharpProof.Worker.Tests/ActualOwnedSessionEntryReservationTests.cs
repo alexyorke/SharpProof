@@ -174,7 +174,7 @@ public sealed class ActualOwnedSessionEntryReservationTests
                     Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
                     Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.ResourceLimit));
                 }
-                await TestContext.Progress.WriteLineAsync(
+                await TestContext.Out.WriteLineAsync(
                     "OWNED-SESSION-LEMMA "
                         + JsonSerializer.Serialize(
                             new
@@ -227,7 +227,7 @@ public sealed class ActualOwnedSessionEntryReservationTests
         {
             Assert.That(session.ConsumedResourceCount, Is.GreaterThan(beforeEntry));
         }
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             "OWNED-SESSION-ENTRY "
                 + JsonSerializer.Serialize(
                     new

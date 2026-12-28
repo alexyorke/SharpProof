@@ -44,7 +44,7 @@ public sealed class FuzzHostSignalTests : IDisposable
         using var assembly = File.Create(Path.Combine(runtimeDirectory, "SharpProof.Fuzz.SignalHost.dll"));
         var emitted = compilation.Emit(assembly);
         CompilationAssert.EmitSucceeded(emitted);
-        TestContext.Progress.WriteLine($"Fuzz signal host copy and compilation: {elapsed.Elapsed}.");
+        TestContext.Out.WriteLine($"Fuzz signal host copy and compilation: {elapsed.Elapsed}.");
     }
 
     [OneTimeTearDown]
@@ -174,10 +174,10 @@ public sealed class FuzzHostSignalTests : IDisposable
             {
                 var capturedOutput = await output;
                 var capturedError = await error;
-                await TestContext.Progress.WriteLineAsync("Fuzz host stdout: " + capturedOutput[..Math.Min(capturedOutput.Length, 4096)]);
-                await TestContext.Progress.WriteLineAsync("Fuzz host stderr: " + capturedError[..Math.Min(capturedError.Length, 4096)]);
+                await TestContext.Out.WriteLineAsync("Fuzz host stdout: " + capturedOutput[..Math.Min(capturedOutput.Length, 4096)]);
+                await TestContext.Out.WriteLineAsync("Fuzz host stderr: " + capturedError[..Math.Min(capturedError.Length, 4096)]);
             }
-            await TestContext.Progress.WriteLineAsync($"Fuzz host cases={cases}, signal={sendSignal}, elapsed={elapsed.Elapsed}.");
+            await TestContext.Out.WriteLineAsync($"Fuzz host cases={cases}, signal={sendSignal}, elapsed={elapsed.Elapsed}.");
         }
     }
 

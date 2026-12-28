@@ -50,7 +50,7 @@ public sealed class InterpolatedStringHandlerCrashRegressionTests
         var graph = ControlFlowGraph.Create(method, compilation.GetSemanticModel(tree))!;
         foreach (var block in graph.Blocks.Where(block => block.ConditionKind != ControlFlowConditionKind.None))
         {
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(
                 $"CFG condition: kind={block.BranchValue!.Kind}; type={block.BranchValue.Type?.ToDisplayString() ?? "<null>"}; syntax={block.BranchValue.Syntax}"
             );
         }
@@ -62,7 +62,7 @@ public sealed class InterpolatedStringHandlerCrashRegressionTests
             profile: "advisory",
             features: "effects"
         );
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"runtime_state={expectedState}; diagnostics={string.Join(",", diagnostics.Select(diagnostic => diagnostic.Id))}; "
                 + $"target_outcome={(factory.Outcomes.TryGetValue("Target", out var outcome) ? outcome.ToString() : "<unrecorded>")}"
         );

@@ -236,7 +236,7 @@ public sealed class CompilerModuleInitializerApiBoundaryTests
         var emission = compilation.Emit(image);
 
         Assert.That(emission.Success, Is.EqualTo(errors.Length == 0));
-        TestContext.Progress.WriteLine(
+        TestContext.Out.WriteLine(
             "FieldLikeEvent: EmitSuccess=" + emission.Success + "; errors=" + string.Join(",", errors.Select(diagnostic => diagnostic.Id))
         );
         if (emission.Success)

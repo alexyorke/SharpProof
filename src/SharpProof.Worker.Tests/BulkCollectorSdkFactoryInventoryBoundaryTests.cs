@@ -75,7 +75,7 @@ public sealed class BulkCollectorSdkFactoryInventoryBoundaryTests
         Assert.That(SymbolEqualityComparer.Default.Equals(model.GetDeclaredSymbol(ownedClass), actualInterface), Is.True);
         Assert.That(SymbolEqualityComparer.Default.Equals(model.GetDeclaredSymbol(ownedClass), actualClass), Is.False);
         Assert.That(model.GetDeclaredSymbol(ownedRead), Is.Null);
-        TestContext.WriteLine(string.Join(Environment.NewLine, compilation.GetDiagnostics()));
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, compilation.GetDiagnostics()));
 
         var inventory = new ClaimManifestBuilder(compilation).BuildPotentialCallShadow();
 

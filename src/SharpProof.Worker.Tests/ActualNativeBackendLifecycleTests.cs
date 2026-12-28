@@ -105,7 +105,7 @@ public sealed class ActualNativeBackendLifecycleTests
             Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
             var json = WorkerProtocolJson.SerializeResponse(response);
             Assert.That(WorkerProtocolJson.SerializeResponse(WorkerProtocolJson.DeserializeResponse(json)!), Is.EqualTo(json));
-            await TestContext.Progress.WriteLineAsync(
+            await TestContext.Out.WriteLineAsync(
                 "ACTUAL-NATIVE-LIFECYCLE "
                     + JsonSerializer.Serialize(
                         new

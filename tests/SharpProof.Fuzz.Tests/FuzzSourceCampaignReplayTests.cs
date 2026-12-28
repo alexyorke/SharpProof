@@ -114,13 +114,13 @@ public sealed class FuzzSourceCampaignReplayTests
             var frontend = result.FrontendResults[index];
             var finite = result.FiniteResults[index];
             var partial = result.PartialResults[index];
-            TestContext.WriteLine(FormattableString.Invariant($"Source case {index}: frontend={frontend.Status}: {frontend.Detail}"));
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(FormattableString.Invariant($"Source case {index}: frontend={frontend.Status}: {frontend.Detail}"));
+            TestContext.Out.WriteLine(
                 FormattableString.Invariant(
                     $"Finite={finite.Status}, expected={finite.Expected}, actual={finite.Actual}, assumptions={finite.FiniteDomainAssumptions}: {finite.Detail}"
                 )
             );
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(
                 FormattableString.Invariant(
                     $"Partial={partial.Status}, scenarios={partial.ScenarioCount}, true={partial.DefinedTrueCount}, false={partial.DefinedFalseCount}, undefined={partial.UndefinedCount}: {partial.Detail}"
                 )

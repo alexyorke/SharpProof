@@ -634,7 +634,7 @@ internal sealed partial class NativeSpecifiedCallTests
         var proof = await solver.VerifyEnsuresAsync(0, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(proof.Outcome, Is.TypeOf<ProvenOutcome>(), "proof=" + proof.Reason + "; resources=" + solver.ConsumedResourceCount);
-        await TestContext.Progress.WriteLineAsync("interface multiplication native resources=" + solver.ConsumedResourceCount);
+        await TestContext.Out.WriteLineAsync("interface multiplication native resources=" + solver.ConsumedResourceCount);
     }
 
     [TestCase("&=", "&")]

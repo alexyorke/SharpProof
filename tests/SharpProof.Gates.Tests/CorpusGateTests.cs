@@ -1111,7 +1111,7 @@ public sealed class CorpusGateTests
         }
         catch (InvalidOperationException exception) when (exception.Data["SharpProof.Corpus.WorkerFailure"] is string diagnostics)
         {
-            await TestContext.Progress.WriteLineAsync("corpus-worker-failure: " + diagnostics);
+            await TestContext.Out.WriteLineAsync("corpus-worker-failure: " + diagnostics);
             throw;
         }
 
@@ -1482,7 +1482,7 @@ public sealed class IndependentPinnedRequiresCensusTests
         }
 
         Assert.That(ossRows, Is.Empty);
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             $"independent-census synthetic={synthetic.Length} methodDeclarations={declarations} requiresObligations={obligations} "
                 + $"ossSelected={document.Methods.Length} ossTrees={ossTrees} ossMethodDeclarations={ossDeclarations} ossRequiresObligations={ossRows.Length}"
         );

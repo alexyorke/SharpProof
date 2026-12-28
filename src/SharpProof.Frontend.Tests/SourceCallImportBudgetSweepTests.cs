@@ -113,7 +113,7 @@ public sealed class SourceCallImportBudgetSweepTests
                 Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(19)));
                 if (!exactSeen)
                 {
-                    TestContext.WriteLine($"First exact import: filtered={filtered}; available={available}");
+                    TestContext.Out.WriteLine($"First exact import: filtered={filtered}; available={available}");
                 }
                 exactSeen = true;
             }

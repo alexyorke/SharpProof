@@ -64,7 +64,7 @@ public sealed class CompilerErrorEmptyConcatenationApiTests
         Assert.That(errors.Single().Location.SourceSpan, Is.EqualTo(new Microsoft.CodeAnalysis.Text.TextSpan(rightToken.SpanStart, 0)));
 
         var operation = model.GetOperation(syntax);
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"Actual recovery concat: kind={operation?.Kind}, constant={operation?.ConstantValue.HasValue}, left={operation?.ChildOperations.First().Kind}, right={operation?.ChildOperations.Last().Kind}"
         );
 
@@ -76,7 +76,7 @@ public sealed class CompilerErrorEmptyConcatenationApiTests
         Assert.That(binary.OperatorKind, Is.EqualTo(BinaryOperatorKind.Add));
         Assert.That(binary.OperatorMethod, Is.Null);
         Assert.That(binary.IsLifted, Is.False);
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"Recovery binary type: kind={binary.Type?.TypeKind}, errorSymbol={binary.Type is IErrorTypeSymbol}, special={binary.Type?.SpecialType}, display={binary.Type?.ToDisplayString()}"
         );
         var observationFactory = new IrFactory();
@@ -86,7 +86,7 @@ public sealed class CompilerErrorEmptyConcatenationApiTests
         var observation = new RoslynTotalExpressionLowerer(observationContext, observationBuilder).LowerBodyValue(binary, observationEntry);
         observationBuilder.Return(observation.Continuation, observationContext.Site(binary), observation.Value);
         var observationInstructions = observationBuilder.Build().Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"Recovery expression API: exact={observation.Classification.IsExact}, reason={observation.Classification.Abstention}, sameEntry={observation.Continuation.Equals(observationEntry)}, value={observation.Value.GetType().Name}, type={observationFactory.GetTypeInfo(observation.Value.Type).Kind}, havocs={observationInstructions.OfType<IrHavocInstruction>().Count()}, assigns={observationInstructions.OfType<IrAssignInstruction>().Count()}"
         );
 

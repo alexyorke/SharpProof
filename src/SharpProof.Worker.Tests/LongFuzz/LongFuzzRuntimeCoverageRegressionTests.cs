@@ -139,17 +139,17 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
             Assert.That(state, Is.EqualTo(1));
             ImmutableArray<object?> postArguments = [result, 0, 0, 0, state];
             Assert.That(type.GetMethod("Post")!.Invoke(null, postArguments.ToArray()), Is.False);
-            TestContext.WriteLine("Original hosted source: CLR Pre=true, Target=0, State=1, Post=false at x=0,y=0,a=null,s=a (length1).");
+            TestContext.Out.WriteLine("Original hosted source: CLR Pre=true, Target=0, State=1, Post=false at x=0,y=0,a=null,s=a (length1).");
         }
         finally
         {
             context.Unload();
         }
         var observed = await AnalyzerPipelineLongFuzzTests.RunCase(source, mode, static _ => { });
-        TestContext.WriteLine($"Current default worker: {observed.Outcome}/{observed.Reason}; runtime: {observed.Runtime}.");
+        TestContext.Out.WriteLine($"Current default worker: {observed.Outcome}/{observed.Reason}; runtime: {observed.Runtime}.");
         foreach (var problem in observed.Problems)
         {
-            TestContext.WriteLine($"{problem.Kind}: {problem.Details}");
+            TestContext.Out.WriteLine($"{problem.Kind}: {problem.Details}");
         }
 
         Assert.That(observed.Outcome, Is.EqualTo("Refuted"));
@@ -281,17 +281,17 @@ public sealed class LongFuzzRuntimeCoverageRegressionTests
             Assert.That(result, Is.EqualTo(7));
             ImmutableArray<object?> postArguments = [result, 7, 0, 0, 0];
             Assert.That(type.GetMethod("Post")!.Invoke(null, postArguments.ToArray()), Is.False);
-            TestContext.WriteLine("Original hosted source: CLR Pre=true, Target=7, Post=false at x=7,y=0,a=null,s=null.");
+            TestContext.Out.WriteLine("Original hosted source: CLR Pre=true, Target=7, Post=false at x=7,y=0,a=null,s=null.");
         }
         finally
         {
             context.Unload();
         }
         var observed = await AnalyzerPipelineLongFuzzTests.RunCase(source, mode, static _ => { });
-        TestContext.WriteLine($"Current default worker: {observed.Outcome}/{observed.Reason}; runtime: {observed.Runtime}.");
+        TestContext.Out.WriteLine($"Current default worker: {observed.Outcome}/{observed.Reason}; runtime: {observed.Runtime}.");
         foreach (var problem in observed.Problems)
         {
-            TestContext.WriteLine($"{problem.Kind}: {problem.Details}");
+            TestContext.Out.WriteLine($"{problem.Kind}: {problem.Details}");
         }
 
         Assert.That(observed.Outcome, Is.EqualTo("Refuted"));

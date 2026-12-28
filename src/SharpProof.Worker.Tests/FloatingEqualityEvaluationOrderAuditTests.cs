@@ -172,7 +172,7 @@ public sealed class FloatingEqualityEvaluationOrderAuditTests
             $"type={valueType}; integerPostcondition=1234; native={claim.Outcome}; reason={claim.Reason}; "
             + $"vacuity={claim.Vacuity}; evidence={evidence}";
         await File.WriteAllTextAsync(Path.Combine(evidence, "observation.txt"), nativeObservation + "\n");
-        TestContext.WriteLine(nativeObservation);
+        TestContext.Out.WriteLine(nativeObservation);
 
         Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
         Assert.That(

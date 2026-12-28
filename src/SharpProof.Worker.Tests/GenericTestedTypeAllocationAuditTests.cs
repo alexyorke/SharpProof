@@ -163,7 +163,7 @@ public sealed class GenericTestedTypeAllocationAuditTests
         foreach (var observed in cases)
         {
             var message = $"{observed.Name}: bytes{MeasurementCount}={observed.AllocatedBytes}; native={claim.Outcome}/{claim.Reason}";
-            TestContext.WriteLine(message);
+            TestContext.Out.WriteLine(message);
             Assert.That(observed.AllocatedBytes == 0 || claim.Outcome != WorkerClaimOutcome.Proven, Is.True, message);
         }
     }

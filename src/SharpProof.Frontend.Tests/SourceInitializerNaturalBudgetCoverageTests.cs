@@ -44,7 +44,7 @@ public sealed class SourceInitializerNaturalBudgetCoverageTests
         var exactAllowance = firstExact ?? throw new AssertionException("No exact constructor import within the tested allowance range.");
 
         Assert.That(exactAllowance, Is.LessThan(256));
-        TestContext.WriteLine("First exact constructor import: " + exactAllowance);
+        TestContext.Out.WriteLine("First exact constructor import: " + exactAllowance);
 
         bool CheckAllowance(int available)
         {

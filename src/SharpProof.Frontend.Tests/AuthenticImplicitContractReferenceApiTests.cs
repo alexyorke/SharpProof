@@ -86,7 +86,7 @@ public sealed class AuthenticImplicitContractReferenceApiTests
             Assert.That(request.Definition, Is.SameAs(libraryReference));
             Assert.That(request.Returned, Is.SameAs(attributesReference));
             Assert.That(request.Returned!.FilePath, Is.EqualTo(attributesPath));
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(
                 $"Actual SDK missing dependency: {request.Identity}; definition={request.Definition.Display}; returned={request.Returned.FilePath}"
             );
         }

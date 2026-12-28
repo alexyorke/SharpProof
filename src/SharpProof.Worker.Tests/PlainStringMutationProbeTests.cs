@@ -33,7 +33,7 @@ public sealed class PlainStringMutationProbeTests
             _ => "char",
         };
         var result = await ResultAsync(returns, body);
-        await TestContext.Progress.WriteLineAsync($"Plain string {scenario}: {result.Outcome}, {result.Reason}");
+        await TestContext.Out.WriteLineAsync($"Plain string {scenario}: {result.Outcome}, {result.Reason}");
 
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), $"{scenario}: {result.Reason}");
     }
@@ -45,7 +45,7 @@ public sealed class PlainStringMutationProbeTests
             "bool",
             "Contract.Requires(n!=null); Contract.Ensures(Contract.Result<bool>()); hook(n); return n!=null;"
         );
-        await TestContext.Progress.WriteLineAsync($"Plain string nullness control: {result.Outcome}, {result.Reason}");
+        await TestContext.Out.WriteLineAsync($"Plain string nullness control: {result.Outcome}, {result.Reason}");
 
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }

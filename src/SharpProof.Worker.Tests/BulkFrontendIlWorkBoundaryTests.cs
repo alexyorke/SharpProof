@@ -56,7 +56,7 @@ public sealed class BulkFrontendIlWorkBoundaryTests
             "Stack validation must fit the unchanged default work limit."
         );
         Assert.That(session.ConstructionLimitExceeded, Is.False);
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             $"terms={termCount}; emittedInstructions={body!.Instructions.Length}; "
                 + $"validationWork={validationWork}; shapeAllocationWork={shapes.Sum(shape => shape.HasValue ? shape.Value.Length + 1 : throw new ArgumentException("A validated stack shape is required.", nameof(shape)))}"
         );

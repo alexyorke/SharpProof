@@ -897,7 +897,7 @@ public sealed class PortableIrGraphCodecTests
         var previousHash = Convert.ToHexString(SHA256.HashData(previousBytes.AsSpan()));
         Assert.That(previousHash, Does.Match("^[0-9A-F]{64}$"));
         Assert.That(previousHash, Is.Not.EqualTo(hash));
-        TestContext.Progress.WriteLine(
+        TestContext.Out.WriteLine(
             $"Canonical wire: {bytes.Length} bytes; previous {previousBytes.Length}; "
                 + $"{encoded.Graph.Types.Length} types; {encoded.Graph.Terms.Length} terms."
         );

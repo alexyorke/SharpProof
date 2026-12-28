@@ -34,7 +34,7 @@ public sealed class MetadataIlShiftSemanticsTests
         Assert.That(response.Errors, Is.Empty);
 
         var claim = response.ClaimResults.Single();
-        TestContext.WriteLine($"Metadata shift claim: {claim.Outcome}, {claim.Reason}");
+        TestContext.Out.WriteLine($"Metadata shift claim: {claim.Outcome}, {claim.Reason}");
 
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }

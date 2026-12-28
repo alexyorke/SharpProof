@@ -45,7 +45,7 @@ public sealed class EmptyArrayCacheRuntimeControls
             Assert.That(coldBytes, Is.GreaterThan(0), "Fresh element type's first empty-array cache use must allocate");
             Assert.That(warmResult, Is.Zero);
             Assert.That(warmBytes, Is.Zero);
-            await TestContext.Progress.WriteLineAsync("explicit=" + explicitCall + "; cold=" + coldBytes + "; warm=" + warmBytes);
+            await TestContext.Out.WriteLineAsync("explicit=" + explicitCall + "; cold=" + coldBytes + "; warm=" + warmBytes);
         }
         finally
         {

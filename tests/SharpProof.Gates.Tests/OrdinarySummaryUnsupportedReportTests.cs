@@ -155,7 +155,7 @@ public sealed class OrdinarySummaryUnsupportedReportTests
             new WorkerBudgets(),
             TestContext.CurrentContext.CancellationToken
         );
-        await TestContext.Progress.WriteLineAsync(
+        await TestContext.Out.WriteLineAsync(
             $"Unsupported native: outcome={evidence.Outcome?.GetType().Name ?? "null"}; reason={evidence.Reason}; total={preparation.Total != null}; complete={preparation.Total?.EffectsCompleteAtEntry}; abstraction={preparation.Total?.IsBodyAbstraction}; inputKinds={string.Join(",", evidence.EntryModel.Values.Select(value => value.Kind))}"
         );
         return evidence;

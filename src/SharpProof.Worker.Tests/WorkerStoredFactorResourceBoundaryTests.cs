@@ -150,7 +150,7 @@ public sealed class WorkerStoredFactorResourceBoundaryTests
             var searchQueries = plan.LoopSearch.CallPreconditionQueries(0);
             Assert.That(proofQueries, Is.Not.Empty);
             Assert.That(searchQueries, Is.Not.Empty);
-            await TestContext.Progress.WriteLineAsync(
+            await TestContext.Out.WriteLineAsync(
                 "FACTOR-PLAN-OBSERVATION "
                     + JsonSerializer.Serialize(
                         new
@@ -252,7 +252,7 @@ public sealed class WorkerStoredFactorResourceBoundaryTests
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(stage);
-        TestContext.Progress.WriteLine(
+        TestContext.Out.WriteLine(
             "FACTOR-OBSERVATION "
                 + JsonSerializer.Serialize(
                     new

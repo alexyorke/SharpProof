@@ -213,7 +213,7 @@ public sealed class BulkFrontendIlMetadataIdentityBoundaryTests
             var identityBytes = Encoding.UTF8.GetByteCount(identity);
             Assert.That(identity.Length, Is.EqualTo(longIdentity ? 4194 : 2022));
             Assert.That(identityBytes, Is.EqualTo(longIdentity ? 4194 : 2022));
-            TestContext.WriteLine($"longIdentity={longIdentity}; calleeIdentityBytes={identityBytes}");
+            TestContext.Out.WriteLine($"longIdentity={longIdentity}; calleeIdentityBytes={identityBytes}");
             var batch = CompilerTotalCallableLowerer.PrepareShadowCallers(
                 compilation,
                 WorkerFeatureSet.All,

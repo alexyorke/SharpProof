@@ -1017,7 +1017,7 @@ public sealed class BuildTaskTests
                     Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("preserved publication"));
                 }
             }
-            await TestContext.Progress.WriteLineAsync(
+            await TestContext.Out.WriteLineAsync(
                 "ACTUAL-VERIFIER-PROCESS-DEADLINE "
                     + JsonSerializer.Serialize(
                         new

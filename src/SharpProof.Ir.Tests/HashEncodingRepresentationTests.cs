@@ -66,7 +66,7 @@ public sealed class HashEncodingRepresentationTests
         var assembly = typeof(IrHashEncoding).Assembly;
         Assert.That(assembly.GetName().Name, Is.EqualTo("SharpProof.Ir"));
         Assert.That(assembly, Is.Not.SameAs(typeof(HashEncodingRepresentationTests).Assembly));
-        TestContext.WriteLine(
+        TestContext.Out.WriteLine(
             "SP_IR_HASH_REPRESENTATION_V1 "
                 + JsonSerializer.Serialize(
                     new

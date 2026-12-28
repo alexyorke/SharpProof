@@ -186,7 +186,7 @@ public sealed class WorkerFactorResourceBoundaryTests
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(stage);
-        TestContext.Progress.WriteLine(
+        TestContext.Out.WriteLine(
             "FACTOR-OBSERVATION "
                 + JsonSerializer.Serialize(
                     new

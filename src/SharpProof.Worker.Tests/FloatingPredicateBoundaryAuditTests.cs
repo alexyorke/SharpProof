@@ -155,7 +155,7 @@ public sealed class FloatingPredicateBoundaryAuditTests
                 + $"IL={Convert.ToHexString(method.GetMethodBody()!.GetILAsByteArray()!)}; "
                 + $"sourceSHA256={WorkerProtocolJson.ComputeSha256((Encoding.UTF8.GetBytes(source)).ToImmutableArray())}; "
                 + $"PE_SHA256={WorkerProtocolJson.ComputeSha256(imageBytes)}";
-            TestContext.WriteLine(runtimeObservation);
+            TestContext.Out.WriteLine(runtimeObservation);
             await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".clr.txt"), runtimeObservation + "\n");
             Assert.That(actual, Is.True, runtimeObservation);
         }
@@ -197,7 +197,7 @@ public sealed class FloatingPredicateBoundaryAuditTests
         var claim = response.ClaimResults.Single();
         var nativeObservation =
             runtimeObservation + $"; capturedTotal={hasTotal}; native={claim.Outcome}; reason={claim.Reason}; vacuity={claim.Vacuity}";
-        TestContext.WriteLine(nativeObservation);
+        TestContext.Out.WriteLine(nativeObservation);
         await File.WriteAllTextAsync(Path.Combine(evidence, scenario + ".observation.txt"), nativeObservation + "\n");
         Assert.That(claim.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
         return claim;

@@ -59,7 +59,7 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
         var compilerDiagnostics = compilation.GetDiagnostics();
-        TestContext.WriteLine(string.Join(Environment.NewLine, compilerDiagnostics));
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, compilerDiagnostics));
 
         Assert.That(compilerDiagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
 
@@ -121,7 +121,7 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
         Assert.That(driver.Analyzers.Single(), Is.SameAs(analyzer));
 
         var diagnostics = await driver.GetAnalyzerDiagnosticsAsync();
-        TestContext.WriteLine(string.Join(Environment.NewLine, diagnostics));
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, diagnostics));
 
         Assert.That(exceptions, Is.Empty);
         if (sharedTree)

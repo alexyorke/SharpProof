@@ -139,7 +139,7 @@ public sealed class RepeatedRequiresFilterWorkApiCoverageTests
             Assert.That(session.ConstructionLimitExceeded, Is.EqualTo(limited));
             Assert.That(lowered.ConstructionLimitExceeded, Is.EqualTo(limited));
             Assert.That(lowered.IsExact, Is.EqualTo(!limited));
-            TestContext.WriteLine(
+            TestContext.Out.WriteLine(
                 $"actual work result clauses={clauses}; calls={calls}; prepared={preparedCount}; reason={lowered.Classification.Abstention}; markers={lowered.CallPreconditions.Count}"
             );
             if (!limited)
