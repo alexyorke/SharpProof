@@ -121,7 +121,7 @@ public sealed class WholeSourceOracleUniverseTests
     [Test]
     public void ManifestByteLimitExceptionPredicateRecognizesOnlySizeLimitErrors()
     {
-        var sizeError = new JsonException("The compiler manifest is 40455591 bytes, which exceeds the 33554432 byte limit (see docs/analysis-limits.md).");
+        var sizeError = new JsonException("The compiler manifest is 40455591 bytes, which exceeds the 33554432 byte limit.");
         var otherError = new JsonException("Malformed JSON payload.");
 
         Assert.That(NativeEffectOracleGate.IsCompilerManifestByteLimitError(sizeError), Is.True);

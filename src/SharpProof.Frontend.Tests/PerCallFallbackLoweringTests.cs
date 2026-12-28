@@ -3,7 +3,7 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// One lowering with a per-call fallback (docs/design/lowering-core.md).
+// One lowering with a per-call fallback.
 [TestFixture]
 public sealed class PerCallFallbackLoweringTests
 {

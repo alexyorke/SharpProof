@@ -5,7 +5,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 // A captured variable is one piece of storage that the owner and its delegates
-// share (docs/design/captured-storage.md). An unknown call may run a delegate,
+// share. An unknown call may run a delegate,
 // keep it for later or reflect into its target, so after it the owner knows no
 // captured value. Each case first proves the claim without the call, so a
 // refusal to lower cannot pass for an invalidation.

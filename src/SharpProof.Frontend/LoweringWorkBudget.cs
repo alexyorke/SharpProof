@@ -1,6 +1,6 @@
 namespace SharpProof.Frontend;
 
-// The work one lowering may spend (docs/design/lowering-core.md). The body
+// The work one lowering may spend. The body
 // being lowered and the callees expanded in it draw on separate pools, so no
 // callee can leave the body without the work it needs.
 internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)

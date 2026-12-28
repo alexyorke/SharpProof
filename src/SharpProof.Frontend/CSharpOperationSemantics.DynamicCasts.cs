@@ -5,7 +5,7 @@ namespace SharpProof.Frontend;
 
 // An object whose class implements IDynamicInterfaceCastable answers for
 // interfaces it does not declare: a cast, a type test or an array store that
-// asks it runs its code (SEMANTICS.md). These decide which
+// asks it runs its code. These decide which
 // values can be such an object and which types can ask one.
 internal static partial class CSharpOperationSemantics
 {

@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 
 namespace SharpProof.Frontend;
 
-// Budget and eligibility for isolated calls (docs/design/lowering-core.md).
+// Budget and eligibility for isolated calls.
 // The body being lowered and the callees expanded in it draw on separate
 // pools, so no callee can leave the body without the work it needs.
 internal sealed partial class TotalSourceCallSession

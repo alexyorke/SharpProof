@@ -45,8 +45,6 @@ internal static class TestRepository
             return;
         }
 
-        // This is the repository test boundary, not the product support matrix in
-        // docs/preview-support.md: consumers also verify on native hosts.
         Assert.Ignore(
             "This test needs the canonical Linux amd64 tooling container.");
     }

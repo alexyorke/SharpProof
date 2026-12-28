@@ -75,6 +75,8 @@ public sealed class CorpusSnapshotWorkflowTests
         }
         Assert.That(await File.ReadAllBytesAsync(snapshotPath), Is.EqualTo(before));
         Assert.That(CorpusSnapshotFormat.ReadDataLines(snapshotPath), Has.Length.EqualTo(762));
+        Assert.That(File.Exists(Path.Combine(corpusDirectory, OpenSourceReasonTable.FileName)), Is.False);
+        Assert.That(File.Exists(Path.Combine(temporary.FullName, "artifacts", "corpus", OpenSourceReasonTable.FileName)), Is.True);
         Assert.That(Directory.EnumerateFiles(corpusDirectory, ".sharpproof-corpus-*", SearchOption.AllDirectories), Is.Empty);
     }
 

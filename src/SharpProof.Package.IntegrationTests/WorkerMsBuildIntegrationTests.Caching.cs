@@ -264,7 +264,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         using var project = ConsumerProject.Create(IdentitySource);
 
-        // Simulate a host outside the support matrix in docs/preview-support.md.
+        // Simulate a host outside the support matrix.
         var build = await project.BuildAsync(
             verify: true,
             [("_SharpProofVerifierHostSupported", "false")]);

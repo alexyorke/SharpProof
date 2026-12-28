@@ -292,35 +292,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
             Does.Contain(VerifierDiagnosticCodes.IncompleteSelectedCallable));
     }
 
-    private static string ReadReadmeMinimalContract()
-    {
-        var readme = File.ReadAllText(Path.Combine(
-            TestRepository.FindRoot(),
-            "README.md"));
-        const string heading = "## A minimal contract";
-        const string fence = "```csharp";
-        var headingStart = readme.IndexOf(
-            heading,
-            StringComparison.Ordinal);
-        var fenceStart = headingStart < 0
-            ? -1
-            : readme.IndexOf(
-                fence,
-                headingStart + heading.Length,
-                StringComparison.Ordinal);
-        var sourceStart = fenceStart < 0 ? -1 : fenceStart + fence.Length;
-        var sourceEnd = sourceStart < 0
-            ? -1
-            : readme.IndexOf("```", sourceStart, StringComparison.Ordinal);
-        if (headingStart < 0 || fenceStart < 0 || sourceEnd < 0)
-        {
-            throw new InvalidDataException(
-                "README minimal-contract C# fence was not found.");
-        }
-
-        return readme[sourceStart..sourceEnd].Trim('\r', '\n');
-    }
-
     private static async Task<BuildResult> BuildOkAsync(
         Task<BuildResult> resultTask)
     {

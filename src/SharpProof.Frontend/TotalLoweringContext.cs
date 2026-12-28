@@ -340,7 +340,7 @@ internal sealed partial class TotalLoweringContext
     // without proving its type initializer free, so static members of its own
     // type must still verify type initialization.
     internal bool UncheckedTypeInitialization { get; set; }
-    // Opt-in prototype (docs/design/lowering-core.md): one lowering, in which
+    // Opt-in prototype: one lowering, in which
     // each inlined call fails alone and becomes an unknown call.
     internal object Origin { get; } = new();
     internal TotalLoweringContext CreateFrame(IMethodSymbol target)

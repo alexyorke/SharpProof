@@ -156,13 +156,31 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task ReadmeMinimalContractProvesUnderStrictWorkerVerification(
+    public async Task MinimalContractProvesUnderStrictWorkerVerification(
         bool checkOverflowUnderflow)
     {
         RequireContainerWorker();
         using var project = ConsumerProject.CreateConfigured(
-            ReadReadmeMinimalContract(), [            ("SharpProofProfile", "strict"),             ("SharpProofFeatures", "all"),             ("SharpProofVerifyPolicy", "require-proven"),             ("SharpProofAssumptionPolicy", "error"),             ("CheckForOverflowUnderflow",
-                checkOverflowUnderflow ? "true" : "false")]);
+            """
+            using SharpProof.Attributes;
+
+            public static class Calculator
+            {
+                public static long Increment(long value)
+                {
+                    Contract.Requires(value >= 0 && value < long.MaxValue);
+                    Contract.Ensures(Contract.Result<long>() == Contract.Old(value) + 1);
+                    return checked(value + 1);
+                }
+            }
+            """,
+            [
+                ("SharpProofProfile", "strict"),
+                ("SharpProofFeatures", "all"),
+                ("SharpProofVerifyPolicy", "require-proven"),
+                ("SharpProofAssumptionPolicy", "error"),
+                ("CheckForOverflowUnderflow", checkOverflowUnderflow ? "true" : "false")
+            ]);
 
         var build = await project.BuildAsync(verify: true, []);
         var response = WorkerProtocolJson.DeserializeResponse(

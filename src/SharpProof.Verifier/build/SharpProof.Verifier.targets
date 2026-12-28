@@ -403,7 +403,7 @@
               PropertyName="_SharpProofVerifierHasStructuredError" />
     </SharpProof.BuildTasks.RunVerifier>
     <Error Code="SPB030" Condition="'$(_SharpProofVerifierExitCode)' != '0' AND '$(_SharpProofVerifierHasStructuredError)' != 'true'"
-           Text="SharpProof verifier failed with exit code $(_SharpProofVerifierExitCode). See docs/build-errors.md for the exit codes." />
+           Text="SharpProof verifier failed with exit code $(_SharpProofVerifierExitCode)." />
     <Message Importance="High"
              Text="SharpProof verifier result: $(_SharpProofEffectiveResultFile)" />
     <Message Condition="'$(_SharpProofEffectiveSarifFile)' != ''"

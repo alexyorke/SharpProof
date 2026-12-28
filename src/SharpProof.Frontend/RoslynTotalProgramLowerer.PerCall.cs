@@ -1,6 +1,6 @@
 namespace SharpProof.Frontend;
 
-// Expansion of one isolated call (docs/design/lowering-core.md).
+// Expansion of one isolated call.
 internal sealed partial class RoslynTotalProgramLowerer
 {
     // Callees may copy into a program what MaximumRegionSteps leaves after the

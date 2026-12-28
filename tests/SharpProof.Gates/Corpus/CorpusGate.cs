@@ -562,14 +562,15 @@ internal static class CorpusGate
             .ConfigureAwait(false);
         var updates = import?.Updates.ToBuilder() ?? ImmutableArray.CreateBuilder<CorpusFileUpdate>();
         updates.Add(new CorpusFileUpdate(snapshotPath, snapshot));
-        updates.Add(new CorpusFileUpdate(
-            Path.Combine(corpusDirectory, OpenSourceReasonTable.FileName),
-            reasonTable));
         await CorpusFileTransaction.WriteAllAsync(
                 corpusDirectory,
                 updates.ToImmutable(),
                 cancellationToken)
             .ConfigureAwait(false);
+
+        var reports = Directory.CreateDirectory(Path.Combine(repositoryRoot, "artifacts", "corpus"));
+        await File.WriteAllTextAsync(Path.Combine(reports.FullName, OpenSourceReasonTable.FileName),
+            reasonTable, cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task<CorpusObservation> ObserveCaseAsync(

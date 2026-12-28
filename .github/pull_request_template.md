@@ -6,4 +6,4 @@ List the tests you ran and their results. Distinguish checks run from checks pen
 
 ## Compatibility and evidence
 
-Describe changes to APIs, diagnostics, configuration, supported hosts, selection/Unknown reasons, assumptions, protocols or release artifacts. Link updated guides/migration notes and explain any material limits. Do not include private source, secrets or unreviewed logs.
+Describe changes to APIs, diagnostics, configuration, supported hosts, selection/Unknown reasons, assumptions, protocols or release artifacts. Explain any material limits. Do not include private source, secrets or unreviewed logs.

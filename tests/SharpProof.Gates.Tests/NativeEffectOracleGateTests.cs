@@ -15,10 +15,10 @@ namespace SharpProof.Gates.Test;
 internal sealed class NativeEffectOracleGateTests
 {
     // The receipt hashes the complete manifest, including review metadata.
-    // The reviewed OSS0015 correction (Corpus/README.md) reclassifies one method; all pinned source and declaration hashes
+    // The reviewed OSS0015 correction reclassifies one method; all pinned source and declaration hashes
     // remain unchanged. The universe spans every pinned source's methods (500 since the multi-source corpus). The
     // exact module-initializer search re-reviewed eight expected verdicts and three support labels, and admitting
-    // fresh-value type initializers re-reviewed four of each, generic string specialization one more, and unknown-call source construction one more (Corpus/README.md),
+    // fresh-value type initializers re-reviewed four of each, generic string specialization one more, and unknown-call source construction one more,
     // and the value was re-pinned for the OSS0483 reclassification from Supported/Refuted to IntentionallyUnsupported/Unknown after string-state invalidation,
     // and for the OSS0242 (GroupAdjacent) reclassification from IntentionallyUnsupported/Unknown to Supported/Refuted after generic method-group lowering,
     // and for OSS0201 (Acquire) after array collection expressions of type parameters lowered.

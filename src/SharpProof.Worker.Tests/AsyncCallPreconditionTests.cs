@@ -4,7 +4,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 // Calls inside an async body are call-precondition roots like calls in any
-// other method: the body runs as SEMANTICS.md, async methods, describes, so a
+// other method. A
 // call reached before any suspension, or after an await whose effects are
 // known, is checked exactly. After an unknown await, memory may have changed.
 [TestFixture]

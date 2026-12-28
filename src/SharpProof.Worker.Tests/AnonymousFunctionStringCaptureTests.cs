@@ -31,7 +31,7 @@ public sealed class AnonymousFunctionStringCaptureTests
     }
 
     // The callback can mutate the string object that x refers to before the owner rewrites x, and the rewrite replaces
-    // only the reference. Literal comparisons are not exempt from the string rule (docs/analysis-limits.md).
+    // only the reference. Literal comparisons are not exempt from the string rule.
     [Test]
     public async Task OwnerWriteAfterCallbackDoesNotProveTheWrittenContent()
     {

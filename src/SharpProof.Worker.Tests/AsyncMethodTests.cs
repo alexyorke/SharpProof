@@ -9,7 +9,7 @@ namespace SharpProof.Worker.Test;
 // await is an unknown call; an exception that leaves the root faults its task
 // and may later run UnobservedTaskException handlers. Effect claims describe
 // the call's effects; exception claims, postconditions and resource bounds
-// stay Unknown. See SEMANTICS.md, async methods.
+// stay Unknown.
 [TestFixture]
 public sealed class AsyncMethodTests
 {

@@ -169,8 +169,7 @@ internal static class CompilerManifestArtifactJson
         {
             throw new JsonException(string.Format(
                 System.Globalization.CultureInfo.InvariantCulture,
-                "The compiler manifest is {0} bytes, which exceeds the {1} byte limit " +
-                "(see docs/analysis-limits.md). Split the project to verify it.",
+                "The compiler manifest is {0} bytes, which exceeds the {1} byte limit. Split the project to verify it.",
                 length,
                 CompilerManifestArtifactFile.MaximumBytes));
         }
