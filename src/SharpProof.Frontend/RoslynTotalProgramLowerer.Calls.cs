@@ -110,9 +110,8 @@ internal sealed partial class RoslynTotalProgramLowerer
     // of their addresses runs as an unknown call: it may throw and change
     // memory and shared references, its result is unknown, and every variable
     // it was given is forgotten before either exit. Two kinds qualify: a
-    // static method of Interlocked, ImmutableInterlocked, Volatile or
-    // LazyInitializer that reads and writes variables passed by `ref`,
-    // and any method whose writable parameters are
+    // static framework method that reads and writes variables passed by
+    // `ref`, and any method whose writable parameters are
     // all `out`, when the plain out retry cannot take the call because it is
     // inside a protected region or passes the root's own `ref` or `out`
     // parameter. The argument rules are those of a source call that takes
@@ -146,7 +145,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             (immutable || CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
                 method is { Name: "EnsureInitialized", Arity: 1 } &&
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.LazyInitializer", _context.Compilation));
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.LazyInitializer", _context.Compilation) ||
+                !invocation.IsImplicit && method is { Name: "Enter" or "TryEnter", ReturnsVoid: true, Parameters.Length: >= 2 } &&
+                method.Parameters[method.Parameters.Length - 1] is { RefKind: RefKind.Ref, Type.SpecialType: SpecialType.System_Boolean } &&
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Monitor", _context.Compilation));
         if (!frameworkRef && !(method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out) &&
             method.Parameters.All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out)))
         { return null; }
