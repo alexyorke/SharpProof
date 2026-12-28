@@ -89,6 +89,56 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(creation);
     }
 
+    // The outer array is only exposed through a direct enumerable return. Its
+    // rows are ordinary byte arrays. Preserve each row's evaluation and write
+    // without admitting general jagged storage or reads.
+    private TotalBodyValue? ByteRowSelector(IConversionOperation upcast, IrBlockId block, int depth)
+    {
+        upcast = RepositoryParameterGuard.NotNull(upcast, nameof(upcast));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || !_context.AdmitsAnonymousFunction || _context.Target.MethodKind != MethodKind.AnonymousFunction ||
+            RootBody?.Invoke() != true || InConstructionInitializer?.Invoke() == true ||
+            upcast is not
+            {
+                IsTryCast: false, OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true },
+                Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } target,
+                Operand: IArrayCreationOperation
+                {
+                    Type: IArrayTypeSymbol
+                    {
+                        IsSZArray: true, ElementType: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Byte } row
+                    },
+                    DimensionSizes.Length: 1, Initializer: { } initializer
+                } creation
+            } || !SymbolEqualityComparer.Default.Equals(target.TypeArguments[0], row) ||
+            creation.Syntax.Parent is not (Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
+                Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax) ||
+            creation.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: int length } ||
+            length != initializer.ElementValues.Length)
+        { return null; }
+        var size = LowerBodyValue(creation.DimensionSizes[0], block, depth + 1);
+        if (!size.Classification.IsExact)
+        { return Approximate(upcast, size.Continuation, size.Classification.Abstention); }
+        return WidenReference(upcast, LowerElementwiseArray(creation, initializer.ElementValues, size.Continuation, depth + 1));
+    }
+
+    private TotalBodyValue WidenReference(IConversionOperation upcast, TotalBodyValue operand)
+    {
+        upcast = RepositoryParameterGuard.NotNull(upcast, nameof(upcast));
+        if (!operand.Classification.IsExact)
+        { return Approximate(upcast, operand.Continuation, operand.Classification.Abstention); }
+        var type = _context.Type(upcast.Type);
+        // A sequence widens to object in the portable IR. The next
+        // reference cast preserves that same identity, including null.
+        var reference = upcast.Operand.Type is IArrayTypeSymbol
+            ? _factory.Cast(_factory.ObjectType, operand.Value) : operand.Value;
+        if (_factory.CanCast(type, reference))
+        { _context.CertifySequenceUpcast(operand.Value.Type, type); }
+        return !_factory.CanCast(type, reference)
+            ? Approximate(upcast, operand.Continuation, FrontendAbstention.UnsupportedType)
+            : new(_factory.Cast(type, reference), operand.Continuation, operand.Classification);
+    }
+
     // Whether an array of reference elements is lowered. Only the body being
     // verified holds one, so every callee with one stays an unknown call, and
     // so does a class the body constructs when its initializer holds one. An
@@ -571,22 +621,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 Operand: IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } dynamicArgument
             } && _context.OwnsParameter(dynamicArgument.Parameter))
         { return LowerBodyValue(dynamicArgument, block, depth + 1); }
+        if (depth < 256 && operation is IConversionOperation selector && ByteRowSelector(selector, block, depth) is { } rows)
+        { return rows; }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && CSharpOperationSemantics.ReferenceUpcast(operation) is { } upcast &&
             (upcast.Operand.Type is not IArrayTypeSymbol || CanWidenArray(upcast)))
         {
             var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
-            if (!operand.Classification.IsExact)
-            { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
-            var type = _context.Type(upcast.Type);
-            // A sequence widens to object in the portable IR. The next
-            // reference cast preserves that same identity, including null.
-            var reference = upcast.Operand.Type is IArrayTypeSymbol
-                ? _factory.Cast(_factory.ObjectType, operand.Value) : operand.Value;
-            if (_factory.CanCast(type, reference))
-            { _context.CertifySequenceUpcast(operand.Value.Type, type); }
-            return !_factory.CanCast(type, reference)
-                ? Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType)
-                : new(_factory.Cast(type, reference), operand.Continuation, operand.Classification);
+            return WidenReference(upcast, operand);
         }
         if (depth < 256 && ForEachArrayElement(operation, block, depth) is { } loopElement)
         { return loopElement; }
