@@ -29,6 +29,7 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("int Target(int n) { var matrix = new int[n, 2]; return n; }", true)]
     [TestCase("int Target(int n) { var matrix = new string[2, n]; return n; }", true)]
     [TestCase("int Target(int n) { var matrix = new int[n, 2, 3]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new decimal[n, 2]; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new int[,] { { n } }; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new int[System.Math.Abs(n), 2]; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new int[2, System.Math.Abs(n)]; return n; }", false)]
