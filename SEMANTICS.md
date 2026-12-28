@@ -112,6 +112,8 @@ Two kinds of framework method also take writable arguments on this retry, becaus
 
 The framework's `BinaryPrimitives.TryReadInt32BigEndian` and `TryReadInt32LittleEndian` can take a by-value `ReadOnlySpan<byte>` on this retry. Their `out int` follows the same storage and exception rules as other outputs.
 
+The framework's `SequenceReaderExtensions.TryReadBigEndian` and `TryReadLittleEndian` can take a writable `SequenceReader<byte>` and an output of type `short`, `int` or `long`. The verifier forgets both variables before either exit. The call may throw, and its success flag gives no information about the value or the reader's position.
+
 The numeric overloads of `System.Buffers.Text.Utf8Parser.TryParse` can use this `out` retry with a by-value `ReadOnlySpan<byte>` and a format character. The parsed number and the byte count are both unknown on return or in a handler. The verifier assumes no relationship between the result, the count and the span length.
 
 The five-argument `DateOnly.TryParseExact` overload with character spans for both the input and the format can use this retry. It evaluates the format provider and the date styles in argument order. The date and the success flag are unknown, and the call can throw.

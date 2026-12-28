@@ -66,7 +66,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IImplicitIndexerReferenceOperation read when IsElementValueUse(read) => read,
             _ => null
         };
-        if (fromEnd is { } target && (target.Type?.SpecialType == SpecialType.System_String || operation is IIncrementOrDecrementOperation) &&
+        // Class and struct elements use the same typed storage as ordinary
+        // list indexing. Interface stores can invoke runtime cast callbacks.
+        if (fromEnd is { } target && (target.Type?.TypeKind is TypeKind.Class or TypeKind.Struct) &&
             AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
             target.Argument is IUnaryOperation
             {
