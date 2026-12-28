@@ -92,6 +92,29 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(creation);
     }
 
+    // A fresh outer vector returned as IEnumerable exposes its identity but
+    // does not require nested array reads or a jagged local.
+    private bool IsDirectJaggedReturn(IConversionOperation conversion)
+    {
+        return AllowOpaqueCalls && RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
+            conversion is
+            {
+                IsTryCast: false, OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true },
+                Type.SpecialType: SpecialType.System_Collections_IEnumerable,
+                Operand: IArrayCreationOperation
+                {
+                    Syntax.Parent: Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax or
+                        Microsoft.CodeAnalysis.CSharp.Syntax.ArrowExpressionClauseSyntax,
+                    Type: IArrayTypeSymbol array, DimensionSizes.Length: 1,
+                    Initializer: { } initializer
+                } creation
+            } && CSharpOperationSemantics.IsJaggedVector(array) &&
+            SymbolEqualityComparer.Default.Equals(conversion.Type, _context.Target.ReturnType) &&
+            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
+            length == initializer.ElementValues.Length && initializer.ElementValues.All(element =>
+                SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
+    }
+
     // Whether an array of reference elements is lowered. Only the body being
     // verified holds one, so every callee with one stays an unknown call, and
     // so does a class the body constructs when its initializer holds one. An
@@ -581,10 +604,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 Operand: IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } dynamicArgument
             } && _context.OwnsParameter(dynamicArgument.Parameter))
         { return LowerBodyValue(dynamicArgument, block, depth + 1); }
-        if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && CSharpOperationSemantics.ReferenceUpcast(operation) is { } upcast &&
+        if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation upcast &&
+            (CSharpOperationSemantics.ReferenceUpcast(upcast) != null || IsDirectJaggedReturn(upcast)) &&
             (upcast.Operand.Type is not IArrayTypeSymbol || CanWidenArray(upcast)))
         {
-            var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
+            var operand = upcast.Operand is IArrayCreationOperation array && CSharpOperationSemantics.IsJaggedVector(array.Type)
+                ? LowerReferenceArrayInitializer(array, block, depth + 1)
+                : LowerBodyValue(upcast.Operand, block, depth + 1);
             if (!operand.Classification.IsExact)
             { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
             var type = _context.Type(upcast.Type);
