@@ -65,6 +65,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(type);
         return type is { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object } ||
+            type is ITypeParameterSymbol { IsReferenceType: true, AllowsRefLikeType: false } ||
             CSharpOperationSemantics.IsScalar(underlying) || underlying?.SpecialType == SpecialType.System_Double;
     }
 
