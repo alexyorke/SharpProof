@@ -38,7 +38,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // The two dimensions are evaluated before the allocation can fault. The
     // second expression can change the storage read by the first.
-    private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth)
+    private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth, int bytesPerElement)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -57,8 +57,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // runtime's size limit even when both dimensions fit individually.
         var wide = _factory.GetOrCreateIntegerType(64, true);
         var count = _factory.Binary(IrBinaryOperator.Multiply, _factory.Cast(wide, rows.Value), _factory.Cast(wide, columns.Value));
-        // Decimal takes sixteen bytes. The other admitted elements take at most eight.
-        var bytesPerElement = creation.Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Decimal } ? 16 : 8;
         var beyond = Or(_factory.Binary(IrBinaryOperator.GreaterThan, count, _factory.Integer(wide, SmallestMaximumArrayLength / bytesPerElement)),
             Or(_factory.Binary(IrBinaryOperator.GreaterThan, rows.Value, _factory.Integer(SmallestMaximumArrayLength)),
                 _factory.Binary(IrBinaryOperator.GreaterThan, columns.Value, _factory.Integer(SmallestMaximumArrayLength))));

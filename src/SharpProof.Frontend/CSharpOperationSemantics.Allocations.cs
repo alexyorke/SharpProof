@@ -120,6 +120,24 @@ internal static partial class CSharpOperationSemantics
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
     }
 
+    // Use an upper bound on element storage for the allocation limit. A nullable
+    // value may need a presence flag and padding up to the alignment of its value.
+    internal static bool TryGetRectangularArrayElementWidth(ITypeSymbol element, out int bytes)
+    {
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        var underlying = GetNullableUnderlyingType(element);
+        var value = underlying ?? element;
+        if (!value.IsReferenceType && !IsScalar(value) && !IsFloatingPoint(value))
+        {
+            bytes = 0;
+            return false;
+        }
+        bytes = value.SpecialType == SpecialType.System_Decimal ? 16 : 8;
+        if (underlying != null)
+        { bytes += 8; }
+        return true;
+    }
+
     // An empty collection expression `[]` whose target is a class with a
     // parameterless constructor, such as List<T>, HashSet<T> or
     // Dictionary<TKey, TValue>, runs that constructor and adds nothing: it
