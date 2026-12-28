@@ -25,6 +25,10 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("float[] Target() => new[] { +2f, 0f, 0f, 0f, -1f, 0f, 0f, 0f, -1f };")]
     [TestCase("float[] Target() => new[] { float.NaN, float.PositiveInfinity, -0f };")]
     [TestCase("bool Target(double x) { x += 1; x++; return -x < +x; }")]
+    [TestCase("double? Target(double? x) { x += 1.0; return x; }")]
+    [TestCase("double? Target(double? x, double y) { x *= y; x -= y; return x; }")]
+    [TestCase("float? Target(float? x, float? y) { float? result = x; result %= y; return result; }")]
+    [TestCase("double? Target(double? x, bool flag) { checked { x /= flag ? 0.0 : 1.0; } return x; }")]
     // Lean's single-variable risk parity path and PdfSharpCore's dash pattern.
     [TestCase("double[] Target() => new double[] { 1d };")]
     [TestCase("double[] Target() => new double[] { 3, 3 };")]
