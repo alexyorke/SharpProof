@@ -90,6 +90,28 @@ public sealed class FrameworkTypeIdentityTests
         }
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ThreadRequiresTheFrameworkIdentityInReferenceAssemblies(bool useFramework)
+    {
+        const string name = "System.Threading.Thread";
+        var compilation = TestCompilation.CreateAgainstReferencePack("Consumer", [("Consumer.cs", "public class C { }")]);
+        if (!useFramework)
+        {
+            var library = Compile(name, "namespace System.Threading { public sealed class Thread { } }",
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            using var image = new System.IO.MemoryStream();
+            Assert.That(library.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken).Success, Is.True);
+            var reference = compilation.References.Single(static reference =>
+                reference.Display?.EndsWith("System.Threading.Thread.dll", StringComparison.OrdinalIgnoreCase) == true);
+            compilation = compilation.ReplaceReference(reference, MetadataReference.CreateFromImage(image.ToArray()));
+        }
+
+        var thread = compilation.GetTypeByMetadataName(name)!;
+        Assert.That(thread.ContainingAssembly.Name, Is.EqualTo(name));
+        Assert.That(CSharpOperationSemantics.IsBoundFrameworkType(thread, name, compilation), Is.EqualTo(useFramework));
+    }
+
     [TestCase("Base64Url.TryDecodeFromUtf8(input, output, out count)", true)]
     [TestCase("Base64Url.TryEncodeToUtf8(input, output, out count)", true)]
     [TestCase("Base64Url.IsValid(input, out count)", true)]
