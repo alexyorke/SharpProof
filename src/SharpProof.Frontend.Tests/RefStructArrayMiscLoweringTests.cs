@@ -153,17 +153,41 @@ public sealed class RefStructArrayMiscLoweringTests
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
-    [Test]
-    public void LastStringArrayAppendChecksTheLocationBeforeTheValue()
+    [TestCase("string", "(1 / zero).ToString()")]
+    [TestCase("int", "1 / zero")]
+    public void LastArrayAdditionChecksTheLocationBeforeTheValue(string element, string value)
     {
         using var subject = TypedProgramSubject.Create(
-            "void Target(int n, int zero) { string[] items = n < 0 ? null : new string[n]; items[^1] += (1 / zero).ToString(); }",
+            "void Target(int n, int zero) { " + element + "[] items = n < 0 ? null : new " + element + "[n]; items[^1] += " + value + "; }",
             admitsUnknownCalls: true);
         var lowering = Lower(subject);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(ExecuteWithHavoc(subject, lowering, [-1, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
         Assert.That(ExecuteWithHavoc(subject, lowering, [0, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
         Assert.That(ExecuteWithHavoc(subject, lowering, [1, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+    }
+
+    [Test]
+    public void LastArrayAdditionKeepsTheOriginalReceiverAndValue()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { int[] a = new int[2]; a[0] = 2; a[1] = 3; var saved = a; a[^1] += (a = new int[n]).Length; return saved[1] * 10 + saved[0]; }",
+            admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(ExecuteWithHavoc(subject, lowering, [4], false).ReturnValue!.Integer, Is.EqualTo(72));
+    }
+
+    [Test]
+    public void LastArrayAdditionChecksForOverflow()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { int[] a = new int[1]; a[0] = n; return checked(a[^1] += 1); }",
+            admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(ExecuteWithHavoc(subject, lowering, [int.MaxValue], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.Overflow));
+        Assert.That(ExecuteWithHavoc(subject, lowering, [4], false).ReturnValue!.Integer, Is.EqualTo(5));
     }
 
     [Test]
@@ -182,6 +206,9 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("void Target(System.Span<byte> s) { Take(ref s[^1]); } static void Take(ref byte b) { }")]
     [TestCase("int Target(System.Span<System.DateTime> s) { return s[^1].Year; }")]
     [TestCase("int Target(System.DateTime[][] a, int i) { return a[i..].Length; }")]
+    [TestCase("void Target(int[] a) { a[^2] += 1; }")]
+    [TestCase("void Target(int[] a) { a[^1] -= 1; }")]
+    [TestCase("void Target(int[] a, int n) { a[^n] += 1; }")]
     [TestCase("int Target(System.ReadOnlySpan<char> s, object x) { return s[..((int[][])x)[0][0]].Length; }")]
     [TestCase("int Target(object x) { return (((System.Collections.Generic.List<int>[][])x)[0][0])[^1]; }")]
     [TestCase("int Target(object x) { return (((System.Collections.Generic.IReadOnlyList<int>[][])x)[0][0])[^1]; }")]

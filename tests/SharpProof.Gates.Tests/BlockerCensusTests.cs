@@ -300,6 +300,7 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class Stroke { } public static void M(System.Collections.Generic.List<Stroke> strokes, Stroke stroke) { strokes[^1] = stroke; }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<System.Numerics.Vector3> points, System.Numerics.Vector3 to) { points[^1] = to; }", "(lowers exactly)")]
     [TestCase("public static string[] M(string[] lines, string suffix) { lines[^1] += suffix; return lines; }", "(lowers exactly)")]
+    [TestCase("public int[] Counts { get; } public void M(bool includeOutliers) { if (includeOutliers) Counts[^1] += 1; }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> parts) { parts[^1] = parts[^1].TrimEnd(); }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> lines, string text) { lines[^2] = lines[^2].Replace(\",\", \"\") + text; }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> challenges, string part) { challenges[^1] += \", \" + part; }", "(lowers exactly)")]
