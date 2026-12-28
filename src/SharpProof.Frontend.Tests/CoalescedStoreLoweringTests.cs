@@ -33,6 +33,9 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase("double Target(double?[] a, int i, double x) => a[i] ??= x;")]
     [TestCase("void Target(double?[] a) { a[0] ??= 0; }")]
     [TestCase("void Target(State?[] a, int i) { a[i] ??= State.Skipped; } public enum State { Skipped }")]
+    [TestCase("T Target<T>(T[] a, int i, T x) where T : class => a[i] ??= x;")]
+    [TestCase("void Target<T>(T[] a, char c, T x) where T : class { if (c < 128) a[c] ??= x; }")]
+    [TestCase("T Target<T>(T[] a, int i, T x) where T : class => a[i++] ??= x;")]
     public void ArrayCoalescingKeepsTheCapturedStore(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Types);
@@ -51,6 +54,8 @@ public sealed class CoalescedStoreLoweringTests
     [TestCase("I Target(I[,] a, int i, I x) => a[i, 0] ??= x; public interface I { }")]
     [TestCase("int Target(int?[,] a, int i, int x) => a[i, 0] ??= x;")]
     [TestCase("Cell Target(Cell?[] a, int i, Cell x) => a[i] ??= x; public struct Cell { public object Value; }")]
+    [TestCase("T Target<T>(T[] a, int i, T x) => a[i] ??= x;")]
+    [TestCase("T Target<T>(T[] a, int i, T x) where T : System.IDisposable => a[i] ??= x;")]
     public void ArrayCoalescingRequiresASupportedLocation(string member)
     {
         using var subject = TypedProgramSubject.Create(member, Types);
