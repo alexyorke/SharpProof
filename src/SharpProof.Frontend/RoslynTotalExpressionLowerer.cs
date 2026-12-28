@@ -1740,6 +1740,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             // The callee never reads an out argument: it gets a placeholder.
             if (argument.Parameter!.RefKind == RefKind.Out)
             {
+                // A parser writes the slot without reading it. Evaluate its address here
+                // so a null or bounds fault precedes later arguments and the opaque call.
+                if (!validatedReferences.IsDefault && argument.Value is IArrayElementReferenceOperation element)
+                {
+                    var address = ElementAddress(element, block, depth + 1);
+                    if (!address.Classification.IsExact)
+                    { return address; }
+                    block = address.Continuation;
+                }
                 values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
                 continue;
             }

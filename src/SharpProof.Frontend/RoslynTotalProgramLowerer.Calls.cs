@@ -2020,6 +2020,17 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
+            if (allowOpaqueStorage && parameter.RefKind == RefKind.Out &&
+                argument.Parent is IInvocationOperation { TargetMethod: { Name: "TryParse", IsStatic: true, Arity: 0 } parser } &&
+                IsNumber(parser.ContainingType.SpecialType) && CSharpOperationSemantics.IsScalar(parameter.Type) &&
+                SymbolEqualityComparer.Default.Equals(parameter.Type, parser.ContainingType) &&
+                value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } element &&
+                CSharpOperationSemantics.IsModeledElementAccess(element) &&
+                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root))
+            {
+                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                continue;
+            }
             if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
                 (parameter.Type.TypeKind is TypeKind.Class or TypeKind.Interface &&
