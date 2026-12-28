@@ -100,6 +100,43 @@ public sealed class AsyncLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(Cache cache) => await cache.Read();", true)]
+    [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) => await task.ConfigureAwait(false);", true)]
+    [TestCase("async System.Threading.Tasks.ValueTask<int[][]> Target() => null;", false)]
+    [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(byte[][] rows) => rows;", false)]
+    [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(System.Collections.Generic.List<byte[]> rows) => rows.ToArray();", false)]
+    [TestCase("async System.Threading.Tasks.Task<byte[][]> Target() => await Read(); static async System.Threading.Tasks.Task<byte[][]> Read() => null;", true)]
+    public void AsyncJaggedResultsCarryTheOuterReference(string member, bool awaitsUnknown)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, """
+            public class Cache
+            {
+                public virtual async System.Threading.Tasks.Task<byte[][]> Read() => null;
+            }
+            """, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
+        var results = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrReturnInstruction>().Select(static ret => ret.Value).OfType<IrTerm>().ToArray();
+        Assert.That(results, Is.Not.Empty);
+        Assert.That(results.All(value => value.Type == subject.Factory.ObjectType), Is.True);
+        Assert.That(OpaqueMembers(subject, lowering).Contains("await"), Is.EqualTo(awaitsUnknown));
+        if (member.Contains("ToArray", StringComparison.Ordinal))
+        { Assert.That(OpaqueMembers(subject, lowering).Any(static name => name.Contains("ToArray", StringComparison.Ordinal)), Is.True); }
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; rows[0][0] = 1; return rows; }")]
+    [TestCase("async System.Threading.Tasks.Task<byte> Target(System.Threading.Tasks.Task<byte[][]> task) => (await task)[0][0];")]
+    [TestCase("async System.Threading.Tasks.Task<byte[][][]> Target() => null;")]
+    [TestCase("async System.Threading.Tasks.Task<byte[]> Target(System.Collections.Generic.List<byte[]> rows) => rows.ToArray()[0];")]
+    public void JaggedResultsDoNotOpenNestedAccess(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     // A call whose task is not awaited runs its callee detached: the callee's
     // exceptions fault that task, and the value is an unknown task.
     [TestCase("System.Threading.Tasks.Task<int> Target(int x) { return Inner.Next(x); }")]
