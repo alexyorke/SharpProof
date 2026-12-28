@@ -1048,6 +1048,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IImplicitIndexerReferenceOperation implicitIndexer &&
             ImplicitIndexerRead(implicitIndexer, block, depth) is { } indexed)
         { return indexed; }
+        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false, Target: IImplicitIndexerReferenceOperation builderTarget } builderStore &&
+            StringBuilderFromEndStore(builderStore, builderTarget, block, depth) is { } storedCharacter)
+        { return storedCharacter; }
         // The conversion can run arbitrary code. Only handle a direct non-lifted
         // conversion with no extra surrounding conversion steps.
         if (depth < 256 && AllowOpaqueCalls && SourceOperator != null && operation is IConversionOperation
