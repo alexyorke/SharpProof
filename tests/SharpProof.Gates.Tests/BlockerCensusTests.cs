@@ -234,6 +234,7 @@ public sealed class BlockerCensusTests
     [TestCase("private static int[] data; public static void M(int size) { System.Array.Resize(ref data, size); }", "(lowers exactly)")]
     [TestCase("public class Buffer<T> { private static T[] data; public static void M(int n) { System.Array.Resize(ref data, n * 2); } }", "(lowers exactly)")]
     [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "UnsupportedOperationKind: call System.Array static ref/out generic")]
+    [TestCase("public static bool M(string s, byte[] data, int i) => byte.TryParse(s, out data[i]);", "(lowers exactly)")]
     [TestCase("static T Get<T>() => default!; public static int? M() => Get<int?>();", "(lowers exactly)")]
     [TestCase("static System.ReadOnlySpan<T> Read<T>(T x) => default; public static System.ReadOnlySpan<int> M() => Read(1);", "(lowers exactly)")]
     [TestCase("static System.Span<T> Read<T>(System.Collections.Generic.List<T> x) => default; public static System.Span<int> M(System.Collections.Generic.List<int> x) => Read(x);", "(lowers exactly)")]
