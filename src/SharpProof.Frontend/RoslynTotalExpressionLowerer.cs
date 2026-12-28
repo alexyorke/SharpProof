@@ -100,16 +100,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             conversion is
             {
                 IsTryCast: false, OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true },
-                Type.SpecialType: SpecialType.System_Collections_IEnumerable,
+                Type: INamedTypeSymbol target,
                 Operand: IArrayCreationOperation
                 {
-                    Syntax.Parent: Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax or
-                        Microsoft.CodeAnalysis.CSharp.Syntax.ArrowExpressionClauseSyntax,
                     Type: IArrayTypeSymbol array, DimensionSizes.Length: 1,
                     Initializer: { } initializer
                 } creation
             } && CSharpOperationSemantics.IsJaggedVector(array) &&
             SymbolEqualityComparer.Default.Equals(conversion.Type, _context.Target.ReturnType) &&
+            (AdmitsArrayWidening && target.SpecialType == SpecialType.System_Collections_IEnumerable &&
+                creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax or
+                    Microsoft.CodeAnalysis.CSharp.Syntax.ArrowExpressionClauseSyntax ||
+                _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
+                target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+                array.ElementType is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte } &&
+                SymbolEqualityComparer.Default.Equals(target.TypeArguments[0], array.ElementType) &&
+                creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
+                    Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax) &&
             creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
             length == initializer.ElementValues.Length && initializer.ElementValues.All(element =>
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
@@ -636,8 +643,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             } && _context.OwnsParameter(dynamicArgument.Parameter))
         { return LowerBodyValue(dynamicArgument, block, depth + 1); }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation upcast &&
-            (CSharpOperationSemantics.ReferenceUpcast(upcast) != null || IsDirectJaggedReturn(upcast)) &&
-            (upcast.Operand.Type is not IArrayTypeSymbol || CanWidenArray(upcast)))
+            (IsDirectJaggedReturn(upcast) || CSharpOperationSemantics.ReferenceUpcast(upcast) != null &&
+                (upcast.Operand.Type is not IArrayTypeSymbol || CanWidenArray(upcast))))
         {
             var operand = upcast.Operand is IArrayCreationOperation array && CSharpOperationSemantics.IsJaggedVector(array.Type)
                 ? LowerReferenceArrayInitializer(array, block, depth + 1)
