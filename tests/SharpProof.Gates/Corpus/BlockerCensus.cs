@@ -806,7 +806,7 @@ internal static class BlockerCensus
             candidate.Span.Contains(other.Span) && other.Span != candidate.Span)) ?? node;
     }
 
-    private static string Describe(IOperation operation, CSharpCompilation compilation, CancellationToken cancellationToken)
+    internal static string Describe(IOperation operation, CSharpCompilation compilation, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(compilation);
