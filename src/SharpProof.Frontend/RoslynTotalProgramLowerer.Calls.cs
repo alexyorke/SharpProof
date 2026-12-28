@@ -135,13 +135,15 @@ internal sealed partial class RoslynTotalProgramLowerer
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
             method.ReturnType.IsRefLikeType || !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
+            !IsUtf8Formatter(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !IsBase64Conversion(method) &&
             method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
-                  CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation)) ||
+                  (CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation) ||
+                   IsSequenceReaderPeek(method))) ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
         // The sequence is a readonly input. The call may change the underlying
@@ -314,6 +316,17 @@ internal sealed partial class RoslynTotalProgramLowerer
             SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
     }
 
+    private bool IsSequenceReaderPeek(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryPeek", Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
+            ContainingType.Arity: 1, Parameters.Length: 1
+        } && method.ContainingType.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.SequenceReader`1", _context.Compilation) &&
+            method.Parameters[0] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Byte };
+    }
+
     // The endian readers take the writable cursor and one signed output.
     // Both may change before either exit, including inside a handler.
     private bool IsSequenceReaderCall(IMethodSymbol method)
@@ -364,6 +377,24 @@ internal sealed partial class RoslynTotalProgramLowerer
                 method is { Name: "CopyTo", ReturnsVoid: true, Parameters.Length: 2 } &&
                 method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol span } &&
                 CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation));
+    }
+
+    // The formatter can write through the span but cannot retain it in
+    // either the Boolean return or the integer byte count.
+    private bool IsUtf8Formatter(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryFormat", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
+            Parameters.Length: 4
+        } && method.Parameters[0] is { RefKind: RefKind.None, Type.IsRefLikeType: false } &&
+            method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
+            span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
+            method.Parameters[3] is { RefKind: RefKind.None } format &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Text.Utf8Formatter", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(format.Type, "System.Buffers.StandardFormat", _context.Compilation);
     }
 
     // The numeric parser reads a byte span by value and can return only a
@@ -1570,7 +1601,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Object } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation { Initializer: { } initializer } } &&
                 initializer.ElementValues.All(static element => element is not IConversionOperation || element.ConstantValue is { HasValue: true, Value: null });
-            var value = (callee.SourceCallPreconditions.IsEmpty && (graph == null && !parameter.IsParams || explicitStringArray || explicitObjectArray)
+            // A composite disposable takes the fresh array as one argument.
+            // Lower the calls producing its entries before the constructor runs.
+            var explicitDisposableArray = method.MethodKind == MethodKind.Constructor && !parameter.IsParams &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_IDisposable } &&
+                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
+            var value = (callee.SourceCallPreconditions.IsEmpty &&
+                (graph == null && !parameter.IsParams || explicitStringArray || explicitObjectArray || explicitDisposableArray)
                 ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1)
                 : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
             block = value.Continuation;
