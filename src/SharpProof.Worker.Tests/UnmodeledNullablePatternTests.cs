@@ -20,6 +20,9 @@ public sealed class UnmodeledNullablePatternTests
     [TestCase("[EnforcePure] public static int Target(Guid? d) => d is not { } ? 1 : 0;")]
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is null or { } ? 1 : 0;")]
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is DateTime v ? v.Year : 0;")]
+    [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { Year: 2020 } ? 1 : 0;")]
+    [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is not { Year: 2020 } ? 1 : 0;")]
+    [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { Year: 2020 } v ? v.Day : 0;")]
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { } v ? v.Year + v.Month : 0;")]
     [TestCase("[EnforcePure] public static int Target(DateTime? d) { if (d is { } v) { return v.Hour; } return 0; }")]
     [TestCase("[EnforcePure] public static int Target(DateTime? a, DateTime? b) => a is { } && b is null ? 1 : 0;")]
@@ -39,8 +42,7 @@ public sealed class UnmodeledNullablePatternTests
         Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
     }
 
-    // A member of the value, a variable below `and` and a lifted operator are not modeled.
-    [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { Year: 2020 } ? 1 : 0;")]
+    // A variable below `and` still blocks a recursive property pattern.
     [TestCase("[EnforcePure] public static int Target(DateTime? d) => d is { } v and { Year: 2020 } ? 1 : 0;")]
     public async Task APatternThatReadsAMemberOfTheValueStaysUnknown(string member)
     {
@@ -78,6 +80,7 @@ public sealed class UnmodeledNullablePatternTests
     // The operand runs exactly once, whichever way the test goes.
     [TestCase("DateTime? d", Result + " == 1", "int n = 0; return (n++ > 5 ? d : d) is null ? n : n;")]
     [TestCase("DateTime? d", Result + " == 1", "int n = 0; return (n++ > 5 ? d : d) is { } ? n : n;")]
+    [TestCase("DateTime? d", Result + " == 1", "int n = 0; return (n++ > 5 ? d : d) is { Year: 2020 } ? n : n;")]
     public async Task AClaimThatHoldsForEitherAnswerIsProven(string parameter, string ensured, string body)
     {
         var result = await EnsuresAsync(parameter, ensured, body, "using System;\n");
@@ -86,6 +89,7 @@ public sealed class UnmodeledNullablePatternTests
 
     // Two tests of one variable are two unknown answers: no claim ties them together, and none needs a particular one.
     [TestCase("DateTime? d", Result + " == 1", "return d is null ? 1 : 0;")]
+    [TestCase("DateTime? d", Result + " == 1", "return d is { Year: 2020 } ? 1 : 0;")]
     [TestCase("DateTime? d", Result + " == 0", "return d is null ? 1 : 0;")]
     [TestCase("Guid? d", Result + " == 1", "return d is { } ? 1 : 0;")]
     [TestCase("DateTime? d", Result + " == 1", "return (d is null) == (d is null) ? 1 : 0;")]

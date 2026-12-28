@@ -261,11 +261,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IRecursivePatternOperation recursive => recursive.DeclaredSymbol as ILocalSymbol,
             _ => null
         };
+        var canBind = declared == null || declared.RefKind == RefKind.None &&
+            RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) != true;
+        if (canBind && core is IRecursivePatternOperation propertyPattern && IsRecursivePatternCandidate(underlying, propertyPattern))
+        {
+            return CompleteRecursivePattern(operation, isPattern, propertyPattern, null, underlying, parts.Value, current, depth, parts.HasValue);
+        }
         var inner = NullablePattern(core, nullable, underlying, parts, depth + 1, top: true);
         var matched = inner == null ? null : negated ? Not(inner) : inner;
-        if (matched == null ||
-            declared != null && (declared.RefKind != RefKind.None ||
-                RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) == true))
+        if (matched == null || !canBind)
         { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
         if (declared != null)
         {
