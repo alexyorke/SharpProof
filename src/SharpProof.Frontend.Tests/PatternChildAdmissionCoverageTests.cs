@@ -38,7 +38,8 @@ public sealed class PatternChildAdmissionCoverageTests
         }
     }
 
-    [TestCase("bool Target(int[] a) => a is [var first, ..] && first == 1;")]
+    [TestCase("bool Target(int[] a) => a is [1 and var first, ..] && first == 1;")]
+    [TestCase("bool Target(int[] a) => a is [var first, ..] and [1, ..] && first == 1;")]
     [TestCase("bool Target(int[] a) => a is [1, .. var rest] && rest.Length == 1;")]
     [TestCase("bool Target(int[] a) => a is [1, ..] matched && matched.Length > 0;")]
     public void IntegerListBindingsKeepTheirRefusal(string member)
@@ -48,10 +49,39 @@ public sealed class PatternChildAdmissionCoverageTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    [Test]
-    public void IntegerListPatternsRespectApproximateElementReads()
+    [TestCase("[var first, ..]", "first")]
+    [TestCase("[.., int last]", "last")]
+    [TestCase("[var first, 3]", "first")]
+    [TestCase("[var first, .., var last]", "first - last")]
+    [TestCase("[1, .., var last]", "last")]
+    public void IntegerListElementDeclarationsReplayAgainstCompiledCode(string pattern, string result)
     {
-        using var subject = TypedProgramSubject.Create("bool Target(int[] a) => a is [1, .., 3];");
+        ArgumentNullException.ThrowIfNull(pattern);
+        ArgumentNullException.ThrowIfNull(result);
+        using var subject = TypedProgramSubject.Create($"int Target(int[] a) => a is {pattern} ? {result} : -1;");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var entry = subject.Context.Parameters.Single().Entry;
+        var type = subject.Factory.GetVariableInfo(entry).Type;
+        var inputs = new int[]?[] { null, [], [1], [3], [1, 3], [1, 2, 3], [0, 1, 2, 3], [1, 2, 3, 4] };
+        foreach (var input in inputs)
+        {
+            var value = input == null ? subject.Factory.CreateNullValue(type)
+                : subject.Factory.CreateSequenceValue(type, input.Select(n => subject.Factory.CreateIntegerValue(n)));
+            var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
+                ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, value));
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ConsumedApproximation, Is.False);
+            Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([input!])));
+        }
+    }
+
+    [TestCase("[1, .., 3]")]
+    [TestCase("[var first, .., var last]")]
+    public void IntegerListPatternsRespectApproximateElementReads(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        using var subject = TypedProgramSubject.Create($"bool Target(int[] a) => a is {pattern};");
         var lowering = RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true, approximateElementReads: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
