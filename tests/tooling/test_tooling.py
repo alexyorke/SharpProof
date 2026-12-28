@@ -1015,6 +1015,39 @@ class ToolingTests(unittest.TestCase):
         for part in parts:
             self.assertGreater(part["seconds"], 30)
 
+    def test_package_shards_split_one_partition_listing_and_require_unique_ownership(self):
+        self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
+        self.write("eng/scripts/listings.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.PackagePartitions.ps1"
+            $category = 'TestCategory!=Performance&TestCategory!=Coverage&TestCategory!=Corpus'
+            $shards = @(
+                @{ Name = 'core'; Filter = "($category)&(FullyQualifiedName~SharpProof.A|FullyQualifiedName~SharpProof.B)" }
+                @{ Name = 'worker'; Filter = "($category)&(FullyQualifiedName~SharpProof.Worker.M)" }
+                @{ Name = 'empty'; Filter = "($category)&(FullyQualifiedName~SharpProof.Other)" }
+            )
+            $names = @('SharpProof.B.T(0)', 'SharpProof.Worker.M(2)', 'SharpProof.a.T', 'SharpProof.B.T(0)')
+            Get-SharpProofPackageShardListings -Names $names -Shards $shards -CategoryFilter $category |
+                ConvertTo-Json -Compress
+            foreach ($name in 'SharpProof.Unknown.T', 'SharpProof.A.T(SharpProof.Worker.M)') {
+                try {
+                    Get-SharpProofPackageShardListings -Names $name -Shards $shards -CategoryFilter $category
+                }
+                catch {
+                    if ($_.Exception.Message -notlike "*$name*") { throw }
+                    continue
+                }
+                throw "Expected a missing or ambiguous assignment for $name"
+            }
+        ''')
+        result = self.pwsh("listings.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual({
+            "core": ["SharpProof.B.T(0)", "SharpProof.a.T", "SharpProof.B.T(0)"],
+            "worker": ["SharpProof.Worker.M(2)"],
+            "empty": [],
+        }, json.loads(result.stdout))
+
     def test_package_discovery_splits_safe_parameterized_methods_and_prefers_case_weights(self):
         self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
         self.write("discovery.xml", '''
@@ -1069,26 +1102,39 @@ class ToolingTests(unittest.TestCase):
                 sys.exit(2 if args[-1].endswith("broken.md") else 0)
             out = pathlib.Path(args[args.index("--output") + 1])
             if prior == 0:
+                detail = os.environ["MOCK_LYCHEE_DETAIL"]
                 out.write_text(
-                    "# Summary\n| Total | 10 |\n| Errors | 1 |\n| Unsupported | 1 |\n| Timeouts | 0 |\n| Unknown | 0 |\n"
-                    "## Errors\n* [503] <https://raw.githubusercontent.com/example/a.cs> | 503\n",
+                    "# Summary\n| Total | 10 |\n| Errors | 2 |\n| Unsupported | 1 |\n| Timeouts | 0 |\n| Unknown | 0 |\n"
+                    "## Errors\n* [503] <https://raw.githubusercontent.com/example/a.cs> | 503\n"
+                    f"{detail}\n",
                     encoding="utf-8",
                 )
                 sys.exit(2)
             # Second call must retry only the failed transient URL file, not '.'
             retried = pathlib.Path(args[-1]).read_text(encoding="utf-8").strip().splitlines()
-            assert retried == ["https://raw.githubusercontent.com/example/a.cs"], retried
-            out.write_text("# Summary\n| Total | 1 |\n| Errors | 0 |\n", encoding="utf-8")
+            assert sorted(retried) == ["https://llvm.org/", "https://raw.githubusercontent.com/example/a.cs"], retried
+            out.write_text("# Summary\n| Total | 2 |\n| Errors | 0 |\n", encoding="utf-8")
             sys.exit(0)
         ''')
         report = self.repo / "artifacts/lint/links.md"
         report.parent.mkdir(parents=True, exist_ok=True)
-        result = subprocess.run(["sh", str(self.repo / "eng/scripts/Test-SharpProofLinks.sh"), str(report)],
-                                cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=15)
+        command = ["sh", str(self.repo / "eng/scripts/Test-SharpProofLinks.sh"), str(report)]
+        self.env["MOCK_LYCHEE_DETAIL"] = (
+            "* [ERROR] <https://llvm.org/> (at 358:5) | Connection failed. Check network connectivity and firewall settings"
+        )
+        result = subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=15)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
         self.assertEqual(".", calls[0][-1])
         self.assertNotEqual(".", calls[1][-1])
+
+        for detail in ("* [ERROR] <https://llvm.org/> (at 358:5) | Cannot find fragment",
+                       "* [404] <https://llvm.org/> (at 358:5) | Not Found"):
+            calls_file.unlink()
+            self.env["MOCK_LYCHEE_DETAIL"] = detail
+            result = subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+            self.assertEqual(1, len(calls_file.read_text().splitlines()))
 
     def test_pinned_link_recovery_requires_the_exact_immutable_file(self):
         self.copy("eng/lint/check-pinned-links.mjs")

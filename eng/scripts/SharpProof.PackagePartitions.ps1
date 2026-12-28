@@ -70,6 +70,52 @@ function Get-SharpProofPackagePartitionFilters {
     return $selected.ToArray()
 }
 
+function Get-SharpProofPackageShardListings {
+    param(
+        [Parameter(Mandatory = $true)][string[]]$Names,
+        [Parameter(Mandatory = $true)][object[]]$Shards,
+        [string]$CategoryFilter = ''
+    )
+
+    # VSTest already applied the partition and category filters. The remaining
+    # shard selectors are generated here in the repository and contain only
+    # ORs of literal FullyQualifiedName substring tests.
+    $terms = @{}
+    $listings = @{}
+    foreach ($shard in $Shards) {
+        $filter = $shard.Filter
+        if (-not [string]::IsNullOrWhiteSpace($CategoryFilter)) {
+            $prefix = "($CategoryFilter)&("
+            if (-not $filter.StartsWith($prefix, [StringComparison]::Ordinal) -or
+                -not $filter.EndsWith(')', [StringComparison]::Ordinal)) {
+                throw "Missing category filter on package shard $($shard.Name)."
+            }
+            $filter = $filter.Substring($prefix.Length, $filter.Length - $prefix.Length - 1)
+        }
+        $terms[$shard.Name] = @(foreach ($term in $filter -split '\|') {
+                if ($term -cnotmatch '^FullyQualifiedName~(SharpProof\.[A-Za-z0-9_.+`]+)$') {
+                    throw "Unsupported package shard selector: $term"
+                }
+                $Matches[1]
+            })
+        $listings.Add($shard.Name, [Collections.Generic.List[string]]::new())
+    }
+    foreach ($name in $Names) {
+        $owner = $null
+        foreach ($key in $terms.Keys) {
+            foreach ($term in $terms[$key]) {
+                if (-not $name.Contains($term, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                if ($null -ne $owner) { throw "Package case $name matches both $owner and $key." }
+                $owner = $key
+                break
+            }
+        }
+        if ($null -eq $owner) { throw "No package shard matches $name." }
+        $listings[$owner].Add($name)
+    }
+    return $listings
+}
+
 function Read-SharpProofPackageDiscovery {
     param([string]$Dump, [string]$Filter = '')
     [xml]$document = Get-Content -LiteralPath $Dump -Raw
