@@ -120,6 +120,40 @@ public sealed class RefStructArrayMiscLoweringTests
     }
 
     [Test]
+    public void StringBuilderStoreReadsLengthBeforeTheValueAndWritesAfterIt()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "char Target(System.Text.StringBuilder s, System.Text.StringBuilder other) => s[^2] = (s = other)[0];",
+            admitsUnknownCalls: true);
+        var lowered = Lower(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Select(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation)).ToArray();
+        Assert.That(calls, Is.EqualTo(new[] { IrOpaqueCallEffects.Reads, IrOpaqueCallEffects.All, IrOpaqueCallEffects.All }));
+    }
+
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^1] = c; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^2] = c; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^1] = c; }", false)]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^2] = c; }", false)]
+    public void StringBuilderStoreRequiresOpaqueCalls(string member, bool opaqueCalls = true)
+    {
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+        Assert.That(Lower(subject, opaqueCalls).IsExact, Is.EqualTo(opaqueCalls));
+    }
+
+    [TestCase("void Target(System.Text.StringBuilder s, int n, char c) { s[^n] = c; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^-1] = c; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, nint n) { s[^1] = (char)n; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { ((System.Text.StringBuilder)((dynamic)s).GetBuilder())[^1] = c; }")]
+    [TestCase("void Target(Custom s, char c) { s[^1] = c; } public sealed class Custom { public int Length => 1; public char this[int i] { get => 'a'; set { } } }")]
+    public void StringBuilderStoreRefusesUnsupportedForms(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+        Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
+    [Test]
     public void LastStringArrayAppendChecksTheLocationBeforeTheValue()
     {
         using var subject = TypedProgramSubject.Create(
