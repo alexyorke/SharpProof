@@ -45,6 +45,8 @@ public sealed class BlockerCensusTests
         "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
+        "constructor = (lowers exactly)",
+        "constructor = (lowers exactly)",
     ];
 
     [Test]
@@ -890,6 +892,12 @@ public sealed class BlockerCensusTests
             public sealed class Derived : System.EventArgs { public Derived() { } }
             public class Base { protected int value = 1; protected Base() { value++; } }
             public sealed class Child : Base { public Child() { value++; } }
+            public sealed class InitializedChild : Base
+            {
+                private int field = 1;
+                public InitializedChild() : this(2) { field++; }
+                public InitializedChild(int n) { field = n; }
+            }
             public sealed class Chained { public Chained(int n) { } public Chained() : this(1) { } }
             public readonly struct Value { private readonly int n; public Value(int n) { this.n = n; } public Value() : this(1) { } }
             """;
