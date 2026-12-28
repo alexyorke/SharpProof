@@ -128,6 +128,9 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n switch { int v when v > 2 => 1, int => 2, null => 3 }; }")]
     [TestCase("int Target(int x) { " + Maybe + "if (n is int v) { int F() => v; return F(); } return -1; }")]
     [TestCase("int Target(int x) { Small? m = (Small)x; m |= Small.B; return (int)(m ?? Small.A); } enum Small : byte { A, B }")]
+    [TestCase("int Target(int x) { var n = x; var values = new int?[] { n++, null, n++ }; return values.Length * 10 + n; }")]
+    [TestCase("int Target(int x) { var n = x; int?[] values = [n++, null, n++]; return values.Length * 10 + n; }")]
+    [TestCase("int Target(int x) { var values = new int?[] { 10 / x, null }; return values.Length; }")]
     public void UnaryNullablesReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -3, 0, 1, 3, 6, 12 })
