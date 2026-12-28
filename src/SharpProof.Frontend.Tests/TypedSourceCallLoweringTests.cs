@@ -1360,6 +1360,22 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(in source);")]
+    [TestCase("byte[] Target(System.Buffers.ReadOnlySequence<byte> source) => System.Buffers.BuffersExtensions.ToArray(source.Slice(1));")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, byte[] destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
+    [TestCase("int Target(System.Buffers.ReadOnlySequence<byte> source, System.Span<byte> destination) { System.Buffers.BuffersExtensions.CopyTo(in source, destination); return 1; }")]
+    [TestCase("System.SequencePosition? Target(System.Buffers.ReadOnlySequence<int> source) => System.Buffers.BuffersExtensions.PositionOf(in source, 1);")]
+    public void ReadOnlySequenceExtensionsRetainBufferEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Last();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("bool Target(System.ReadOnlySpan<byte> input, out int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> input, ref int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32LittleEndian(input, out value);", true)]
     [TestCase("int Target(System.ReadOnlySpan<byte> input) { int value = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value); } catch { return value; } return value; }", true)]
@@ -1483,6 +1499,36 @@ public sealed class TypedSourceCallLoweringTests
                     default:
                         return false;
                 }
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, System.ReadOnlySpan<char> format, out System.DateOnly date) => System.DateOnly.TryParseExact(text, format, null, System.Globalization.DateTimeStyles.None, out date);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, out System.DateOnly date) => System.DateOnly.TryParse(text, out date);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, System.DateOnly[] dates) { try { return System.DateOnly.TryParseExact(text, \"yyyy-MM-dd\", null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }", false)]
+    public void ExactDateParsingRequiresTheBoundSpanOverloadAndSupportedStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ParsingTheDatePrefixChecksTheCutoffOnlyAfterSuccess()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(string line, System.DateOnly cutoff)
+            {
+                var separator = line.IndexOf('\t', System.StringComparison.Ordinal);
+                if (separator <= 0
+                    || !System.DateOnly.TryParseExact(System.MemoryExtensions.AsSpan(line, 0, separator), "yyyy-MM-dd",
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
+                    || date < cutoff)
+                    return false;
+                return true;
             }
             """);
         var lowered = LowerClaim(subject);

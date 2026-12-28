@@ -127,18 +127,26 @@ internal sealed partial class RoslynTotalProgramLowerer
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var method = invocation.TargetMethod;
+        var sequenceRead = IsReadOnlySequenceCall(method);
         if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty || method is not
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
-            method.ReturnType.IsRefLikeType || !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
-            !IsSpanNumberParser(method) && method.Parameters.Any(static parameter =>
+            method.ReturnType.IsRefLikeType || !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
+            !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
                   CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation)) ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
+        // The sequence is a readonly input. The call may change the underlying
+        // buffers, but it cannot replace the caller's sequence variable.
+        if (sequenceRead)
+        {
+            return _expressions.MetadataCallee?.Invoke(method) == null
+                ? _expressions.LowerDispatchedReferenceCall(invocation, [], block, depth) : null;
+        }
         var immutable = CSharpOperationSemantics.IsBoundImmutableType(method.ContainingType,
             "System.Collections.Immutable.ImmutableInterlocked", _context.Compilation);
         var frameworkRef = method.IsStatic && !invocation.IsVirtual &&
@@ -164,6 +172,28 @@ internal sealed partial class RoslynTotalProgramLowerer
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
                 allowStaticStorage: frameworkRef, allowImmutableArrayStorage: immutable) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
+    }
+
+    // The exact-date parser takes both the input and its format by value.
+    // The output is a DateOnly value and cannot retain either span.
+    private bool IsDateOnlyParser(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryParseExact", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
+            Parameters.Length: 5
+        } && CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.DateOnly", _context.Compilation) &&
+            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
+            span.TypeArguments[0].SpecialType == SpecialType.System_Char &&
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation) &&
+            method.Parameters[1] is { RefKind: RefKind.None } format &&
+            SymbolEqualityComparer.Default.Equals(format.Type, span) &&
+            method.Parameters[2] is { RefKind: RefKind.None } provider &&
+            CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation) &&
+            method.Parameters[3] is { RefKind: RefKind.None } styles &&
+            CSharpOperationSemantics.IsBoundFrameworkType(styles.Type, "System.Globalization.DateTimeStyles", _context.Compilation) &&
+            method.Parameters[4] is { RefKind: RefKind.Out } result &&
+            SymbolEqualityComparer.Default.Equals(result.Type, method.ContainingType);
     }
 
     // The primitive's TryParse accepts a character span by value, optional
@@ -195,6 +225,20 @@ internal sealed partial class RoslynTotalProgramLowerer
             SpecialType.System_Int32 or SpecialType.System_UInt32 or
             SpecialType.System_Int64 or SpecialType.System_UInt64 or
             SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
+    }
+
+    private bool IsReadOnlySequenceCall(IMethodSymbol method)
+    {
+        return method is { IsStatic: true, Arity: 1, Parameters.Length: >= 1 } &&
+            method.Parameters[0] is { RefKind: RefKind.In, Type: INamedTypeSymbol { Arity: 1 } sequence } &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.BuffersExtensions", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(sequence, "System.Buffers.ReadOnlySequence`1", _context.Compilation) &&
+            (method is { Name: "ToArray", Parameters.Length: 1, ReturnType: IArrayTypeSymbol } ||
+                method is { Name: "PositionOf", Parameters.Length: 2 } &&
+                method.Parameters[1] is { RefKind: RefKind.None, Type.IsRefLikeType: false } ||
+                method is { Name: "CopyTo", ReturnsVoid: true, Parameters.Length: 2 } &&
+                method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol span } &&
+                CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation));
     }
 
     // The numeric parser reads a byte span by value and can return only a
