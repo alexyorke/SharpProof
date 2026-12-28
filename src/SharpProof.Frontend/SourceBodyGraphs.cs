@@ -91,22 +91,10 @@ internal static class SourceBodyGraphs
         {
             switch (declaration)
             {
-                // The CFG omits instance member initializers. The root lowerer
-                // runs those before entering a direct constructor. For a struct,
-                // implicit : this() zeroes the value before its initializers.
-                case ConstructorDeclarationSyntax initialized when
-                    method.ContainingType is { TypeKind: TypeKind.Struct } or { TypeKind: TypeKind.Class, IsRecord: false, BaseType.SpecialType: SpecialType.System_Object } &&
-                    CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken) &&
-                    !CSharpOperationSemantics.ChainsToThis(method, cancellationToken):
-                    return ControlFlowGraph.Create(initialized, model, cancellationToken);
-                // The this(...) call runs the terminal constructor's member initializers.
-                case ConstructorDeclarationSyntax delegating when
-                    method.ContainingType is { TypeKind: TypeKind.Struct } or { BaseType.SpecialType: SpecialType.System_Object } &&
-                    CSharpOperationSemantics.ChainsToThis(method, cancellationToken) &&
-                    CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken):
-                    return ControlFlowGraph.Create(delegating, model, cancellationToken);
+                // The CFG contains the this(...) or base(...) call. Instance
+                // initializers run separately on entry to the terminal constructor.
                 case ConstructorDeclarationSyntax constructor:
-                    return CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken, allowSourceBase: true)
+                    return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||

@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Globalization;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 
@@ -8,33 +7,31 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class InitializerIntrinsicAnalyzerPolicyControlAuditTests
 {
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task DerivedConstructorPrologueAdmitsSourceBaseCalls(bool thisInitializer)
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public async Task DerivedConstructorPrologueAdmitsSourceBaseCalls(bool thisInitializer, bool hasInitializer)
     {
         var initializer = thisInitializer ? "this(value, true)" : "base(value)";
+        var field = hasInitializer ? "private int field = 1;" : "private int field;";
         var source = $$"""
             using SharpProof.Attributes;
             public class Parent { public Parent(int value) { } }
             public sealed class Subject : Parent {
+                {{field}}
                 public Subject(int value, bool ignored) : base(value) { }
                 public Subject(int value) : {{initializer}} {
                     Contract.Requires(value >= 0);
                     Contract.Ensures(Contract.Old(value) == value);
+                    field = value;
                 }
             }
             """;
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
-        if (!thisInitializer)
-        {
-            AnalyzerTestHost.AssertIds(diagnostics, []);
-            return;
-        }
-        AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
-        Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
-            Is.EqualTo("SharpProof could not completely analyze selected method '.ctor': Advisory:UnsupportedCallable"));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]

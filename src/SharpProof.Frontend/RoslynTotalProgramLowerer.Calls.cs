@@ -1116,10 +1116,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
         var target = _context.Target;
-        if (target.MethodKind != MethodKind.Constructor || !IsRootBody() ||
-            target.ContainingType is not { TypeKind: TypeKind.Struct } and not { TypeKind: TypeKind.Class, BaseType.SpecialType: SpecialType.System_Object })
+        if (target.MethodKind != MethodKind.Constructor || !IsRootBody())
         { return entry; }
-        if (!TryConstructionInitializers(target, out var initializers))
+        // The graph already includes the base call. When the derived type
+        // has no initializers, even a partial type needs no separate inventory.
+        if (!TryConstructionInitializers(target, out var initializers, allowSourceBase: true))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
         if (initializers.IsEmpty)
         { return entry; }
@@ -1174,10 +1175,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         return current;
     }
 
-    private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers)
+    private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
+        bool allowSourceBase = false)
     {
         initializers = [];
-        if (CSharpOperationSemantics.IsPlainConstructor(constructor, _cancellationToken) ||
+        if (CSharpOperationSemantics.IsPlainConstructor(constructor, _cancellationToken, allowSourceBase) ||
             CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
             !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken))
         { return true; }
