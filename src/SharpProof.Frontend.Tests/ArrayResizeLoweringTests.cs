@@ -141,6 +141,8 @@ public sealed class ArrayResizeLoweringTests
     [TestCase("void Target() { System.Array.Resize(ref Values, 1); } static int[] Values;")]
     [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public struct B { public int[] Values; }")]
     [TestCase("void Target(B b) { System.Array.Resize(ref b.Values, 1); } public class B { public volatile int[] Values; }")]
+    [TestCase("void Target(B b) { System.Array.Resize(ref __refvalue(__makeref(b), B).Values, 1); } public class B { public int[] Values; }")]
+    [TestCase("void Target(B b) { System.Array.Resize(newSize: 1, array: ref __refvalue(__makeref(b), B).Values); } public class B { public int[] Values; }")]
     [TestCase("void Target() { var a = new int[1]; ref var alias = ref a; System.Array.Resize(ref alias, 2); }")]
     [TestCase("void Target() { int[][] a = null; System.Array.Resize(ref a, 1); }")]
     [TestCase("void Target() { decimal[] a = null; System.Array.Resize(ref a, 1); }")]
