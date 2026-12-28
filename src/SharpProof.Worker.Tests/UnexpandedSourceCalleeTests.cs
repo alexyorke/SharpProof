@@ -788,6 +788,18 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int keep = 4; System.Threading.LazyInitializer.EnsureInitialized(ref item); return keep == 4;", "Proven")]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref item); return item == null;", "Unknown")]
+    [TestCase("try { System.Threading.LazyInitializer.EnsureInitialized(ref item); } catch { return item == null; } return true;", "Unknown")]
+    public async Task LazyInitializationForgetsTheTargetOnBothExits(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class Box { public bool Target() { " +
+            "Contract.Ensures(Contract.Result<bool>()); object item = null; " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("N = 0; Change(ref N); return N == 0;", "Unknown")]
     [TestCase("int i = 0; Change(ref N, i++); return i == 1;", "Proven")]
     [TestCase("N = 0; try { Change(ref N); } catch { return N == 0; } return true;", "Unknown")]
