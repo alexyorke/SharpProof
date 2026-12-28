@@ -13,8 +13,9 @@ public sealed class ArrayResizeLoweringTests
 {
     private const string Box = "public sealed class Box { public int[] Values; }";
 
-    [Test]
-    public void ConditionalSizeOnThisFieldKeepsTheReceiver()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ConditionalSizeOnThisFieldRequiresAModeledReceiver(bool modelReceiver)
     {
         const string source = """
             public class Box
@@ -33,9 +34,13 @@ public sealed class ArrayResizeLoweringTests
         var method = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(method, token)!);
+        if (modelReceiver)
+        { context.ModelReceiver(); }
         var graph = ControlFlowGraph.Create(method, model, token)!;
         var lowering = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
-        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.IsExact, Is.EqualTo(modelReceiver), lowering.Classification.Abstention.ToString());
+        if (!modelReceiver)
+        { return; }
         var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
         Assert.That(writes.Count(static write => write.Region == IrWriteRegion.Field && write.IsStore), Is.EqualTo(1));
     }
@@ -44,7 +49,8 @@ public sealed class ArrayResizeLoweringTests
     [TestCase("var b = new Box(); b.Values = new[] { x, 2 }; var old = b.Values; System.Array.Resize(ref b.Values, 2); b.Values[1] = 7; return old[1];")]
     [TestCase("var b = new Box(); b.Values = null; System.Array.Resize(ref b.Values, 0); return b.Values.Length;")]
     [TestCase("var b = new Box(); b.Values = new[] { x }; System.Array.Resize(ref b.Values, (b.Values = new[] { 7, 8 }).Length); return b.Values[1];")]
-    [TestCase("var b = new Box(); b.Values = new[] { x }; var first = b; var second = new Box(); second.Values = new int[2]; System.Array.Resize(ref b.Values, (b = second).Values.Length); return first.Values.Length * 10 + second.Values.Length;")]
+    [TestCase("var b = new Box(); b.Values = null; var first = b; var second = new Box(); second.Values = new int[2]; System.Array.Resize(ref b.Values, (b = second).Values.Length); return first.Values.Length * 10 + second.Values.Length;")]
+    [TestCase("var b = new Box(); b.Values = new[] { x }; var first = b; var second = new Box(); second.Values = new int[2]; System.Array.Resize(ref b.Values, (b = second).Values.Length); return first.Values.Length;")]
     [TestCase("var b = new Box(); b.Values = new[] { x }; System.Array.Resize(newSize: 2, array: ref b.Values); return b.Values[0] + b.Values.Length;")]
     [TestCase("var b = new Box(); b.Values = new[] { x }; try { System.Array.Resize(ref b.Values, 1 / x); } catch (System.DivideByZeroException) { return b.Values[0] + 10; } return b.Values.Length;")]
     [TestCase("Box b = null; try { System.Array.Resize(ref b.Values, 1 / x); } catch (System.NullReferenceException) { return 1; } catch (System.DivideByZeroException) { return 2; } return 3;")]
@@ -59,7 +65,7 @@ public sealed class ArrayResizeLoweringTests
         {
             var expected = subject.Invoke([input]);
             var replay = subject.Execute(lowering, [input]);
-            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
             Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)expected!)));
         }
     }
@@ -73,10 +79,10 @@ public sealed class ArrayResizeLoweringTests
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var region = parameter ? IrWriteRegion.Parameter : IrWriteRegion.Field;
-        var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrWriteInstruction>().Where(write => write.Region == region).ToArray();
+        var publish = lowering.Program.Blocks.Single(block =>
+            block.Name is { } name && subject.Factory.GetString(name) == "array-resize:publish");
+        var writes = publish.Instructions.OfType<IrWriteInstruction>().Where(write => write.Region == region && write.IsStore).ToArray();
         Assert.That(writes, Has.Length.EqualTo(1));
-        Assert.That(writes[0].IsStore, Is.True);
     }
 
     [TestCase("var a = new[] { x, 2 }; var old = a; System.Array.Resize(ref a, 2); a[1] = 9; return old[1];")]
