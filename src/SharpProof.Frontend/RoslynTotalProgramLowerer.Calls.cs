@@ -110,12 +110,12 @@ internal sealed partial class RoslynTotalProgramLowerer
     // of their addresses runs as an unknown call: it may throw and change
     // memory and shared references, its result is unknown, and every variable
     // it was given is forgotten before either exit. Two kinds qualify: a
-    // static method of Interlocked or Volatile, which reads and writes the
+    // static method of Interlocked, Volatile or LazyInitializer that reads and writes the
     // variables passed by `ref`, and any method whose writable parameters are
     // all `out`, when the plain out retry cannot take the call because it is
     // inside a protected region or passes the root's own `ref` or `out`
     // parameter. The argument rules are those of a source call that takes
-    // writable arguments, and an atomic call may also take a mutable static
+    // writable arguments, and a framework ref call may also take a mutable static
     // field that the root body may store into. A readonly JsonElement method
     // has an opaque value receiver and follows the same output rules as a
     // class method.
@@ -138,10 +138,12 @@ internal sealed partial class RoslynTotalProgramLowerer
                   CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation)) ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
-        var atomic = method.IsStatic && !invocation.IsVirtual &&
+        var frameworkRef = method.IsStatic && !invocation.IsVirtual &&
             (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation));
-        if (!atomic && !(method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out) &&
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
+                method is { Name: "EnsureInitialized", Arity: 1 } &&
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.LazyInitializer", _context.Compilation));
+        if (!frameworkRef && !(method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out) &&
             method.Parameters.All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out)))
         { return null; }
         // The plain out retry already lowers a call outside every protected
@@ -149,12 +151,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         // callee that is inlined keeps the plain retry: a call it cannot lower
         // there runs as an unknown call, where lowering it further can stop at
         // a later call that no retry recovers.
-        if (!atomic && (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
+        if (!frameworkRef && (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
             OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null))
         { return null; }
         return _expressions.MetadataCallee?.Invoke(method) == null &&
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
-                allowStaticStorage: atomic) is { } references
+                allowStaticStorage: frameworkRef) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
     }
 
