@@ -114,6 +114,8 @@ The framework's `BinaryPrimitives.TryReadInt32BigEndian` and `TryReadInt32Little
 
 The numeric overloads of `System.Buffers.Text.Utf8Parser.TryParse` can use this `out` retry with a by-value `ReadOnlySpan<byte>` and a format character. The parsed number and the byte count are both unknown on return or in a handler. The verifier assumes no relationship between the result, the count and the span length.
 
+The five-argument `DateOnly.TryParseExact` overload with character spans for both the input and the format can use this retry. It evaluates the format provider and the date styles in argument order. The date and the success flag are unknown, and the call can throw.
+
 The primitive integer, `float`, `double` and `decimal` types can use this retry for `TryParse` with a by-value `ReadOnlySpan<char>` and an output of the same type. The style and format provider, when supplied, are evaluated as ordinary arguments. The success flag and the parsed value are unknown, and the call can throw.
 
 A resolved source call can also take a `ref` to a class or interface reference in a one-dimensional vector or a mutable field of a class local or parameter. The verifier checks the address at the argument's position. For example, in `Write(ref a[i++], j++)` it saves the array, increments `i`, then checks for a null array, an invalid index or an incompatible runtime array type before incrementing `j`. The callee may see a different value if a later argument changes the location. This retry requires a bound contract without preconditions and forgets the heap and possible aliases on both exits.
