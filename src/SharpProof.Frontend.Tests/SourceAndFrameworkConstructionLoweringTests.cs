@@ -34,7 +34,36 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         Assert.That(writes.All(write => write.IsFieldStore && !IrWriteSites.IsObservable(factory, write)), Is.True);
     }
 
+    [Test]
+    public void ImplicitStructChainZeroesFieldsBeforeItsSingleInitializerAndBody()
+    {
+        var (context, lowered) = LowerConstructor("""
+            public readonly struct C
+            {
+                private readonly int zero;
+                private readonly int value = 11;
+                public C(int n) : this() { value = value + zero + n; }
+            }
+            """, modelReceiver: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = context.Factory;
+        var receiver = context.Receiver!.Entry;
+        var argument = context.Parameters.Single().Entry;
+        var instance = new object();
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(receiver, factory.CreateReferenceValue(factory.GetVariableInfo(receiver).Type, instance))
+            .Add(argument, factory.CreateIntegerValue(factory.GetVariableInfo(argument).Type, 2));
+        var writes = ImmutableArray.CreateBuilder<IrWriteInstruction>();
+        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000,
+            new IrProgramReplayOptions(static _ => null) { WriteObserver = writes.Add }, TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(writes, Has.Count.EqualTo(4));
+        Assert.That(writes.All(write => write.IsFieldStore && !IrWriteSites.IsObservable(factory, write)), Is.True);
+        Assert.That(replay.Heap!.Fields[(instance, writes[^1].Field!.Value)].Integer, Is.EqualTo(13));
+    }
+
     [TestCase("public class C { int first = 1; public C() { } }", false)]
+    [TestCase("public readonly struct C { private readonly int first = 1; public C(int n) : this() { } }", false)]
     [TestCase("public class C { int first = 1; public event System.Action E = () => { }; public C() { } }", true)]
     [TestCase("public partial class C { int first = 1; } public partial class C { public C() { } }", true)]
     public void DirectConstructorRequiresItsReceiverAndCompleteMemberInventory(string source, bool modelReceiver)

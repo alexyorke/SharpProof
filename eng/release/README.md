@@ -18,7 +18,7 @@
    `nuget.org` environment. The package job fails at once when the variable is
    missing. Run the workflow by manual dispatch on `master` and fix what it
    finds: release tags are immutable, so a tag that fails cannot be moved.
-4. Tag a `master` commit whose latest `ci.yml` and `codeql.yml` push runs succeeded.
+4. Tag a `master` commit whose latest `ci.yml` push run succeeded.
    The release preflight enforces workflow identity, exact SHA and master ancestry.
 5. The package job builds the consumer image (`./ci.sh consumer-image`): the
    Dockerfile's `consumer` stage on top of the exact tooling image the job packs

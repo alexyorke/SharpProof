@@ -113,7 +113,7 @@ internal sealed class NativeMutationBoundaryTests
     }
 
     [TestCase("int?", "new int?[] { null }", WorkerClaimOutcome.Unknown)]
-    [TestCase("int?", "[null]", WorkerClaimOutcome.Unknown)]
+    [TestCase("int?", "[null]", WorkerClaimOutcome.Proven)]
     [TestCase("object", "new object[] { null }", WorkerClaimOutcome.Proven)]
     [TestCase("object", "[null]", WorkerClaimOutcome.Proven)]
     [TestCase("string", "new string[] { null }", WorkerClaimOutcome.Proven)]
