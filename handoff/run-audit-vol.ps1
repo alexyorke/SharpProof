@@ -20,8 +20,10 @@ $gitDirectory = (Resolve-Path -LiteralPath (git -C $dev rev-parse --absolute-git
 $relative = $gitDirectory.Substring($common.TrimEnd('\').Length + 1).Replace('\', '/')
 $pointer = [IO.Path]::GetTempFileName()
 [IO.File]::WriteAllText($pointer, "gitdir: /git-common/$relative`n", [Text.UTF8Encoding]::new($false))
-$sampler = Start-Job -ArgumentList "$PSScriptRoot\memory-$Tag.log", $Worktree -ScriptBlock {
-    param($log, $name)
+$samplerLog = Join-Path $PSScriptRoot "memory-$Tag.log"
+$sampler = Start-Job -ScriptBlock {
+    $log = $using:samplerLog
+    $name = $using:Worktree
     Set-Content -LiteralPath $log -Value 'time container memory cpu'
     while ($true) {
         $stats = docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' 2>$null |
@@ -31,13 +33,15 @@ $sampler = Start-Job -ArgumentList "$PSScriptRoot\memory-$Tag.log", $Worktree -S
     }
 }
 try {
+    $environmentArguments = @(if ($DotnetEnv) { $DotnetEnv -split ';' | ForEach-Object { '--env', $_ } })
+    $sourceArguments = @(if ($Sources) { '-OssSource', $Sources })
     docker compose --project-directory $dev run --rm `
         --volume "${common}:/git-common:ro" `
         --volume "${pointer}:/workspace/SharpProof/.git:ro" `
         --volume "sp-oss-corpus:/workspace/SharpProof/artifacts/oss-audit:ro" `
         --volume "$Session\artifacts\oss-audit-report:/workspace/SharpProof/artifacts/oss-audit-baseline:ro" `
-        @(if ($DotnetEnv) { $DotnetEnv -split ';' | ForEach-Object { '--env', $_ } }) `
-        tooling oss-audit @(if ($Sources) { '-OssSource', $Sources }) *> "$PSScriptRoot\audit-$Tag.log"
+        @environmentArguments `
+        tooling oss-audit @sourceArguments *> "$PSScriptRoot\audit-$Tag.log"
     "oss-audit EXIT $LASTEXITCODE $(Get-Date -Format o)"
 }
 finally {
@@ -45,4 +49,3 @@ finally {
     Stop-Job $sampler
     Remove-Job $sampler
 }
-
