@@ -71,7 +71,7 @@ public sealed class NullableLoweringBoundaryTests
     // assignment to an object local hides the boxing conversion.
     [TestCase("object o; return a.Equals(o = S.Field = b) ? 1 : 0;", true)]
     [TestCase("object o; return a.Equals(o = S.Field++) ? 1 : 0;", false)]
-    [TestCase("var text = e.ToString(); return text.Length;", false)]
+    [TestCase("var text = e.ToString(); return text.Length;", true)]
     [TestCase("return (d + d) > 1 ? 1 : 0;", false)]
     [TestCase("return ((int?)d + a) ?? 0;", false)]
     [TestCase("return (a + (int?)d) ?? 0;", false)]

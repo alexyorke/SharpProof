@@ -706,7 +706,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     // "" without a value; "True" or "False" for bool; otherwise the value's
-    // ToString, which formats through the current culture: an unknown call.
+    // ToString, which may use the current culture: an unknown call. Enums
+    // inherit the parameterless method from System.Enum.
     private TotalBodyValue NullableToString(IInvocationOperation operation, ITypeSymbol underlying, NullableParts parts, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -716,7 +717,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return Capture(operation, new(_factory.Conditional(parts.HasValue,
                 _factory.Conditional(parts.Value, _factory.String("True"), _factory.String("False")), empty), block, FrontendSubsetClassification.Exact));
         }
-        if (underlying.GetMembers("ToString").OfType<IMethodSymbol>().FirstOrDefault(method => method.Parameters.IsEmpty && !method.IsStatic) is not { } format)
+        if (FormattedToString(underlying, _context.Compilation) is not { } format)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var site = _context.Site(operation);
         var result = _context.Temporary(empty.Type);
