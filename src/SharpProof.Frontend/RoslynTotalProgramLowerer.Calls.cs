@@ -133,7 +133,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
             method.ReturnType.IsRefLikeType || !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
-            !IsDateOnlyParser(method) && method.Parameters.Any(static parameter =>
+            !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
@@ -186,6 +186,37 @@ internal sealed partial class RoslynTotalProgramLowerer
             SymbolEqualityComparer.Default.Equals(result.Type, method.ContainingType);
     }
 
+    // The primitive's TryParse accepts a character span by value, optional
+    // formatting inputs and one output of the same primitive type.
+    private bool IsSpanNumberParser(IMethodSymbol method)
+    {
+        if (method is not
+            {
+                Name: "TryParse", IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
+                Parameters.Length: >= 2 and <= 4
+            } || !IsNumber(method.ContainingType.SpecialType) ||
+            method.Parameters[0] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } ||
+            span.TypeArguments[0].SpecialType != SpecialType.System_Char ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation))
+        { return false; }
+        var output = method.Parameters[method.Parameters.Length - 1];
+        return output.RefKind == RefKind.Out && SymbolEqualityComparer.Default.Equals(output.Type, method.ContainingType) &&
+            (method.Parameters.Length == 2 ||
+             method.Parameters[method.Parameters.Length - 2] is { RefKind: RefKind.None } provider &&
+             CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation) &&
+             (method.Parameters.Length == 3 || method.Parameters[1].RefKind == RefKind.None &&
+              CSharpOperationSemantics.IsBoundFrameworkType(method.Parameters[1].Type, "System.Globalization.NumberStyles", _context.Compilation)));
+    }
+
+    private static bool IsNumber(SpecialType type)
+    {
+        return type is SpecialType.System_SByte or SpecialType.System_Byte or
+            SpecialType.System_Int16 or SpecialType.System_UInt16 or
+            SpecialType.System_Int32 or SpecialType.System_UInt32 or
+            SpecialType.System_Int64 or SpecialType.System_UInt64 or
+            SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
+    }
+
     // The numeric parser reads a byte span by value and can return only a
     // Boolean, a number and a count. Neither output can retain the span.
     private bool IsUtf8NumberParser(IMethodSymbol method)
@@ -196,15 +227,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             Parameters.Length: 4
         } && method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
             span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
-            method.Parameters[1] is
-            {
-                RefKind: RefKind.Out,
-                Type.SpecialType: SpecialType.System_SByte or SpecialType.System_Byte or
-                    SpecialType.System_Int16 or SpecialType.System_UInt16 or
-                    SpecialType.System_Int32 or SpecialType.System_UInt32 or
-                    SpecialType.System_Int64 or SpecialType.System_UInt64 or
-                    SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal
-            } &&
+            method.Parameters[1].RefKind == RefKind.Out && IsNumber(method.Parameters[1].Type.SpecialType) &&
             method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
             method.Parameters[3] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Char } &&
             CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Text.Utf8Parser", _context.Compilation) &&
