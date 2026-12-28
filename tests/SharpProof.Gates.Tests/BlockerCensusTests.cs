@@ -276,7 +276,9 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(System.Collections.Generic.List<string> parts) { parts[^1] = parts[^1].TrimEnd(); }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> lines, string text) { lines[^2] = lines[^2].Replace(\",\", \"\") + text; }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> challenges, string part) { challenges[^1] += \", \" + part; }", "(lowers exactly)")]
-    [TestCase("public static bool M(System.DateTimeOffset? d) => d is { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive,relational]")]
+    [TestCase("public static bool M(System.DateTimeOffset? d) => d is { Year: > 1 };", "(lowers exactly)")]
+    [TestCase("public static bool M(System.DateTime? d) => d is not { Year: 2020 };", "(lowers exactly)")]
+    [TestCase("public struct Cell { public bool Visible; } public static bool M(Cell? c) => c is { Visible: true } value && value.Visible;", "(lowers exactly)")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
     // A type pattern over a reference names the kinds it is built from and an array it tests.
     [TestCase("public static bool M(object o) => o is string s;", "(lowers exactly)")]
