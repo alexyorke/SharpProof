@@ -183,6 +183,47 @@ public sealed class AsyncMethodTests
         Assert.That(target.Total, Is.Null);
     }
 
+    [TestCase("[EnforcePure] public async Task M(object value) { dynamic command = value; await Commands.Execute(command); }")]
+    [TestCase("[DoesNotThrow] public async Task M(object value) { dynamic command = value; await Commands.Execute(command); }")]
+    public async Task DynamicCommandAndAwaitKeepUnknownEffects(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member + """
+            private static class Commands
+            {
+                public static Task Execute(string value) => Task.CompletedTask;
+            }
+            """, requireTotal: true);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [Test]
+    public void DynamicCommandWithAGenericPreconditionIsNotLowered()
+    {
+        using var project = new ShadowTestProject(Types + """
+            public interface ICommand<T> { }
+            public static class Commands
+            {
+                public static Task Execute(object value) => Task.CompletedTask;
+                public static async Task<T> Execute<T>(ICommand<T> value)
+                {
+                    Contract.Requires(value != null);
+                    return default;
+                }
+            }
+            public sealed class C
+            {
+                [EnforcePure] public async Task M(object value)
+                {
+                    dynamic command = value;
+                    await Commands.Execute(command);
+                }
+            }
+            """);
+        var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("C.M", StringComparison.Ordinal));
+        Assert.That(target.Total, Is.Null);
+    }
+
     // SuppressThrowing completes the await without rethrowing the fault, so
     // the store after it runs; only ConfigureAwait(bool) is a plain await.
     [TestCase("[EnforcePure] public static async Task M() { try { await Inner.Fail().ConfigureAwait(System.Threading.Tasks.ConfigureAwaitOptions.SuppressThrowing); Inner.S = 1; } catch (System.InvalidOperationException) { } }")]
