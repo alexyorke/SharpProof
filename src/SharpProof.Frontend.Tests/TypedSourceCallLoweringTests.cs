@@ -1489,6 +1489,19 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("bool Target(System.Span<char> buffer, int written, System.IFormatProvider provider, out System.DateTime value) => System.DateTime.TryParse(buffer[..written], provider, System.Globalization.DateTimeStyles.None, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> chars, string format, System.IFormatProvider provider, out System.DateTime value) => System.DateTime.TryParseExact(chars, format, provider, System.Globalization.DateTimeStyles.RoundtripKind, out value);", true)]
+    [TestCase("bool Target(System.Span<char> value, int length, string[] formats, out System.DateTime timestamp) => System.DateTime.TryParseExact(value[..length], formats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out timestamp);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> chars, System.DateTime[] dates) { try { return System.DateTime.TryParse(chars, null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> chars, out System.DateTime date) => System.DateTime.TryParse(chars, out date);", false)]
+    public void DateTimeParsingAcceptsTheSpanAndAuditedFormatArguments(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("System.DateTime Target(int y) => new System.DateTime(y, 1, 1);", true)]
     [TestCase("System.TimeSpan Target(long t) => new(t);", true)]
     [TestCase("System.Guid Target(string s) => new System.Guid(s);", true)]
