@@ -546,7 +546,20 @@ public sealed class BlockerCensusTests
     }
 
     // A member of a struct with a primary constructor reads a captured parameter from the struct's storage: an unconstrained value,
-    // as in a class. A write, a ref use or a parameter of a struct type is not a read of a value and keeps its label.
+    // as in a class. Only reads of the admitted types, including nullable values, have this treatment.
+    [TestCase("public readonly struct Stamp(System.DateTime? ts) { public override string ToString() => ts?.ToString(\"o\") ?? \"none\"; }", "(lowers exactly)")]
+    [TestCase("public sealed class Restore((System.TimeSpan Timeout, System.TimeSpan Delay)? previous) { public static readonly System.Threading.AsyncLocal<(System.TimeSpan Timeout, System.TimeSpan Delay)?> Timing = new(); public void Dispose() => Timing.Value = previous; }", "(lowers exactly)")]
+    [TestCase("public sealed class Box(int? limit) { public int Read() => limit ?? 0; }", "(lowers exactly)")]
+    [TestCase("public readonly struct Box(int? limit) { public int Read() => limit.GetValueOrDefault(); }", "(lowers exactly)")]
+    [TestCase("public sealed class Scope(bool? previous) { public static readonly System.Threading.AsyncLocal<bool?> Setting = new(); public void Dispose() => Setting.Value = previous; }", "(lowers exactly)")]
+    [TestCase("public sealed class Reader(byte[] data) { public int Position { get; set; } public byte Read() => data[Position++]; }", "(lowers exactly)")]
+    [TestCase("public sealed class Reader(byte[] data) { public System.ReadOnlySpan<byte> Read(int offset, int count) => System.MemoryExtensions.AsSpan(data, offset, count); }", "(lowers exactly)")]
+    [TestCase("public sealed class Detectors(params object[] items) { public bool Available() => System.Linq.Enumerable.Any(items, item => item != null); }", "(lowers exactly)")]
+    [TestCase("public sealed class Buffer(int[] values) { public void Set(int n) { values[0] = n; } }", "(lowers exactly)")]
+    [TestCase("public sealed class State(int period, double decay) { public double Rate(long age) => decay == 0 ? 0 : 1 - System.Math.Exp(-(decay * .1) * age / period); }", "(lowers exactly)")]
+    [TestCase("public readonly struct Box(float factor) { public float Read() => factor; }", "(lowers exactly)")]
+    [TestCase("public sealed class Box(decimal factor) { public decimal Read() => factor; }", "(lowers exactly)")]
+    [TestCase("public sealed class StreamItem(System.Func<System.Threading.Tasks.Task<System.IO.Stream>> open, long? size) { public async System.Threading.Tasks.Task<long?> SaveAsync() { await using var stream = await open(); return size; } }", "(lowers exactly)")]
     [TestCase("public sealed class Dep { public int Value; } public struct Box(Dep dep) { public int Read() { return dep.Value; } }", "(lowers exactly)")]
     [TestCase("public sealed class Dep { public int Value; } public readonly struct Box(Dep dep) { public int Read() => dep.Value; }", "(lowers exactly)")]
     [TestCase("public struct Box(string name) { public int Len() { return name.Length; } }", "(lowers exactly)")]
