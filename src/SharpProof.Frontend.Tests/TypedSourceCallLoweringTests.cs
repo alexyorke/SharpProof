@@ -1233,7 +1233,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.DateTime? x) => x is { } v ? v.Year : 0;", true)]
     [TestCase("int Target(System.DateTime? x) { if (x is { } v) { return v.Year; } return 0; }", true)]
     [TestCase("int Target(System.DateTime? x) => Read(x) is { } v ? v.Year : 0; static System.DateTime? Read(System.DateTime? x) => x;", true)]
-    [TestCase("int Target(System.DateTime? x) => x is { Year: 2020 } ? 1 : 0;", false)]
+    [TestCase("int Target(System.DateTime? x) => x is { Year: 2020 } ? 1 : 0;", true)]
     [TestCase("int Target(System.DateTime? x) => x is { } v and { Year: 2020 } ? 1 : 0;", false)]
     [TestCase("int Target(System.DateTime? x) => x is System.ValueType { } ? 1 : 0;", false)]
     [TestCase("int Target(dynamic x) => x is null ? 1 : 0;", false)]
@@ -1283,6 +1283,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.Interlocked.CompareExchange(ref o, other, null);", true)]
     [TestCase("System.Threading.Interlocked.Add(ref n, other.n);", true)]
     [TestCase("System.Threading.Volatile.Write(ref n, 1);", true)]
+    [TestCase("int mask = System.Threading.Thread.VolatileRead(ref n);", true)]
+    [TestCase("System.Threading.Thread.VolatileWrite(ref n, 1);", true)]
+    [TestCase("System.Threading.Thread.VolatileWrite(ref shared, n);", true)]
+    [TestCase("System.Threading.Thread.VolatileWrite(ref other.n, n);", false)]
+    [TestCase("System.Threading.Thread.VolatileRead(ref perThread);", false)]
     [TestCase("if (System.Threading.Volatile.Read(ref n) > 0) return 2;", true)]
     [TestCase("int m = 0; System.Threading.Interlocked.Increment(ref m); if (m > 0) return 2;", true)]
     [TestCase("try { System.Threading.Interlocked.Increment(ref n); } catch { }", true)]
@@ -1499,6 +1504,36 @@ public sealed class TypedSourceCallLoweringTests
                     default:
                         return false;
                 }
+            }
+            """);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, System.ReadOnlySpan<char> format, out System.DateOnly date) => System.DateOnly.TryParseExact(text, format, null, System.Globalization.DateTimeStyles.None, out date);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, out System.DateOnly date) => System.DateOnly.TryParse(text, out date);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> text, System.DateOnly[] dates) { try { return System.DateOnly.TryParseExact(text, \"yyyy-MM-dd\", null, System.Globalization.DateTimeStyles.None, out dates[0]); } catch { return false; } }", false)]
+    public void ExactDateParsingRequiresTheBoundSpanOverloadAndSupportedStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void ParsingTheDatePrefixChecksTheCutoffOnlyAfterSuccess()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(string line, System.DateOnly cutoff)
+            {
+                var separator = line.IndexOf('\t', System.StringComparison.Ordinal);
+                if (separator <= 0
+                    || !System.DateOnly.TryParseExact(System.MemoryExtensions.AsSpan(line, 0, separator), "yyyy-MM-dd",
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)
+                    || date < cutoff)
+                    return false;
+                return true;
             }
             """);
         var lowered = LowerClaim(subject);
