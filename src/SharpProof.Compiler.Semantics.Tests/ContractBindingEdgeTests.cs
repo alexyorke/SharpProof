@@ -13,6 +13,25 @@ namespace SharpProof.Compiler.Semantics.Test;
 public sealed class ContractBindingEdgeTests
 {
     [Test]
+    public void PoolingValueTaskBuildersRequireAsyncRootAdmission()
+    {
+        var compilation = TestCompilation.Create("PoolingRoot", """
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+            public static class C
+            {
+                [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
+                public static async ValueTask M() { }
+            }
+            """);
+        var tree = compilation.SyntaxTrees.Single();
+        var declaration = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var method = compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
+        Assert.That(CallableSubset.IsSupported(method, declaration, allowAsync: true), Is.True);
+        Assert.That(CallableSubset.IsSupported(method, declaration), Is.False);
+    }
+
+    [Test]
     public void EachIntrinsicHasItsOwnInvalidSignature()
     {
         var classifications = new[]
