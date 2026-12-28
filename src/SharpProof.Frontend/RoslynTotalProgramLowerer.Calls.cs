@@ -134,7 +134,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
             method.ReturnType.IsRefLikeType || !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
-            !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && method.Parameters.Any(static parameter =>
+            !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
+            method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
@@ -189,6 +190,30 @@ internal sealed partial class RoslynTotalProgramLowerer
                 method.Name is "ParseValue" or "TryParseValue" &&
                 (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonDocument", _context.Compilation) ||
                     CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonElement", _context.Compilation)));
+    }
+
+    // DateTime parsing takes a character span by value and, for the exact
+    // overloads, a format span or a vector of format strings.
+    private bool IsDateTimeParser(IMethodSymbol method)
+    {
+        if (method is not
+            {
+                IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
+                ContainingType.SpecialType: SpecialType.System_DateTime
+            } || method is not ({ Name: "TryParse", Parameters.Length: 4 } or { Name: "TryParseExact", Parameters.Length: 5 }) ||
+            method.Parameters[0] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } ||
+            span.TypeArguments[0].SpecialType != SpecialType.System_Char ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation))
+        { return false; }
+        var providerOrdinal = method.Parameters.Length - 3;
+        return (providerOrdinal == 1 || method.Parameters[1] is { RefKind: RefKind.None } format &&
+                (SymbolEqualityComparer.Default.Equals(format.Type, span) ||
+                 format.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String })) &&
+            method.Parameters[providerOrdinal] is { RefKind: RefKind.None } provider &&
+            CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation) &&
+            method.Parameters[providerOrdinal + 1] is { RefKind: RefKind.None } styles &&
+            CSharpOperationSemantics.IsBoundFrameworkType(styles.Type, "System.Globalization.DateTimeStyles", _context.Compilation) &&
+            method.Parameters[providerOrdinal + 2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_DateTime };
     }
 
     // The exact-date parser takes both the input and its format by value.
