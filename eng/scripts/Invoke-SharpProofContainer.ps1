@@ -21,7 +21,7 @@ param(
 
     [ValidateRange(0, 5)][int]$PackagePartition = 0,
 
-    [ValidateSet(1, 4, 6)][int]$PackagePartitionCount = 1,
+    [ValidateSet(1, 3, 4, 6)][int]$PackagePartitionCount = 1,
 
     [string]$TestFilter = '',
 
