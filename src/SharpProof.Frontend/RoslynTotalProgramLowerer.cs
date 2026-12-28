@@ -628,9 +628,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
-            // A coalescing store holds the array and index, not
-            // just the element value. The following capture reads that place
-            // before the right-hand side can replace either operand.
+            // A branching store holds the original array and index. A
+            // coalescing store reads the location immediately. A simple
+            // assignment checks it only after the right-hand side runs.
             case IFlowCaptureOperation
             {
                 Value: IArrayElementReferenceOperation
@@ -639,9 +639,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     {
                         IsSZArray: true, ElementType: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object }
                     },
-                    Indices.Length: 1, Syntax.Parent.RawKind: (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression
+                    Indices.Length: 1
                 } element
             } arrayCapture when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
+                (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression ||
+                    element.Type?.SpecialType == SpecialType.System_String &&
+                    element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression) &&
                 CSharpOperationSemantics.IsModeledElementAccess(element):
                 {
                     var array = _expressions.PinStoreReceiver(element.ArrayReference, block);
