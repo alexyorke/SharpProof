@@ -3777,7 +3777,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 ? Unknown(item, block, _context.Type(elementType))
                 : _factory.SequenceAccess(value, position);
             if (list.Parent is IIsPatternOperation &&
-                item is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol { Type.SpecialType: SpecialType.System_Int32 } local })
+                item is IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol local } &&
+                SymbolEqualityComparer.Default.Equals(local.Type, elementType))
             {
                 bindings ??= [];
                 bindings.Add((item, local, element));
@@ -3792,7 +3793,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (bindings != null)
         {
             foreach (var (item, local, element) in bindings)
-            { BindPatternLocal(item, local, _factory.Conditional(matches, element, _factory.Integer(0)), block); }
+            { BindPatternLocal(item, local, _factory.Conditional(matches, element, Default(elementType)), block); }
         }
         return matches;
     }
