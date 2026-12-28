@@ -40,6 +40,9 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ### Collections, arrays and tuples
 
+- A `ref` or `ref readonly` local bound once to an element of a
+  one-dimensional array of booleans, integers or enums lowers when it is only
+  read or assigned through.
 - In the body being verified, array collection expressions with struct,
   nullable or type-parameter elements, such as `T[] a = [x]`, lower with
   unknown contents.
