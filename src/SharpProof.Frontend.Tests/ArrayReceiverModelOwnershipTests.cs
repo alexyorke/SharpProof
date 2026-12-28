@@ -36,7 +36,9 @@ public sealed class ArrayReceiverModelOwnershipTests
     [TestCase("double?[,] Target(int rows, int columns) => new double?[rows, columns];", true)]
     [TestCase("int?[,] Target(int n) => new int?[n, 2];", true)]
     [TestCase("System.Guid?[,] Target(int n) => new System.Guid?[n, 2];", false)]
-    [TestCase("int Target(int n) { var matrix = new int[,] { { n } }; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[,] { { n } }; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new int[,] { { n, System.Math.Abs(n) } }; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new string[,] { { n.ToString() } }; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new int[System.Math.Abs(n), 2]; return n; }", false)]
     [TestCase("int Target(int n) { var matrix = new int[2, System.Math.Abs(n)]; return n; }", false)]
     public void RectangularArrayAdmissionRequiresTwoSupportedDimensions(string member, bool expected)
@@ -44,6 +46,18 @@ public sealed class ArrayReceiverModelOwnershipTests
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: false).IsExact, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void MatrixInitializersEvaluateExpressionsInRowOrder()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { int n = 0; var m = new[,] { { n = 1, n += 2 }, { n *= 4, n += 5 } }; return n; }");
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var result = subject.Execute(lowered, []);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(result.ReturnValue!.Integer, Is.EqualTo(17));
     }
 
     [TestCase("int[][] Target(int n) => new int[n][];", true)]

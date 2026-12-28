@@ -27,9 +27,9 @@ internal static partial class CSharpOperationSemantics
                 creation.Initializer.ElementValues.All(IsConstantArrayElement));
     }
 
-    // A constant rectangular initializer has no element evaluation effects.
-    // Check the full shape before representing the matrix as one allocation.
-    internal static bool IsConstantRectangularArray(IArrayCreationOperation creation)
+    // Validate the shape before allocating. Only numeric elements may need
+    // evaluation, since reference-valued stores could escape their contents.
+    internal static bool IsSupportedRectangularArrayInitializer(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         if (creation is not { Type: IArrayTypeSymbol { Rank: 2 } array, DimensionSizes.Length: 2, Initializer: { } initializer } ||
@@ -37,12 +37,13 @@ internal static partial class CSharpOperationSemantics
             creation.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: int rows } ||
             creation.DimensionSizes[1].ConstantValue is not { HasValue: true, Value: int columns } ||
             rows != initializer.ElementValues.Length || columns < 0 ||
-            (long)rows * columns > 0x7FEFFFFF / 8)
+            (long)rows * columns > 0x7FEFFFFF / (array.ElementType.SpecialType == SpecialType.System_Decimal ? 16 : 8))
         { return false; }
+        var numeric = IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType);
         return initializer.ElementValues.All(row =>
             row is IArrayInitializerOperation values && values.ElementValues.Length == columns &&
             values.ElementValues.All(element => SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType) &&
-                (IsConstantArrayElement(element) || element.ConstantValue.Value is double or float)));
+                (numeric || IsConstantArrayElement(element))));
     }
 
     // C# allocates the array, then evaluates and stores each element in order.

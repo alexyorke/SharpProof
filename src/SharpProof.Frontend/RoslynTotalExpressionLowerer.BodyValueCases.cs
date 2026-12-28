@@ -36,6 +36,29 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : size;
     }
 
+    // The fresh matrix cannot be observed during initialization. Its elements
+    // have no modeled storage, but their expressions still run in row order.
+    private TotalBodyValue LowerRectangularArrayInitializer(IArrayCreationOperation creation, IrBlockId block, int depth)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var allocated = AllocateValue(creation, block);
+        block = allocated.Continuation;
+        foreach (var row in creation.Initializer!.ElementValues)
+        {
+            foreach (var element in ((IArrayInitializerOperation)row).ElementValues)
+            {
+                if (element.ConstantValue.HasValue)
+                { continue; }
+                var lowered = LowerBodyValue(element, block, depth + 1);
+                if (!lowered.Classification.IsExact)
+                { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
+                block = lowered.Continuation;
+            }
+        }
+        return new(allocated.Value, block, FrontendSubsetClassification.Exact);
+    }
+
     // The two dimensions are evaluated before the allocation can fault. The
     // second expression can change the storage read by the first.
     private TotalBodyValue LowerRectangularArrayCreation(IArrayCreationOperation creation, IrBlockId block, int depth, int bytesPerElement)
