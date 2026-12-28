@@ -1067,7 +1067,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         // An async callee whose task is not awaited runs detached from it.
         var detached = !awaited && method.IsAsync;
         var shared = new HashSet<int>();
-        var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls);
+        var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls,
+            allowHeapOutputs: _expressions.AllowOpaqueCalls && method.MethodKind == MethodKind.Ordinary && !method.DeclaringSyntaxReferences.IsEmpty);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
         var readOnly = ReadOnlyArguments(callArguments, references, shared);
         var protectedInputs = readOnly != null && !OutsideProtectedRegions();
@@ -1364,18 +1365,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             var parameter = argument.Parameter!;
             // Taking a heap address evaluates the receiver and index
             // now. A fault prevents all later arguments from running.
-            if (referencesHeap && parameter.RefKind == RefKind.Ref &&
-                argument.Value is IArrayElementReferenceOperation or
-                    IFieldReferenceOperation { Instance: ILocalReferenceOperation or IParameterReferenceOperation })
+            if (referencesHeap && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                _expressions.HeapArgumentAddress(argument.Value, block, depth + 1) is { } address)
             {
-                var address = argument.Value is IArrayElementReferenceOperation access
-                    ? _expressions.ElementAddress(access, block, depth + 1)
-                    : _expressions.LowerBodyValue(((IFieldReferenceOperation)argument.Value).Instance!, block, depth + 1);
                 if (!address.Classification.IsExact)
                 { return address; }
-                block = argument.Value is IFieldReferenceOperation field
-                    ? _expressions.CheckReceiver(field, address.Value, address.Continuation)
-                    : address.Continuation;
+                block = address.Continuation;
             }
             // An out argument's value is never read: the callee assigns it
             // first. A ref argument passes the variable itself, so its value

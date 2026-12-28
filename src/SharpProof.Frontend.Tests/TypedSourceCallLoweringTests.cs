@@ -832,9 +832,9 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("int Target() { try { Fill(out f); return f; } catch { return 0; } } static int f;")]
-    [TestCase("int Target(int[] a) { try { Fill(out a[0]); return 1; } catch { return 0; } }")]
+    [TestCase("int Target(int[,] a) { try { Fill(out a[0, 0]); return 1; } catch { return 0; } }")]
     [TestCase("int Target(int x) { try { Both(out x, out x); return x; } catch { return 0; } }")]
-    public void ProtectedOutputsRequireIndependentVariables(string member)
+    public void ProtectedOutputsRejectUnsupportedStorageAndRepeatedLocals(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member +
@@ -1269,12 +1269,13 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("class", "Change(ref other.n);", false)]
     [TestCase("class", "Fill(out n);", true)]
     [TestCase("class", "Fill(out shared);", false)]
-    [TestCase("class", "Fill(out other.n);", false)]
+    [TestCase("class", "Fill(out other.n);", true)]
+    [TestCase("class", "int[] a = new int[1]; try { Fill(out a[0]); } catch { }", true)]
     [TestCase("class", "Change(ref shared);", false)]
     [TestCase("class", "Both(ref n, ref n);", false)]
     [TestCase("class", "other.ChangeVirtual(ref n);", false)]
     [TestCase("struct", "Change(ref n);", false)]
-    public void ReferenceArgumentsAcceptOnlyFieldsOfTheRootReceiver(string kind, string statement, bool admitted)
+    public void ReferenceArgumentsCheckFieldAndElementStorage(string kind, string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(statement);
@@ -1538,15 +1539,23 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("var data = new byte[1]; byte.TryParse(\"1\", out data[2]);")]
     [TestCase("var data = new byte[1]; byte.TryParse(result: out data[2], s: (1 / x).ToString());")]
     [TestCase("Box box = null; byte.TryParse(result: out box.Value, s: (1 / x).ToString());")]
-    public void NumericParserChecksTheOutAddressBeforeEnteringTheCall(string body)
+    [TestCase("var data = new int[1]; System.Math.DivRem(result: out data[2], a: 1 / x, b: 1);")]
+    [TestCase("var data = new byte[1]; Fill(n: out data[2], input: 1 / x);")]
+    [TestCase("Box box = null; Fill(n: out box.Value, input: 1 / x);")]
+    public void OutAddressFaultsPrecedeLaterArgumentsAndTheCall(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target(int x) { try { " + body +
             " } catch (System.NullReferenceException) { return 1; } catch (System.IndexOutOfRangeException) { return 2; } " +
-            "catch (System.DivideByZeroException) { return 3; } return 0; } public class Box { public byte Value; }");
-        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+            "catch (System.DivideByZeroException) { return 3; } return 0; } public class Box { public byte Value; } " +
+            "static void Fill(int input, out byte n) => n = 1;");
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowering = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var replay = subject.Execute(lowering, [0]);
+        var input = context.Parameters.Single().Entry;
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program,
+            System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.Add(input, subject.Value(input, 0)));
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)subject.Invoke([0])!)));
     }

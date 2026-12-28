@@ -1755,20 +1755,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             {
                 // An out argument supplies a location. Evaluate its address here
                 // so a null or bounds fault precedes later arguments and the opaque call.
-                if (!validatedReferences.IsDefault && argument.Value is IArrayElementReferenceOperation element)
+                if (!validatedReferences.IsDefault && HeapArgumentAddress(argument.Value, block, depth + 1) is { } address)
                 {
-                    var address = ElementAddress(element, block, depth + 1);
                     if (!address.Classification.IsExact)
                     { return address; }
                     block = address.Continuation;
-                }
-                else if (!validatedReferences.IsDefault &&
-                    argument.Value is IFieldReferenceOperation { Instance: ILocalReferenceOperation or IParameterReferenceOperation } field)
-                {
-                    var receiverValue = LowerBodyValue(field.Instance, block, depth + 1);
-                    if (!receiverValue.Classification.IsExact)
-                    { return receiverValue; }
-                    block = CheckReceiver(field, receiverValue.Value, receiverValue.Continuation);
                 }
                 values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
                 continue;
@@ -2428,17 +2419,26 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return new(_factory.Variable(value), continuation, FrontendSubsetClassification.Exact);
     }
 
+    // Only heap locations need work before the next argument. Take the
+    // address without reading the value that an out parameter replaces.
+    internal TotalBodyValue? HeapArgumentAddress(IOperation location, IrBlockId block, int depth)
+    {
+        location = RepositoryParameterGuard.NotNull(location, nameof(location));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (location is IArrayElementReferenceOperation element)
+        { return ElementAccess(element, null, block, depth, addressOnly: true); }
+        if (location is not IFieldReferenceOperation { Instance: ILocalReferenceOperation or IParameterReferenceOperation } field)
+        { return null; }
+        var receiver = LowerBodyValue(field.Instance, block, depth);
+        return receiver.Classification.IsExact
+            ? new TotalBodyValue(receiver.Value, CheckReceiver(field, receiver.Value, receiver.Continuation), receiver.Classification)
+            : receiver;
+    }
+
     // An element read, store, increment or compound assignment. The array and
     // indexes evaluate first. A store evaluates its value before the null and
     // bounds checks; an increment or compound assignment checks first. The
     // element read is an approximation, and every store is an Element write.
-    internal TotalBodyValue ElementAddress(IArrayElementReferenceOperation access, IrBlockId block, int depth)
-    {
-        access = RepositoryParameterGuard.NotNull(access, nameof(access));
-        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return ElementAccess(access, null, block, depth, addressOnly: true);
-    }
-
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
         bool addressOnly = false, bool narrowIndex = false, (IOperation Source, IrTerm Value)? tupleElement = null,
         bool lastIndex = false)
