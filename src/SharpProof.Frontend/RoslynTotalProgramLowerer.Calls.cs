@@ -131,20 +131,24 @@ internal sealed partial class RoslynTotalProgramLowerer
         var readerCall = IsSequenceReaderCall(method);
         var jsonReader = IsJsonReaderCall(method);
         var memoryWrite = IsMemoryWrite(method);
+        var timestampFormat = IsTimestampFormat(method);
         if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty || method is not
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
-            method.ReturnType.IsRefLikeType || !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
+            method.ReturnType.IsRefLikeType || !timestampFormat &&
+            !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
             !IsUtf8Formatter(method) && !IsBase64Codec(method) &&
+            !IsHexDecoder(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite && !IsBase64Conversion(method) &&
             method.Parameters.Any(static parameter =>
-                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
+                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) &&
+            !IsTextConverter(method) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
                 !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
                   (CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation) ||
-                   IsSequenceReaderPeek(method))) ||
+                   IsSequenceReaderPeek(method) || timestampFormat)) ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
         // The sequence is a readonly input. The call may change the underlying
@@ -246,6 +250,28 @@ internal sealed partial class RoslynTotalProgramLowerer
             SymbolEqualityComparer.Default.Equals(result.Type, method.ContainingType);
     }
 
+    // A virtual conversion can change the receiver and destination. The
+    // two counts and the completion flag cannot carry a reference to either span.
+    private bool IsTextConverter(IMethodSymbol method)
+    {
+        if (method is not { Name: "Convert", IsStatic: false, IsVirtual: true, ReturnsVoid: true, Arity: 0, Parameters.Length: 6 } ||
+            method.Parameters[0] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } input } ||
+            method.Parameters[1] is not { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } output } ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(input, "System.ReadOnlySpan`1", _context.Compilation) ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(output, "System.Span`1", _context.Compilation) ||
+            method.Parameters[2] is not { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Boolean } ||
+            method.Parameters[3] is not { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } ||
+            method.Parameters[4] is not { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } ||
+            method.Parameters[5] is not { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Boolean })
+        { return false; }
+        var source = input.TypeArguments[0].SpecialType;
+        var destination = output.TypeArguments[0].SpecialType;
+        return source == SpecialType.System_Char && destination == SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Encoder", _context.Compilation) ||
+            source == SpecialType.System_Byte && destination == SpecialType.System_Char &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Decoder", _context.Compilation);
+    }
+
     // Enum.TryParse reads its span by value. A concrete enum or a type
     // parameter constrained to enum values cannot retain the input span.
     private bool IsEnumSpanParser(IMethodSymbol method)
@@ -318,6 +344,27 @@ internal sealed partial class RoslynTotalProgramLowerer
             SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
     }
 
+    // The readonly timestamp may write to the destination and report a count.
+    // A custom provider can run user code, so the call still has unknown effects.
+    private bool IsTimestampFormat(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryFormat", IsStatic: false, IsReadOnly: true, Arity: 0,
+            ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 4
+        } && (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.DateTime", _context.Compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.DateTimeOffset", _context.Compilation)) &&
+            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
+            span.TypeArguments[0].SpecialType is SpecialType.System_Char or SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) &&
+            method.Parameters[1] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
+            method.Parameters[2] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } format } &&
+            format.TypeArguments[0].SpecialType == SpecialType.System_Char &&
+            CSharpOperationSemantics.IsBoundFrameworkType(format, "System.ReadOnlySpan`1", _context.Compilation) &&
+            method.Parameters[3] is { RefKind: RefKind.None } provider &&
+            CSharpOperationSemantics.IsBoundFrameworkType(provider.Type, "System.IFormatProvider", _context.Compilation);
+    }
+
     private bool IsSequenceReaderPeek(IMethodSymbol method)
     {
         return method is
@@ -382,6 +429,23 @@ internal sealed partial class RoslynTotalProgramLowerer
             method.Parameters[1] is { RefKind: RefKind.In or RefKind.Ref, Type: { IsUnmanagedType: true, IsRefLikeType: false } value } &&
             value is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
             SymbolEqualityComparer.Default.Equals(value, method.TypeArguments[0]);
+    }
+
+    // The decoder writes through its byte span and reports the source
+    // and destination counts separately on return.
+    private bool IsHexDecoder(IMethodSymbol method)
+    {
+        return method is { Name: "FromHexString", IsStatic: true, Arity: 0, Parameters.Length: 4 } &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Convert", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ReturnType, "System.Buffers.OperationStatus", _context.Compilation) &&
+            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } source } &&
+            source.TypeArguments[0].SpecialType is SpecialType.System_Byte or SpecialType.System_Char &&
+            CSharpOperationSemantics.IsBoundFrameworkType(source, "System.ReadOnlySpan`1", _context.Compilation) &&
+            method.Parameters[1] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } bytes } &&
+            bytes.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            CSharpOperationSemantics.IsBoundFrameworkType(bytes, "System.Span`1", _context.Compilation) &&
+            method.Parameters[2] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
+            method.Parameters[3] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 };
     }
 
     private bool IsReadOnlySequenceCall(IMethodSymbol method)
@@ -1052,10 +1116,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
         var target = _context.Target;
-        if (target.MethodKind != MethodKind.Constructor || !IsRootBody() ||
-            target.ContainingType is not { TypeKind: TypeKind.Struct } and not { TypeKind: TypeKind.Class, BaseType.SpecialType: SpecialType.System_Object })
+        if (target.MethodKind != MethodKind.Constructor || !IsRootBody())
         { return entry; }
-        if (!TryConstructionInitializers(target, out var initializers))
+        // The graph already includes the base call. When the derived type
+        // has no initializers, even a partial type needs no separate inventory.
+        if (!TryConstructionInitializers(target, out var initializers, allowSourceBase: true))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
         if (initializers.IsEmpty)
         { return entry; }
@@ -1110,10 +1175,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         return current;
     }
 
-    private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers)
+    private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
+        bool allowSourceBase = false)
     {
         initializers = [];
-        if (CSharpOperationSemantics.IsPlainConstructor(constructor, _cancellationToken) ||
+        if (CSharpOperationSemantics.IsPlainConstructor(constructor, _cancellationToken, allowSourceBase) ||
             CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
             !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken))
         { return true; }
@@ -2058,6 +2124,17 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return null; }
             var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
             if (value is IDiscardOperation && parameter.RefKind == RefKind.Out)
+            {
+                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                continue;
+            }
+            if (allowOpaqueStorage && parameter.RefKind == RefKind.Out &&
+                argument.Parent is IInvocationOperation { TargetMethod: { Name: "TryParse", IsStatic: true, Arity: 0 } parser } &&
+                IsNumber(parser.ContainingType.SpecialType) && CSharpOperationSemantics.IsScalar(parameter.Type) &&
+                SymbolEqualityComparer.Default.Equals(parameter.Type, parser.ContainingType) &&
+                value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } element &&
+                CSharpOperationSemantics.IsModeledElementAccess(element) &&
+                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root))
             {
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;

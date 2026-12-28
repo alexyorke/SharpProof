@@ -158,6 +158,41 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase(0UL, 58)]
+    [TestCase(1UL << 58, 58)]
+    [TestCase(ulong.MaxValue, 58)]
+    [TestCase(ulong.MaxValue, 63)]
+    [TestCase(ulong.MaxValue, 33)]
+    [TestCase(0x100000000UL, 33)]
+    public void BoundedUnsignedShiftPreservesTheArrayIndex(ulong value, int shift)
+    {
+        using var subject = TypedProgramSubject.Create($"int Target(ulong n) => new[] {{ 17, 42, 19 }}[n >> {shift}];");
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var native = subject.Invoke([value]);
+        var replay = subject.Execute(lowering, [value]);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        if (native is IndexOutOfRangeException)
+        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+        else
+        {
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)native!)));
+        }
+    }
+
+    [TestCase("int Target(ulong n) => new[] { 1, 2 }[n >> 32];")]
+    [TestCase("int Target(ulong n) => new[] { 1, 2 }[n >> 64];")]
+    [TestCase("int Target(ulong n, int shift) => new[] { 1, 2 }[n >> shift];")]
+    [TestCase("int Target(long n) => new[] { 1, 2 }[n >> 58];")]
+    [TestCase("int Target(ulong n) { int[] a = { 1, 2 }; a[n >> 58] = 3; return a[0]; }")]
+    public void ShiftedIndexesRetainWideAndStoreRestrictions(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var subject = TypedProgramSubject.Create(source);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase(0U, false)]
     [TestCase(uint.MaxValue, true)]
     public void OwnedUnsignedArrayReadChecksBoundsBeforeSignedNarrowing(uint index, bool boundsFault)

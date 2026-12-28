@@ -34,7 +34,7 @@
       "title": "Reads of a primary constructor's parameter in a member",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: ParameterReference of" ],
-      "note": "Supported references, including arrays, scalars, floating-point, decimal and nullable values lower as unconstrained reads. Type parameters remain outside this rule. Why some class and interface reads are still refused has not been investigated.",
+      "note": "Supported references, including arrays, scalars, floating-point, decimal and nullable values lower as unconstrained reads. This also applies to type parameters that disallow ref-like arguments. Why some class and interface reads are still refused has not been investigated.",
       "pr": "#620"
     },
     {
