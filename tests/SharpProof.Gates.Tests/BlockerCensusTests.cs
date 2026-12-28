@@ -295,13 +295,11 @@ public sealed class BlockerCensusTests
     [TestCase("static int Read(ref System.Span<byte> state) => state[0]; public static int M(ref System.Span<byte> state) => Read(ref state);", "(lowers exactly)")]
     [TestCase("static bool Write(System.Span<byte> s, out int count) { count = 1; s[0] = 1; return true; } public static bool M(System.Span<byte> s, out int n) => Write(s, out n);", "(lowers exactly)")]
     [TestCase("public interface I<T> { bool Get(out T x); } public static bool M(I<int> s, out int n) => s.Get(out n);", "(lowers exactly)")]
-    // The initializer of an enclosing type is named like the callee type's own.
-    [TestCase("public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }",
-        "UnsupportedOperationKind: call source class static [type-initializer]")]
+    // A field initializer alone does not block a method independent of static state.
+    [TestCase("public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }", "(lowers exactly)")]
     [TestCase("public class Outer { static Outer() { } public class Inner { public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }", "(lowers exactly)")]
     [TestCase("public class Outer { public const int Seed = 3; public class Inner { public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }", "(lowers exactly)")]
-    [TestCase("public class Outer { public class Inner { public static readonly int Seed = System.Environment.ProcessorCount; public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }",
-        "UnsupportedOperationKind: call source class static [type-initializer]")]
+    [TestCase("public class Outer { public class Inner { public static readonly int Seed = System.Environment.ProcessorCount; public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }", "(lowers exactly)")]
     [TestCase("public class B { public virtual void Set(ref int x) { x = 1; } } public static int M(B b, int x) { b.Set(ref x); return x; }", "(lowers exactly)")]
     // A deconstruction names its source and the kinds of place it stores into; a pattern, its input and the kinds it is built from; an array creation and a collection expression, their element and shape.
     [TestCase("public sealed class H { public int A; public int B; } public static void M(H h) { (h.A, h.B) = (1, 2); }", "UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of another object")]
@@ -548,8 +546,9 @@ public sealed class BlockerCensusTests
         Assert.That(BlockerCensus.RootCause(compilation, declaration, cancellationToken), Is.EqualTo(cause));
     }
 
-    // A C# extension block belongs to a static class, and its members run that class's initializer.
-    [TestCase("public static readonly int Seed = System.Environment.ProcessorCount;", "UnsupportedOperationKind: call source class static [type-initializer]")]
+    // An explicit constructor still runs on entry to the extension's class.
+    [TestCase("static Guard() { System.Console.WriteLine(); }", "UnsupportedOperationKind: call source class static [type-initializer]")]
+    [TestCase("public static readonly int Seed = System.Environment.ProcessorCount;", "(lowers exactly)")]
     [TestCase("public static readonly int Seed = 7;", "(lowers exactly)")]
     [TestCase("public const int Seed = 7;", "(lowers exactly)")]
     public void AnExtensionBlockMemberIsTaggedWithTheInitializerOfItsClass(string field, string label)

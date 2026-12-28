@@ -41,6 +41,25 @@ internal sealed class CalleeInitializationControlTests
         { Assert.That(response.ClaimResults.Single(row => row.ClaimId != purity).Outcome, Is.EqualTo(WorkerClaimOutcome.Proven)); }
     }
 
+    // A static method that reaches no static state is expanded even when its
+    // type's initializer is arbitrary: its postcondition is proved and its
+    // purity stays open.
+    [TestCase("x", WorkerClaimOutcome.Proven)]
+    [TestCase("x + 1", WorkerClaimOutcome.Refuted)]
+    public async Task StaticFreeCalleeKeepsValueClaimsAndOpensEffectClaims(string result, WorkerClaimOutcome ensures)
+    {
+        var source = "using SharpProof.Attributes; public static class Other { private static readonly int State = Start(); " +
+            "private static int Start() { System.Console.WriteLine(); return 1; } public static int Helper(int x) { return " + result +
+            "; } } public static class C { [EnforcePure] public static int Target(int x) { Contract.Ensures(Contract.Result<int>() == x); return Other.Helper(x); } }";
+        using var project = new ShadowTestProject(source);
+        using var worker = SharpProofWorker.Create(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var purity = project.Snapshot.CompilerManifest.Callables.Single().EffectClaims.Single().ClaimId;
+        Assert.That(response.ClaimResults.Single(row => row.ClaimId == purity).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(response.ClaimResults.Single(row => row.ClaimId != purity).Outcome, Is.EqualTo(ensures));
+    }
+
     // A singleton of a class derived from a source base: the chain of
     // constructors only stores into the new instance.
     [TestCase("public sealed class Derived : Base { }", WorkerClaimOutcome.Proven)]

@@ -377,6 +377,115 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
+    // Calling a static method on a beforefieldinit type runs no initializer
+    // unless the body reaches a static field of the type.
+    private const string StaticDeclarations = """
+        public static class Side { public static int Hits; public static int Touch() { Hits++; return 1; } }
+
+        public static class StaticHelpers
+        {
+            private static readonly int s_token = Side.Touch();
+            public static int Mutable = Side.Touch();
+            public static int Auto { get; set; }
+            public static int Plain(int x) => x;
+            public static void ThrowIfNull(object value) { if (value == null) { throw new System.ArgumentNullException(nameof(value)); } }
+            public static int Guarded(int x) { SharpProof.Attributes.Contract.Requires(x > 0); return x; }
+            public static int Extension(this string value) => value.Length;
+            public static int Count(params int[] values) => values.Length;
+            public static int ReadsField() => s_token;
+            public static int WritesField() { Mutable = 2; return 1; }
+            public static int ReadsAuto() => Auto;
+            public static int CallsSameType(int x) => Plain(x);
+            public static int ReadsProperty => 1;
+        }
+
+        public class Enclosing
+        {
+            static Enclosing() { Side.Touch(); }
+            public static class Nested
+            {
+                private static readonly int s_token = Side.Touch();
+                public static int Plain(int x) => x;
+            }
+        }
+        """;
+
+    [TestCase("int Target(int x) => StaticHelpers.Plain(x);", true)]
+    [TestCase("void Target(object o) => StaticHelpers.ThrowIfNull(o);", true)]
+    [TestCase("int Target(int x) => StaticHelpers.Guarded(x);", true)]
+    [TestCase("int Target(string s) => s.Extension();", true)]
+    [TestCase("int Target(int x) => StaticHelpers.Count(x, 2);", true)]
+    [TestCase("int Target() => StaticHelpers.ReadsField();", false)]
+    [TestCase("int Target() => StaticHelpers.WritesField();", false)]
+    [TestCase("int Target() => StaticHelpers.ReadsAuto();", false)]
+    [TestCase("int Target(int x) => StaticHelpers.CallsSameType(x);", false)]
+    [TestCase("int Target() => StaticHelpers.Auto;", false)]
+    [TestCase("int Target() => StaticHelpers.ReadsProperty;", false)]
+    [TestCase("int Target(int x) => Enclosing.Nested.Plain(x);", false)]
+    public void BeforeFieldInitStaticMethodsLowerWhenTheyReachNoStaticState(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        foreach (var admitUnknownInitializers in new[] { true, false })
+        {
+            using var subject = TypedProgramSubject.Create(member, StaticDeclarations);
+            var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+            { AdmitsUnknownInitializerCalls = admitUnknownInitializers };
+            var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true,
+                null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+            Assert.That(lowered.IsExact, Is.EqualTo(admitted && admitUnknownInitializers), lowered.Classification.Abstention.ToString());
+            // The type's initializer is arbitrary, so no effect claim may
+            // treat the call as complete.
+            if (lowered.IsExact)
+            { Assert.That(lowered.SourceInitializationEffectsComplete, Is.False); }
+        }
+    }
+
+    // Runtime control: CoreCLR does not run a beforefieldinit initializer for
+    // a static method that reaches no static field.
+    [Test]
+    public void RuntimeControlBeforeFieldInitStaticMethodsDoNotRunStaticConstructor()
+    {
+        const string source = """
+            public static class Tracker { public static int Init; }
+            public static class Before
+            {
+                private static readonly int s_token = Record();
+                private static int Record() { Tracker.Init++; return 42; }
+                public static int StaticFree(int x) => x + 1;
+                public static int TouchesStatic() => s_token;
+            }
+            public static class Runner
+            {
+                public static int RunStaticFree() => Before.StaticFree(1);
+                public static int RunStaticAccess() => Before.TouchesStatic();
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var compilation = CSharpCompilation.Create("BeforeFieldInitStaticControl",
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token)],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream, cancellationToken: token);
+        Assert.That(emit.Success, Is.True, string.Join("\n", emit.Diagnostics));
+        stream.Position = 0;
+        var context = new AssemblyLoadContext("BeforeFieldInitStaticControl", isCollectible: true);
+        try
+        {
+            var assembly = context.LoadFromStream(stream);
+            var runner = assembly.GetType("Runner")!;
+            var tracker = assembly.GetType("Tracker")!;
+            Assert.That(runner.GetMethod("RunStaticFree")!.Invoke(null, null), Is.EqualTo(2));
+            Assert.That(tracker.GetField("Init")!.GetValue(null), Is.EqualTo(0));
+            Assert.That(runner.GetMethod("RunStaticAccess")!.Invoke(null, null), Is.EqualTo(42));
+            Assert.That(tracker.GetField("Init")!.GetValue(null), Is.EqualTo(1));
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
     [Test]
     public void SameTypeVirtualRefCallOnInitializedTypeLowersDirectly()
     {

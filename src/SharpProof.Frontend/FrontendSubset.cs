@@ -161,6 +161,7 @@ internal readonly struct FrontendProgramAbstention
 
 internal sealed partial class FrontendProgramLoweringResult
 {
+    internal bool HasUncheckedStaticInitializer { get; init; }
     internal bool SourceInitializationEffectsComplete { get; init; } = true;
     internal bool SourceInitializationAllocates { get; init; }
     internal bool ConstructionLimitExceeded { get; init; }
