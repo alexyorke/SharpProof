@@ -18,6 +18,7 @@ public sealed class MetadataOutArgumentTests
     [TestCase("public static int M(System.Collections.Generic.Dictionary<string, int> d, string k) { Contract.Ensures(Contract.Result<int>() >= -1); return d != null && d.TryGetValue(k, out var v) && v >= 0 ? v : -1; }")]
     [TestCase("public static int M(string s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); var v = seed; var keep = seed; int.TryParse(s, out v); return keep; }")]
     // A protected region runs the call as an unknown one, whatever the handler does.
+    [TestCase("public static int M(System.Text.Encoder e, System.ReadOnlySpan<char> chars, System.Span<byte> bytes, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { e.Convert(chars, bytes, true, out _, out _, out _); } catch { return seed; } return seed; }")]
     [TestCase("public static int M(ref System.Buffers.SequenceReader<byte> reader, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { reader.TryPeek(out _); } catch { return seed; } return seed; }")]
     [TestCase("public static int M(ref System.Buffers.SequenceReader<byte> reader, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out int value); } catch { return seed; } return seed; }")]
     [TestCase("public static int M(System.ReadOnlySpan<char> s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); try { System.Enum.TryParse<System.DayOfWeek>(s, true, out _); } catch { return seed; } return seed; }")]
@@ -39,6 +40,10 @@ public sealed class MetadataOutArgumentTests
     }
 
     // The value the callee stores is unknown.
+    [TestCase("public static int M(System.Text.Decoder d, System.ReadOnlySpan<byte> bytes, System.Span<char> chars) { Contract.Ensures(Contract.Result<int>() == 0); int n = 0; try { d.Convert(bytes, chars, true, out n, out _, out _); } catch { return n; } return 0; }")]
+    [TestCase("public static int M(System.Text.Encoder e, System.ReadOnlySpan<char> chars, System.Span<byte> bytes) { Contract.Ensures(Contract.Result<int>() == 0); int n = 0; try { e.Convert(chars, bytes, true, out _, out n, out _); } catch { } return n; }")]
+    [TestCase("public static bool M(System.Text.Decoder d, System.ReadOnlySpan<byte> bytes, System.Span<char> chars) { Contract.Ensures(Contract.Result<bool>()); bool done = true; try { d.Convert(bytes, chars, true, out _, out _, out done); } catch { } return done; }")]
+    [TestCase("[DoesNotThrow] public static void M(System.Text.Encoder e, System.ReadOnlySpan<char> chars, System.Span<byte> bytes) => e.Convert(chars, bytes, true, out _, out _, out _);")]
     [TestCase("public static byte M(ref System.Buffers.SequenceReader<byte> reader) { Contract.Ensures(Contract.Result<byte>() == 0); byte value = 0; try { reader.TryPeek(out value); } catch { return value; } return 0; }")]
     [TestCase("[DoesNotThrow] public static bool M(ref System.Buffers.SequenceReader<byte> reader, out byte value) => reader.TryPeek(out value);")]
     [TestCase("public static int M(ref System.Buffers.SequenceReader<byte> reader) { Contract.Ensures(Contract.Result<int>() == 0); int value = 0; try { System.Buffers.SequenceReaderExtensions.TryReadLittleEndian(ref reader, out value); } catch { return value; } return 0; }")]
