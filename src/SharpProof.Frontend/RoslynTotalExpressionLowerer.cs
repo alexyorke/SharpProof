@@ -918,8 +918,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IArrayElementReferenceOperation arrayRange &&
             ArrayRangeSlice(arrayRange, block, depth) is { } arraySliced)
         { return arraySliced; }
-        if (depth < 256 && operation is IArrayElementReferenceOperation remainder && IsBoundedRemainderRead(remainder))
-        { return ElementAccess(remainder, null, block, depth, narrowIndex: true); }
+        if (depth < 256 && operation is IArrayElementReferenceOperation bounded && IsBoundedWideIndexRead(bounded))
+        { return ElementAccess(bounded, null, block, depth, narrowIndex: true); }
         if (depth < 256 && operation is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) &&
             (ApproximateElementReads || element.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } single ||
                 !CSharpOperationSemantics.IsScalar(single.ElementType)))
