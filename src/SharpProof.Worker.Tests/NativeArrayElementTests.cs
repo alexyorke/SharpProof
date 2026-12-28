@@ -17,6 +17,8 @@ internal sealed class NativeArrayElementTests
     [TestCase("Contract.Requires(values == null); values[0] = 1;", IrExceptionKind.NullReference)]
     [TestCase("Contract.Requires(values != null); values[0] = 1;", IrExceptionKind.IndexOutOfRange)]
     [TestCase("Contract.Requires(values != null); values[0]++;", IrExceptionKind.IndexOutOfRange)]
+    [TestCase("Contract.Requires(values == null); values[^1] += 1;", IrExceptionKind.NullReference)]
+    [TestCase("Contract.Requires(values != null); values[^1] += 1;", IrExceptionKind.IndexOutOfRange)]
     public async Task StoresFaultOnNullAndBounds(string body, IrExceptionKind kind)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -30,7 +32,7 @@ internal sealed class NativeArrayElementTests
     public async Task GuardedStoresNeitherThrowNorAllocate()
     {
         var preparation = Prepare("[DoesNotThrow, ZeroAllocations] public static void Target(int[] values) { " + Guarded +
-            "values[1] = 5; values[2]++; values[0] += values[1]; }");
+            "values[1] = 5; values[2]++; values[0] += values[1]; values[^1] += 1; }");
         var exceptions = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         var allocations = await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
