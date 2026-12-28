@@ -837,7 +837,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
                 Operand.ConstantValue: { HasValue: true, Value: 1 }
             } lastIndex && CSharpOperationSemantics.IsBoundFrameworkType(lastIndex.Type, "System.Index", _context.Compilation ?? last.SemanticModel?.Compilation))
-        { return ElementAccess(last, append, block, depth, lastElement: true); }
+        { return ElementAccess(last, append, block, depth); }
         // A captured `this` is the modeled receiver; without one, as a value
         // it stays closed.
         if (operation is IFlowCaptureReferenceOperation thisReference && _context.IsThisCapture(thisReference.Id))
@@ -2238,7 +2238,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
-        bool addressOnly = false, bool lastElement = false)
+        bool addressOnly = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var array = LowerBodyValue(access.ArrayReference, block, depth + 1);
@@ -2255,7 +2255,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             // The pinned array's length is immutable. ElementGuard checks the
             // receiver before evaluating this index and the upper bound.
-            if (lastElement)
+            if (appends && index is IUnaryOperation { OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
+                Operand.ConstantValue: { HasValue: true, Value: 1 } })
             {
                 indices.Add(_factory.Binary(IrBinaryOperator.Subtract, _factory.Length(array.Value), _factory.Integer(1)));
                 continue;
