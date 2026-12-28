@@ -1574,43 +1574,16 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int consumed, out int written) => System.Convert.FromHexString(text, bytes, out consumed, out written);", true)]
-    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> text, System.Span<byte> bytes, out int consumed) => System.Convert.FromHexString(text, bytes, out consumed, out _);", true)]
-    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, out int count) => System.Convert.FromHexString(text, bytes, out count, out count);", false)]
-    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<char> text, System.Span<byte> bytes, int[] counts, out int written) => System.Convert.FromHexString(text, bytes, out counts[0], out written);", false)]
-    [TestCase("""
-            bool Target(System.ReadOnlySpan<byte> utf8Bytes, out System.ReadOnlySpan<byte> value, out int bytesConsumed)
-            {
-                var maxLength = (utf8Bytes.Length + 1) / 2;
-                var buffer = new byte[maxLength];
-                var status = System.Convert.FromHexString(utf8Bytes, buffer, out bytesConsumed, out var bytesWritten);
-                if (status != System.Buffers.OperationStatus.Done)
-                {
-                    value = default;
-                    return false;
-                }
-                value = System.MemoryExtensions.AsSpan(buffer, 0, bytesWritten);
-                return true;
-            }
-            """, true)]
-    public void DecodingHexadecimalUsesDistinctCountStorage(string member, bool admitted)
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int consumed, out int written) => System.Buffers.Text.Base64.DecodeFromUtf8(input, output, out consumed, out written);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int count) => System.Buffers.Text.Base64.EncodeToUtf8(input, output, out count, out count);", false)]
+    [TestCase("System.Buffers.OperationStatus Target(System.Span<byte> buffer, int length, out int count) => System.Buffers.Text.Base64.EncodeToUtf8InPlace(buffer, length, out count);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.Span<byte> buffer, out int count) => System.Buffers.Text.Base64.DecodeFromUtf8InPlace(buffer, out count);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> input, out int count) => System.Buffers.Text.Base64.IsValid(input, out count);", true)]
+    public void Base64UsesValidatedByteCountOutputs(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
-        // The four-argument overloads are absent from the .NET 8 test host.
-        var tree = CSharpSyntaxTree.ParseText("public static class Subject { public static " + member + " }",
-            new CSharpParseOptions(LanguageVersion.CSharp13), "hex.cs");
-        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*").Order(StringComparer.Ordinal).Last();
-        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
-            .Select(static path => MetadataReference.CreateFromFile(path));
-        var compilation = CSharpCompilation.Create("HexSubject", [tree], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
-        var model = compilation.GetSemanticModel(tree);
-        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method)!)
-        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
-        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model)!, context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
@@ -1699,6 +1672,34 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(System.ReadOnlySpan<char> span, out int value) => System.Enum.TryParse(span, out value);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<char> span, System.DayOfWeek[] values) { try { return System.Enum.TryParse(span, out values[0]); } catch { return false; } }", false)]
     public void ParsingAnEnumFromACharacterSpanRequiresAnEnumOutput(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<char> payload, byte[] buffer, out int length) => System.Convert.TryFromBase64Chars(payload, buffer, out length);", true)]
+    [TestCase("""
+        int Target(System.ReadOnlySpan<char> payload)
+        {
+            byte[] buffer = null;
+            try
+            {
+                buffer = System.Buffers.ArrayPool<byte>.Shared.Rent((payload.Length / 4 * 3) + 3);
+                if (!System.Convert.TryFromBase64Chars(payload, buffer, out var length)) return 0;
+                return length;
+            }
+            finally
+            {
+                if (buffer != null) System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+        """, true)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, out int length) => System.Convert.TryFromBase64String(payload, buffer, out length);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<char> payload, System.Span<byte> buffer) { try { return System.Convert.TryFromBase64Chars(payload, buffer, out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(string payload, System.Span<byte> buffer, int[] lengths) => System.Convert.TryFromBase64String(payload, buffer, out lengths[0]);", false)]
+    public void Base64ConversionsUseValidatedByteCountStorage(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);

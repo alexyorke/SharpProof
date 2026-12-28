@@ -26,6 +26,9 @@ public sealed class BlockerCensusTests
         "lambda = (lowers exactly)",
         "anonymous method = (lowers exactly)",
         "lambda = (lowers exactly)",
+        "lambda = (lowers exactly)",
+        "anonymous method = (lowers exactly)",
+        "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = (lowers exactly)",
         "lambda = (lowers exactly)",
@@ -831,8 +834,8 @@ public sealed class BlockerCensusTests
     }
 
     // Constructors, accessors, auto-properties, expression-bodied properties
-    // and self-contained lambdas are classified as methods are. A capturing
-    // lambda and an interface accessor are named as such. An expression tree
+    // and lambdas with at most a class receiver are classified as methods are.
+    // A shared variable or an interface accessor is refused. An expression tree
     // has an executable conversion in its owner.
     [Test]
     public void NonMethodCallablesAreClassifiedOrNamedAsRefused()
@@ -850,6 +853,9 @@ public sealed class BlockerCensusTests
                 public System.Func<int, int> Free() => y => y + 1;
                 public System.Func<int, int> Anonymous() => delegate (int y) { return y; };
                 public System.Func<int, Box> Initialized() => y => new Box(y) { N = y };
+                public System.Func<int, int> Add() => y => y + N;
+                public System.Action<int> Set() => delegate (int y) { this.N = y; };
+                public System.Func<int, int> Mixed(int k) => y => N + k + y;
                 public System.Func<int, int> Captured(int k) => y => y + k;
                 public System.Linq.Expressions.Expression<System.Func<int, int>> Tree() => y => y + 1;
                 public System.Func<System.Threading.Tasks.Task<int>> Later() => async () => 1;
@@ -1074,6 +1080,41 @@ public sealed class BlockerCensusTests
         compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
+    }
+
+    [Test]
+    public void AwaitedAllocatorWithATypeDependentMessageLowers()
+    {
+        var (compilation, declaration) = Compile("""
+            using System.Runtime.InteropServices;
+            using System.Threading.Tasks;
+            [StructLayout(LayoutKind.Explicit, Size = 64)]
+            public unsafe struct Bucket
+            {
+                [FieldOffset(0)] public fixed long Entries[8];
+            }
+            public sealed class Allocator<T>
+            {
+                private static readonly string Message = typeof(T) != typeof(Bucket) ? string.Empty : "Full";
+                public async ValueTask<ulong> RecoverAsync()
+                {
+                    await Task.Yield();
+                    return (ulong)Message.Length;
+                }
+            }
+            public class Index
+            {
+                public async ValueTask Recover(Allocator<Bucket> allocator)
+                {
+                    await allocator.RecoverAsync().ConfigureAwait(false);
+                }
+            }
+            """);
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var labels = BlockerCensus.Blockers(compilation, declaration, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     // Lifted decimal increments remain unsupported.
