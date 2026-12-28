@@ -91,6 +91,21 @@ internal static partial class CSharpOperationSemantics
             (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
 
+    // The backing field of an auto-property of a class whose value is a type
+    // parameter or a modeled struct, stored by a plain assignment. Only the
+    // accessor can write it, so a modeled struct is stored with its value. A T
+    // slot has no field member, so its store forgets every field: at a
+    // construction of the type it can be a modeled one.
+    // readOnlyStore: the caller is an init accessor or constructor store.
+    internal static bool IsAutoPropertyValueStore(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool readOnlyStore = false)
+    {
+        field = RepositoryParameterGuard.NotNull(field, nameof(field));
+        sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
+        return field is { IsStatic: false, IsVolatile: false, IsConst: false, ContainingType.IsReferenceType: true } &&
+            (!field.IsReadOnly || readOnlyStore) && (field.Type is ITypeParameterSymbol || IsModeledStruct(field.Type)) &&
+            HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly);
+    }
+
     // An open type parameter can alias a modeled field at a concrete
     // instantiation. Only a known struct type is eligible here.
     private static bool IsStructFieldType(ITypeSymbol type)
@@ -450,7 +465,8 @@ internal static partial class CSharpOperationSemantics
 
     // The targets of `(a, b) = value` or `var (a, b) = value`, when `value` is
     // a framework tuple of two to seven elements and every target is a local
-    // or by-value parameter of its element's type, or a discard. A conversion
+    // or by-value parameter of its element's type, a vector element, an
+    // instance field or a discard. A conversion
     // between an element and its target, a nested tuple and a deconstruction
     // through a `Deconstruct` method are not admitted. Default when not.
     internal static ImmutableArray<IOperation> FrameworkDeconstruction(IDeconstructionAssignmentOperation operation)
@@ -475,6 +491,20 @@ internal static partial class CSharpOperationSemantics
                 case IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter
                     when SymbolEqualityComparer.Default.Equals(parameter.Type, elements[index].Type) && IsValueDomain(parameter.Type):
                     break;
+                case IFieldReferenceOperation { Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } field
+                    when SymbolEqualityComparer.Default.Equals(field.Type, elements[index].Type) && IsValueDomain(field.Type):
+                    break;
+                case IArrayElementReferenceOperation
+                {
+                    ArrayReference: IParameterReferenceOperation { Parameter.RefKind: RefKind.None } or
+                        ILocalReferenceOperation { Local.RefKind: RefKind.None },
+                    ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true },
+                    Indices.Length: 1
+                } access when SymbolEqualityComparer.Default.Equals(access.Type, elements[index].Type) &&
+                    (IsScalar(access.Type) || access.Type is ITypeParameterSymbol { AllowsRefLikeType: false } or
+                    { TypeKind: TypeKind.Class or TypeKind.Delegate, SpecialType: not SpecialType.System_Object }) &&
+                    IsModeledElementAccess(access):
+                    break;
                 default:
                     return default;
             }
@@ -483,8 +513,9 @@ internal static partial class CSharpOperationSemantics
         return targets.MoveToImmutable();
     }
 
-    private static bool IsUnmodeledStruct(ITypeSymbol type)
+    internal static bool IsUnmodeledStruct(ITypeSymbol type)
     {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, SpecialType: SpecialType.None } &&
             !IsModeledStruct(type);
     }

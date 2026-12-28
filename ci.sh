@@ -3,7 +3,7 @@
 # runner by calling this script; nothing else in .github decides what runs.
 #
 #   ./ci.sh                 build the image, run every lane in order, merge coverage
-#   ./ci.sh ci              mirror all 12 CI lanes in parallel with exact CI parity and merge coverage
+#   ./ci.sh ci              mirror all 11 CI lanes in parallel with exact CI parity and merge coverage
 #                           (--jobs N, --merge-master, --base <ref>, --no-fetch, --fail-fast, [lane ...])
 #   ./ci.sh build projects  run the named lanes
 #   ./ci.sh preflight       run impacted CI gates vs origin/master (--base <ref>, --full, --plan)
@@ -30,7 +30,7 @@ image="${SHARPPROOF_TOOLING_IMAGE:-${project}-tooling:local}"
 lanes=(
   build
   worker-a4 worker-b projects gates-corpus-b gates-shards
-  package-0 package-1 package-2 package-3
+  package-0 package-1 package-2
   self-apply repository
 )
 
@@ -528,7 +528,7 @@ repository_checks() {
     echo "Image scan skipped: this pull request does not change the image or the scan."
     scan=()
   fi
-  side_by_side lint "${scan[@]+"${scan[@]}"}" gates_corpus_a
+  side_by_side lint "${scan[@]+"${scan[@]}"}" gates_repository
 }
 
 # Run every check, then fail if any did, so one CI run reports them all.
@@ -666,7 +666,7 @@ consumer_baseline() { bash eng/scripts/Test-SharpProofConsumerBaseline.sh; }
 security_isolated() { tooling security -Configuration Release -IncludeIsolatedCoverage; }
 format_check() { tooling format-check; }
 self_apply_check() { tooling self-apply -Configuration Release; }
-gates_corpus_a() { coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusA; }
+gates_repository() { coverage_shard -CoveragePart Semantic -TaskGroup GatesRepositoryCI; }
 gates_corpus_b() { coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusB; }
 
 default_ci_jobs() {
@@ -1079,8 +1079,8 @@ run_lane() {
     # The corpus tests run one after another and leave room for the
     # independent repository checks.
     gates-corpus-b) side_by_side docs layout tooling_regressions consumer_baseline gates_corpus_b ;;
-    gates-shards) coverage_shard -CoveragePart Semantic -TaskGroup GatesShardsWithFuzz ;;
-    package-[0-3]) coverage_shard -CoveragePart Package -PackagePartitionCount 4 -PackagePartition "${1#package-}" ;;
+    gates-shards) coverage_shard -CoveragePart Semantic -TaskGroup GatesShardsCI ;;
+    package-[0-2]) coverage_shard -CoveragePart Package -PackagePartitionCount 3 -PackagePartition "${1#package-}" ;;
     self-apply) all_of self_apply_check ;;
     repository)
       local status=0

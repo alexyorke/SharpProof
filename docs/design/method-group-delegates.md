@@ -2,6 +2,8 @@
 
 **Status:** the static source increment is implemented on master (`IsStaticSourceMethodGroupConversion`) and measured on the full corpus (see the analyzer audit, G7). Instance, virtual, extension, generic and framework method groups remain refused.
 
+The proposed next shape is [a method group bound to `this`](method-group-this-receiver.md).
+
 ## Existing boundary
 
 The census label `MethodReference` describes an unsupported operation, not a count of interchangeable fixes. An explicit `new Action(receiver.M)` is already admitted in the narrow cases in `IsExplicitDelegateCreation`: an ordinary static method without type parameters or an instance method that is not virtual on a reference receiver. A bound instance delegate can carry an `IrDelegateCaptureSite` target edge when the source binding is certified. An implicit method-group conversion is not covered by that explicit-construction rule. Delegate invocation is a separate call and must retain the effects and possible exceptions of an unknown call unless its actual target is justified.

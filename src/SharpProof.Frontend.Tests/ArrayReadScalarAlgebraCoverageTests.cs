@@ -122,6 +122,77 @@ internal sealed class ArrayReadScalarAlgebraCoverageTests
         Assert.That(new IrInterpreter(subject.Factory).Evaluate(rule.Value).Value!.Boolean, Is.False);
     }
 
+    [TestCase(0U, 1)]
+    [TestCase(uint.MaxValue, 3)]
+    [TestCase(uint.MaxValue, -2)]
+    [TestCase(uint.MaxValue, int.MinValue)]
+    [TestCase(4U, 9)]
+    [TestCase(4U, 0)]
+    public void MixedWidthRemainderPreservesArrayBoundsAndDivisionFaults(uint numerator, int divisor)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(uint n, int d) => new[] { 17, 42, 19 }[n % d];");
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var native = subject.Invoke([numerator, divisor]);
+        var replay = subject.Execute(lowering, [numerator, divisor]);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        if (native is DivideByZeroException)
+        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero)); }
+        else if (native is IndexOutOfRangeException)
+        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+        else
+        {
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)native!)));
+        }
+    }
+
+    [TestCase("int Target(uint n, long d) => new[] { 1, 2 }[n % d];")]
+    [TestCase("int Target(long n, int d) => new[] { 1, 2 }[n % d];")]
+    [TestCase("int Target(uint n, int d) { int[] a = { 1, 2 }; a[n % d] = 3; return a[0]; }")]
+    public void MixedWidthRemainderDoesNotAdmitWideIndexesOrStores(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var subject = TypedProgramSubject.Create(source);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase(0UL, 58)]
+    [TestCase(1UL << 58, 58)]
+    [TestCase(ulong.MaxValue, 58)]
+    [TestCase(ulong.MaxValue, 63)]
+    [TestCase(ulong.MaxValue, 33)]
+    [TestCase(0x100000000UL, 33)]
+    public void BoundedUnsignedShiftPreservesTheArrayIndex(ulong value, int shift)
+    {
+        using var subject = TypedProgramSubject.Create($"int Target(ulong n) => new[] {{ 17, 42, 19 }}[n >> {shift}];");
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var native = subject.Invoke([value]);
+        var replay = subject.Execute(lowering, [value]);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        if (native is IndexOutOfRangeException)
+        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+        else
+        {
+            Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+            Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger((int)native!)));
+        }
+    }
+
+    [TestCase("int Target(ulong n) => new[] { 1, 2 }[n >> 32];")]
+    [TestCase("int Target(ulong n) => new[] { 1, 2 }[n >> 64];")]
+    [TestCase("int Target(ulong n, int shift) => new[] { 1, 2 }[n >> shift];")]
+    [TestCase("int Target(long n) => new[] { 1, 2 }[n >> 58];")]
+    [TestCase("int Target(ulong n) { int[] a = { 1, 2 }; a[n >> 58] = 3; return a[0]; }")]
+    public void ShiftedIndexesRetainWideAndStoreRestrictions(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var subject = TypedProgramSubject.Create(source);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase(0U, false)]
     [TestCase(uint.MaxValue, true)]
     public void OwnedUnsignedArrayReadChecksBoundsBeforeSignedNarrowing(uint index, bool boundsFault)

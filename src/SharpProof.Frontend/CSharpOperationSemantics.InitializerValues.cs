@@ -59,6 +59,7 @@ internal static partial class CSharpOperationSemantics
 
     // The largest magnitude of a `TimeSpan` factory argument that is admitted.
     private const double MaximumTimeSpanUnits = 1_000_000;
+    private const string DateTimeOffsetConstructor = "M:System.DateTimeOffset.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.TimeSpan)";
 
     private static readonly ImmutableHashSet<string> InitializerValueConstructors = ImmutableHashSet.Create(StringComparer.Ordinal,
         "M:System.Collections.BitArray.#ctor(System.Int32)",
@@ -86,6 +87,7 @@ internal static partial class CSharpOperationSemantics
         "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.DateTimeKind)",
         "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32)",
         "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.DateTimeKind)",
+        DateTimeOffsetConstructor,
         "M:System.Version.#ctor(System.String)",
         "M:System.Net.Http.HttpMethod.#ctor(System.String)",
         "M:System.Net.Http.HttpRequestOptionsKey`1.#ctor(System.String)",
@@ -247,6 +249,20 @@ internal static partial class CSharpOperationSemantics
         foreach (var argument in creation.Arguments)
         {
             var parameter = argument.Parameter!;
+            // The zero offset preserves the checked date's tick range. Use
+            // parameter order so a named argument cannot swap date components.
+            if (id == DateTimeOffsetConstructor)
+            {
+                if (parameter.Ordinal != numbers.Count)
+                { return false; }
+                if (parameter.Ordinal == 6)
+                {
+                    if (argument.Value is not IFieldReferenceOperation { Instance: null, Field: { Name: "Zero" } offset } ||
+                        !IsBoundFrameworkType(offset.ContainingType, "System.TimeSpan", creation.SemanticModel?.Compilation))
+                    { return false; }
+                    continue;
+                }
+            }
             if (parameter.Type.TypeKind == TypeKind.Delegate)
             {
                 if (argument.Value is not IDelegateCreationOperation)
@@ -295,7 +311,7 @@ internal static partial class CSharpOperationSemantics
         { return numbers.Count == 1 && numbers[0] >= 0 && numbers[0] <= MaximumUninitializedElementCount; }
         if (id.StartsWith("M:System.Version.", StringComparison.Ordinal))
         { return numbers.All(static number => number >= 0); }
-        if (!id.StartsWith("M:System.DateTime.", StringComparison.Ordinal))
+        if (id != DateTimeOffsetConstructor && !id.StartsWith("M:System.DateTime.", StringComparison.Ordinal))
         { return true; }
         // Every other listed DateTime constructor takes ticks alone.
         if (numbers.Count is not (3 or 6 or 7))
@@ -486,6 +502,22 @@ internal static partial class CSharpOperationSemantics
         return name;
     }
 
+    // System.Console also defines an internal EncodingExtensions. Use the
+    // selected symbol's assembly rather than a compilation-wide name lookup.
+    internal static bool IsFrameworkEncodingExtensions(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type is { ContainingAssembly.Name: "System.Memory", ContainingType: null } &&
+            MetadataFullName(type) == "System.Text.EncodingExtensions" && IsFrameworkSymbol(type);
+    }
+
+    internal static bool IsFrameworkTaskFacade(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type is { Name: "Task", TypeKind: TypeKind.Class, ContainingAssembly.Name: "System.Threading.Tasks" } &&
+            IsFrameworkSymbol(type);
+    }
+
     private static bool IsFrameworkSymbol(ISymbol symbol)
     {
         if (!symbol.DeclaringSyntaxReferences.IsEmpty)
@@ -494,7 +526,10 @@ internal static partial class CSharpOperationSemantics
         return identity.Name switch
         {
             "System.Private.CoreLib" => identity.PublicKeyToken.SequenceEqual(CoreLibToken),
-            "mscorlib" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
+            "mscorlib" or "System.IO.Compression.Brotli" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
+            // Reference packs declare Thread in its own assembly rather than CoreLib.
+            "System.Threading.Thread" when symbol is INamedTypeSymbol thread && MetadataFullName(thread) == identity.Name =>
+                identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             // The reference assemblies of AsyncLocal and SemaphoreSlim, and of
             // UTF8Encoding.
             "System.Runtime" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" or "System.Threading" or "System.Net.Http" or

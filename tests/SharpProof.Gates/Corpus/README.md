@@ -8,7 +8,7 @@ The corpus includes 500 selected methods from four real, buildable libraries, se
 
 | Source | Repository | Commit | License | Roots | Methods (files) | Supported | Proven / Refuted / Unknown |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `aalhour-c-sharp-algorithms` | `https://github.com/aalhour/C-Sharp-Algorithms` | `b82432474a916ac784cd1446eabcba615c333463` | MIT | `Algorithms/`, `DataStructures/` | 200 (87) | 26 | 17 / 9 / 174 |
+| `aalhour-c-sharp-algorithms` | `https://github.com/aalhour/C-Sharp-Algorithms` | `b82432474a916ac784cd1446eabcba615c333463` | MIT | `Algorithms/`, `DataStructures/` | 200 (87) | 27 | 17 / 10 / 173 |
 | `morelinq` | `https://github.com/morelinq/MoreLINQ` | `d217ab1e8eac68247650c27e977b767dd66bcab0` | Apache-2.0 | `MoreLinq/` | 100 (100) | 37 | 3 / 34 / 63 |
 | `nodatime` | `https://github.com/nodatime/nodatime` | `6e024ddefed3ea21169f0eca5ab5c32312adb9cf` | Apache-2.0 | `src/NodaTime/` | 100 (100) | 32 | 23 / 9 / 68 |
 | `humanizer` | `https://github.com/Humanizr/Humanizer` | `3ebc38de585fc641a04b0e78ed69468453b0f8a1` (v2.14.1) | MIT | `src/Humanizer/` | 100 (100) | 9 | 9 / 0 / 91 |
@@ -228,6 +228,8 @@ Once `new string(...)` overloads, implicit default structs, `ref struct` span co
 Once identity and tuple-element-rename conversions on opaque structs lowered without losing their operand value, MoreLINQ's `TrySingle` (OSS0230) and `Partition` (OSS0263) began to lower instead of abstaining at SP0047 `Advisory:Lowering:UnsupportedType`. Both forward with `ValueTuple.Create` and return the resulting `ValueTuple` under named tuple elements; the overloads they forward to do not prove observable purity, so both stop at SP0002 and stay Unknown. The SP0047 ceiling fell by two (82 to 80, bringing `UnsupportedType` to zero) and the SP0002 ceiling rose by two (315 to 317); the total-Unknown ceiling is unchanged.
 
 Once an array collection expression with struct, nullable or type-parameter elements lowered as unknown values (SEMANTICS.md, "Heap"), MoreLINQ `Acquire` (OSS0201, `return [.. disposables];`) left SP0047 `Advisory:Lowering:UnsupportedOperationKind` and is Refuted with SP0002: it enumerates the caller's sequence and disposes what it acquired when that throws. It was reviewed against the body and marked Supported. The supported floors rose by one, and the total-Unknown and SP0047 ceilings fell by one.
+
+The edit-distance matrix allocation in `GetMinDistance` (OSS0035) now lowers. The method remains Unknown because the analysis cannot prove observable purity of its matrix updates. The diagnostic moved from SP0047 `Advisory:Lowering:UnsupportedOperationKind` to SP0002. The SP0047 ceiling fell by one and the SP0002 ceiling rose by one. The total-Unknown ceiling and both support floors are unchanged.
 
 ## Contracts on real code
 

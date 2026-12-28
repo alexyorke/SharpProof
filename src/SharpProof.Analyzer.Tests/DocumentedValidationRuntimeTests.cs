@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
@@ -46,6 +47,41 @@ public sealed class DocumentedValidationRuntimeTests
             }
         }
         """;
+
+    [Test]
+    public async Task LambdaGuardsIgnoreCapturedParametersEvenWhenTheirOrdinalsMatch()
+    {
+        var compilation = AnalyzerTestHost.CreateCompilation("""
+            public static class Fixture {
+                public static System.Func<int, int> Create(int outer, int other) => value => {
+                    if (outer < 1 || other < 2 || value < 3) throw new System.ArgumentException();
+                    return value;
+                };
+            }
+            """, []);
+        var tree = compilation.SyntaxTrees.Single();
+        var root = await tree.GetRootAsync(TestContext.CurrentContext.CancellationToken);
+        var lambda = root.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var handler = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(lambda).Symbol!;
+        var facts = RuntimeGuardReader.Read(compilation, handler, TestContext.CurrentContext.CancellationToken);
+        Assert.That(facts, Has.Count.EqualTo(1));
+        Assert.That(facts[handler.Parameters[0]].Lower, Is.EqualTo(3));
+    }
+
+    [TestCase("if (first < 0 || second < 0 || value < 1) throw new System.ArgumentException(); third = value;", false)]
+    [TestCase("throw new System.ArgumentException();", true)]
+    public void RuntimeGuardsTrackOnlyValueParameters(string body, bool unknown)
+    {
+        var compilation = AnalyzerTestHost.CreateCompilation($$"""
+            public static class Fixture {
+                public static void Check(ref int first, in int second, out int third, int value) { {{body}} }
+            }
+            """, []);
+        var method = (IMethodSymbol)compilation.GetTypeByMetadataName("Fixture")!.GetMembers("Check").Single();
+        var facts = RuntimeGuardReader.Read(compilation, method, TestContext.CurrentContext.CancellationToken);
+        Assert.That(facts, Has.Count.EqualTo(1));
+        Assert.That(facts[method.Parameters[3]].Unknown, Is.EqualTo(unknown));
+    }
 
     [Test]
     public async Task RuntimeGuardMatchingTheDocumentedRangeIsConsistent()
@@ -505,6 +541,42 @@ public sealed class DocumentedValidationRuntimeTests
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "Property 'Limit' is documented as 'Minimum 10, maximum 1000', but its DataAnnotations admit 10 through 500");
+    }
+
+    [Test]
+    public async Task AnOverrideWithoutAttributesStillReportsInheritedRangeWithoutASidecar()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(AspNetStubs + """
+
+            public class Base<T> {
+                [System.ComponentModel.DataAnnotations.Range(10, 500)]
+                public virtual T Limit { get; set; }
+            }
+            public sealed class Request : Base<int> {
+                public override int Limit { get; set; }
+                public int Unannotated { get; set; }
+            }
+            """, mode: null, [UndocumentedRule]);
+        AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Property 'Limit'");
+    }
+
+    [Test]
+    public async Task WithoutReviewEntriesOnlyTheRuntimeRangeIsReported()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(AspNetStubs + """
+
+            public sealed class Request {
+                /// <summary>Must be between 10 and 500.</summary>
+                [System.ComponentModel.DataAnnotations.Range(10, 500)]
+                public int Limit { get; set; }
+
+                /// <returns>Must be positive.</returns>
+                public int ReadLimit() => Limit;
+            }
+            """, mode: null, [MismatchRule, UndocumentedRule]);
+        AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Property 'Limit'");
     }
 
     [Test]

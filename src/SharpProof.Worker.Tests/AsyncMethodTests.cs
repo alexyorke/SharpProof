@@ -50,7 +50,9 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static async Task M() { }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { await Task.CompletedTask; return value; }")]
     [TestCase("[EnforcePure] public static async ValueTask<dynamic> M(string text) => text;")]
+    [TestCase("[EnforcePure] public static async Task<byte[][]> M() { await Task.CompletedTask; return null; }")]
     [TestCase("[EnforcePure] public static async ValueTask<int> M(int x) => x * 2;")]
+    [TestCase("[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))] public static async ValueTask<int> M(int x) => x * 2;")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { Contract.Requires(x > 0); return x - 1; }")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return await Inner.Next(x); }")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return await Inner.Next(x).ConfigureAwait(false); }")]
@@ -85,7 +87,9 @@ public sealed class AsyncMethodTests
     // A store the body makes before it could suspend, directly or in an
     // awaited callee, happens within the call.
     [TestCase("[EnforcePure] public static async Task M() { Inner.S = 2; }")]
+    [TestCase("[EnforcePure, System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))] public static async ValueTask M() { Inner.S = 2; }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { Inner.S = 2; return value; }")]
+    [TestCase("[EnforcePure] public static async Task<byte[][]> M() { Inner.S = 2; return null; }")]
     [TestCase("[EnforcePure] public static async Task M(Box b) { if (b != null) { b.F = 1; } }")]
     [TestCase("[EnforcePure] public static async Task M() { await Inner.Store(); }")]
     [TestCase("[EnforcePure] public static async Task M() { await Inner.Nothing(); Inner.S = 3; }")]
@@ -104,6 +108,8 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t; }")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) => ((dynamic)value).Read();")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(string text) { var json = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return json; }")]
+    [TestCase("[EnforcePure] public static async Task<byte[][]> M(Task<byte[][]> t) => await t;")]
+    [TestCase("[EnforcePure] public static async Task<byte[][]> M(System.Collections.Generic.List<byte[]> rows) => rows.ToArray();")]
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t.ConfigureAwait(false); }")]
     [TestCase("[EnforcePure] public static async Task<int> M(ValueTask<int> t) { return await t; }")]
     [TestCase("[EnforcePure] public static async Task M(System.IO.Stream s) { await s.FlushAsync(); }")]
@@ -152,6 +158,70 @@ public sealed class AsyncMethodTests
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member, requireTotal: true);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[EnforcePure] public async Task M(object input) { await When((dynamic)input); } private Task When(string value) => Task.CompletedTask;")]
+    [TestCase("[DoesNotThrow] public async Task M(object input) { await When((dynamic)input); } private Task When(string value) => Task.CompletedTask;")]
+    public async Task DynamicHandlerAndAwaitKeepUnknownEffects(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member, requireTotal: true);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [Test]
+    public void DynamicHandlerWithAPreconditionIsNotLowered()
+    {
+        using var project = new ShadowTestProject(Types + """
+            public sealed class C
+            {
+                [EnforcePure] public async Task M(object input) { await When((dynamic)input); }
+                private async Task When(string value) { Contract.Requires(value != null); }
+            }
+            """);
+        var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("C.M", StringComparison.Ordinal));
+        Assert.That(target.Total, Is.Null);
+    }
+
+    [TestCase("[EnforcePure] public async Task M(object value) { dynamic command = value; await Commands.Execute(command); }")]
+    [TestCase("[DoesNotThrow] public async Task M(object value) { dynamic command = value; await Commands.Execute(command); }")]
+    public async Task DynamicCommandAndAwaitKeepUnknownEffects(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member + """
+            private static class Commands
+            {
+                public static Task Execute(string value) => Task.CompletedTask;
+            }
+            """, requireTotal: true);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [Test]
+    public void DynamicCommandWithAGenericPreconditionIsNotLowered()
+    {
+        using var project = new ShadowTestProject(Types + """
+            public interface ICommand<T> { }
+            public static class Commands
+            {
+                public static Task Execute(object value) => Task.CompletedTask;
+                public static async Task<T> Execute<T>(ICommand<T> value)
+                {
+                    Contract.Requires(value != null);
+                    return default;
+                }
+            }
+            public sealed class C
+            {
+                [EnforcePure] public async Task M(object value)
+                {
+                    dynamic command = value;
+                    await Commands.Execute(command);
+                }
+            }
+            """);
+        var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("C.M", StringComparison.Ordinal));
+        Assert.That(target.Total, Is.Null);
     }
 
     // SuppressThrowing completes the await without rethrowing the fault, so

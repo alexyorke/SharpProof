@@ -63,7 +63,24 @@ public sealed class ResourceAsymptoticDiagnosticsTests
             Is.EqualTo(enabled ? 1 : 0));
     }
 
-    private sealed class ResourceSeverityOptions(ReportDiagnostic configured, bool global) : SyntaxTreeOptionsProvider
+    [Test]
+    public async Task OnlyEnabledTreesReportResourceBounds()
+    {
+        var compilation = AnalyzerTestHost.CreateCompilation("class A { void M() {} }", []);
+        var disabled = compilation.SyntaxTrees.Single();
+        var enabled = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(
+            "class B { void M() {} void N() {} }",
+            (Microsoft.CodeAnalysis.CSharp.CSharpParseOptions)disabled.Options, "enabled.cs");
+        var options = new ResourceSeverityOptions(ReportDiagnostic.Warn, global: false, disabled);
+        compilation = compilation.AddSyntaxTrees(enabled)
+            .WithOptions(compilation.Options.WithSyntaxTreeOptionsProvider(options));
+
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, mode: null);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0060", 2);
+        Assert.That(diagnostics.All(diagnostic => diagnostic.Location.SourceTree == enabled), Is.True);
+    }
+
+    private sealed class ResourceSeverityOptions(ReportDiagnostic configured, bool global, SyntaxTree? disabled = null) : SyntaxTreeOptionsProvider
     {
         public override GeneratedKind IsGenerated(SyntaxTree tree, CancellationToken cancellationToken)
         {
@@ -75,7 +92,7 @@ public sealed class ResourceAsymptoticDiagnosticsTests
         {
             ArgumentNullException.ThrowIfNull(tree);
             ArgumentNullException.ThrowIfNull(diagnosticId);
-            severity = configured;
+            severity = tree == disabled ? ReportDiagnostic.Suppress : configured;
             return !global && diagnosticId == "SP0060";
         }
 

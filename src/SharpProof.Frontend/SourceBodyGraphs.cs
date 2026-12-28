@@ -18,7 +18,8 @@ internal static class SourceBodyGraphs
     }
 
     // Taking the address of a field on this or on the declaring type does not
-    // read the field. An arbitrary receiver, index or call could run code or
+    // read the field. A struct admits only its static fields. A generic
+    // type's definition names its own field, so it needs no construction. An arbitrary receiver, index or call could run code or
     // fault while computing the address, so it needs a separate lowering.
     internal static bool IsReadOnlyFieldAddress(IMethodSymbol method, SyntaxNode declaration, SemanticModel model,
         CancellationToken cancellationToken)
@@ -29,9 +30,10 @@ internal static class SourceBodyGraphs
         if (method is not
             {
                 ReturnsByRefReadonly: true, MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet,
-                ContainingType: { TypeKind: TypeKind.Class, IsGenericType: false }, Parameters.IsEmpty: true,
-                Arity: 0, IsAbstract: false, IsExtern: false
+                Parameters.IsEmpty: true, Arity: 0, IsAbstract: false, IsExtern: false
             } ||
+            method.ContainingType.TypeKind != TypeKind.Class &&
+                !(method.IsStatic && method.ContainingType.TypeKind == TypeKind.Struct) ||
             method.ReturnType.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             CSharpOperationSemantics.HasSynchronizedEntry(method))
         { return false; }
@@ -76,9 +78,10 @@ internal static class SourceBodyGraphs
 
     // The control flow graph of a body declaration or anonymous function, or
     // null for an unsupported constructor chain, a local or anonymous
-    // function that captures state, or an anonymous function in an expression tree.
+    // function with unbound captures, or an anonymous function in an expression tree.
     internal static ControlFlowGraph? CreateGraph(SyntaxNode declaration, IMethodSymbol method, SemanticModel model,
-        CancellationToken cancellationToken, bool shareOwnerStorage = false, bool checkExpressionTree = true)
+        CancellationToken cancellationToken, bool shareOwnerStorage = false, bool checkExpressionTree = true,
+        TotalLoweringContext? anonymousContext = null)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -88,22 +91,10 @@ internal static class SourceBodyGraphs
         {
             switch (declaration)
             {
-                // The CFG omits instance member initializers. The root lowerer
-                // runs those before entering a direct constructor. For a struct,
-                // implicit : this() zeroes the value before its initializers.
-                case ConstructorDeclarationSyntax initialized when
-                    method.ContainingType is { TypeKind: TypeKind.Struct } or { TypeKind: TypeKind.Class, IsRecord: false, BaseType.SpecialType: SpecialType.System_Object } &&
-                    CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken) &&
-                    !CSharpOperationSemantics.ChainsToThis(method, cancellationToken):
-                    return ControlFlowGraph.Create(initialized, model, cancellationToken);
-                // The this(...) call runs the terminal constructor's member initializers.
-                case ConstructorDeclarationSyntax delegating when
-                    method.ContainingType is { TypeKind: TypeKind.Struct } or { BaseType.SpecialType: SpecialType.System_Object } &&
-                    CSharpOperationSemantics.ChainsToThis(method, cancellationToken) &&
-                    CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken):
-                    return ControlFlowGraph.Create(delegating, model, cancellationToken);
+                // The CFG contains the this(...) or base(...) call. Instance
+                // initializers run separately on entry to the terminal constructor.
                 case ConstructorDeclarationSyntax constructor:
-                    return CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken, allowSourceBase: true)
+                    return CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||
@@ -117,7 +108,7 @@ internal static class SourceBodyGraphs
                     return owner is null or AnonymousFunctionExpressionSyntax || ownerSymbol == null ? null
                         : CreateGraph(owner, ownerSymbol, model, cancellationToken)?.GetLocalFunctionControlFlowGraph(method, cancellationToken);
                 case AnonymousFunctionExpressionSyntax anonymous:
-                    return CreateAnonymousFunctionGraph(anonymous, model, checkExpressionTree, cancellationToken);
+                    return CreateAnonymousFunctionGraph(anonymous, model, checkExpressionTree, anonymousContext, cancellationToken);
                 default:
                     return ControlFlowGraph.Create(declaration, model, cancellationToken);
             }
@@ -131,12 +122,25 @@ internal static class SourceBodyGraphs
     // tree, or written inside one, is data rather than code that runs. Its
     // graph is part of the graph of the outermost body that contains it.
     private static ControlFlowGraph? CreateAnonymousFunctionGraph(AnonymousFunctionExpressionSyntax anonymous,
-        SemanticModel model, bool checkExpressionTree, CancellationToken cancellationToken)
+        SemanticModel model, bool checkExpressionTree, TotalLoweringContext? context, CancellationToken cancellationToken)
     {
         if ((checkExpressionTree && IsInExpressionTree(anonymous, model, cancellationToken)) ||
-            model.GetOperation(anonymous, cancellationToken) is not IAnonymousFunctionOperation operation ||
-            Captures(operation, operation.Symbol, cancellationToken))
+            model.GetOperation(anonymous, cancellationToken) is not IAnonymousFunctionOperation operation)
         { return null; }
+        // A class instance is stable across invocations. The effect checker
+        // can bind it as a trailing input and observe its heap writes. Never
+        // extend this permission to a nested function or a quoted body.
+        if (Captures(operation, operation.Symbol, cancellationToken))
+        {
+            if (context is not { AdmitsAnonymousFunction: true, Target.ContainingType.TypeKind: TypeKind.Class } ||
+                !SymbolEqualityComparer.Default.Equals(context.Target, operation.Symbol) ||
+                Captures(operation, operation.Symbol, cancellationToken, allowReceiver: true) ||
+                !checkExpressionTree && IsInExpressionTree(anonymous, model, cancellationToken))
+            { return null; }
+            context.ModelReceiver();
+            if (context.Receiver == null)
+            { return null; }
+        }
         IOperation root = operation;
         while (root.Parent is { } parent)
         { root = parent; }
@@ -208,7 +212,7 @@ internal static class SourceBodyGraphs
     // A directly analyzed lambda can create another delegate if neither
     // lambda needs a frame. Check references against their lexical owners.
     private static bool Captures(IOperation body, IMethodSymbol method, CancellationToken cancellationToken,
-        ImmutableHashSet<IMethodSymbol>.Builder? visited = null)
+        ImmutableHashSet<IMethodSymbol>.Builder? visited = null, bool allowReceiver = false)
     {
         if (visited is null)
         {
@@ -224,9 +228,10 @@ internal static class SourceBodyGraphs
             // not: admitting one expands it into its callers, which can then
             // run out of work.
             IInstanceReferenceOperation instance => method.MethodKind != MethodKind.AnonymousFunction ||
-                instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance,
+                !allowReceiver && instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance,
             ILocalFunctionOperation => true,
-            IAnonymousFunctionOperation nested => method is not { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol } ||
+            IAnonymousFunctionOperation nested => allowReceiver ||
+                method is not { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol } ||
                 nested.Syntax is not AnonymousFunctionExpressionSyntax,
             IInvocationOperation invocation => LocalFunctionCaptures(body, invocation.TargetMethod, visited, cancellationToken),
             IMethodReferenceOperation reference => LocalFunctionCaptures(body, reference.Method, visited, cancellationToken),

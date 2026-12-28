@@ -120,6 +120,77 @@ public sealed class RefStructArrayMiscLoweringTests
     }
 
     [Test]
+    public void StringBuilderStoreReadsLengthBeforeTheValueAndWritesAfterIt()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "char Target(System.Text.StringBuilder s, System.Text.StringBuilder other) => s[^2] = (s = other)[0];",
+            admitsUnknownCalls: true);
+        var lowered = Lower(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Select(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation)).ToArray();
+        Assert.That(calls, Is.EqualTo(new[] { IrOpaqueCallEffects.Reads, IrOpaqueCallEffects.All, IrOpaqueCallEffects.All }));
+    }
+
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^1] = c; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^2] = c; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^1] = c; }", false)]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^2] = c; }", false)]
+    public void StringBuilderStoreRequiresOpaqueCalls(string member, bool opaqueCalls = true)
+    {
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+        Assert.That(Lower(subject, opaqueCalls).IsExact, Is.EqualTo(opaqueCalls));
+    }
+
+    [TestCase("void Target(System.Text.StringBuilder s, int n, char c) { s[^n] = c; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { s[^-1] = c; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, nint n) { s[^1] = (char)n; }")]
+    [TestCase("void Target(System.Text.StringBuilder s, char c) { ((System.Text.StringBuilder)((dynamic)s).GetBuilder())[^1] = c; }")]
+    [TestCase("void Target(Custom s, char c) { s[^1] = c; } public sealed class Custom { public int Length => 1; public char this[int i] { get => 'a'; set { } } }")]
+    public void StringBuilderStoreRefusesUnsupportedForms(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+        Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
+    [TestCase("string", "(1 / zero).ToString()")]
+    [TestCase("int", "1 / zero")]
+    public void LastArrayAdditionChecksTheLocationBeforeTheValue(string element, string value)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(int n, int zero) { " + element + "[] items = n < 0 ? null : new " + element + "[n]; items[^1] += " + value + "; }",
+            admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(ExecuteWithHavoc(subject, lowering, [-1, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+        Assert.That(ExecuteWithHavoc(subject, lowering, [0, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        Assert.That(ExecuteWithHavoc(subject, lowering, [1, 0], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
+    }
+
+    [Test]
+    public void LastArrayAdditionKeepsTheOriginalReceiverAndValue()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { int[] a = new int[2]; a[0] = 2; a[1] = 3; var saved = a; a[^1] += (a = new int[n]).Length; return saved[1] * 10 + saved[0]; }",
+            admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(ExecuteWithHavoc(subject, lowering, [4], false).ReturnValue!.Integer, Is.EqualTo(72));
+    }
+
+    [Test]
+    public void LastArrayAdditionChecksForOverflow()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int n) { int[] a = new int[1]; a[0] = n; return checked(a[^1] += 1); }",
+            admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(ExecuteWithHavoc(subject, lowering, [int.MaxValue], false).Exception!.Kind, Is.EqualTo(IrExceptionKind.Overflow));
+        Assert.That(ExecuteWithHavoc(subject, lowering, [4], false).ReturnValue!.Integer, Is.EqualTo(5));
+    }
+
+    [Test]
     public void ImplicitArrayIndexFromEndThrowsNullAndBoundsFaults()
     {
         using var subject = TypedProgramSubject.Create(
@@ -135,8 +206,12 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("void Target(System.Span<byte> s) { Take(ref s[^1]); } static void Take(ref byte b) { }")]
     [TestCase("int Target(System.Span<System.DateTime> s) { return s[^1].Year; }")]
     [TestCase("int Target(System.DateTime[][] a, int i) { return a[i..].Length; }")]
+    [TestCase("void Target(int[] a) { a[^2] += 1; }")]
+    [TestCase("void Target(int[] a) { a[^1] -= 1; }")]
+    [TestCase("void Target(int[] a, int n) { a[^n] += 1; }")]
     [TestCase("int Target(System.ReadOnlySpan<char> s, object x) { return s[..((int[][])x)[0][0]].Length; }")]
     [TestCase("int Target(object x) { return (((System.Collections.Generic.List<int>[][])x)[0][0])[^1]; }")]
+    [TestCase("int Target(object x) { return (((System.Collections.Generic.IReadOnlyList<int>[][])x)[0][0])[^1]; }")]
     [TestCase("int Target(System.DateTime[] items, object x) { var d = items[^((int[][])x)[0][0]]; return d.Year; }")]
     [TestCase("int Target(System.DateTime[] items, object x) { var d = items[((System.Index[][])x)[0][0]]; return d.Year; }")]
     [TestCase("int Target(object x) { var d = (((System.DateTime[][][])x)[0][0])[^1]; return d.Year; }")]
@@ -158,11 +233,26 @@ public sealed class RefStructArrayMiscLoweringTests
     [TestCase("int Target(System.DateTime[] dates) { int c = 0; foreach (var d in dates) { c += d.Year; } return c; }")]
     [TestCase("int Target(double[] values) { int c = 0; foreach (var v in values) { if (v > 0) c++; } return c; }")]
     [TestCase("int Target((int A, string B)[] pairs) { int c = 0; foreach (var p in pairs) { c += p.A; } return c; }")]
+    [TestCase("double?[] Target(double? t1, double? t2, double? t3, double? t4) => new[] { t1, t2, t3, t4 };")]
+    [TestCase("System.DateTime?[] Target(System.DateTime? a, System.DateTime? b) => new[] { a, b };")]
+    [TestCase("int?[] Target(int? a, int? b, int? c) => new[] { a, b, c };")]
+    [TestCase("int Target<T>(T? item) where T : unmanaged => new[] { item }.Length;")]
     public void UnmodeledStructUnboxingAndForEachLower(string members)
     {
         using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
         var lowering = Lower(subject);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target<T>(T? item) where T : struct => new[] { item }.Length;")]
+    [TestCase("int Target(Cell? item) => new[] { item }.Length; public struct Cell { public object Value; }")]
+    [TestCase("int Target(int?[] items) { int?[] values = [.. items]; return values.Length; }", false)]
+    [TestCase("int Target(int? item) => new int?[,] { { item } }.Length;")]
+    public void NullableArrayInitializersPreserveStorageBoundaries(string members, bool opaqueCalls = true)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members, admitsUnknownCalls: true);
+        Assert.That(Lower(subject, opaqueCalls).IsExact, Is.False);
     }
 
     [Test]

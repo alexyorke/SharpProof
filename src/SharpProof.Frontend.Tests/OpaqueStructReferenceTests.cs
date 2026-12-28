@@ -173,6 +173,32 @@ public sealed class OpaqueStructReferenceTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("int Target(int[] a, int i) { ref int r = ref a[i]; r++; r += 2; r = r * 2; return r; }")]
+    [TestCase("int Target(int[] a) { ref readonly var r = ref a[0]; return r + Other(r); } static int Other(int v) => v;")]
+    [TestCase("int Target(int[] a) { try { ref int r = ref a[0]; r = 1; return r; } finally { a = null; } }")]
+    public void ARefLocalBoundToAScalarElementLowersExactly(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, "");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    // Rebinding, taking the alias's address, a branch Roslyn captures it
+    // across and a referent other than a scalar element stay closed.
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; r = ref a[1]; return r; }")]
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; Set(ref r); return r; } static void Set(ref int v) => v = 1;")]
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; return Read(in r); } static int Read(in int v) => v;")]
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; return Read(r); } static int Read(in int v) => v;")]
+    [TestCase("int Target(int[] a) { ref int r = ref a[0]; ref int s = ref r; return s; }")]
+    [TestCase("int Target(int[] a, bool b) { ref int r = ref a[0]; r = b ? 1 : 2; return r; }")]
+    [TestCase("string Target(string[] a) { ref string r = ref a[0]; return r; }")]
+    [TestCase("int Target(int x) { ref int r = ref x; return r; }")]
+    public void OtherRefLocalsStayClosed(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, "");
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     // An `in` parameter of a struct or type parameter is read-only: the body
     // reads its caller's value until a write that may alias it.
     [TestCase("int Target(in Cell value) => value.Number;", ModeledCell)]

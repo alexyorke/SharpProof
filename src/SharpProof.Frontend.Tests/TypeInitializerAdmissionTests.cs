@@ -80,6 +80,8 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.Singleline, System.Threading.Timeout.InfiniteTimeSpan);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(1970, 1, 1, 0, 0, 0, 0, System.DateTimeKind.Utc);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 23, 59, 59, 999);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTimeOffset Epoch = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.Zero);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTimeOffset Stamp = new(2000, 2, 29, 23, 59, 59, System.TimeSpan.Zero);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Version Floor = new(\"1.0\");", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Version Floor = new(\"1.2.3\");", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Version Floor = new(\"10.20.30.40\");", InitializationEffect.FreshValues)]
@@ -250,6 +252,10 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 0, 0, 0, -1);")]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 0, 0, 0, 1000, System.DateTimeKind.Utc);")]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 2, 30, 0, 0, 0, 5);")]
+    [TestCase("private static readonly System.DateTimeOffset Stamp = new(1900, 2, 29, 0, 0, 0, System.TimeSpan.Zero);")]
+    [TestCase("private static readonly System.DateTimeOffset Stamp = new(2015, 1, 1, 0, 0, 60, System.TimeSpan.Zero);")]
+    [TestCase("private static readonly System.DateTimeOffset Stamp = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.FromHours(15));")]
+    [TestCase("private static readonly System.DateTimeOffset Stamp = new(year: 2015, day: 1, month: 15, hour: 0, minute: 0, second: 0, offset: System.TimeSpan.Zero);")]
     [TestCase("private static readonly System.Version Floor = new(\"1\");")]
     [TestCase("private static readonly System.Version Floor = new(\"1.2.3.4.5\");")]
     [TestCase("private static readonly System.Version Floor = new(\"1.-2\");")]
@@ -334,6 +340,7 @@ internal sealed class TypeInitializerAdmissionTests
     // An initializer of framework values that only store their arguments is
     // admitted.
     [TestCase("System.TimeSpan Wait = System.TimeSpan.FromSeconds(30);")]
+    [TestCase("System.DateTimeOffset Epoch = new(2015, 1, 1, 0, 0, 0, System.TimeSpan.Zero);")]
     [TestCase("System.Threading.AsyncLocal<int> Current = new();")]
     [TestCase("System.Lazy<int> Size = new(() => 4);")]
     [TestCase("System.Threading.SemaphoreSlim Gate = new(1, 2);")]
@@ -496,6 +503,36 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify(Size.Replace(original, replacement, StringComparison.Ordinal), "Size"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
+    [TestCase("64", "0", "long", "", "System.Environment.MachineName", InitializationEffect.Effectful)]
+    [TestCase("64", "0", "long", "", "string.Empty", InitializationEffect.FreshValues)]
+    [TestCase("72", "0", "long", "", "string.Empty", InitializationEffect.Effectful)]
+    [TestCase("64", "8", "long", "", "string.Empty", InitializationEffect.Effectful)]
+    [TestCase("64", "0", "int", "", "string.Empty", InitializationEffect.Effectful)]
+    [TestCase("64", "0", "long", "[System.Runtime.InteropServices.FieldOffset(0)] public int Other;", "string.Empty", InitializationEffect.Effectful)]
+    public void ATypeComparisonCanSelectAStringForASingleFixedBuffer(string size, string offset, string element,
+        string extraField, string alternative, InitializationEffect expected)
+    {
+        ArgumentNullException.ThrowIfNull(size);
+        ArgumentNullException.ThrowIfNull(offset);
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(extraField);
+        ArgumentNullException.ThrowIfNull(alternative);
+        var source = $$"""
+            [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit, Size = {{size}})]
+            public unsafe struct Bucket
+            {
+                [System.Runtime.InteropServices.FieldOffset({{offset}})]
+                public fixed {{element}} Entries[8];
+                {{extraField}}
+            }
+            public sealed class Allocator<T>
+            {
+                private static readonly string Text = typeof(T) != typeof(Bucket) ? {{alternative}} : "Full";
+            }
+            """;
+        Assert.That(Classify(source, "Allocator`1"), Is.EqualTo(expected));
+    }
+
     private const string Layouts = """
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
         public struct BadLayout
@@ -613,7 +650,7 @@ internal sealed class TypeInitializerAdmissionTests
             cancellationToken: token);
         var compilation = CSharpCompilation.Create("TypeInitializerAdmission", [tree],
             extra == null ? TestMetadataReferences.Platform : TestMetadataReferences.Platform.Add(extra),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         var type = compilation.GetTypeByMetadataName(typeName);
         Assert.That(type, Is.Not.Null);
         return TypeInitialization.Classify(compilation, type!, token);

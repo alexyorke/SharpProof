@@ -1,4 +1,8 @@
 using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -10,6 +14,28 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class MetadataConversionCallLoweringTests
 {
+    [Test]
+    public void AnExternalStructConversionRunsOnlyOnThePresentBranch()
+    {
+        const string declaration = "public readonly struct Header { public static implicit operator string(Header value) => \"text\"; }";
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        var library = CSharpCompilation.Create("HeaderLibrary", [CSharpSyntaxTree.ParseText(declaration)], TestMetadataReferences.Platform, options);
+        using var image = new MemoryStream();
+        Assert.That(library.Emit(image).Success, Is.True);
+        var tree = CSharpSyntaxTree.ParseText("public static class C { public static string Target(Header? value) => value; }");
+        var compilation = CSharpCompilation.Create("Consumer", [tree],
+            TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(image.ToArray())), options);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(1));
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, calls[0].Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("object Target(System.Xml.Linq.XElement e) { return e.Attribute(\"name\"); }", 2)]
     [TestCase("object Target(System.Xml.Linq.XElement e) { return e.Element(\"a\"); }", 2)]
     [TestCase("object Target(string s) { System.Xml.Linq.XName name = s; return name; }", 1)]

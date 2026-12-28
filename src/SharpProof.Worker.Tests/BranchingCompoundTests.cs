@@ -65,6 +65,8 @@ public sealed class BranchingCompoundTests
     [TestCase("public int M(int t, bool h) { Contract.Requires(t > -1000 && t < 1000); Contract.Ensures(Contract.Result<int>() == (h ? 1 : 10)); int n = 0; t += h ? (n += 1) : (n += 10); return n; }")]
     // A checked result that cannot leave the range does not fault.
     [TestCase("[DoesNotThrow] public int M(int t, bool h) { Contract.Requires(t > -1000 && t < 1000); checked { t += h ? 1 : 2; } return t; }")]
+    [TestCase("[DoesNotThrow] public void M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); data[0] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase("public int M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); Contract.Ensures(Contract.Result<int>() == 1); int i = 0; data[i++] |= h ? (byte)4 : (byte)8; return i; }")]
     public async Task ABranchingCompoundAssignmentStoresWhatTheOperatorComputed(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -82,6 +84,8 @@ public sealed class BranchingCompoundTests
     // A checked result can leave the range, and a division can fault.
     [TestCase("[DoesNotThrow] public int M(int t, bool h) { checked { t += h ? 1 : 2; } return t; }")]
     [TestCase("[DoesNotThrow] public int M(int t, bool h) { t /= h ? 0 : 1; return t; }")]
+    [TestCase("[EnforcePure] public void M(byte[] data, bool h) { Contract.Requires(data != null && data.Length > 0); data[0] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase("[DoesNotThrow] public void M(byte[] data, bool h) { data[0] |= h ? (byte)4 : (byte)8; }")]
     public async Task ABranchingCompoundAssignmentIsNotMoreThanItIs(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

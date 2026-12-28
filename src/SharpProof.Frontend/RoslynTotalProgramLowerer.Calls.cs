@@ -99,30 +99,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (invocation.TargetMethod.DeclaringSyntaxReferences.IsEmpty && _calls?.PrepareIl(invocation.TargetMethod) is { } body &&
             (!_expressions.AllowOpaqueCalls || TotalIlStack.TryValidate(body, _calls.Spend, out _)))
         { return InlineMetadataCall(invocation, body, block, depth); }
-        if (InlineFrameworkReferenceCall(invocation, block, depth) is { } framework)
-        { return framework; }
+        if (InlineMetadataReferenceCall(invocation, block, depth) is { } metadata)
+        { return metadata; }
         if (ExactVirtualTarget(invocation.TargetMethod, invocation.Instance, baseCall: !invocation.IsVirtual) is { } exact)
         { return InlineSourceMember(invocation, exact, invocation.Instance, invocation.Arguments, block, depth, exactTarget: true); }
         return InlineSourceMember(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth);
     }
 
-    // A method of the framework that takes writable arguments and keeps none
-    // of their addresses runs as an unknown call: it may throw and change
-    // memory and shared references, its result is unknown, and every variable
-    // it was given is forgotten before either exit. Two kinds qualify: a
-    // static method of Interlocked or Volatile, which reads and writes the
-    // variables passed by `ref`, and any method whose writable parameters are
-    // all `out`, when the plain out retry cannot take the call because it is
-    // inside a protected region or passes the root's own `ref` or `out`
-    // parameter. The argument rules are those of a source call that takes
-    // writable arguments, and an atomic call may also take a mutable static
-    // field that the root body may store into. A readonly JsonElement method
-    // has an opaque value receiver and follows the same output rules as a
-    // class method.
-    // Preconditions are bound only to a metadata method
-    // without by-reference parameters, so these methods have none; should one
-    // ever be bound, the call stays refused rather than dropping it.
-    private TotalBodyValue? InlineFrameworkReferenceCall(IInvocationOperation invocation, IrBlockId block, int depth)
+    // After body expansion, use the signature to decide whether an unknown
+    // metadata call can account for all of the caller's storage. No result,
+    // completion, purity or absence of writes follows from this decision.
+    private TotalBodyValue? InlineMetadataReferenceCall(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -130,49 +117,140 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty || method is not
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
-            } ||
-            method.ReturnType.IsRefLikeType || !IsBinaryPrimitiveRead(method) && method.Parameters.Any(static parameter =>
-                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
-            invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
-                !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
-                  CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation)) ||
-            invocation.Instance == null != method.IsStatic)
+            } || method.IsVararg || IsPotentiallyRefLike(method.ReturnType) ||
+            !method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+            (invocation.Instance == null) != method.IsStatic)
         { return null; }
-        var atomic = method.IsStatic && !invocation.IsVirtual &&
-            (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation));
-        if (!atomic && !(method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out) &&
-            method.Parameters.All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out)))
+
+        // A mutable struct receiver is another output. Only expose storage
+        // we can identify, and never treat a stack-only cursor as an ordinary struct.
+        IrVarId? mutatedReceiver = null;
+        if (invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true })
+        {
+            if (!SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) ||
+                IsPotentiallyRefLike(method.ContainingType) && !(method.IsReadOnly &&
+                    CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.SequenceReader`1", _context.Compilation)))
+            { return null; }
+            if (!method.IsReadOnly)
+            {
+                if (!_expressions.TryReferenceArgumentStorage(receiver, out var storage))
+                { return null; }
+                mutatedReceiver = storage;
+            }
+        }
+
+        // The sequence variable cannot be replaced, but its buffers can change.
+        if (IsReadOnlySequenceCall(method))
+        {
+            return _expressions.MetadataCallee?.Invoke(method) == null
+                ? _expressions.LowerDispatchedReferenceCall(invocation, [], block, depth) : null;
+        }
+
+        var outOnly = method.Parameters.All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out);
+        var immutable = CSharpOperationSemantics.IsBoundImmutableType(method.ContainingType,
+            "System.Collections.Immutable.ImmutableInterlocked", _context.Compilation);
+        if (outOnly)
+        {
+            // An ordinary output cannot retain a managed pointer. A span
+            // passed by value can expose its backing memory, never the span
+            // variable. Reject other stack-only inputs and all stack-only outputs.
+            if (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
+                mutatedReceiver == null && OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null ||
+                !method.Parameters.All(IsOrdinaryOutputOrInput))
+            { return null; }
+        }
+        else if (!SupportsWritableReferences(method, invocation, immutable))
         { return null; }
-        // The plain out retry already lowers a call outside every protected
-        // region whose out arguments are isolated variables or discards. A
-        // callee that is inlined keeps the plain retry: a call it cannot lower
-        // there runs as an unknown call, where lowering it further can stop at
-        // a later call that no retry recovers.
-        if (!atomic && (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
-            OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null))
-        { return null; }
+
         return _expressions.MetadataCallee?.Invoke(method) == null &&
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
-                allowStaticStorage: atomic) is { } references
-            ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
+                allowStaticStorage: !outOnly, allowImmutableArrayStorage: immutable, allowHeapOutputs: outOnly) is { } references
+            ? _expressions.LowerDispatchedReferenceCall(invocation,
+                mutatedReceiver == null ? references : CombineExposedOutputs(references, null, mutatedReceiver), block, depth) : null;
     }
 
-    // The span is a by-value input to this reader. It cannot escape through
-    // the Boolean return or the integer output. Keep the same unknown effects
-    // and invalidate the output before either exit, including inside a handler.
-    private bool IsBinaryPrimitiveRead(IMethodSymbol method)
+    private static bool IsPotentiallyRefLike(ITypeSymbol type)
+    {
+        return type.IsRefLikeType || type is ITypeParameterSymbol { AllowsRefLikeType: true };
+    }
+
+    private bool IsOrdinaryOutputOrInput(IParameterSymbol parameter)
+    {
+        return !IsPotentiallyRefLike(parameter.Type) ||
+            parameter.RefKind == RefKind.None &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(parameter.Type, "System.Span`1", _context.Compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(parameter.Type, "System.ReadOnlySpan`1", _context.Compilation));
+    }
+
+    // A scoped reference cannot escape the call. For older unscoped
+    // signatures keep the existing framework boundaries for address lifetimes.
+    private bool SupportsWritableReferences(IMethodSymbol method, IInvocationOperation invocation, bool immutable)
+    {
+        if (!method.IsStatic || invocation.IsVirtual)
+        { return false; }
+        if (method.Parameters.All(static parameter => !IsPotentiallyRefLike(parameter.Type) &&
+            (parameter.RefKind == RefKind.None || parameter.ScopedKind == ScopedKind.ScopedRef)))
+        { return true; }
+        if (method.Parameters.Any(static parameter => IsPotentiallyRefLike(parameter.Type)))
+        { return IsReaderCall(method) || IsMemoryWrite(method); }
+
+        return immutable ||
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Thread", _context.Compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.LazyInitializer", _context.Compilation) ||
+            !invocation.IsImplicit && method.ReturnsVoid && method.Parameters.Length >= 2 &&
+                method.Parameters[method.Parameters.Length - 1] is { RefKind: RefKind.Ref, Type.SpecialType: SpecialType.System_Boolean } &&
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Monitor", _context.Compilation);
+    }
+
+    // The cursor is the only stack-only argument. Expose both it and
+    // any outputs to the call on normal and exceptional exits.
+    private bool IsReaderCall(IMethodSymbol method)
+    {
+        if (method.Parameters[0] is not { RefKind: RefKind.Ref, Type.IsRefLikeType: true } reader ||
+            !method.Parameters.Skip(1).All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out &&
+                !IsPotentiallyRefLike(parameter.Type)))
+        { return false; }
+
+        return CSharpOperationSemantics.IsBoundFrameworkType(reader.Type, "System.Buffers.SequenceReader`1", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.SequenceReaderExtensions", _context.Compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(reader.Type, "System.Text.Json.Utf8JsonReader", _context.Compilation) &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonSerializer", _context.Compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.Nodes.JsonNode", _context.Compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonDocument", _context.Compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Text.Json.JsonElement", _context.Compilation));
+    }
+
+    // The input is an unmanaged value, passed by reference. The write can
+    // affect the bytes behind the span, but no reference escapes in a result.
+    private bool IsMemoryWrite(IMethodSymbol method)
     {
         return method is
         {
-            Name: "TryReadInt32BigEndian" or "TryReadInt32LittleEndian",
-            IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
-            Parameters.Length: 2
-        } && method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
+            IsStatic: true, Arity: 1, Parameters.Length: 2
+        } && (method.ReturnsVoid || method.ReturnType.SpecialType == SpecialType.System_Boolean) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Runtime.InteropServices.MemoryMarshal", _context.Compilation) &&
+            method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
             span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
-            method.Parameters[1] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
-            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Binary.BinaryPrimitives", _context.Compilation) &&
-            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation);
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", _context.Compilation) &&
+            method.Parameters[1] is { RefKind: RefKind.In or RefKind.Ref, Type: { IsUnmanagedType: true, IsRefLikeType: false } value } &&
+            value is not ITypeParameterSymbol { AllowsRefLikeType: true } &&
+            SymbolEqualityComparer.Default.Equals(value, method.TypeArguments[0]);
+    }
+
+    // The two framework extension containers accept an in-sequence and
+    // by-value arguments. Treat the sequence as an input even when the
+    // receiver is an expression rather than an addressable variable.
+    private bool IsReadOnlySequenceCall(IMethodSymbol method)
+    {
+        return method.IsStatic &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.BuffersExtensions", _context.Compilation) ||
+                CSharpOperationSemantics.IsFrameworkEncodingExtensions(method.ContainingType)) &&
+            method.Parameters.All(parameter => parameter.RefKind == RefKind.None
+                ? IsOrdinaryOutputOrInput(parameter)
+                : parameter.RefKind == RefKind.In &&
+                    CSharpOperationSemantics.IsBoundFrameworkType(parameter.Type, "System.Buffers.ReadOnlySequence`1", _context.Compilation));
     }
 
     // A constructor body whose `this` is only an unobserved receiver: every
@@ -503,6 +581,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         return _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: true, readOnly: readOnly);
     }
 
+    // The conditions `new T()` meets to run a declared constructor of a class as
+    // an unknown call. An implicit constructor stays refused.
+    private bool AdmitsSourceCollectionConstruction(IMethodSymbol constructor)
+    {
+        return _preserveSourceCall == null && _calls != null && !constructor.IsImplicitlyDeclared &&
+            SymbolEqualityComparer.Default.Equals(constructor.ContainingAssembly, _context.Target.ContainingAssembly) &&
+            constructor.DeclaringSyntaxReferences.Length == 1 &&
+            HasAdmittedConstructionTypeInitialization(constructor.ContainingType) &&
+            _calls.HasNoPreconditions(_context, constructor);
+    }
+
     private bool HasAdmittedConstructionTypeInitialization(INamedTypeSymbol type)
     {
         if (!IsWithinCallerTypeInitialization(type) && !_calls!.HasNoTypeInitialization(type))
@@ -750,10 +839,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
         var target = _context.Target;
-        if (target.MethodKind != MethodKind.Constructor || !IsRootBody() ||
-            target.ContainingType is not { TypeKind: TypeKind.Struct } and not { TypeKind: TypeKind.Class, BaseType.SpecialType: SpecialType.System_Object })
+        if (target.MethodKind != MethodKind.Constructor || !IsRootBody())
         { return entry; }
-        if (!TryConstructionInitializers(target, out var initializers))
+        // The graph already includes the base call. When the derived type
+        // has no initializers, even a partial type needs no separate inventory.
+        if (!TryConstructionInitializers(target, out var initializers, allowSourceBase: true))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
         if (initializers.IsEmpty)
         { return entry; }
@@ -808,10 +898,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         return current;
     }
 
-    private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers)
+    private bool TryConstructionInitializers(IMethodSymbol constructor, out ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers,
+        bool allowSourceBase = false)
     {
         initializers = [];
-        if (CSharpOperationSemantics.IsPlainConstructor(constructor, _cancellationToken) ||
+        if (CSharpOperationSemantics.IsPlainConstructor(constructor, _cancellationToken, allowSourceBase) ||
             CSharpOperationSemantics.ChainsToThis(constructor, _cancellationToken) ||
             !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken))
         { return true; }
@@ -976,7 +1067,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         // An async callee whose task is not awaited runs detached from it.
         var detached = !awaited && method.IsAsync;
         var shared = new HashSet<int>();
-        var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls);
+        var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls,
+            allowHeapOutputs: _expressions.AllowOpaqueCalls && method.MethodKind == MethodKind.Ordinary && !method.DeclaringSyntaxReferences.IsEmpty);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
         var readOnly = ReadOnlyArguments(callArguments, references, shared);
         var protectedInputs = readOnly != null && !OutsideProtectedRegions();
@@ -1273,18 +1365,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             var parameter = argument.Parameter!;
             // Taking a heap address evaluates the receiver and index
             // now. A fault prevents all later arguments from running.
-            if (referencesHeap && parameter.RefKind == RefKind.Ref &&
-                argument.Value is IArrayElementReferenceOperation or
-                    IFieldReferenceOperation { Instance: ILocalReferenceOperation or IParameterReferenceOperation })
+            if (referencesHeap && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+                _expressions.HeapArgumentAddress(argument.Value, block, depth + 1) is { } address)
             {
-                var address = argument.Value is IArrayElementReferenceOperation access
-                    ? _expressions.ElementAddress(access, block, depth + 1)
-                    : _expressions.LowerBodyValue(((IFieldReferenceOperation)argument.Value).Instance!, block, depth + 1);
                 if (!address.Classification.IsExact)
                 { return address; }
-                block = argument.Value is IFieldReferenceOperation field
-                    ? _expressions.CheckReceiver(field, address.Value, address.Continuation)
-                    : address.Continuation;
+                block = address.Continuation;
             }
             // An out argument's value is never read: the callee assigns it
             // first. A ref argument passes the variable itself, so its value
@@ -1325,13 +1411,29 @@ internal sealed partial class RoslynTotalProgramLowerer
                 opaqueParams = true;
                 continue;
             }
-            // An explicitly supplied string array is a normal argument even
-            // when the parameter is declared with params. Only expanded calls
-            // need the compiler-generated array handling above.
+            // Normal-form params calls supply the array directly. For object[]
+            // keep the new path to references and nulls that need no boxing.
             var explicitStringArray = method.MethodKind == MethodKind.Ordinary &&
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String } &&
                 argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
-            var value = (callee.SourceCallPreconditions.IsEmpty && (graph == null && !parameter.IsParams || explicitStringArray)
+            var explicitObjectArray = method.MethodKind == MethodKind.Ordinary && parameter.IsParams &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Object } &&
+                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation { Initializer: { } initializer } } &&
+                initializer.ElementValues.All(static element => element is not IConversionOperation || element.ConstantValue is { HasValue: true, Value: null });
+            // A composite disposable takes the fresh array as one argument.
+            // Lower the calls producing its entries before the constructor runs.
+            var explicitDisposableArray = method.MethodKind == MethodKind.Constructor && !parameter.IsParams &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_IDisposable } &&
+                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
+            // Result and options constructors can receive boxed scalar elements.
+            // Keep the boxing and store in the existing elementwise lowering.
+            var boxedScalarArray = method.MethodKind == MethodKind.Constructor && !parameter.IsParams &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Object } &&
+                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation { Initializer: { } values } } &&
+                !values.ElementValues.IsEmpty && values.ElementValues.All(static value =>
+                    value is IConversionOperation { IsImplicit: true } boxing && CSharpOperationSemantics.IsScalarBoxing(boxing));
+            var value = (callee.SourceCallPreconditions.IsEmpty &&
+                (graph == null && !parameter.IsParams || explicitStringArray || explicitObjectArray || explicitDisposableArray || boxedScalarArray)
                 ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1)
                 : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
             block = value.Continuation;
@@ -1723,7 +1825,8 @@ internal sealed partial class RoslynTotalProgramLowerer
     // the root's own body, on every path out of the call. It is not
     // written back.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
-        bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false)
+        bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false, bool allowImmutableArrayStorage = false,
+        bool allowHeapOutputs = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         // Built only for the arguments found: most calls have none.
@@ -1744,15 +1847,30 @@ internal sealed partial class RoslynTotalProgramLowerer
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
-            if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref && parameter.Type.TypeKind is TypeKind.Class or TypeKind.Interface &&
+            // These scalar locations have no reference covariance check.
+            // Evaluate their address at the argument and forget heap contents
+            // on both exits, just as for other exposed storage.
+            if (allowHeapOutputs && parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(parameter.Type) &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
-                (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } access &&
-                    CSharpOperationSemantics.IsModeledElementAccess(access) ||
+                (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } element &&
+                    CSharpOperationSemantics.IsModeledElementAccess(element) ||
                  value is IFieldReferenceOperation
                  {
-                     Instance: ILocalReferenceOperation or IParameterReferenceOperation, Instance.Type.TypeKind: TypeKind.Class,
-                     Field: { IsStatic: false, IsReadOnly: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } member
-                 } && CSharpOperationSemantics.IsSupportedFieldRead(member) && (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(member)))
+                     Instance: ILocalReferenceOperation or IParameterReferenceOperation,
+                     Field: { IsStatic: false, RefKind: RefKind.None } destination
+                 } && CSharpOperationSemantics.IsSupportedFieldRead(destination) &&
+                    CSharpOperationSemantics.IsSupportedFieldWrite(destination, _context.Target.ContainingAssembly)))
+            {
+                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                continue;
+            }
+            if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref &&
+                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
+                (parameter.Type.TypeKind is TypeKind.Class or TypeKind.Interface &&
+                    value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } access &&
+                    CSharpOperationSemantics.IsModeledElementAccess(access) ||
+                 value is IFieldReferenceOperation reference && CanAddressOpaqueField(reference, allowImmutableArrayStorage) &&
+                    (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(reference.Field)))
             {
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
@@ -1808,6 +1926,24 @@ internal sealed partial class RoslynTotalProgramLowerer
             (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, storage));
         }
         return references?.ToImmutable();
+    }
+
+    private bool CanAddressOpaqueField(IFieldReferenceOperation reference, bool allowImmutableArrayStorage)
+    {
+        if (reference is not
+            {
+                Instance.Type.TypeKind: TypeKind.Class,
+                Field: { IsStatic: false, IsReadOnly: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } field
+            } || !CSharpOperationSemantics.IsSupportedFieldRead(field))
+        { return false; }
+        if (field.Type.TypeKind is TypeKind.Class or TypeKind.Interface)
+        { return reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation; }
+        // An immutable array is a value stored in the heap field. Evaluate the
+        // receiver before the callback and invalidate heap reads on both exits.
+        return allowImmutableArrayStorage &&
+            reference.Instance is ILocalReferenceOperation or IParameterReferenceOperation or
+                IFieldReferenceOperation { Instance: IInstanceReferenceOperation } &&
+            CSharpOperationSemantics.IsBoundImmutableType(field.Type, "System.Collections.Immutable.ImmutableArray`1", _context.Compilation);
     }
 
     // The `in` arguments of a call, with the caller variable whose value

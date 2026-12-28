@@ -11,6 +11,16 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class ResourceBoundsDiagnosticBoundaryTests
 {
+    [Test]
+    public void DisabledResourceRuleDoesNotRegisterMethodCallbacks()
+    {
+        var compilation = AnalyzerTestHost.CreateCompilation("class C { void M() {} }", []);
+        var registration = new ResourceRegistration(compilation, new AnalyzerOptions([]),
+            TestContext.CurrentContext.CancellationToken);
+        ResourceBoundsDiagnostics.Register(registration);
+        Assert.That(registration.MethodAction, Is.Null);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void PublicSdkContextAdmissionRequiresADeclaredMethod(bool speculative)

@@ -26,6 +26,59 @@ public sealed class ArrayReceiverModelOwnershipTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(expected));
     }
 
+    [TestCase("int Target(int n) { var matrix = new int[n, 2]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new string[2, n]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new int[n, 2, 3]; return n; }", true)]
+    [TestCase("string[,,,] Target(int n) => new string[n, 1, 2, 3];", true)]
+    [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2, 3]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new decimal[n, 2]; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new float[n, 2]; return n; }", true)]
+    [TestCase("double[,] Target(int rows, int columns) => new double[rows, columns];", true)]
+    [TestCase("int Target(int n) { var matrix = new System.Guid[n, 2]; return n; }", false)]
+    [TestCase("double?[,] Target(int rows, int columns) => new double?[rows, columns];", true)]
+    [TestCase("int?[,] Target(int n) => new int?[n, 2];", true)]
+    [TestCase("System.Guid?[,] Target(int n) => new System.Guid?[n, 2];", false)]
+    [TestCase("int Target(int n) { var matrix = new int[,] { { n } }; return n; }", true)]
+    [TestCase("int Target(int n) { var matrix = new int[,] { { n, System.Math.Abs(n) } }; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new string[,] { { n.ToString() } }; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[System.Math.Abs(n), 2]; return n; }", false)]
+    [TestCase("int Target(int n) { var matrix = new int[2, System.Math.Abs(n)]; return n; }", false)]
+    public void RectangularArrayAdmissionRequiresSupportedDimensionsAndElements(string member, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: false).IsExact, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void MatrixInitializersEvaluateExpressionsInRowOrder()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { int n = 0; var m = new[,] { { n = 1, n += 2 }, { n *= 4, n += 5 } }; return n; }");
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var result = subject.Execute(lowered, []);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(result.ReturnValue!.Integer, Is.EqualTo(17));
+    }
+
+    [TestCase("int[][] Target(int n) => new int[n][];", true)]
+    [TestCase("object[][] Target(int n) { return new object[n][]; }", true)]
+    [TestCase("byte[][] Target(ushort[] input) { var rows = new byte[input.Length][]; return rows; }", true)]
+    [TestCase("byte[][] Target(int n, byte[] row) { byte[][] rows = new byte[n][]; if (n > 0) rows[0] = row; return rows; }", true)]
+    [TestCase("int[][] Target(int[][] rows) { var local = rows; return local; }", false)]
+    [TestCase("int[][] Target(int[][] rows) => rows;", false)]
+    [TestCase("int[][] Target(int[] row) => new int[][] { row };", false)]
+    [TestCase("int[][][] Target() => new int[1][][];", false)]
+    [TestCase("int[][] Target(bool use, int[][] rows) { if (use) return rows; return new int[1][]; }", false)]
+    public void JaggedArrayResultsRequireDirectFreshAllocation(string members, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.Context.HasScalarSignature, Is.EqualTo(expected));
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(expected));
+    }
+
     [TestCase("++((System.Collections.Generic.IList<int>)values)[0]", 6)]
     [TestCase("((System.Collections.Generic.IList<int>)values)[0] += 3", 8)]
     public void ApproximateArrayInterfaceUpdatesRetainTheirMutation(string expression, int expected)
