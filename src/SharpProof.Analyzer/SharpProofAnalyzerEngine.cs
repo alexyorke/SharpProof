@@ -5,6 +5,7 @@ namespace SharpProof.Analyzer;
 internal sealed partial class SharpProofAnalyzerEngine
 {
     private const int ActivationCancellationCheckInterval = 256;
+    private static readonly ImmutableHashSet<string> s_attributeNames = AttributeNames();
     private static readonly string s_contractMethodInitials = new(
         ContractApiMetadata.ContractMethodCandidateNames
             .Select(static name => name[0])
@@ -286,7 +287,7 @@ internal sealed partial class SharpProofAnalyzerEngine
                 if (node is AttributeSyntax attribute &&
                     !IsAssemblyOrModuleAttribute(attribute))
                 {
-                    if (IsSharpProofAttributeCandidate(attribute))
+                    if (s_attributeNames.Contains(attribute.Name.GetLastToken().ValueText))
                     {
                         return AdvisoryActivation.Full;
                     }
@@ -311,8 +312,10 @@ internal sealed partial class SharpProofAnalyzerEngine
                     }
                 }
 
-                if (node is ExpressionSyntax expression &&
-                    IsContractApiCandidate(expression))
+                // Member access and conditional access both visit the member's
+                // simple name as a child. Only the first match is needed.
+                if (!hasContractApiCandidate && node is SimpleNameSyntax simple &&
+                    ContractApiMetadata.IsContractMethodCandidateName(simple.Identifier.ValueText))
                 {
                     hasContractApiCandidate = true;
                 }
@@ -608,20 +611,6 @@ internal sealed partial class SharpProofAnalyzerEngine
                     expected.OriginalDefinition))));
     }
 
-    private static bool IsContractApiCandidate(ExpressionSyntax expression)
-    {
-        SimpleNameSyntax? name = expression switch
-        {
-            SimpleNameSyntax simple => simple,
-            MemberAccessExpressionSyntax member => member.Name,
-            MemberBindingExpressionSyntax binding => binding.Name,
-            _ => null
-        };
-        return name != null &&
-            ContractApiMetadata.IsContractMethodCandidateName(
-                name.Identifier.ValueText);
-    }
-
     // Decomposed deliberately: ToDisplayString and other string-based symbol
     // identity are banned in this layer (RS0030), so the namespace
     // is matched structurally rather than compared against
@@ -653,24 +642,21 @@ internal sealed partial class SharpProofAnalyzerEngine
             SyntaxKind.ModuleKeyword;
     }
 
-    private static bool IsSharpProofAttributeCandidate(
-        AttributeSyntax attribute)
+    // Compute the two legal spellings once, including for compilations
+    // with thousands of unrelated attributes.
+    private static ImmutableHashSet<string> AttributeNames()
     {
-        var simpleName = attribute.Name.GetLastToken().ValueText;
-        return ContractApiMetadata.Attributes.Any(descriptor =>
-            string.Equals(
-                simpleName,
-                descriptor.TypeName,
-                StringComparison.Ordinal) ||
-            descriptor.TypeName.EndsWith(
-                "Attribute",
-                StringComparison.Ordinal) &&
-            string.Equals(
-                simpleName,
-                descriptor.TypeName.Substring(
-                    0,
-                    descriptor.TypeName.Length - "Attribute".Length),
-                StringComparison.Ordinal));
+        var names = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        foreach (var descriptor in ContractApiMetadata.Attributes)
+        {
+            var name = descriptor.TypeName;
+            names.Add(name);
+            if (name.EndsWith("Attribute", StringComparison.Ordinal))
+            {
+                names.Add(name.Substring(0, name.Length - "Attribute".Length));
+            }
+        }
+        return names.ToImmutable();
     }
 
     // Every alias any tree of the compilation declares. Only using directives
@@ -703,8 +689,8 @@ internal sealed partial class SharpProofAnalyzerEngine
         IdentifierNameSyntax name)
     {
         var text = name.Identifier.ValueText;
-        return aliases.Contains(text) ||
-            aliases.Contains(text + "Attribute");
+        return !aliases.IsEmpty && (aliases.Contains(text) ||
+            aliases.Contains(text + "Attribute"));
     }
 
     private static bool IsSharpProofAttributeAlias(

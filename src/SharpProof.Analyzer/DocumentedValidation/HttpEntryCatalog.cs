@@ -644,6 +644,14 @@ internal static class HttpEntryCatalog
 
     private static ImmutableArray<HttpEntryRoute> ControllerRoutes(IMethodSymbol method)
     {
+        // Most attributed methods are not controller actions. Avoid expanding
+        // route prefixes, action names and templates until a verb is present.
+        var attributes = method.GetAttributes();
+        if (!attributes.Any(static attribute => ControllerVerb(attribute.AttributeClass) is not null))
+        {
+            return [];
+        }
+
         // Every method is declared in a type.
         var type = method.ContainingType!;
 
@@ -656,7 +664,7 @@ internal static class HttpEntryCatalog
         var actionName = AttributeTemplates(method, "ActionNameAttribute").FirstOrDefault() ??
             (method.Name.EndsWith("Async", StringComparison.Ordinal) ? method.Name.Substring(0, method.Name.Length - 5) : method.Name);
         var routes = ImmutableArray.CreateBuilder<HttpEntryRoute>();
-        foreach (var attribute in method.GetAttributes())
+        foreach (var attribute in attributes)
         {
             var verb = ControllerVerb(attribute.AttributeClass);
             if (verb is null)
@@ -719,7 +727,7 @@ internal static class HttpEntryCatalog
     // OpenAPI document that declares neither path compares nothing.
     private static ImmutableArray<HttpEntryRoute> AzureFunctionRoutes(IMethodSymbol method)
     {
-        var routes = ImmutableArray.CreateBuilder<HttpEntryRoute>();
+        ImmutableArray<HttpEntryRoute>.Builder? routes = null;
         foreach (var parameter in method.Parameters)
         {
             foreach (var attribute in parameter.GetAttributes())
@@ -734,6 +742,7 @@ internal static class HttpEntryCatalog
                 var prefixed = NormalizeRoute("api/" + template.Trim('/'));
                 foreach (var verb in TriggerMethods(attribute))
                 {
+                    routes ??= ImmutableArray.CreateBuilder<HttpEntryRoute>();
                     routes.Add(new HttpEntryRoute(verb, declared));
                     if (prefixed != declared)
                     {
@@ -743,7 +752,7 @@ internal static class HttpEntryCatalog
             }
         }
 
-        return routes.ToImmutable();
+        return routes?.ToImmutable() ?? [];
     }
 
     private static bool IsHttpTrigger(INamedTypeSymbol? attributeClass)
@@ -1268,13 +1277,7 @@ internal static class HttpEntryCatalog
 
     private static string? ControllerVerb(INamedTypeSymbol? attributeClass)
     {
-        if (attributeClass is null ||
-            !IsControllerNamespace(NamespaceNames.Of(attributeClass.ContainingNamespace)))
-        {
-            return null;
-        }
-
-        return attributeClass.Name switch
+        var verb = attributeClass?.Name switch
         {
             "HttpGetAttribute" => "GET",
             "HttpPostAttribute" => "POST",
@@ -1283,5 +1286,8 @@ internal static class HttpEntryCatalog
             "HttpPatchAttribute" => "PATCH",
             _ => null
         };
+        return verb is not null && IsControllerNamespace(NamespaceNames.Of(attributeClass!.ContainingNamespace))
+            ? verb
+            : null;
     }
 }
