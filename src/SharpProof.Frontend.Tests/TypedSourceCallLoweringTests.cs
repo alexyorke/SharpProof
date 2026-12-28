@@ -1603,6 +1603,55 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("void Target(System.Text.Encoder encoder, System.ReadOnlySpan<char> chars, System.Span<byte> bytes, bool flush, out bool done) => encoder.Convert(chars, bytes, flush, out _, out _, out done);", true)]
+    [TestCase("void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Span<char> chars, int[] counts) => decoder.Convert(bytes, chars, true, out counts[0], out _, out _);", false)]
+    [TestCase("void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Span<char> chars, out int count) => decoder.Convert(bytes, chars, true, out count, out count, out _);", false)]
+    [TestCase("""
+            void Target(System.Text.Encoder encoder, System.ReadOnlySpan<char> chars, System.Buffers.IBufferWriter<byte> writer,
+                bool flush, out long bytesUsed, out bool completed)
+            {
+                long total = 0;
+                do
+                {
+                    int size = chars.Length <= 1024
+                        ? encoder.GetByteCount(chars, flush)
+                        : encoder.GetByteCount(chars.Slice(0, 1024), flush: false);
+                    var buffer = writer.GetSpan(size);
+                    encoder.Convert(chars, buffer, flush, out int consumed, out int written, out completed);
+                    chars = chars.Slice(consumed);
+                    writer.Advance(written);
+                    total += written;
+                } while (!chars.IsEmpty);
+                bytesUsed = total;
+            }
+            """, true)]
+    [TestCase("""
+            void Target(System.Text.Decoder decoder, System.ReadOnlySpan<byte> bytes, System.Buffers.IBufferWriter<char> writer,
+                bool flush, out long charsUsed, out bool completed)
+            {
+                long total = 0;
+                do
+                {
+                    int size = bytes.Length <= 1024
+                        ? decoder.GetCharCount(bytes, flush)
+                        : decoder.GetCharCount(bytes.Slice(0, 1024), flush: false);
+                    var buffer = writer.GetSpan(size);
+                    decoder.Convert(bytes, buffer, flush, out int consumed, out int written, out completed);
+                    bytes = bytes.Slice(consumed);
+                    writer.Advance(written);
+                    total += written;
+                } while (!bytes.IsEmpty);
+                charsUsed = total;
+            }
+            """, true)]
+    public void TextConversionRequiresDistinctOutputStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [Test]
     public void ParsingAnOffsetFromUtf8ForwardsTheResultOnBothPaths()
     {

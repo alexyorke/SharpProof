@@ -118,6 +118,8 @@ The framework's `SequenceReaderExtensions.TryReadBigEndian` and `TryReadLittleEn
 
 The framework's `MemoryMarshal.Write` and `TryWrite` can take a writable byte span and an unmanaged value by reference. The call may change the bytes behind the span and may throw. The verifier forgets the referenced storage before either exit and treats the success flag of `TryWrite` as unknown.
 
+The span overloads of `Encoder.Convert` and `Decoder.Convert` can use the output retry with a readonly input span, a writable destination span and a flush flag. An override may change the receiver or destination and may throw. The verifier forgets the two counts and the completion flag before either exit.
+
 The numeric overloads of `System.Buffers.Text.Utf8Parser.TryParse` can use this `out` retry with a by-value `ReadOnlySpan<byte>` and a format character. The parsed number and the byte count are both unknown on return or in a handler. The verifier assumes no relationship between the result, the count and the span length.
 
 The five-argument `DateOnly.TryParseExact` overload with character spans for both the input and the format can use this retry. It evaluates the format provider and the date styles in argument order. The date and the success flag are unknown, and the call can throw.
