@@ -835,9 +835,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } capturedStore &&
             _context.CapturedField(capturedStore.Target) is { } capturedTarget &&
             (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(capturedTarget.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
-                // A constructor's store into its own readonly field. A struct's
-                // `this` is a value, which this effect-only store would leave
-                // unchanged, so only a class is admitted.
+                // A constructor's or `init` accessor's store into its own readonly
+                // field. A struct's `this` is a value, which this effect-only store
+                // would leave unchanged, so only a class is admitted.
                 capturedTarget.Field.ContainingType.IsReferenceType && CSharpOperationSemantics.IsConstructorReadOnlyStore(
                     BoundField(capturedTarget.Field), capturedTarget.Instance, _context.Target, _context.Target.ContainingAssembly) ||
                 IsInitializedStaticWrite(capturedTarget.Field, simpleAssignment: true) ||
@@ -2415,7 +2415,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var read = ApplyRule(operation, CSharpOperationSemantics.FieldRead(_factory, _factory.PureOpaque(member, AsObject(owner)), receiver), block);
             if (_context.NeedsManagedValueLocation(operation) && operation is IFieldReferenceOperation &&
-                (!field.IsReadOnly || implicitThis && _context.Target.MethodKind == MethodKind.Constructor &&
+                (!field.IsReadOnly || implicitThis && (_context.Target.MethodKind == MethodKind.Constructor || _context.Target.IsInitOnly) &&
                     SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType)))
             { _context.RecordManagedValueLocation(operation, _factory.PureOpaque(member, AsObject(owner))); }
             return PinElementReads && read.Classification.IsExact ? Pin(operation, read) : read;

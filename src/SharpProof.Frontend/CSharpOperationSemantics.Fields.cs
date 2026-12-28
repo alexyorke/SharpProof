@@ -153,12 +153,13 @@ internal static partial class CSharpOperationSemantics
         return true;
     }
 
-    // C# lets only an instance constructor of the declaring type assign a
-    // readonly instance field, and only through its own `this`: the object
-    // under construction. Such a store is modeled like any other instance
-    // store. A store through another instance of the type, or from any other
-    // member, is not. A constructor of a mutable modeled struct stores any of
-    // its own fields through `this` the same way.
+    // C# lets only an instance constructor or `init` accessor of the declaring
+    // type assign a readonly instance field, and only through its own `this`:
+    // the object under construction. Such a store is modeled like any other
+    // instance store. A store through another instance of the type, or from any
+    // other member, is not. A constructor of a mutable modeled struct stores any
+    // of its own fields through `this` the same way. A struct's `init` accessor
+    // stays out.
     internal static bool IsConstructorReadOnlyStore(IFieldSymbol field, IOperation? instance, IMethodSymbol target, IAssemblySymbol sourceAssembly)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
@@ -166,7 +167,7 @@ internal static partial class CSharpOperationSemantics
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return field is { IsStatic: false, IsVolatile: false, IsConst: false } &&
             (field.IsReadOnly || IsMutableModeledStruct(field.ContainingType)) &&
-            target is { MethodKind: MethodKind.Constructor, IsStatic: false } &&
+            !target.IsStatic && (target.MethodKind == MethodKind.Constructor || target.IsInitOnly && field.ContainingType.IsReferenceType) &&
             SymbolEqualityComparer.Default.Equals(target.ContainingType.OriginalDefinition, field.ContainingType.OriginalDefinition) &&
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&

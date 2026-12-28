@@ -1463,6 +1463,20 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    // An `init` accessor of a class assigns its readonly fields as a constructor does.
+    [TestCase("class", "init { n = value; }", true)]
+    [TestCase("class", "init => s = value > 0 ? \"a\" : null;", true)]
+    [TestCase("struct", "init { n = value; }", false)]
+    public void AnInitAccessorMayStoreItsReadOnlyFields(string kind, string accessor, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(accessor);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public " + kind +
+            " B { public readonly int n; public readonly string? s; public readonly double d; public int Value { " + accessor + " } }");
+        var lowered = LowerMember(subject, "set_Value");
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("get { Change(ref n); return n; }", "get_Value", true)]
     [TestCase("set { Change(ref n); }", "set_Value", true)]
     [TestCase("init { Change(ref n); }", "set_Value", false)]
