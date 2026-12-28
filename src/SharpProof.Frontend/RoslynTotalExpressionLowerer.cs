@@ -62,14 +62,31 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
             RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
             upcast.Operand is IArrayCreationOperation creation &&
-            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation) &&
             (enumerator
                 ? upcast.Type?.SpecialType == SpecialType.System_Collections_IEnumerable &&
                     creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ForEachStatementSyntax &&
-                    creation.Type is IArrayTypeSymbol array && CSharpOperationSemantics.IsScalar(array.ElementType)
-                : upcast.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } &&
-                    creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
-                        Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax);
+                    creation.Type is IArrayTypeSymbol array && CSharpOperationSemantics.IsScalar(array.ElementType) &&
+                    CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation)
+                : upcast.Type is INamedTypeSymbol target && IsDirectArrayReturn(creation, target));
+    }
+
+    // The array itself is the returned object. Preserve its identity and
+    // ordered writes for direct enumerable and read-only list returns.
+    private static bool IsDirectArrayReturn(IArrayCreationOperation creation, INamedTypeSymbol target)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        if (creation.Syntax.Parent is not (Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
+            Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax))
+        { return false; }
+        if (target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation))
+        { return true; }
+        return target.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T or
+                SpecialType.System_Collections_Generic_IReadOnlyList_T &&
+            target.TypeArguments[0].SpecialType == SpecialType.System_String &&
+            creation.Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String } &&
+            CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(creation);
     }
 
     // Whether an array of reference elements is lowered. Only the body being
