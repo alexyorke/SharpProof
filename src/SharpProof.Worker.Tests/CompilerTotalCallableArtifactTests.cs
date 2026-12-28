@@ -1228,11 +1228,16 @@ public sealed class CompilerTotalCallableArtifactTests
             total.Graph.Blocks.SelectMany(block => block.Instructions).Any(instruction => instruction.Kind == IrInstructionKind.Call);
     }
 
+    // Pass implementationReferences for a source whose verdict depends on a
+    // framework method body, which reference assemblies do not have.
     internal static CompilerManifestArtifact CreateArtifact(string source,
-        int maximumExpressionDepth = WorkerBudgets.DefaultMaximumExpressionDepth)
+        int maximumExpressionDepth = WorkerBudgets.DefaultMaximumExpressionDepth,
+        bool implementationReferences = false)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.CreateExact("TotalArtifact", [("Subject.cs", source)]);
+        var compilation = implementationReferences
+            ? TestCompilation.CreateExact("TotalArtifact", [("Subject.cs", source)])
+            : TestCompilation.CreateAgainstReferencePack("TotalArtifact", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         var discovery = new ClaimManifestBuilder(compilation).Build();
         return CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All, discovery,

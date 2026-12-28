@@ -62,6 +62,40 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         Assert.That(replay.Heap!.Fields[(instance, writes[^1].Field!.Value)].Integer, Is.EqualTo(13));
     }
 
+    [TestCase("11", "44", false, 5)]
+    [TestCase("11", "44", true, 6)]
+    [TestCase("1 / Zero()", "44", false, 0)]
+    [TestCase("11", "1 / Zero()", false, 2)]
+    [TestCase("11", "1 / Zero()", true, 2)]
+    public void DerivedConstructorRunsInitializersOnceBeforeBaseArguments(string initial, string argument, bool delegateFirst, int count)
+    {
+        ArgumentNullException.ThrowIfNull(initial);
+        ArgumentNullException.ThrowIfNull(argument);
+        var chain = delegateFirst ? "public C() : this(7) { last = 66; } private C(int n)" : "public C()";
+        var source = "public class Parent { int parent = 22; public Parent(int v) { parent = v; } } " +
+            "public sealed class C : Parent { int first = " + initial + "; int last = 33; static int Zero() => 0; " +
+            chain + " : base(" + argument + ") { last = 55; } }";
+        var (context, lowered) = LowerConstructor(source, modelReceiver: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = context.Factory;
+        var entry = context.Receiver!.Entry;
+        var receiver = factory.CreateReferenceValue(factory.GetVariableInfo(entry).Type, new object());
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(entry, receiver);
+        var writes = ImmutableArray.CreateBuilder<IrWriteInstruction>();
+        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000,
+            new IrProgramReplayOptions(static _ => null) { WriteObserver = writes.Add }, TestContext.CurrentContext.CancellationToken);
+        var fault = count < 5;
+        Assert.That(replay.Status, Is.EqualTo(fault ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
+        Assert.That(replay.Exception?.Kind, Is.EqualTo(fault ? IrExceptionKind.DivideByZero : (IrExceptionKind?)null));
+        var stores = writes.Where(write => write.IsFieldStore).ToArray();
+        Assert.That(stores, Has.Length.EqualTo(count));
+        var order = new[] { initial, "33", "22", "parent = v", "last = 55", "last = 66" };
+        Assert.That(stores.Select(write => factory.GetOperationInfo(write.Operation).SourceSpan!.Start),
+            Is.EqualTo(order.Take(count).Select(text => source.IndexOf(text, StringComparison.Ordinal))));
+    }
+
+    [TestCase("public class Parent { } public class C : Parent { int first = 1; public C() { } }", false)]
+    [TestCase("public class Parent { } public partial class C : Parent { int first = 1; } public partial class C { public C() { } }", true)]
     [TestCase("public class C { int first = 1; public C() { } }", false)]
     [TestCase("public readonly struct C { private readonly int first = 1; public C(int n) : this() { } }", false)]
     [TestCase("public class C { int first = 1; public event System.Action E = () => { }; public C() { } }", true)]
@@ -111,7 +145,8 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var model = compilation.GetSemanticModel(tree);
-        var syntax = tree.GetRoot().DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var syntax = tree.GetRoot().DescendantNodes().OfType<ConstructorDeclarationSyntax>()
+            .Single(constructor => constructor.Identifier.ValueText == "C" && constructor.Modifiers.Any(SyntaxKind.PublicKeyword));
         var target = model.GetDeclaredSymbol(syntax)!;
         var token = TestContext.CurrentContext.CancellationToken;
         var graph = SourceBodyGraphs.CreateGraph(syntax, target, model, token);
