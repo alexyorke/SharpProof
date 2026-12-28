@@ -6,6 +6,8 @@ SharpProof lowers **2,632,195 of 3,285,399 declarations (80.12%)** exactly acros
 
 The [full audit](https://github.com/alexyorke/SharpProof/actions/runs/52194439103) and [retry of shards 057 and 077](https://github.com/alexyorke/SharpProof/actions/runs/52207652513) used the analyzer from [`c11da3a97`](https://github.com/alexyorke/SharpProof/commit/c11da3a97872fcd6f2b66288fcd2185fda67a73c) with [Linux extraction fixes](https://github.com/alexyorke/SharpProof/compare/c11da3a97...a9c249132). All 500 submodule commits match the [manifest](tests/oss-corpus/sources.json). Each target framework counts separately.
 
+[The extraction fixes in #1045](https://github.com/alexyorke/SharpProof/pull/1045) preserve generated sources when a later build skips compilation, let four repositories create Git snapshots inside the Linux build container, and make a restrictive `rusttext` source file readable by the audit.
+
 A follow-up audit ran the first 100 repositories in manifest order on [`eb5bdfff7`](https://github.com/alexyorke/SharpProof/commit/eb5bdfff7cd96fc9394dfdf89c47a640e2255b87). The figures below use its 96 complete reports with identical declaration sets. The other 404 repositories retain the full audit results, including `garnet`, `ilspy`, `kavita` and `restsharp`, whose cached inputs differed. Later merges require another replay.
 
 | Measurement | Exact | Incomplete | Distinct reasons |
@@ -16,7 +18,7 @@ A follow-up audit ran the first 100 repositories in manifest order on [`eb5bdfff
 
 Since the previous full inventory, 37,587 declarations gained exact coverage and none lost it. The comparison matched all declarations by repository, project and framework, file, line, method name and kind. It preserved duplicate entries and normalized the NuGet cache directory.
 
-The new inventory drops 90 reasons and adds 80. Another 25,874 declarations remained incomplete but reported different reasons. A fix can expose another operation in the same body. The table shows the most frequent transitions for declarations with one reason in each audit.
+The new inventory drops 90 reasons and adds 80. A further 25,874 declarations remained incomplete but reported different reasons. For example, the earlier audit refused 7,286 constructors that chain through `this(...)` and 10,014 async anonymous functions at entry. Neither entry restriction appears in the new reports. A fix can expose another operation in the same body. The table shows the most frequent transitions for declarations with one reason in each audit.
 
 | Previous reason | Remaining reason | Declarations |
 | --- | --- | ---: |
@@ -51,19 +53,31 @@ These are the most common reasons reported alone on methods with bodies. A metho
 
 Of the 653,204 incomplete declarations, 173,809 have no body. These comprise 124,485 methods and 49,324 other declarations.
 
-Among declarations other than methods, the most common blockers for bodies are captured state or nested functions (153,744), derived constructors (85,885) and expression trees (33,734).
+For bodies outside ordinary methods, the most common blockers are captured state or nested functions (153,744), derived constructors (85,885) and expression trees (33,734).
+
+Beyond the leading reasons, the inventory still includes pointer and dynamic signatures, async return types, compound writes through fields and properties, and by-reference calls. For initialization failures, check whether the type initializer runs before a static call and which field initializer the constructor reaches. For array failures, check the element type and whether the failure occurs during construction or a later write.
 
 ## Selected methods
 
-The separate [500-method gate](tests/SharpProof.Gates/Corpus/verdicts-by-source.md) samples four libraries. The [snapshot at `c1db7dea6`](https://github.com/alexyorke/SharpProof/blob/c1db7dea6b638c85f05ff9971a414f9ff806c590/tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) records 52 proven, 52 refuted and 396 unknown methods. The table counts only unknowns.
+The separate [500-method gate](tests/SharpProof.Gates/Corpus/verdicts-by-source.md) samples four libraries. The [snapshot at `2e73eb9a9`](https://github.com/alexyorke/SharpProof/blob/2e73eb9a905dafa5bd15814b2a2f4733ebcfa016/tests/SharpProof.Gates/Corpus/expected.canonical.snapshot) records 52 proven, 53 refuted and 395 unknown methods. The table counts only unknowns.
 
 | Diagnostic | Methods | Examples to investigate |
 | --- | ---: | --- |
 | `SP0002` | 317 | Observable effects and whether fresh state escapes (`OSS0308`, `OSS0229`, `OSS0326`). |
-| `SP0047 UnsupportedOperationKind` | 68 | Locate the first unsupported operation in the method body (`OSS0018`, `OSS0035`, `OSS0145`, `OSS0203`, `OSS0475`). |
+| `SP0047 UnsupportedOperationKind` | 67 | Locate the first unsupported operation in the method body (`OSS0018`, `OSS0035`, `OSS0203`, `OSS0475`). |
 | `SP0047 UnsupportedTarget` | 9 | By-reference parameters and overrides (`OSS0008`, `OSS0009`, `OSS0012`, `OSS0095`, `OSS0096`, `OSS0104`, `OSS0212`, `OSS0470`, `OSS0471`). |
-| `SP0047 UnsupportedControlFlow` | 1 | Nested enumeration with early returns (`OSS0171`). |
-| `SP0047 TypeInitializer` | 1 | Initialization of the declaring type (`OSS0479`). |
+| `SP0047 UnsupportedControlFlow` | 1 | Nested enumeration and early returns in `BellmanFordShortestPaths._checkOptimalityConditions` (`OSS0171`). |
+| `SP0047 TypeInitializer` | 1 | The dictionary initializer on `IcelandicNumberToWordsConverter` (`OSS0479`). |
+
+The following cases still report `UnsupportedOperationKind`. Each example identifies a construct to inspect in the affected body.
+
+- Check graph comparisons and null tests (`OSS0018`, `OSS0019`).
+- Trace construction into array slots and calls with `out` arguments (`OSS0082`, `OSS0163`, `OSS0083`, `OSS0164`).
+- Inspect pattern matching in switches and nullable equality (`OSS0203`, `OSS0283`, `OSS0226`).
+- Trace captured variables, method groups and callbacks (`OSS0234`, `OSS0235`, `OSS0237`, `OSS0272`, `OSS0293`, `OSS0405`, `OSS0422`).
+- Check interface dispatch, static caches and struct calls (`OSS0301`, `OSS0313`, `OSS0328`, `OSS0358`, `OSS0392`, `OSS0406`, `OSS0420`, `OSS0434`).
+- Check culture-sensitive formatting, interpolation and `StringBuilder` calls (`OSS0385`, `OSS0403`, `OSS0447`, `OSS0449`, `OSS0455`).
+- Trace floating-point casts, struct iteration and concatenation in loops (`OSS0426`, `OSS0461`, `OSS0466`, `OSS0499`).
 
 ## Repository audit
 

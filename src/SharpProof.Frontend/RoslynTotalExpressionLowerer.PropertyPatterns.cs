@@ -30,9 +30,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return false; }
         if (IsReferenceInput(inputType))
         { return true; }
-        // A framework tuple or opaque struct value matched by a recursive pattern.
+        // A framework tuple or struct value matched by a recursive pattern.
         return inputType != null && IsFrameworkTuplePattern(inputType, recursive) ||
-            IsOpaqueStructPatternTarget(inputType);
+            IsRecursiveStructTarget(inputType, recursive);
+    }
+
+    private static bool IsRecursiveStructTarget(ITypeSymbol? inputType, IRecursivePatternOperation recursive)
+    {
+        return IsOpaqueStructPatternTarget(inputType) ||
+            recursive.DeconstructionSubpatterns.IsEmpty &&
+            SymbolEqualityComparer.Default.Equals(CompilerIdentityBridge.GetNullableUnderlyingType(recursive.InputType), inputType) &&
+            CSharpOperationSemantics.IsModeledStruct(inputType);
     }
 
     private static bool IsPatternInputMember(IOperation member)
@@ -101,19 +109,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var recursive = (IRecursivePatternOperation)(pattern.Pattern is INegatedPatternOperation negated ? negated.Pattern : pattern.Pattern);
         if (MayReuseMemberRead(pattern.Pattern, recursive))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
-        var isNegated = pattern.Pattern is INegatedPatternOperation;
         if (!CanLowerRecursivePattern(input.Type!, recursive))
         { return null; }
         var value = LowerBodyValue(input, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
+        return CompleteRecursivePattern(operation, pattern, recursive, input, input.Type!, value.Value, value.Continuation, depth);
+    }
+
+    private TotalBodyValue CompleteRecursivePattern(IOperation operation, IIsPatternOperation pattern, IRecursivePatternOperation recursive,
+        IOperation? input, ITypeSymbol inputType, IrTerm value, IrBlockId current, int depth, IrTerm? hasValue = null)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(current.IsDefault, nameof(current));
         var site = _context.Site(operation);
         var result = _context.Temporary(_factory.BooleanType);
         var skipped = _builder!.CreateBlock("pattern:skip");
         var join = _builder.CreateBlock("pattern:join");
         _builder.Assign(skipped, site, result, _factory.Boolean(false));
         _builder.Goto(skipped, site, join);
-        var outcome = MatchRecursivePattern(operation, recursive, input, input.Type!, value.Value, value.Continuation, skipped, depth);
+        // An empty nullable skips the entire pattern, including any getter or deconstruction.
+        if (hasValue != null)
+        {
+            if (recursive.DeclaredSymbol is ILocalSymbol declared)
+            { BindPatternLocal(operation, declared, CSharpOperationSemantics.DefaultValue(_factory, _context.Type(inputType)), current); }
+            current = BranchOnSubpattern(hasValue, current, skipped, site);
+        }
+        var outcome = MatchRecursivePattern(operation, recursive, input, inputType, value, current, skipped, depth);
         if (!outcome.Classification.IsExact)
         {
             _builder.Goto(outcome.Continuation, site, join);
@@ -122,7 +143,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         _builder.Assign(outcome.Continuation, site, result, outcome.Value);
         _builder.Goto(outcome.Continuation, site, join);
         var matchedValue = _factory.Variable(result);
-        return Capture(operation, new(isNegated ? Not(matchedValue) : matchedValue, join, FrontendSubsetClassification.Exact));
+        return Capture(operation, new(pattern.Pattern is INegatedPatternOperation ? Not(matchedValue) : matchedValue, join, FrontendSubsetClassification.Exact));
     }
 
     private bool CanLowerRecursivePattern(ITypeSymbol inputType, IRecursivePatternOperation recursive)
@@ -138,7 +159,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 !CanMatchPatternType(inputType, matched, declared))
             { return false; }
         }
-        else if (!IsOpaqueStructPatternTarget(inputType) || !SymbolEqualityComparer.Default.Equals(inputType, matched))
+        else if (!IsRecursiveStructTarget(inputType, recursive) || !SymbolEqualityComparer.Default.Equals(inputType, matched))
         { return false; }
         if (!recursive.DeconstructionSubpatterns.IsEmpty)
         {
