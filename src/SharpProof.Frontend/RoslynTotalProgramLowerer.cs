@@ -77,7 +77,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { return vector && IsCoalescingArrayElement(element.Type); }
         var underlying = CompilerIdentityBridge.GetNullableUnderlyingType(element.Type);
         return element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression &&
-            (vector && element.Type?.SpecialType == SpecialType.System_String ||
+            (vector && element.Type?.SpecialType is SpecialType.System_String or SpecialType.System_Byte or SpecialType.System_Int32 ||
                 CSharpOperationSemantics.IsScalar(underlying) || CSharpOperationSemantics.IsFloatingPoint(underlying));
     }
 
