@@ -39,6 +39,10 @@ public sealed class AsyncLoweringTests
             public static async System.Threading.Tasks.ValueTask Run() { }
             [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))]
             public static async System.Threading.Tasks.ValueTask<int> Read(int x) => await Inner.Next(x);
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder))]
+            public static async System.Threading.Tasks.ValueTask Override() { }
+            [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncTaskMethodBuilder))]
+            public static async System.Threading.Tasks.Task OverrideTask() { }
         }
         """;
 
@@ -341,6 +345,8 @@ public sealed class AsyncLoweringTests
 
     [TestCase("Counter", "Fire")]
     [TestCase("GenericCounter`1", "Bump")]
+    [TestCase("Pooled", "Override")]
+    [TestCase("Pooled", "OverrideTask")]
     public void AsyncMembersWithAnotherReceiverOrBuilderAreNotAdmitted(string type, string name)
     {
         System.ArgumentNullException.ThrowIfNull(type);
