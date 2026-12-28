@@ -373,7 +373,7 @@ public sealed class ContractApiIdentityAnalyzerTests
     }
 
     [Test]
-    public async Task UnreadableContractApiIsReportedInsteadOfSilentlyDisablingAnalysis()
+    public async Task AnalysisUsesBoundMetadataAfterTheReferenceFileIsRemoved()
     {
         const string source = """
             using SharpProof.Attributes;
@@ -393,9 +393,7 @@ public sealed class ContractApiIdentityAnalyzerTests
             "SharpProof.Attributes.dll");
         File.Copy(attributesPath, copied);
 
-        // Reference the copy, then delete it. Roslyn has already read the image,
-        // so the compilation is intact, but the payload pin can no longer read
-        // the path -- the same shape as an antivirus scanner or a dropped share.
+        // Roslyn already owns the metadata when the file disappears.
         var reference = MetadataReference.CreateFromFile(copied);
         File.Delete(copied);
 
@@ -412,59 +410,7 @@ public sealed class ContractApiIdentityAnalyzerTests
 
         Assert.That(
             diagnostics.Select(static diagnostic => diagnostic.Id),
-            Does.Contain("SP0050"));
-    }
-
-    [Test]
-    public async Task ReadableWrongPayloadReportsRejectedIdentityInsteadOfSilence()
-    {
-        const string source = """
-            using SharpProof.Attributes;
-
-            public static class Subject {
-                public static long Identity(long value) {
-                    Contract.Requires(value > 0);
-                    return value;
-                }
-            }
-            """;
-        var attributesPath =
-            typeof(SharpProof.Attributes.Contract).Assembly.Location;
-        using var temporary = new TempDirectory("SharpProofWrongPayload-");
-        var directory = temporary.FullName;
-        var copied = Path.Combine(directory, "SharpProof.Attributes.dll");
-        File.Copy(attributesPath, copied);
-        await using (var stream = new FileStream(
-                         copied,
-                         FileMode.Append,
-                         FileAccess.Write,
-                         FileShare.None))
-        {
-            await stream.WriteAsync(ImmutableArray.Create<byte>(0x5a).AsMemory());
-        }
-
-        var wrongPayload = MetadataReference.CreateFromFile(copied);
-        var references = TestMetadataReferences.WithoutSharpProof
-            .Append(wrongPayload);
-        var compilation = AnalyzerTestHost.WithEnabledDiagnostics(
-            CSharpCompilation.Create(
-                "WrongPayloadContractApiFixture",
-                [CSharpSyntaxTree.ParseText(source)],
-                references,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)), ["SP0047"]);
-
-        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            mode: null,
-            profile: "advisory",
-            features: "contracts");
-
-        AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
-        Assert.That(
-            diagnostics.Single().GetMessage(
-                System.Globalization.CultureInfo.InvariantCulture),
-            Does.Contain("Identity")
-                .And.Contain("ContractApiIdentityRejected"));
+            Does.Not.Contain("SP0050"));
     }
 
     [Test]

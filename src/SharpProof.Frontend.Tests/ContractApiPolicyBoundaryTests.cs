@@ -1,8 +1,4 @@
 using System.Collections.Immutable;
-using System.Reflection;
-using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
-using System.Security.Cryptography;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
@@ -15,103 +11,6 @@ public sealed class ContractApiPolicyBoundaryTests
     private const string ResultMethod = "public static T Result<T>() => throw new System.InvalidOperationException();";
     private const string OldMethod = "public static T Old<T>(T value) => value;";
     private const string RequiresMethod = "[System.Diagnostics.Conditional(ConditionalSymbol)] public static void Requires(bool condition) { }";
-
-    [Test]
-    public void OwnerWithoutEmbeddedContractsRejectsFileAndImage()
-    {
-        var policy = ContractApiPayloadPolicy.FromRuntimeOwner(typeof(ContractApiPolicyBoundaryTests).Assembly);
-        Assert.That(policy.MatchesImagePayload(AttributesReference(), out var reason), Is.False);
-        Assert.That(reason, Is.Null);
-        Assert.That(policy.MatchesBoundFilePayload(AttributesPath, AttributesReference(), out reason), Is.False);
-        Assert.That(reason, Is.Null);
-    }
-
-    [Test]
-    public void ActualRuntimeOwnerAcceptsItsFileAndImage()
-    {
-        var policy = ActualPolicy();
-        Assert.That(policy.ExpectedAssemblyVersion, Is.EqualTo(typeof(ContractApiIdentityResolver).Assembly.GetName().Version));
-        AssertPayloadAccepted(policy);
-    }
-
-    [TestCase("net35")]
-    [TestCase("net40")]
-    [TestCase("net45")]
-    [TestCase("netstandard2.0")]
-    [TestCase("net8.0")]
-    public void EmbeddedContractMatchesTheBuiltFileAndImage(string framework)
-    {
-        var owner = typeof(ContractApiIdentityResolver).Assembly;
-        var configuration = owner.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
-        var path = Path.Combine(TestRepository.FindRoot(), "src", "SharpProof.Attributes", "bin",
-            configuration, framework, "SharpProof.Attributes.dll");
-        using var resource = owner.GetManifestResourceStream($"SharpProof.Attributes.{framework}.dll");
-        Assert.That(resource, Is.Not.Null);
-        var bytes = File.ReadAllBytes(path);
-        Assert.That(SHA256.HashData(resource!), Is.EqualTo(SHA256.HashData(bytes)));
-        var policy = ActualPolicy();
-        var image = MetadataReference.CreateFromImage(bytes);
-        Assert.That(policy.MatchesImagePayload(image, out var reason), Is.True);
-        Assert.That(reason, Is.Null);
-        Assert.That(policy.MatchesBoundFilePayload(path, image, out reason), Is.True);
-        Assert.That(reason, Is.Null);
-    }
-
-    [Test]
-    public void GenuineNetmoduleIsRejectedAsAnAssemblyImage()
-    {
-        var image = Emit("public static class StandaloneModule { }", OutputKind.NetModule);
-        var reference = MetadataReference.CreateFromImage(image, properties: MetadataReferenceProperties.Module);
-        Assert.That(reference.GetMetadata(), Is.InstanceOf<ModuleMetadata>());
-        Assert.That(ActualPolicy().MatchesImagePayload(reference, out var reason), Is.False);
-        Assert.That(reason, Is.Null);
-    }
-
-    [Test]
-    public void GenuineNativePeIsAReadableUnsupportedPayload()
-    {
-        var nativePath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "libz3.dll");
-        using (var stream = File.OpenRead(nativePath))
-        using (var reader = new PEReader(stream))
-        {
-            Assert.That(reader.HasMetadata, Is.False);
-        }
-        var bound = AttributesReference();
-        Assert.That(bound.FilePath, Is.Null);
-        Assert.That(bound.GetMetadata(), Is.InstanceOf<AssemblyMetadata>());
-        Assert.That(ActualPolicy().MatchesBoundFilePayload(nativePath, bound, out var reason), Is.False);
-        Assert.That(reason, Is.Null, "A real native PE is readable and incompatible, rather than an I/O failure.");
-    }
-
-    [Test]
-    public void DifferentRealBoundImageRejectsTheReadableFile()
-    {
-        var other = MetadataReference.CreateFromImage(File.ReadAllBytes(typeof(Compilation).Assembly.Location));
-        Assert.That(AttributesMvid(), Is.Not.EqualTo(OtherAssemblyMvid()));
-        Assert.That(ActualPolicy().MatchesBoundFilePayload(AttributesPath, other, out var reason), Is.False);
-        Assert.That(reason, Is.Null);
-    }
-
-    [Test]
-    public void ChangedFileWithTheSameModuleIdIsRejected()
-    {
-        using var temporary = new TempDirectory("SharpProofPayloadPolicy-");
-        var changed = Path.Combine(temporary.FullName, "SharpProof.Attributes.dll");
-        File.Copy(AttributesPath, changed);
-        File.AppendAllText(changed, "extra bytes");
-        Assert.That(ModuleVersionId(changed), Is.EqualTo(AttributesMvid()));
-        Assert.That(ActualPolicy().MatchesBoundFilePayload(changed, AttributesReference(), out var reason), Is.False);
-        Assert.That(reason, Is.Null);
-    }
-
-    [Test]
-    public void AbsentFilePreservesTheUnreadableReason()
-    {
-        using var temporary = new TempDirectory("SharpProofPayloadPolicy-");
-        var missing = Path.Combine(temporary.FullName, "absent.dll");
-        Assert.That(ActualPolicy().MatchesBoundFilePayload(missing, AttributesReference(), out var reason), Is.False);
-        Assert.That(reason, Is.Not.Null.And.Not.Empty);
-    }
 
     [Test]
     public void GenuineCompatibleApiShapeIsAccepted()
@@ -196,33 +95,9 @@ public sealed class ContractApiPolicyBoundaryTests
     }
 
     private static string AttributesPath => typeof(SharpProof.Attributes.Contract).Assembly.Location;
-    private static ContractApiPayloadPolicy ActualPolicy()
-    {
-        return ContractApiPayloadPolicy.FromRuntimeOwner(typeof(ContractApiIdentityResolver).Assembly);
-    }
-
     private static PortableExecutableReference AttributesReference()
     {
         return MetadataReference.CreateFromImage(File.ReadAllBytes(AttributesPath));
-    }
-
-    private static string AttributesMvid()
-    {
-        return ModuleVersionId(AttributesPath);
-    }
-
-    private static string OtherAssemblyMvid()
-    {
-        return ModuleVersionId(typeof(Compilation).Assembly.Location);
-    }
-
-    private static string ModuleVersionId(string path)
-    {
-        System.ArgumentNullException.ThrowIfNull(path);
-        using var stream = File.OpenRead(path);
-        using var reader = new PEReader(stream);
-        var metadata = reader.GetMetadataReader();
-        return metadata.GetGuid(metadata.GetModuleDefinition().Mvid).ToString("D");
     }
 
     private static CSharpCompilation Consumer(PortableExecutableReference reference)
@@ -230,22 +105,6 @@ public sealed class ContractApiPolicyBoundaryTests
         System.ArgumentNullException.ThrowIfNull(reference);
         return CSharpCompilation.Create("ContractPolicyConsumer", references: TestMetadataReferences.WithoutSharpProof.Add(reference),
             options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-    }
-
-    private static void AssertPayloadAccepted(ContractApiPayloadPolicy policy)
-    {
-        System.ArgumentNullException.ThrowIfNull(policy);
-        var image = AttributesReference();
-        var consumer = Consumer(image);
-        var assembly = consumer.GetTypeByMetadataName(ContractApiMetadata.Contract)!.ContainingAssembly;
-        Assert.That(policy.HasTrustedPayload(consumer, assembly, out var reason), Is.True);
-        Assert.That(reason, Is.Null);
-        Assert.That(policy.MatchesBoundFilePayload(AttributesPath, image, out reason), Is.True);
-        Assert.That(reason, Is.Null);
-        var fileConsumer = Consumer(MetadataReference.CreateFromFile(AttributesPath));
-        var fileAssembly = fileConsumer.GetTypeByMetadataName(ContractApiMetadata.Contract)!.ContainingAssembly;
-        Assert.That(policy.HasTrustedPayload(fileConsumer, fileAssembly, out reason), Is.True);
-        Assert.That(reason, Is.Null);
     }
 
     private static ImmutableArray<byte> Emit(string source, OutputKind kind = OutputKind.DynamicallyLinkedLibrary)

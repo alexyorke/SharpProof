@@ -1,8 +1,5 @@
 using System.Collections.Immutable;
-using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
@@ -19,14 +16,6 @@ public sealed class AuthenticImplicitContractReferenceApiTests
         // ResolveMissingAssemblies. Neither consumer is enrolled as proof input.
         var loaded = typeof(SharpProof.Attributes.Contract).Assembly;
         var attributesPath = loaded.Location;
-        var attributesBytes = File.ReadAllBytes(attributesPath).ToImmutableArray();
-        var attributesHash = Convert.ToHexString(SHA256.HashData(attributesBytes.AsSpan()));
-        using (var pe = new PEReader(attributesBytes))
-        {
-            var reader = pe.GetMetadataReader();
-            Assert.That(reader.GetGuid(reader.GetModuleDefinition().Mvid),
-                Is.EqualTo(loaded.ManifestModule.ModuleVersionId));
-        }
         var attributesReference = MetadataReference.CreateFromFile(attributesPath);
         Assert.That(attributesReference.FilePath, Is.EqualTo(attributesPath));
         using var temporary = new TempDirectory("SharpProofImplicitContractReference-");
@@ -77,7 +66,6 @@ public sealed class AuthenticImplicitContractReferenceApiTests
             Assert.That(request.Returned!.FilePath, Is.EqualTo(attributesPath));
             TestContext.WriteLine($"Actual SDK missing dependency: {request.Identity}; definition={request.Definition.Display}; returned={request.Returned.FilePath}");
         }
-        TestContext.WriteLine($"Authentic Attributes MVID={loaded.ManifestModule.ModuleVersionId}; SHA256={attributesHash}; bytes={attributesBytes.Length}");
         var rejected = ContractApiIdentityResolver.ForCompilation(implicitConsumer);
         Assert.That(rejected.Contract, Is.Null);
         Assert.That(rejected.Result, Is.Null);
@@ -99,7 +87,6 @@ public sealed class AuthenticImplicitContractReferenceApiTests
         Assert.That(accepted.Old, Is.Not.Null);
         Assert.That(accepted.ResolveAttribute(ContractApiMetadata.Positive), Is.Not.Null);
         Assert.That(accepted.UnreadableContractApiReason, Is.Null);
-        Assert.That(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(attributesPath))), Is.EqualTo(attributesHash));
     }
 
     private static CSharpCompilation CreateConsumer(ImmutableArray<MetadataReference> references,

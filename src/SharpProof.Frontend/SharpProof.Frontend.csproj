@@ -14,7 +14,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\SharpProof.Attributes\SharpProof.Attributes.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework" />
     <ProjectReference Include="..\SharpProof.Ir\SharpProof.Ir.csproj" />
   </ItemGroup>
 
@@ -22,14 +21,6 @@
     <Compile Include="..\Shared\Polyfills\IsExternalInit.cs" Link="Polyfills\IsExternalInit.cs" />
     <Compile Include="..\Shared\RoslynSymbolFacts.cs" />
     <Compile Include="..\SharpProof.Ir\IrIdentifierAliases.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <EmbeddedResource Include="..\SharpProof.Attributes\bin\$(Configuration)\net35\SharpProof.Attributes.dll" Link="Contracts\net35.dll" LogicalName="SharpProof.Attributes.net35.dll" />
-    <EmbeddedResource Include="..\SharpProof.Attributes\bin\$(Configuration)\net40\SharpProof.Attributes.dll" Link="Contracts\net40.dll" LogicalName="SharpProof.Attributes.net40.dll" />
-    <EmbeddedResource Include="..\SharpProof.Attributes\bin\$(Configuration)\net45\SharpProof.Attributes.dll" Link="Contracts\net45.dll" LogicalName="SharpProof.Attributes.net45.dll" />
-    <EmbeddedResource Include="..\SharpProof.Attributes\bin\$(Configuration)\netstandard2.0\SharpProof.Attributes.dll" Link="Contracts\netstandard2.0.dll" LogicalName="SharpProof.Attributes.netstandard2.0.dll" />
-    <EmbeddedResource Include="..\SharpProof.Attributes\bin\$(Configuration)\net8.0\SharpProof.Attributes.dll" Link="Contracts\net8.0.dll" LogicalName="SharpProof.Attributes.net8.0.dll" />
   </ItemGroup>
 
   <ItemGroup>

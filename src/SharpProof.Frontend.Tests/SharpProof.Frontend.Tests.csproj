@@ -27,7 +27,6 @@
     <Compile Include="..\..\tests\Shared\ExtensionsValueTaskStub.cs" />
     <Compile Include="..\..\tests\Shared\GoldenTest.cs" />
     <Compile Include="..\..\tests\Shared\ParameterGuardContractTests.cs" />
-    <Compile Include="..\..\tests\Shared\ProcessRunner.cs" />
     <Compile Include="..\..\tests\Shared\RepositoryRoot.cs" />
     <Compile Include="..\..\tests\Shared\TempDirectory.cs" />
     <Compile Include="..\..\tests\Shared\TestCompilation.cs" />

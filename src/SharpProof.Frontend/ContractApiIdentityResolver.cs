@@ -7,8 +7,6 @@ internal sealed class ContractApiIdentityResolver
 {
     private const string AttributesAssemblyName =
         ContractApiMetadata.AttributesNamespace;
-    private static readonly ContractApiPayloadPolicy PayloadPolicy =
-        ContractApiPayloadPolicy.FromRuntimeOwner(typeof(ContractApiIdentityResolver).Assembly);
     private static readonly ConditionalWeakTable<
         Compilation, ContractApiIdentityResolver> Cache = new();
     private static readonly ImmutableHashSet<string> AttributeMetadataNames =
@@ -35,26 +33,34 @@ internal sealed class ContractApiIdentityResolver
             ContractApiMetadata.ConditionalAttribute);
         var candidate = compilation.GetTypeByMetadataName(
             ContractApiMetadata.Contract);
-        string? unreadableReason = null;
-        var shape = IsTrustedReferenceType(
-                candidate,
-                ContractApiMetadata.Contract) &&
-            HasTrustedAttributesPayload(
-                candidate!.ContainingAssembly, out unreadableReason)
-                ? new ContractApiShapeValidator(
-                    _conditionalAttribute,
-                    _metadataNames,
-                    ContractApiPayloadPolicy.TryGetTrustedMetadataReader(compilation, candidate!.ContainingAssembly),
-                    ContractApiConditionalMetadata.ReferencedAssemblyNames(compilation))
-                    .TryResolve(candidate!)
-                : null;
-        UnreadableContractApiReason = unreadableReason;
-        Contract = shape is not null
-                ? candidate
-                : null;
-        Result = shape?.Result;
-        Old = shape?.Old;
-        ValueAtReturn = shape?.ValueAtReturn;
+        if (!IsCompatibleReferenceType(candidate, ContractApiMetadata.Contract))
+        {
+            return;
+        }
+
+        try
+        {
+            var metadata = GetContractMetadata(candidate!.ContainingAssembly);
+            if (metadata == null)
+            {
+                return;
+            }
+            var shape = new ContractApiShapeValidator(
+                _conditionalAttribute,
+                _metadataNames,
+                metadata,
+                ContractApiConditionalMetadata.ReferencedAssemblyNames(compilation))
+                .TryResolve(candidate);
+            Contract = shape is not null ? candidate : null;
+            Result = shape?.Result;
+            Old = shape?.Old;
+            ValueAtReturn = shape?.ValueAtReturn;
+        }
+        catch (Exception exception) when (exception is BadImageFormatException or IOException or
+            InvalidOperationException or NotSupportedException)
+        {
+            UnreadableContractApiReason = exception.Message;
+        }
     }
 
     internal IMethodSymbol? ValueAtReturn
@@ -151,7 +157,7 @@ internal sealed class ContractApiIdentityResolver
         var candidate = _compilation.GetTypeByMetadataName(metadataName);
         return new AttributeResolution(
             Contract is { } contract &&
-            IsTrustedReferenceType(candidate, metadataName) &&
+            IsCompatibleReferenceType(candidate, metadataName) &&
             SymbolEqualityComparer.Default.Equals(
                 candidate!.ContainingAssembly,
                 contract.ContainingAssembly) &&
@@ -160,7 +166,7 @@ internal sealed class ContractApiIdentityResolver
                 : null);
     }
 
-    private bool IsTrustedReferenceType(
+    private bool IsCompatibleReferenceType(
         INamedTypeSymbol? candidate,
         string metadataName)
     {
@@ -178,7 +184,7 @@ internal sealed class ContractApiIdentityResolver
                 identity.Name,
                 AttributesAssemblyName,
                 StringComparison.Ordinal) &&
-            identity.Version == PayloadPolicy.ExpectedAssemblyVersion &&
+            identity.Version == typeof(ContractApiIdentityResolver).Assembly.GetName().Version &&
             string.IsNullOrEmpty(identity.CultureName);
     }
 
@@ -207,9 +213,19 @@ internal sealed class ContractApiIdentityResolver
         get;
     }
 
-    private bool HasTrustedAttributesPayload(IAssemblySymbol assembly, out string? unreadableReason)
+    private System.Reflection.Metadata.MetadataReader? GetContractMetadata(IAssemblySymbol assembly)
     {
-        return PayloadPolicy.HasTrustedPayload(_compilation, assembly, out unreadableReason);
+        // Inspect the metadata Roslyn bound, including in-memory references.
+        foreach (var reference in _compilation.References.OfType<PortableExecutableReference>())
+        {
+            if (SymbolEqualityComparer.Default.Equals(assembly, _compilation.GetAssemblyOrModuleSymbol(reference)) &&
+                reference.GetMetadata() is AssemblyMetadata metadata &&
+                metadata.GetModules() is { Length: 1 } modules)
+            {
+                return modules[0].GetMetadataReader();
+            }
+        }
+        return null;
     }
 
     private bool IsAttribute(INamedTypeSymbol candidate)

@@ -8,7 +8,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class ContractApiIdentityResolverMalformedPayloadTests
 {
     [Test]
-    public void MalformedFileBackedPayloadIsReportedAsUnreadable()
+    public void BoundMetadataIsUsedEvenIfItsPathHasChanged()
     {
         var attributesAssembly =
             typeof(SharpProof.Attributes.Contract).Assembly;
@@ -31,8 +31,8 @@ public sealed class ContractApiIdentityResolverMalformedPayloadTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(resolver.Contract, Is.Null);
-            Assert.That(resolver.UnreadableContractApiReason, Is.Not.Null);
+            Assert.That(resolver.Contract, Is.Not.Null);
+            Assert.That(resolver.UnreadableContractApiReason, Is.Null);
         }
     }
 }

@@ -1,6 +1,4 @@
 using System.Collections.Immutable;
-using System.Reflection;
-using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
@@ -30,7 +28,7 @@ public sealed class ContractApiIdentityResolverTests
         }
     }
     [Test]
-    public void ExactStrongNamedPackagePayloadIsAccepted()
+    public void FileReferenceResolvesContractAndAttributes()
     {
         var assembly = typeof(SharpProof.Attributes.Contract).Assembly;
         var reference = MetadataReference.CreateFromFile(assembly.Location);
@@ -39,34 +37,11 @@ public sealed class ContractApiIdentityResolverTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(Convert.ToHexString(assembly.GetName().GetPublicKeyToken()!), Is.EqualTo("75825C3E099F5FAC"));
             Assert.That(resolver.Contract, Is.Not.Null);
             Assert.That(
                 resolver.ResolveAttribute(ContractApiMetadata.NonNull),
                 Is.Not.Null);
         }
-    }
-
-    [Test]
-    public void StrongNameIdentityDoesNotAuthorizeModifiedPackageBytes()
-    {
-        var authentic = typeof(SharpProof.Attributes.Contract).Assembly;
-        var image = File.ReadAllBytes(authentic.Location);
-        using (var pe = new PEReader(new MemoryStream(image, writable: false)))
-        {
-            var signature = pe.PEHeaders.CorHeader!.StrongNameSignatureDirectory;
-            Assert.That(pe.PEHeaders.TryGetDirectoryOffset(signature, out var offset), Is.True);
-            image[offset] ^= 1;
-        }
-        using var temporary = new TempDirectory("SharpProof.SignedPayload.Test-");
-        var path = Path.Combine(temporary.FullName, "SharpProof.Attributes.dll");
-        File.WriteAllBytes(path, image);
-        Assert.That(AssemblyName.GetAssemblyName(path).FullName, Is.EqualTo(authentic.GetName().FullName));
-        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(MetadataReference.CreateFromFile(path)));
-        Assert.That(resolver.Contract, Is.Null);
-        Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Null);
-        Assert.That(resolver.UnreadableContractApiReason, Is.Null,
-            "A changed payload is an identity rejection, not an unreadable-file diagnostic.");
     }
 
     [Test]
@@ -100,27 +75,16 @@ public sealed class ContractApiIdentityResolverTests
     }
 
     [Test]
-    public void UnapprovedInMemoryContractPayloadIsRejected()
+    public void CompatibleContractMetadataDoesNotRequireAnEmbeddedCopy()
     {
-        var reference = MetadataReference.CreateFromImage(
-            EmitContractImage(validContractShape: true));
-        var resolver = ContractApiIdentityResolver.ForCompilation(
-            CreateConsumer(reference));
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(reference.FilePath, Is.Null);
-            Assert.That(resolver.Contract, Is.Null);
-            Assert.That(
-                resolver.ResolveAttribute(ContractApiMetadata.NonNull),
-                Is.Null);
-        }
+        var reference = MetadataReference.CreateFromImage(EmitContractImage(validContractShape: true));
+        var resolver = ContractApiIdentityResolver.ForCompilation(CreateConsumer(reference));
+        Assert.That(resolver.Contract, Is.Not.Null);
+        Assert.That(resolver.ResolveAttribute(ContractApiMetadata.NonNull), Is.Not.Null);
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void UnapprovedContractPayloadRejectsSamePackageAttributes(
-        bool validContractShape)
+    [Test]
+    public void InvalidContractShapeRejectsSamePackageAttributes()
     {
         using var temporary = new TempDirectory("SharpProof.Frontend.Test-");
         var path = Path.Combine(
@@ -128,7 +92,7 @@ public sealed class ContractApiIdentityResolverTests
             "SharpProof.Attributes.dll");
         File.WriteAllBytes(
             path,
-            EmitContractImage(validContractShape).ToArray());
+            EmitContractImage(validContractShape: false).ToArray());
         var reference = MetadataReference.CreateFromFile(path);
         var compilation = CreateConsumer(reference);
         var resolver =
