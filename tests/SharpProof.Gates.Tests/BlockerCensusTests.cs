@@ -173,6 +173,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static float? M(float? x, float? y) { float? result = x; result %= y; return result; }", "(lowers exactly)")]
     [TestCase("public static decimal? M(decimal? x) { x += 1m; return x; }", "(lowers exactly)")]
     [TestCase("public static decimal? M(decimal? x, decimal? y) { decimal? result = x; result /= y; return result; }", "(lowers exactly)")]
+    [TestCase("public static nint M(nint? value) => value.Value;", "(lowers exactly)")]
+    [TestCase("public static nuint M(nuint? value) => value.Value;", "(lowers exactly)")]
     [TestCase("public static T? M<T>(object value) where T : struct => (T?)value;", "(lowers exactly)")]
     [TestCase("public static T? M<T>(object value) where T : struct => value as T?;", "(lowers exactly)")]
     [TestCase("public static uint? M<T>(T input) => input as uint?;", "(lowers exactly)")]
