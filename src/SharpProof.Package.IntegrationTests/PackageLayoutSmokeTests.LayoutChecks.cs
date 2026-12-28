@@ -529,6 +529,16 @@ public sealed partial class PackageLayoutSmokeTests
             z3.GetProperty("libraryBytes").GetInt64(),
             z3.GetProperty("librarySha256").GetString()!
         );
+        await VerifyPackagePayloadAsync(
+            archive,
+            "tools/shared/worker/Microsoft.Z3.dll",
+            z3.GetProperty("managedAssemblyBytes").GetInt64(),
+            z3.GetProperty("managedAssemblySha256").GetString()!
+        );
+        if (Environment.GetEnvironmentVariable("SHARPPROOF_CI_LINUX_ONLY_FEED") == "1")
+        {
+            return;
+        }
         var linuxArm64 = z3.GetProperty("linuxArm64");
         await VerifyCompressedPackagePayloadAsync(
             archive,

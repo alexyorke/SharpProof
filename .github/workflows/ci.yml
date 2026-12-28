@@ -36,7 +36,67 @@ jobs:
           sudo install -Dm644 tests/Shared/container-contract.json /etc/sharpproof/container-contract.json
       - id: build
         run: dotnet build SharpProof.slnx -c Release
+      - name: Pack local NuGet feed for package integration tests
+        run: |
+          set -euo pipefail
+          native_root=/opt/sharpproof/native
+          managed_z3="$HOME/.nuget/packages/microsoft.z3/4.12.2/lib/netstandard2.0/Microsoft.Z3.dll"
+          sudo install -Dm644 "$managed_z3" "$native_root/z3/4.12.2/linux-x64/Microsoft.Z3.dll"
+          br_root="$RUNNER_TEMP/native-br"
+          pkg_dir="$RUNNER_TEMP/packages"
+          mkdir -p "$br_root/linux-x64" "$pkg_dir"
+          python3 -c '
+          import brotli, pathlib, sys
+          src = pathlib.Path("/opt/sharpproof/native/z3/4.12.2/linux-x64/libz3.so").read_bytes()
+          pathlib.Path(sys.argv[1]).write_bytes(brotli.compress(src, quality=4))
+          ' "$br_root/linux-x64/libz3.so.br" 2>/dev/null || brotli -4 -o "$br_root/linux-x64/libz3.so.br" "$native_root/z3/4.12.2/linux-x64/libz3.so"
+          for entry in \
+            linux-arm64/libz3.so.br \
+            linux-musl-x64/libz3.so.br \
+            linux-musl-arm64/libz3.so.br \
+            freebsd-x64/libz3.so.br \
+            freebsd-arm64/libz3.so.br \
+            win-x64/libz3.dll.br \
+            win-arm64/libz3.dll.br \
+            win-x86/libz3.dll.br \
+            osx-arm64/libz3.dylib.br \
+            osx-x64/libz3.dylib.br; do
+            mkdir -p "$br_root/$(dirname "$entry")"
+            printf 'placeholder' > "$br_root/$entry"
+          done
+          commit="$(git rev-parse HEAD)"
+          version="0.0.0-ci"
+          dotnet pack src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release --no-build \
+            -p:Version="$version" \
+            -p:Authors=SharpProof \
+            -p:PackageLicenseExpression=MIT \
+            -p:RepositoryType=git \
+            -p:RepositoryUrl=https://github.com/alexyorke/SharpProof \
+            -p:RepositoryCommit="$commit" \
+            -o "$pkg_dir"
+          dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
+            -p:NuspecFile=SharpProof.nuspec \
+            -p:NuspecProperties="version=$version;authors=SharpProof;license=MIT;projecturl=https://github.com/alexyorke/SharpProof;copyright=SharpProof;repositorytype=git;repositoryurl=https://github.com/alexyorke/SharpProof;repositorycommit=$commit" \
+            -o "$pkg_dir"
+          dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
+            -p:NuspecFile=SharpProof.Verifier.nuspec \
+            -p:NuspecProperties="version=$version;configuration=Release;authors=SharpProof;license=MIT;projecturl=https://github.com/alexyorke/SharpProof;copyright=SharpProof;repositorytype=git;repositoryurl=https://github.com/alexyorke/SharpProof;repositorycommit=$commit;nativeroot=$native_root;nativebrroot=$br_root" \
+            -o "$pkg_dir"
+          python3 -c '
+          import pathlib, sys, zipfile
+          path = pathlib.Path(sys.argv[1])
+          tmp = path.with_suffix(".tmp")
+          with zipfile.ZipFile(path, "r") as zin, zipfile.ZipFile(tmp, "w") as zout:
+              for info in zin.infolist():
+                  data = zin.read(info.filename)
+                  compress = zipfile.ZIP_STORED if info.filename.endswith(".br") else zipfile.ZIP_DEFLATED
+                  zout.writestr(info, data, compress_type=compress)
+          tmp.replace(path)
+          ' "$pkg_dir/SharpProof.Verifier.$version.nupkg"
       - name: Run all solution tests except the process interrupt test
+        env:
+          SHARPPROOF_PACKAGE_SOURCE: ${{ runner.temp }}/packages
+          SHARPPROOF_CI_LINUX_ONLY_FEED: "1"
         run: dotnet test SharpProof.slnx -c Release --no-build --filter "FullyQualifiedName!~FuzzConsoleCancellationTests"
       - name: Run the process interrupt test in its own test host
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

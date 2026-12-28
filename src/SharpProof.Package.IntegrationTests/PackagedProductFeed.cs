@@ -76,10 +76,13 @@ internal sealed class PackagedProductFeed
         var packages = await ReadPackagesAsync(source, ".nupkg");
         var symbolPackages = await ReadPackagesAsync(source, ".snupkg");
         ValidatePackages(packages, "package", s_expectedPackageIds);
-        ValidatePackages(symbolPackages, "symbol package", [AttributesPackageId, VerifierPackageId]);
-        if (!string.Equals(packages[0].Version, symbolPackages[0].Version, StringComparison.Ordinal))
+        if (Environment.GetEnvironmentVariable("SHARPPROOF_CI_LINUX_ONLY_FEED") != "1")
         {
-            throw new InvalidOperationException("All SharpProof packages and symbol packages must have " + "the same version.");
+            ValidatePackages(symbolPackages, "symbol package", [AttributesPackageId, VerifierPackageId]);
+            if (!string.Equals(packages[0].Version, symbolPackages[0].Version, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("All SharpProof packages and symbol packages must have " + "the same version.");
+            }
         }
 
         return new PackagedProductFeed(source, packages, symbolPackages);

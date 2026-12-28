@@ -55,6 +55,7 @@ __pycache__/
 .history/
 .ionide/
 .claude/
+.gemini/
 *.user
 *.suo
 *.rsuser
@@ -66,9 +67,11 @@ __pycache__/
 
 # Logs, crash dumps, and merge/backup leftovers
 *.log
-/*.sarif
-/*.dmp
-/*.dump
+*.sarif
+*.dmp
+*.dump
+.sharpproof-publication-*.lock
+.sharpproof-*.tmp
 *.tmp
 *.bak
 *.orig
