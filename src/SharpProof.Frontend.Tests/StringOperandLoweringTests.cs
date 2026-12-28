@@ -18,6 +18,9 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(string s, P p) => s + p;")]
     [TestCase("string Target(string s, int? p) => s + p;")]
     [TestCase("string Target(string s, C p) => s + p + \"x\";")]
+    [TestCase("string Target(C? c, Box b) => \"a\" + c + b.F;")]
+    [TestCase("string Target(C? c, bool b) => \"a\" + c + (b ? \"x\" : \"y\");")]
+    [TestCase("string Target(System.IO.DriveInfo drive) => \"volume \" + drive?.Name + \"/\" + drive?.DriveType + \"/\" + drive?.DriveFormat;")]
     [TestCase("string Target<T>(string s, T p) => s + p;")]
     [TestCase("string Target(object o, string s) => \"a\" + o + s;")]
     [TestCase("string Target(object o, object p) => \"a\" + o + \"b\" + p;")]
@@ -50,6 +53,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(object o, bool b) => \"a\" + o + (b ? \"c\" : \"d\");")]
     [TestCase("string Target(object o, bool b) => \"a\" + o + (b ? 1 : 2);")]
     [TestCase("string Target(C c, object o) => \"a\" + c + o.ToString();")]
+    [TestCase("string Target(P? p, Box b) => \"a\" + p + b.F;")]
     [TestCase("string Target(object o, object p) => \"a\" + o + (string)p;")]
     [TestCase("string Target(string s, nint m) => s + (m + 1);")]
     public void UnsafeOrUnmodeledShapesStayRefused(string member)
