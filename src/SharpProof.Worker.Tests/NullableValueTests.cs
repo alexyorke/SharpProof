@@ -91,6 +91,7 @@ public sealed class NullableValueTests
     // Boxing for Equals allocates; formatting reads the current culture.
     [TestCase("[ZeroAllocations] public static bool M(int? n) { return n.Equals(3); }")]
     [TestCase("[EnforcePure] public static string M(int? n) { return n.ToString(); }")]
+    [TestCase("[EnforcePure] public static string M(System.DayOfWeek? n) { return n.ToString(); }")]
     // A user-defined conversion from null runs and returns a value.
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); Tagged? t = (string?)null; return t.HasValue; }")]
     public async Task AnEmptyValueReadIsNotProven(string member)
