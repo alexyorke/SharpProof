@@ -1762,6 +1762,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     { return address; }
                     block = address.Continuation;
                 }
+                else if (!validatedReferences.IsDefault &&
+                    argument.Value is IFieldReferenceOperation { Instance: ILocalReferenceOperation or IParameterReferenceOperation } field)
+                {
+                    var receiverValue = LowerBodyValue(field.Instance, block, depth + 1);
+                    if (!receiverValue.Classification.IsExact)
+                    { return receiverValue; }
+                    block = CheckReceiver(field, receiverValue.Value, receiverValue.Continuation);
+                }
                 values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
                 continue;
             }
