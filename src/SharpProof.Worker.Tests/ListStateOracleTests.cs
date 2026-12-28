@@ -45,6 +45,11 @@ public sealed class ListStateOracleTests
     [TestCase("var data = new System.Collections.Generic.List<int>(); data.Add(17); var alias = data; data[0] = (data = new System.Collections.Generic.List<int>()).Count; return alias[0];")]
     [TestCase("var data = new System.Collections.Generic.List<int>(); data.Add(17); data.Add(29); int index = 0; data[index++] = (index = 0) + 31; return data[0] * 100 + data[1];")]
     [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return data.Count * 100 + data[0] + data[1];")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return data[^1]++ * 100 + data[0] * 10 + data[1];")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 2, 3 }; return --data[^1] * 100 + data[0] * 10 + data[1];")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { int.MaxValue }; return unchecked(++data[^1]);")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { int.MaxValue }; try { checked { data[^1]++; } } catch (System.OverflowException) { return data[0]; } return 0;")]
+    [TestCase("var data = new System.Collections.Generic.List<int>() { 4 }; int i = 0; var result = (i++ == 0 ? data : null)[^1]++; return result * 100 + i * 10 + data[0];")]
     public void NormalStateAndEvaluationOrderAgreeWithCompiledRuntime(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -77,6 +82,7 @@ public sealed class ListStateOracleTests
     [TestCase("data[-1] = 23; return 0;")]
     [TestCase("data[1] = 23; return 0;")]
     [TestCase("return data[int.MaxValue];")]
+    [TestCase("var empty = new System.Collections.Generic.List<int>(); return empty[^1]++;")]
     [TestCase("var empty = new System.Collections.Generic.List<string>(); int zero = 0; empty[^1] += (1 / zero).ToString(); return 0;")]
     [TestCase("var empty = new System.Collections.Generic.List<string>(); empty[^1] = \"x\"; return 0;")]
     [TestCase("var items = new System.Collections.Generic.List<string>(); items.Add(\"x\"); items[^0] = \"y\"; return 0;")]
