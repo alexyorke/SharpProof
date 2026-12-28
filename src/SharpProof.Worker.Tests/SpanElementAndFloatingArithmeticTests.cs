@@ -36,6 +36,9 @@ public sealed class SpanElementAndFloatingArithmeticTests
     // A span read and a span store check the index.
     [TestCase("[DoesNotThrow] public static int M(Span<int> s) { return s[0]; }")]
     [TestCase("[DoesNotThrow] public static void M(Span<int> s) { s[0] = 1; }")]
+    [TestCase("[DoesNotThrow] public static void M(Span<byte> s) { s[^1] = 1; }")]
+    [TestCase("[DoesNotThrow] public static void M(Span<byte> s) { s[^1] |= 8; }")]
+    [TestCase("public static int M(int[] a, Span<byte> s) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; s[^1] |= 8; return a[0]; }")]
     [TestCase("[DoesNotThrow] public static void M(Span<int> s) { s[0]++; }")]
     // A store through a span may write the array element or the field.
     [TestCase("public static int M(int[] a, Span<int> s) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(Contract.Result<int>() == 1); a[0] = 1; s[0] = 2; return a[0]; }")]
