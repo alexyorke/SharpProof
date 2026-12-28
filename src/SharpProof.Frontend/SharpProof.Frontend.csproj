@@ -14,7 +14,8 @@
     <Compile Include="..\Shared\RoslynSymbolFacts.cs"
              Link="RoslynSymbolFacts.cs" />
     <ProjectReference Include="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
-                      ReferenceOutputAssembly="false" />
+                      ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true"
+                      GlobalPropertiesToRemove="TargetFramework" />
     <ProjectReference Include="..\SharpProof.Ir\SharpProof.Ir.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -32,55 +33,19 @@
     <InternalsVisibleTo Include="SharpProof.Tool" />
   </ItemGroup>
 
-  <!-- The analyzer accepts only these exact signed assemblies, including in-memory references. -->
-  <UsingTask TaskName="ReadContractIdentity" TaskFactory="RoslynCodeTaskFactory"
-             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
-    <ParameterGroup>
-      <Assemblies ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
-      <Metadata ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
-    </ParameterGroup>
-    <Task>
-      <Code Type="Fragment" Language="cs"><![CDATA[
-        var attributes = new List<Microsoft.Build.Framework.ITaskItem>();
-        TaskItem Attribute(string key, string value)
-        {
-            var item = new TaskItem("SharpProof.Attributes." + key);
-            item.SetMetadata("Value", value);
-            return item;
-        }
-        foreach (var file in Assemblies)
-        {
-            var bytes = System.IO.File.ReadAllBytes(file.ItemSpec);
-            var mvid = System.Reflection.Assembly.Load(bytes).ManifestModule.ModuleVersionId.ToString("D");
-            string hash;
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-                hash = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
-            if (System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(file.ItemSpec)) == "netstandard2.0")
-            {
-                attributes.Add(Attribute("SHA256", hash));
-                attributes.Add(Attribute("MVID", mvid));
-            }
-            else
-            {
-                attributes.Add(Attribute("AdditionalPayload", hash + ":" + mvid));
-            }
-        }
-        Metadata = attributes.ToArray();
-      ]]></Code>
-    </Task>
-  </UsingTask>
-  <Target Name="RecordContractIdentities" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveProjectReferences">
-    <ItemGroup>
-      <ContractFramework Include="net35;net40;net45;netstandard2.0;net8.0" />
-    </ItemGroup>
-    <MSBuild Projects="../SharpProof.Attributes/SharpProof.Attributes.csproj" Targets="Build;GetTargetPath"
-             Properties="Configuration=$(Configuration);TargetFramework=%(ContractFramework.Identity)">
-      <Output TaskParameter="TargetOutputs" ItemName="ContractAssembly" />
-    </MSBuild>
-    <ReadContractIdentity Assemblies="@(ContractAssembly->Distinct())">
-      <Output TaskParameter="Metadata" ItemName="AssemblyMetadata" />
-    </ReadContractIdentity>
-  </Target>
+  <!-- Bind the analyzer to the signed contract assemblies built by this solution. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../SharpProof.Attributes/bin/$(Configuration)/net35/SharpProof.Attributes.dll"
+                      Link="Contracts/net35.dll" LogicalName="SharpProof.Attributes.net35.dll" />
+    <EmbeddedResource Include="../SharpProof.Attributes/bin/$(Configuration)/net40/SharpProof.Attributes.dll"
+                      Link="Contracts/net40.dll" LogicalName="SharpProof.Attributes.net40.dll" />
+    <EmbeddedResource Include="../SharpProof.Attributes/bin/$(Configuration)/net45/SharpProof.Attributes.dll"
+                      Link="Contracts/net45.dll" LogicalName="SharpProof.Attributes.net45.dll" />
+    <EmbeddedResource Include="../SharpProof.Attributes/bin/$(Configuration)/netstandard2.0/SharpProof.Attributes.dll"
+                      Link="Contracts/netstandard2.0.dll" LogicalName="SharpProof.Attributes.netstandard2.0.dll" />
+    <EmbeddedResource Include="../SharpProof.Attributes/bin/$(Configuration)/net8.0/SharpProof.Attributes.dll"
+                      Link="Contracts/net8.0.dll" LogicalName="SharpProof.Attributes.net8.0.dll" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="../SharpProof.Ir/IrIdentifierAliases.cs" Link="IrIdentifierAliases.cs" />
     <Compile Include="../Shared/ParameterGuard.cs" Link="ParameterGuard.cs" />

@@ -81,6 +81,3 @@ __pycache__/
 Thumbs.db
 Desktop.ini
 $RECYCLE.BIN/
-
-# Keep the complete pinned Arcade tree, including cross/arm patches.
-!/eng/common/**

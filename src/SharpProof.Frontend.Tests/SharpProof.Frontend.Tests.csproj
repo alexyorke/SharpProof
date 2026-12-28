@@ -12,6 +12,9 @@
     <PackageReference Include="Microsoft.CodeAnalysis.VisualBasic" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Z3" PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
+    <None Include="$(PkgMicrosoft_Z3)/runtimes/win-x64/native/libz3.dll"
+          Link="Fixtures/libz3.dll" CopyToOutputDirectory="PreserveNewest" />
     <PackageDownload Include="Microsoft.Windows.SDK.Contracts" Version="[10.0.22621.755]" />
     <None Include="$(NuGetPackageRoot)/microsoft.windows.sdk.contracts/10.0.22621.755/ref/netstandard2.0/Windows.Media.Capture.CameraCaptureUIContract.winmd"
           Link="Fixtures/Windows.Media.Capture.CameraCaptureUIContract.winmd"

@@ -5,10 +5,6 @@ namespace SharpProof.Frontend;
 /// </summary>
 internal static partial class ContractApiMetadata
 {
-    internal const string AttributesAssemblyMvidMetadataKey =
-        "SharpProof.Attributes.MVID";
-    internal const string AttributesAdditionalPayloadMetadataKey =
-        "SharpProof.Attributes.AdditionalPayload";
     private static readonly ImmutableHashSet<string>
         ContractMethodCandidateNameSet =
             ContractMethodCandidateNames.ToImmutableHashSet(

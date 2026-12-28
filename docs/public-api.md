@@ -61,9 +61,10 @@ Separately from `Contract.Requires` (which states a static caller obligation), c
 automatically inside C# bodies to establish normal-path invariants and faithful
 throw-path effects and exception types.
 
-Analyzer-side binding requires the referenced API assembly's exact
-name/version identity and embedded payload SHA-256 to match the analyzer
-payload. Attributes is fully strong-named with a stable, deliberately public
+The analyzer embeds the signed contract assemblies for each supported target
+framework. It checks the referenced assembly's name and version, compares
+SHA-256 hashes for files, and checks module IDs for in-memory references.
+Attributes is fully strong-named with a stable, deliberately public
 open-source identity key. The strong name enables signed Framework consumers;
 it is not publisher authentication and does not replace exact payload admission.
 See the [identity-key policy](../eng/signing/README.md). Package signatures and

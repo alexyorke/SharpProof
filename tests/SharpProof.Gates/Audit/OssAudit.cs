@@ -11,6 +11,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
+using SharpProof.Frontend;
 using SharpProof.Gates.Corpus;
 using SharpProof.Worker;
 
@@ -832,22 +833,22 @@ internal static class OssAudit
     }
 
     private static PortableExecutableReference CreateFrameworkFacade()
-    { return CreateFacade("SharpProof.Gates.Audit.NetStandardFacade"); }
+    { return CreateReference(typeof(OssAudit).Assembly, "SharpProof.Gates.Audit.NetStandardFacade"); }
 
     private static PortableExecutableReference CreateRuntimeFacade()
-    { return CreateFacade("SharpProof.Gates.Audit.NetStandardRuntimeFacade"); }
+    { return CreateReference(typeof(OssAudit).Assembly, "SharpProof.Gates.Audit.NetStandardRuntimeFacade"); }
 
-    private static PortableExecutableReference CreateFacade(string resourceName)
+    private static PortableExecutableReference CreateReference(System.Reflection.Assembly owner, string resourceName)
     {
-        using var stream = typeof(OssAudit).Assembly.GetManifestResourceStream(resourceName) ??
-            throw new InvalidOperationException("The audit netstandard facade is missing: " + resourceName);
+        using var stream = owner.GetManifestResourceStream(resourceName) ??
+            throw new InvalidOperationException("Missing audit reference: " + resourceName);
         using var image = new MemoryStream();
         stream.CopyTo(image);
         return MetadataReference.CreateFromImage(image.ToArray());
     }
 
     private static PortableExecutableReference CreateContractAttributes()
-    { return CreateFacade("SharpProof.Gates.Audit.NetStandardContractAttributes"); }
+    { return CreateReference(typeof(ContractApiIdentityResolver).Assembly, "SharpProof.Attributes.netstandard2.0.dll"); }
 
     // The analyzer's own netstandard2.0 contract attributes, loaded once per repository.
     internal static MetadataReference ContractAttributesReference()

@@ -48,7 +48,9 @@ It does not:
 
 ## Building from source
 
-Use the .NET 10 SDK from the repository root.
+Open [SharpProof.slnx](SharpProof.slnx) in Visual Studio with .NET 10 support and choose **Build > Build Solution**. NuGet restores the dependencies automatically. No setup scripts or containers are required to build.
+
+From a terminal with the .NET 10 SDK, run the following commands at the repository root.
 
 ```sh
 dotnet build SharpProof.slnx

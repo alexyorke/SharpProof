@@ -1,6 +1,8 @@
 # Build and test SharpProof
 
-Use the .NET 10 SDK from the repository root. Building restores dependencies automatically.
+Open [SharpProof.slnx](../SharpProof.slnx) in Visual Studio with .NET 10 support. Choose **Build > Build Solution** (Ctrl+Shift+B). The default Debug configuration works without any setup scripts. The first build needs access to NuGet.org to restore missing packages.
+
+For a command-line build, use the .NET 10 SDK from the repository root.
 
 ```sh
 dotnet build SharpProof.slnx

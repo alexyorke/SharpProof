@@ -2,10 +2,7 @@ using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using System.Runtime.Loader;
 using System.Security.Cryptography;
-using System.Text.Json;
-using System.IO.Compression;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
@@ -15,92 +12,18 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ContractApiPolicyBoundaryTests
 {
-    private const string ShaKey = "SharpProof.Attributes.SHA256";
-    private const string MvidKey = "SharpProof.Attributes.MVID";
     private const string ResultMethod = "public static T Result<T>() => throw new System.InvalidOperationException();";
     private const string OldMethod = "public static T Old<T>(T value) => value;";
     private const string RequiresMethod = "[System.Diagnostics.Conditional(ConditionalSymbol)] public static void Requires(bool condition) { }";
 
     [Test]
-    public void MissingShaMetadataRejectsThePayload()
+    public void OwnerWithoutEmbeddedContractsRejectsFileAndImage()
     {
-        AssertPayloadMetadataRejected([]);
-    }
-
-    [Test]
-    public void ShortShaMetadataRejectsThePayload()
-    {
-        AssertPayloadMetadataRejected([(ShaKey, AttributesHash()[..63])]);
-    }
-
-    [Test]
-    public void NonHexShaMetadataRejectsThePayload()
-    {
-        AssertPayloadMetadataRejected([(ShaKey, "GG" + AttributesHash()[2..])]);
-    }
-
-    [Test]
-    public void ConflictingShaMetadataRejectsThePayload()
-    {
-        AssertPayloadMetadataRejected([(ShaKey, AttributesHash()), (ShaKey, OtherAssemblyHash())]);
-    }
-
-    [Test]
-    public void IdenticalShaMetadataRemainOneExpectedValue()
-    {
-        var hash = AttributesHash();
-        var policy = CreatePolicy([(ShaKey, hash), (ShaKey, hash), (MvidKey, AttributesMvid())]);
-        AssertPayloadAccepted(policy);
-    }
-
-    [Test]
-    public void LowercaseShaMetadataAcceptsTheActualPayload()
-    {
-        var lowercaseHash = string.Concat(Convert.FromHexString(AttributesHash())
-            .Select(static value => value.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
-        var policy = CreatePolicy([(ShaKey, lowercaseHash), (MvidKey, AttributesMvid())]);
-        AssertPayloadAccepted(policy);
-    }
-
-    [Test]
-    public void MissingMvidMetadataRejectsTheImage()
-    {
-        AssertImageMetadataRejected([(ShaKey, AttributesHash())]);
-    }
-
-    [Test]
-    public void InvalidMvidMetadataRejectsTheImage()
-    {
-        AssertImageMetadataRejected([(ShaKey, AttributesHash()), (MvidKey, "not-a-guid")]);
-    }
-
-    [Test]
-    public void ConflictingMvidMetadataRejectsTheImage()
-    {
-        AssertImageMetadataRejected([(ShaKey, AttributesHash()), (MvidKey, AttributesMvid()), (MvidKey, OtherAssemblyMvid())]);
-    }
-
-    [Test]
-    public void IdenticalMvidMetadataRemainOneExpectedValue()
-    {
-        var mvid = AttributesMvid();
-        var policy = CreatePolicy([(ShaKey, AttributesHash()), (MvidKey, mvid), (MvidKey, mvid)]);
-        AssertPayloadAccepted(policy);
-    }
-
-    [Test]
-    public void AdditionalPayloadMetadataAcceptsAlternateTfmAndIgnoresMalformedEntries()
-    {
-        const string additionalKey = "SharpProof.Attributes.AdditionalPayload";
-        var policy = CreatePolicy(
-        [
-            (ShaKey, OtherAssemblyHash()),
-            (MvidKey, OtherAssemblyMvid()),
-            (additionalKey, "missing-separator"),
-            (additionalKey, "short:not-a-guid"),
-            (additionalKey, AttributesHash() + ":" + AttributesMvid())
-        ]);
-        AssertPayloadAccepted(policy);
+        var policy = ContractApiPayloadPolicy.FromRuntimeOwner(typeof(ContractApiPolicyBoundaryTests).Assembly);
+        Assert.That(policy.MatchesImagePayload(AttributesReference(), out var reason), Is.False);
+        Assert.That(reason, Is.Null);
+        Assert.That(policy.MatchesBoundFilePayload(AttributesPath, AttributesReference(), out reason), Is.False);
+        Assert.That(reason, Is.Null);
     }
 
     [Test]
@@ -111,50 +34,27 @@ public sealed class ContractApiPolicyBoundaryTests
         AssertPayloadAccepted(policy);
     }
 
-    [Test]
-    public void ActualRuntimeOwnerEmbedsExactSha256MvidAndDeduplicatedAdditionalPayloads()
+    [TestCase("net35")]
+    [TestCase("net40")]
+    [TestCase("net45")]
+    [TestCase("netstandard2.0")]
+    [TestCase("net8.0")]
+    public void EmbeddedContractMatchesTheBuiltFileAndImage(string framework)
     {
         var owner = typeof(ContractApiIdentityResolver).Assembly;
-        var metadata = owner.GetCustomAttributes<AssemblyMetadataAttribute>().ToImmutableArray();
-        var shaValues = metadata.Where(static attribute => attribute.Key == ShaKey)
-            .Select(static attribute => attribute.Value).ToImmutableArray();
-        var mvidValues = metadata.Where(static attribute => attribute.Key == MvidKey)
-            .Select(static attribute => attribute.Value).ToImmutableArray();
-        var configuration = typeof(SharpProof.Attributes.Contract).Assembly
-            .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Release";
-        var netStandardAttributesPath = Path.Combine(
-            TestRepository.FindRoot(),
-            "src",
-            "SharpProof.Attributes",
-            "bin",
-            configuration,
-            "netstandard2.0",
-            "SharpProof.Attributes.dll");
-        Assert.That(File.Exists(netStandardAttributesPath), Is.True, $"Missing netstandard2.0 attributes assembly: {netStandardAttributesPath}");
-        var netStandardHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(netStandardAttributesPath)));
-        var netStandardMvid = ModuleVersionId(netStandardAttributesPath);
-
-        Assert.That(shaValues, Has.Length.EqualTo(1));
-        Assert.That(shaValues[0], Is.EqualTo(netStandardHash));
-        Assert.That(mvidValues, Has.Length.EqualTo(1));
-        Assert.That(mvidValues[0], Is.EqualTo(netStandardMvid));
-        Assert.That(mvidValues[0], Is.Not.EqualTo(shaValues[0]));
-
-        var additional = metadata.Where(static attribute => attribute.Key == "SharpProof.Attributes.AdditionalPayload")
-            .Select(static attribute => attribute.Value).ToImmutableArray();
-        Assert.That(additional, Is.Unique);
-        Assert.That(additional, Does.Contain(AttributesHash() + ":" + AttributesMvid()));
-        foreach (var entry in additional)
-        {
-            Assert.That(entry, Is.Not.Null);
-            var separator = entry!.IndexOf(':', StringComparison.Ordinal);
-            Assert.That(separator, Is.EqualTo(64));
-            var shaPart = entry[..separator];
-            var mvidPart = entry[(separator + 1)..];
-            Assert.That(shaPart, Does.Match("^[0-9A-F]{64}$"));
-            Assert.That(mvidPart, Does.Match("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"));
-            Assert.That(Guid.TryParseExact(mvidPart, "D", out var parsed) && parsed != Guid.Empty, Is.True);
-        }
+        var configuration = owner.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
+        var path = Path.Combine(TestRepository.FindRoot(), "src", "SharpProof.Attributes", "bin",
+            configuration, framework, "SharpProof.Attributes.dll");
+        using var resource = owner.GetManifestResourceStream($"SharpProof.Attributes.{framework}.dll");
+        Assert.That(resource, Is.Not.Null);
+        var bytes = File.ReadAllBytes(path);
+        Assert.That(SHA256.HashData(resource!), Is.EqualTo(SHA256.HashData(bytes)));
+        var policy = ActualPolicy();
+        var image = MetadataReference.CreateFromImage(bytes);
+        Assert.That(policy.MatchesImagePayload(image, out var reason), Is.True);
+        Assert.That(reason, Is.Null);
+        Assert.That(policy.MatchesBoundFilePayload(path, image, out reason), Is.True);
+        Assert.That(reason, Is.Null);
     }
 
     [Test]
@@ -170,8 +70,7 @@ public sealed class ContractApiPolicyBoundaryTests
     [Test]
     public void GenuineNativePeIsAReadableUnsupportedPayload()
     {
-        TestRepository.RequireCanonicalContainer();
-        var nativePath = LockedNativeZ3Path();
+        var nativePath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "libz3.dll");
         using (var stream = File.OpenRead(nativePath))
         using (var reader = new PEReader(stream))
         {
@@ -194,11 +93,14 @@ public sealed class ContractApiPolicyBoundaryTests
     }
 
     [Test]
-    public void DifferentRealExpectedHashRejectsTheSameBoundFile()
+    public void ChangedFileWithTheSameModuleIdIsRejected()
     {
-        Assert.That(AttributesHash(), Is.Not.EqualTo(OtherAssemblyHash()));
-        var policy = CreatePolicy([(ShaKey, OtherAssemblyHash()), (MvidKey, AttributesMvid())]);
-        Assert.That(policy.MatchesBoundFilePayload(AttributesPath, AttributesReference(), out var reason), Is.False);
+        using var temporary = new TempDirectory("SharpProofPayloadPolicy-");
+        var changed = Path.Combine(temporary.FullName, "SharpProof.Attributes.dll");
+        File.Copy(AttributesPath, changed);
+        File.AppendAllText(changed, "extra bytes");
+        Assert.That(ModuleVersionId(changed), Is.EqualTo(AttributesMvid()));
+        Assert.That(ActualPolicy().MatchesBoundFilePayload(changed, AttributesReference(), out var reason), Is.False);
         Assert.That(reason, Is.Null);
     }
 
@@ -304,16 +206,6 @@ public sealed class ContractApiPolicyBoundaryTests
         return MetadataReference.CreateFromImage(File.ReadAllBytes(AttributesPath));
     }
 
-    private static string AttributesHash()
-    {
-        return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(AttributesPath)));
-    }
-
-    private static string OtherAssemblyHash()
-    {
-        return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(Compilation).Assembly.Location)));
-    }
-
     private static string AttributesMvid()
     {
         return ModuleVersionId(AttributesPath);
@@ -340,26 +232,6 @@ public sealed class ContractApiPolicyBoundaryTests
             options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
     }
 
-    private static void AssertPayloadMetadataRejected(ImmutableArray<(string Key, string Value)> facts)
-    {
-        if (facts.IsDefault)
-        { throw new System.ArgumentNullException(nameof(facts)); }
-        var policy = CreatePolicy(facts);
-        var consumer = Consumer(AttributesReference());
-        var assembly = consumer.GetTypeByMetadataName(ContractApiMetadata.Contract)!.ContainingAssembly;
-        Assert.That(policy.HasTrustedPayload(consumer, assembly, out var reason), Is.False);
-        Assert.That(reason, Is.Null);
-    }
-
-    private static void AssertImageMetadataRejected(ImmutableArray<(string Key, string Value)> facts)
-    {
-        if (facts.IsDefault)
-        { throw new System.ArgumentNullException(nameof(facts)); }
-        var policy = CreatePolicy(facts);
-        Assert.That(policy.MatchesImagePayload(AttributesReference(), out var reason), Is.False);
-        Assert.That(reason, Is.Null);
-    }
-
     private static void AssertPayloadAccepted(ContractApiPayloadPolicy policy)
     {
         System.ArgumentNullException.ThrowIfNull(policy);
@@ -374,32 +246,6 @@ public sealed class ContractApiPolicyBoundaryTests
         var fileAssembly = fileConsumer.GetTypeByMetadataName(ContractApiMetadata.Contract)!.ContainingAssembly;
         Assert.That(policy.HasTrustedPayload(fileConsumer, fileAssembly, out reason), Is.True);
         Assert.That(reason, Is.Null);
-    }
-
-    private static ContractApiPayloadPolicy CreatePolicy(ImmutableArray<(string Key, string Value)> facts)
-    {
-        if (facts.IsDefault)
-        { throw new System.ArgumentNullException(nameof(facts)); }
-        var attributes = facts.Select(fact =>
-            "[assembly: System.Reflection.AssemblyMetadata(" +
-            Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(fact.Key, quote: true) + ", " +
-            Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(fact.Value, quote: true) + ")]");
-        var source = "[assembly: System.Reflection.AssemblyVersion(\"3.2.1.0\")]\n" +
-            string.Join("\n", attributes) + "\npublic static class RuntimePayloadOwner { }";
-        var image = Emit(source);
-        var runtime = new AssemblyLoadContext("ContractPolicyOwner", isCollectible: true);
-        try
-        {
-            using var stream = new MemoryStream(image.ToArray(), writable: false);
-            var owner = runtime.LoadFromStream(stream);
-            var policy = ContractApiPayloadPolicy.FromRuntimeOwner(owner);
-            Assert.That(policy.ExpectedAssemblyVersion, Is.EqualTo(owner.GetName().Version));
-            return policy;
-        }
-        finally
-        {
-            runtime.Unload();
-        }
     }
 
     private static ImmutableArray<byte> Emit(string source, OutputKind kind = OutputKind.DynamicallyLinkedLibrary)
@@ -471,36 +317,5 @@ public sealed class ContractApiPolicyBoundaryTests
             }
         }
         """;
-    }
-
-    private static string LockedNativeZ3Path()
-    {
-        var root = TestRepository.FindRoot();
-        using var locked = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "src/SharpProof.Smt", "packages.lock.json")));
-        var identities = locked.RootElement.GetProperty("dependencies").EnumerateObject()
-            .SelectMany(framework => framework.Value.ValueKind != JsonValueKind.Object ? throw new System.ArgumentException("Dependency framework must be an object.", nameof(framework)) : (framework.Value.EnumerateObject()))
-            .Where(package => package.Value.ValueKind != JsonValueKind.Object ? throw new System.ArgumentException("Dependency package must be an object.", nameof(package)) : (package.Name == "Microsoft.Z3"))
-            .Select(package => package.Value.ValueKind != JsonValueKind.Object ? throw new System.ArgumentException("Dependency package must be an object.", nameof(package)) : ((Version: package.Value.GetProperty("resolved").GetString()!,
-                Hash: package.Value.GetProperty("contentHash").GetString()!)))
-            .Distinct().ToImmutableArray();
-        Assert.That(identities, Has.Length.EqualTo(1));
-        var identity = identities.Single();
-        var packages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
-        Assert.That(packages, Is.Not.Null.And.Not.Empty);
-        var packageRoot = Path.Combine(packages!, "microsoft.z3", identity.Version);
-        var archivePath = Path.Combine(packageRoot, "microsoft.z3." + identity.Version + ".nupkg");
-        Assert.That(File.Exists(archivePath), Is.True, "The canonical restored locked dependency must exist.");
-        using var restored = JsonDocument.Parse(File.ReadAllText(Path.Combine(packageRoot, ".nupkg.metadata")));
-        Assert.That(restored.RootElement.GetProperty("contentHash").GetString(), Is.EqualTo(identity.Hash));
-        var archiveHash = Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archivePath)));
-        Assert.That(archiveHash, Is.EqualTo(File.ReadAllText(archivePath + ".sha512").Trim()));
-        using var archive = ZipFile.OpenRead(archivePath);
-        var entry = archive.GetEntry("runtimes/win-x64/native/libz3.dll");
-        Assert.That(entry, Is.Not.Null);
-        var nativePath = Path.Combine(packageRoot, "runtimes", "win-x64", "native", "libz3.dll");
-        Assert.That(File.Exists(nativePath), Is.True);
-        using var original = entry!.Open();
-        Assert.That(SHA256.HashData(File.ReadAllBytes(nativePath)), Is.EqualTo(SHA256.HashData(original)));
-        return nativePath;
     }
 }
