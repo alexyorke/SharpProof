@@ -636,18 +636,21 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
-            // A coalescing store holds the array and index, not
-            // just the element value. The following capture reads that place
-            // before the right-hand side can replace either operand.
+            // Capture the array and index before the right-hand side branches.
+            // A compound assignment also reads the original element here.
             case IFlowCaptureOperation
             {
                 Value: IArrayElementReferenceOperation
                 {
                     ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true },
-                    Indices.Length: 1, Syntax.Parent.RawKind: (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression
+                    Indices.Length: 1
                 } element
-            } arrayCapture when _expressions.AllowOpaqueCalls && IsRootBody() && _context.IsStoreTargetCapture(arrayCapture.Id) &&
-                IsCoalescingArrayElement(element.Type) && CSharpOperationSemantics.IsModeledElementAccess(element):
+            } arrayCapture when _expressions.AllowOpaqueCalls && IsRootBody() &&
+                (element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceAssignmentExpression &&
+                    _context.IsStoreTargetCapture(arrayCapture.Id) && IsCoalescingArrayElement(element.Type) ||
+                    element.Type?.SpecialType == SpecialType.System_Byte &&
+                    element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression) &&
+                CSharpOperationSemantics.IsModeledElementAccess(element):
                 {
                     var array = _expressions.PinStoreReceiver(element.ArrayReference, block);
                     if (!array.Classification.IsExact)
@@ -662,6 +665,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         return index.Continuation;
                     }
                     _context.RecordArrayElementCapture(arrayCapture.Id, element);
+                    if (element.Type?.SpecialType == SpecialType.System_Byte)
+                    {
+                        var old = _expressions.PinStoreReceiver(element, index.Continuation);
+                        if (!old.Classification.IsExact)
+                        { Abstain(new(_context.Site(element), old.Classification.Abstention)); }
+                        return old.Continuation;
+                    }
                     return index.Continuation;
                 }
             // A span element captured only as the target of an assignment: the
