@@ -104,7 +104,7 @@ internal sealed partial class WorkerTests
         }
         """;
 
-    private const string ConcurrentSubjectsSource =
+    private const string TwoSubjectsSource =
         """
         using SharpProof.Attributes;
         public static class Subject {
@@ -1644,7 +1644,7 @@ internal sealed partial class WorkerTests
         var request = project.CreateRequest(cacheEnabled: true);
         using var worker = new SharpProofWorker(
             () => throw new InvalidOperationException(
-                "test lane construction failure"));
+                "test backend construction failure"));
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
@@ -4371,7 +4371,6 @@ internal sealed partial class WorkerTests
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 1;
         var calls = 0;
         using var worker = new SharpProofWorker(() => Interlocked.Increment(ref calls) == 1
             ? new CountingBackend(BackendCheckResult.Unknown(BackendFailureReason.Timeout))
@@ -4511,7 +4510,7 @@ internal sealed partial class WorkerTests
     [TestCase(true)]
     public void FatalClaimTakesPrecedenceOverAnotherCallableTimeout(bool reverseRecords)
     {
-        using var project = TestProject.Create(ConcurrentSubjectsSource);
+        using var project = TestProject.Create(TwoSubjectsSource);
         var request = project.CreateRequest(cacheEnabled: false);
         var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
         var assembled = AssembleFatalAndTimedOut(request, snapshot, reverseRecords);
@@ -4902,14 +4901,17 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public async Task BackendFactoryCreatesIsolatedConcurrentSolverLanes()
+    public async Task BackendFactoryUsesOneSolverForAllCallables()
     {
-        using var project = TestProject.Create(ConcurrentSubjectsSource);
+        using var project = TestProject.Create(TwoSubjectsSource);
         var request = project.CreateRequest(cacheEnabled: false);
         request.Budgets.MaxParallelism = 2;
-        var coordination = new ConcurrentLaneState(expectedLanes: 2);
-        using var worker = new SharpProofWorker(
-            () => new CoordinatedBackend(coordination));
+        var factoryCalls = 0;
+        using var worker = new SharpProofWorker(() =>
+        {
+            factoryCalls++;
+            return new CountingNativeBackend();
+        });
 
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
 
@@ -4918,9 +4920,8 @@ internal sealed partial class WorkerTests
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.ClaimResults.Select(static result => result.Outcome),
                 Is.All.EqualTo(WorkerClaimOutcome.Proven));
-            Assert.That(coordination.Created, Is.EqualTo(2));
-            Assert.That(coordination.MaximumActive, Is.EqualTo(2));
-            Assert.That(coordination.Disposed, Is.EqualTo(2));
+            Assert.That(factoryCalls, Is.EqualTo(1));
+            Assert.That(response.CallableResults, Has.Length.EqualTo(2));
             var callableIds = response.CallableResults.Select(static result => result.CallableId).ToImmutableArray();
             Assert.That(callableIds, Is.EqualTo(callableIds.OrderBy(static value => value, StringComparer.Ordinal)));
         }
@@ -4947,91 +4948,6 @@ internal sealed partial class WorkerTests
             Assert.That(backend!.DisposeCalls, Is.EqualTo(1));
             Assert.That(backend.NativeDisposed, Is.True);
         }
-    }
-
-    [Test]
-    public async Task PartialBackendSetupCleanupPreservesTypedFailureAndDisposesEveryLane()
-    {
-        using var project = TestProject.Create(
-            """
-            using SharpProof.Attributes;
-            public static class Subject {
-                public static long A(long value) {
-                    Contract.Ensures(Contract.Result<long>() == value);
-                    return value;
-                }
-                public static long B(long value) {
-                    Contract.Ensures(Contract.Result<long>() == value);
-                    return value;
-                }
-                public static long C(long value) {
-                    Contract.Ensures(Contract.Result<long>() == value);
-                    return value;
-                }
-            }
-            """);
-        var request = project.CreateRequest(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 3;
-        var factoryCalls = 0;
-        var createdBuilder = ImmutableArray.CreateBuilder<ThrowingDisposeBackend>();
-        using var worker = new SharpProofWorker(() =>
-        {
-            factoryCalls++;
-            if (factoryCalls == 3)
-            {
-                throw new DllNotFoundException("third backend unavailable\r\ntried libz3\u2028foo");
-            }
-
-            var backend = new ThrowingDisposeBackend(
-                BackendCheckResult.Unsatisfiable([]));
-            createdBuilder.Add(backend);
-            return backend;
-        });
-
-        var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(factoryCalls, Is.EqualTo(3));
-            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
-            Assert.That(response.Errors.Single().Message, Does.Contain("third backend unavailable  tried libz3 foo"));
-            var created = createdBuilder.ToImmutable();
-            Assert.That(created, Has.Length.EqualTo(2));
-            Assert.That(
-                created.Select(static backend => backend.DisposeCalls),
-                Is.All.EqualTo(1));
-            Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
-            Assert.That(
-                response.FailureReason,
-                Is.EqualTo(WorkerRunFailureReason.BackendUnavailable));
-            Assert.That(
-                response.ClaimResults.Select(static result => result.Reason),
-                Is.All.EqualTo(WorkerClaimReason.BackendUnavailable));
-        }
-    }
-
-    [Test]
-    public async Task BackendFactoryReuseIsInfrastructureFailure()
-    {
-        using var project = TestProject.Create(
-            TautologySource + "\n" + TautologySource
-                .Replace("using SharpProof.Attributes;\n", string.Empty, StringComparison.Ordinal)
-                .Replace("Subject", "Second", StringComparison.Ordinal));
-        var request = project.CreateRequest(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 2;
-        var backend = new CountingBackend(BackendCheckResult.Unsatisfiable([]));
-        using var worker = new SharpProofWorker(() => backend);
-
-        var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-
-        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
-        Assert.That(
-            response.FailureReason,
-            Is.EqualTo(WorkerRunFailureReason.InfrastructureFailure));
-        Assert.That(response.ClaimResults.Select(static result => result.Reason),
-            Is.All.EqualTo(WorkerClaimReason.InfrastructureFailure));
-        Assert.That(response.Errors.Single().Code, Is.EqualTo("worker.infrastructure"));
-        Assert.That(backend.CallCount, Is.Zero);
     }
 
     [Test]
@@ -5065,11 +4981,10 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public async Task MethodTimeoutRetiresAndRecreatesTheInterruptedSolverLane()
+    public async Task MethodTimeoutRetiresAndRecreatesTheInterruptedBackend()
     {
-        using var project = TestProject.Create(ConcurrentSubjectsSource);
+        using var project = TestProject.Create(TwoSubjectsSource);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 1;
         request.Budgets.MethodWallTimeMilliseconds = 200;
         request.Budgets.ProjectWallTimeMilliseconds = 1_000;
         var factoryCalls = 0;
@@ -5103,9 +5018,8 @@ internal sealed partial class WorkerTests
     public async Task RenewalFailurePreservesTimeoutAndClassifiesUnclaimedWork(
         bool backendUnavailable)
     {
-        using var project = TestProject.Create(ConcurrentSubjectsSource);
+        using var project = TestProject.Create(TwoSubjectsSource);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 1;
         request.Budgets.MethodWallTimeMilliseconds = 30;
         request.Budgets.ProjectWallTimeMilliseconds = 1_000;
         var factoryCalls = 0;
@@ -5179,9 +5093,8 @@ internal sealed partial class WorkerTests
         int expectedFactoryCalls)
     {
         System.ArgumentNullException.ThrowIfNull(scenario);
-        using var project = TestProject.Create(ConcurrentSubjectsSource);
+        using var project = TestProject.Create(TwoSubjectsSource);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 1;
         request.Budgets.MethodWallTimeMilliseconds = 30;
         request.Budgets.ProjectWallTimeMilliseconds = 1_000;
         var factoryCalls = 0;
@@ -5228,63 +5141,10 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
-        Justification = "The worker factory owns these backends; the test asserts their exact disposal counts.")]
-    public async Task RenewalDoesNotDisposeBackendOwnedByAnotherActiveLane()
-    {
-        using var project = TestProject.Create("""
-            using SharpProof.Attributes;
-            public static class Subject {
-                public static long A(long x) { Contract.Ensures(Contract.Result<long>() == x); return x; }
-                public static long B(long x) { Contract.Ensures(Contract.Result<long>() == x); return x; }
-                public static long C(long x) { Contract.Ensures(Contract.Result<long>() == x); return x; }
-            }
-            """);
-        var request = project.CreateRequest(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 2;
-        request.Budgets.MethodWallTimeMilliseconds = 100;
-        request.Budgets.ProjectWallTimeMilliseconds = 2_000;
-        var first = new OwnershipBackend(delay: true);
-        var second = new OwnershipBackend(delay: false) { Hold = true };
-        var replacementRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
-        using var worker = new SharpProofWorker(() =>
-        {
-            var call = Interlocked.Increment(ref calls);
-            if (call == 1)
-            {
-                return first;
-            }
-            if (call > 2)
-            {
-                replacementRequested.TrySetResult();
-            }
-            return second;
-        });
-        var verification = worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        try
-        {
-            await second.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await replacementRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await Task.Delay(50);
-            Assert.That(second.DisposeCount, Is.Zero, "The replacement is still owned by the active second lane.");
-        }
-        finally
-        {
-            second.Release.TrySetResult();
-            await verification;
-        }
-        Assert.That(second.DisposedDuringCheck, Is.False);
-        Assert.That(second.DisposeCount, Is.EqualTo(1));
-        Assert.That(first.DisposeCount, Is.EqualTo(1));
-    }
-
-    [Test]
     public async Task FactorylessTimeoutClassifiesEveryUnclaimedTargetAsTimedOut()
     {
-        using var project = TestProject.Create(ConcurrentSubjectsSource);
+        using var project = TestProject.Create(TwoSubjectsSource);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 1;
         request.Budgets.MethodWallTimeMilliseconds = 30;
         request.Budgets.ProjectWallTimeMilliseconds = 1_000;
         using var worker = new SharpProofWorker(new DelayingBackend());
@@ -5318,7 +5178,6 @@ internal sealed partial class WorkerTests
             }
             """);
         var request = project.CreateRequest(cacheEnabled: true);
-        request.Budgets.MaxParallelism = 1;
         request.Budgets.MethodWallTimeMilliseconds = 100;
         using var worker = new SharpProofWorker(new DelayingBackend());
 
@@ -5343,7 +5202,7 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public async Task RenewedLaneCanProveAndReplayARefutationAfterCancellation()
+    public async Task RenewedBackendCanProveAndReplayARefutationAfterCancellation()
     {
         using var project = TestProject.Create(
             """
@@ -5364,7 +5223,6 @@ internal sealed partial class WorkerTests
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);
-        request.Budgets.MaxParallelism = 1;
         request.Budgets.MethodWallTimeMilliseconds = 200;
         request.Budgets.ProjectWallTimeMilliseconds = 1_000;
         var factoryCalls = 0;
@@ -5396,7 +5254,7 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public async Task ConcurrentTimedOutLanesAreIndependentlyRenewed()
+    public async Task ConsecutiveTimeoutsReplaceTheBackendBeforeContinuing()
     {
         using var project = TestProject.Create(
             """
@@ -5434,7 +5292,7 @@ internal sealed partial class WorkerTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(factoryCalls, Is.EqualTo(4));
+            Assert.That(factoryCalls, Is.EqualTo(3));
             Assert.That(
                 response.ClaimResults.Select(static result => result.Outcome),
                 Is.EqualTo((ImmutableArray<WorkerClaimOutcome>)[
@@ -5719,7 +5577,7 @@ internal sealed partial class WorkerTests
         Assert.That(
             budgets.MethodRlimit,
             Is.EqualTo(WorkerBudgets.DefaultMethodRlimit));
-        Assert.That(budgets.MaxParallelism, Is.EqualTo(4));
+        Assert.That(budgets.MaxParallelism, Is.EqualTo(1));
         Assert.That(
             new SharpProof.Smt.IrSmtBackendOptions(17).QueryRlimit,
             Is.EqualTo(17));
@@ -6130,42 +5988,19 @@ internal sealed partial class WorkerTests
 
     private sealed class OwnershipBackend(bool delay) : ISmtBackend, IDisposable
     {
-        private int _disposals;
-        internal int DisposeCount => Volatile.Read(ref _disposals);
-        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal bool Hold { get; init; }
-        internal bool DisposedDuringCheck { get; private set; }
-        private int _active;
+        internal int DisposeCount { get; private set; }
 
         public async Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
         {
             System.ArgumentNullException.ThrowIfNull(query);
-            Interlocked.Increment(ref _active);
-            Started.TrySetResult();
-            try
+            if (delay)
             {
-                if (Hold)
-                {
-                    await Release.Task;
-                }
-                if (delay)
-                {
-                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-                }
-                return BackendCheckResult.Unsatisfiable([]);
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
-            finally
-            {
-                Interlocked.Decrement(ref _active);
-            }
+            return BackendCheckResult.Unsatisfiable([]);
         }
 
-        public void Dispose()
-        {
-            DisposedDuringCheck |= Volatile.Read(ref _active) != 0;
-            Interlocked.Increment(ref _disposals);
-        }
+        public void Dispose() => DisposeCount++;
     }
 
     private sealed class DelayingBackend : ISmtBackend
@@ -6268,96 +6103,13 @@ internal sealed partial class WorkerTests
         }
     }
 
-    private sealed class ConcurrentLaneState(int expectedLanes)
-    {
-        private readonly object _gate = new();
-        private readonly TaskCompletionSource _allActive =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _active;
-        internal int Created
-        {
-            get; private set;
-        }
-        internal int Disposed
-        {
-            get; private set;
-        }
-        internal int MaximumActive
-        {
-            get; private set;
-        }
-        internal void CreatedBackend()
-        {
-            lock (_gate)
-            {
-                Created++;
-            }
-        }
-        internal void DisposedBackend()
-        {
-            lock (_gate)
-            {
-                Disposed++;
-            }
-        }
-        internal async Task<BackendCheckResult> CheckAsync(CancellationToken cancellationToken)
-        {
-            lock (_gate)
-            {
-                _active++;
-                MaximumActive = Math.Max(MaximumActive, _active);
-                if (_active == expectedLanes)
-                {
-                    _allActive.TrySetResult();
-                }
-            }
-            try
-            {
-                await _allActive.Task.WaitAsync(cancellationToken);
-                return BackendCheckResult.Unsatisfiable([]);
-            }
-            finally
-            {
-                lock (_gate)
-                {
-                    _active--;
-                }
-            }
-        }
-    }
-
-    private sealed class CoordinatedBackend : ISmtBackend, IDisposable
-    {
-        private readonly ConcurrentLaneState _state;
-        private readonly CountingNativeBackend _backend = new();
-        internal CoordinatedBackend(ConcurrentLaneState state)
-        {
-            System.ArgumentNullException.ThrowIfNull(state);
-            _state = state;
-            state.CreatedBackend();
-        }
-        public async Task<BackendCheckResult> CheckAsync(
-            VerificationQuery query, CancellationToken cancellationToken)
-        {
-            await _state.CheckAsync(cancellationToken);
-            return await _backend.CheckAsync(query, cancellationToken);
-        }
-
-        public void Dispose()
-        {
-            _backend.Dispose();
-            _state.DisposedBackend();
-        }
-    }
-
-    private sealed class ThrowingDisposeBackend(BackendCheckResult? result = null) :
+    private sealed class ThrowingDisposeBackend :
         ISmtBackend,
         IDisposable
     {
-        private readonly BackendCheckResult? _result = result;
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
             Justification = "Dispose releases this backend before deliberately throwing the cleanup failure tested by this fixture.")]
-        private readonly CountingNativeBackend? _backend = result == null ? new() : null;
+        private readonly CountingNativeBackend _backend = new();
         internal bool NativeDisposed { get; private set; }
 
         internal int DisposeCalls
@@ -6371,14 +6123,14 @@ internal sealed partial class WorkerTests
         {
             System.ArgumentNullException.ThrowIfNull(query);
             cancellationToken.ThrowIfCancellationRequested();
-            return _backend?.CheckAsync(query, cancellationToken) ?? Task.FromResult(_result!);
+            return _backend.CheckAsync(query, cancellationToken);
         }
 
         public void Dispose()
         {
             DisposeCalls++;
-            _backend?.Dispose();
-            NativeDisposed = _backend != null;
+            _backend.Dispose();
+            NativeDisposed = true;
             throw new InvalidOperationException("backend disposal failed");
         }
     }

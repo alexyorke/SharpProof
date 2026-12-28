@@ -109,56 +109,20 @@ internal static partial class CompilerLoweredArtifact
         }
 
         var ordered = artifacts.OrderBy(static item => item.CallableId, StringComparer.Ordinal).ToImmutableArray();
-        var targetsByIndex = new (WorkerCallableManifestEntry Entry, ImmutableArray<WorkerClaimManifestEntry> Claims)[ordered.Length];
-        for (var index = 0; index < ordered.Length; index++)
+        var decoded = ImmutableArray.CreateBuilder<CompilerCallablePreparation>(ordered.Length);
+        foreach (var artifact in ordered)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var artifact = ordered[index];
             var entry = callables[artifact.CallableId];
             var targetClaims = claims.TryGetValue(artifact.CallableId, out var rows) ? rows : [];
             if (!entry.ClaimIds.SequenceEqual(targetClaims.Select(static item => item.ClaimId), StringComparer.Ordinal))
             {
                 throw new InvalidDataException("A lowered callable claim list does not equal the manifest.");
             }
-            targetsByIndex[index] = (entry, targetClaims);
-        }
-
-        var decoded = new CompilerCallablePreparation[ordered.Length];
-        if (ordered.Length >= 8)
-        {
-            var errors = new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[ordered.Length];
-            var parallelOptions = new ParallelOptions
-            {
-                MaxDegreeOfParallelism = Math.Min(ordered.Length, Math.Min(8, Math.Max(1, Environment.ProcessorCount))),
-                CancellationToken = cancellationToken
-            };
-            Parallel.For(0, ordered.Length, parallelOptions, index =>
-            {
-                try
-                {
-                    var (entry, targetClaims) = targetsByIndex[index];
-                    decoded[index] = Decode(ordered[index], entry, targetClaims, compilation, cancellationToken);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    errors[index] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
-                }
-            });
-            for (var index = 0; index < errors.Length; index++)
-            {
-                errors[index]?.Throw();
-            }
-        }
-        else
-        {
-            for (var index = 0; index < ordered.Length; index++)
-            {
-                var (entry, targetClaims) = targetsByIndex[index];
-                decoded[index] = Decode(ordered[index], entry, targetClaims, compilation, cancellationToken);
-            }
+            decoded.Add(Decode(artifact, entry, targetClaims, compilation, cancellationToken));
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return [.. decoded];
+        return decoded.MoveToImmutable();
     }
     private static CompilerCallablePreparation Decode(
         CompilerCallableArtifact artifact,

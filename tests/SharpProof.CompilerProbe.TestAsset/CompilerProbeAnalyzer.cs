@@ -24,7 +24,6 @@ public sealed class CompilerProbeAnalyzer : DiagnosticAnalyzer
             throw new ArgumentNullException(nameof(context));
         }
 
-        context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(
             GeneratedCodeAnalysisFlags.Analyze |
             GeneratedCodeAnalysisFlags.ReportDiagnostics);

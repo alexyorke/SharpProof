@@ -605,19 +605,8 @@ public sealed class FinalCompilationProbeTests
                 "SharpProof.FinalProbe",
                 "package-cache-",
                 "Refusing to remove an unexpected shared package cache.");
-        private static readonly string s_directSharedCompilationServerId =
-            SharedCompilerServer.Register(
-                "sharpproof-final-probe-direct-" +
-                Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" +
-                Guid.NewGuid().ToString("N"));
-        private static readonly string s_packedSharedCompilationServerId =
-            SharedCompilerServer.Register(
-                "sharpproof-final-probe-packed-" +
-                Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" +
-                Guid.NewGuid().ToString("N"));
         private readonly TempDirectory _temporary;
         private readonly string _root;
-        private string _sharedCompilationServerId;
 
         private ProbeWorkspace(TempDirectory temporary)
         {
@@ -625,7 +614,6 @@ public sealed class FinalCompilationProbeTests
             _temporary = temporary;
             _root = temporary.FullName;
             var root = _root;
-            _sharedCompilationServerId = s_directSharedCompilationServerId;
             ProjectPath = Path.Combine(root, "Consumer.csproj");
             ArtifactDirectory = Path.Combine(root, "probe");
             PackageCache = s_sharedPackageCache.FullName;
@@ -715,7 +703,6 @@ public sealed class FinalCompilationProbeTests
         {
             System.ArgumentNullException.ThrowIfNull(profile);
             System.ArgumentNullException.ThrowIfNull(targetFrameworks);
-            _sharedCompilationServerId = s_directSharedCompilationServerId;
             WriteUtf8(
                 SubjectPath,
                 """
@@ -741,7 +728,6 @@ public sealed class FinalCompilationProbeTests
         internal void WritePackedConsumer(string packageVersion)
         {
             System.ArgumentNullException.ThrowIfNull(packageVersion);
-            _sharedCompilationServerId = s_packedSharedCompilationServerId;
             WriteUtf8(
                 SubjectPath,
                 """
@@ -773,9 +759,7 @@ public sealed class FinalCompilationProbeTests
                 ProjectPath,
                 "-c",
                 "Release",
-                "--nologo",
-                "/m:1",
-                "/nodeReuse:false"
+                "--nologo"
             ]);
         }
 
@@ -790,9 +774,7 @@ public sealed class FinalCompilationProbeTests
                 "-c",
                 "Release",
                 "--no-restore",
-                "--nologo",
-                "/m:1",
-                "/nodeReuse:false"));
+                "--nologo"));
             if (forceUnsupportedWorkerHost)
             {
                 arguments.Add("-p:_SharpProofVerifierHostSupported=false");
@@ -819,11 +801,9 @@ public sealed class FinalCompilationProbeTests
                 ProjectPath,
                 "/t:_SharpProofVerifyCore",
                 "/nologo",
-                "/nodeReuse:false",
                 "-p:Configuration=Release",
                 "-p:TargetFramework=" + NetTargetFramework,
                 "-p:SharpProofVerify=true",
-                "/m:1",
                 "-p:_SharpProofCompilerManifestPath=" +
                     invocationManifestPath,
                 "-p:_SharpProofInvocationId=" + invocationId,
@@ -848,8 +828,6 @@ public sealed class FinalCompilationProbeTests
                 "restore",
                 ProjectPath,
                 "--nologo",
-                "/m:1",
-                "/nodeReuse:false",
                 "--configfile",
                 nugetConfig,
                 "--packages",
@@ -866,8 +844,6 @@ public sealed class FinalCompilationProbeTests
                 _root,
                 "dotnet",
                 arguments);
-            startInfo.Environment["SharedCompilationId"] =
-                _sharedCompilationServerId;
 
             var result = await ProcessRunner.RunCapturedAsync(
                 startInfo,

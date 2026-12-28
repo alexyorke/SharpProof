@@ -292,7 +292,6 @@
     </ItemGroup>
     <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
              Targets="SharpProofGetContractsExport"
-             BuildInParallel="$(BuildInParallel)"
              SkipNonexistentTargets="true"
              Properties="%(_MSBuildProjectReferenceExistent.SetConfiguration); %(_MSBuildProjectReferenceExistent.SetPlatform); %(_MSBuildProjectReferenceExistent.SetTargetFramework)"
              RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove)$(_GlobalPropertiesToRemoveFromProjectReferences)"
@@ -373,8 +372,6 @@
       <_SharpProofVerifierArgument Include="$(SharpProofVerifyMethodWallTimeMilliseconds)" />
       <_SharpProofVerifierArgument Include="--project-wall-ms" />
       <_SharpProofVerifierArgument Include="$(SharpProofVerifyProjectWallTimeMilliseconds)" />
-      <_SharpProofVerifierArgument Include="--max-parallelism" />
-      <_SharpProofVerifierArgument Include="$(SharpProofVerifyMaxParallelism)" />
       <_SharpProofVerifierArgument Include="--max-expression-depth" />
       <_SharpProofVerifierArgument Include="$(SharpProofVerifyMaximumExpressionDepth)" />
       <_SharpProofVerifierArgument Include="--termination-grace-ms" />

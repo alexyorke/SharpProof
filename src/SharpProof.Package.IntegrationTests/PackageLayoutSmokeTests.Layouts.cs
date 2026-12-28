@@ -97,8 +97,7 @@ public sealed partial class PackageLayoutSmokeTests
             "msbuild",
             workspace.ConsumerProject,
             "-t:CaptureRuntimeAssets",
-            "--nologo",
-            "/nodeReuse:false"
+            "--nologo"
 ]));
         Assert.That(
             await File.ReadAllTextAsync(Path.Combine(
@@ -117,8 +116,7 @@ public sealed partial class PackageLayoutSmokeTests
             "Release",
             "--no-build",
             "--no-restore",
-            "--nologo",
-            "/nodeReuse:false"
+            "--nologo"
 ]));
         Assert.That(
             Directory.EnumerateFiles(
@@ -374,8 +372,7 @@ public sealed partial class PackageLayoutSmokeTests
             "-c",
             "Release",
             "--no-restore",
-            "--nologo",
-            "/nodeReuse:false"
+            "--nologo"
 ]));
         Assert.That(analyzerBuild.Output, Does.Contain("SP0045"));
 
@@ -388,7 +385,6 @@ public sealed partial class PackageLayoutSmokeTests
             "Release",
             "--no-restore",
             "--nologo",
-            "/nodeReuse:false",
             "-p:SharpProofVerify=true"
 ]);
         Assert.That(explicitVerification.ExitCode, Is.Not.Zero, explicitVerification.Output);
@@ -430,7 +426,6 @@ public sealed partial class PackageLayoutSmokeTests
             "Release",
             "--no-restore",
             "--nologo",
-            "/nodeReuse:false",
             "-p:SharpProofProfile=strict"
 ]);
         Assert.That(strict.ExitCode, Is.Zero, strict.Output);
@@ -457,7 +452,6 @@ public sealed partial class PackageLayoutSmokeTests
                 "Release",
                 "--no-restore",
                 "--nologo",
-                "/nodeReuse:false",
                 "-p:SharpProofProfile=strict",
                 "-p:SharpProofVerifyCacheEnabled=false"
             ]);
@@ -465,7 +459,6 @@ public sealed partial class PackageLayoutSmokeTests
         startInfo.Environment.Remove("SHARPPROOF_CONTAINER_CONTRACT");
         startInfo.Environment.Remove("SHARPPROOF_NATIVE_ROOT");
         startInfo.Environment["SHARPPROOF_NATIVE_CACHE_DIR"] = nativeCache.FullName;
-        startInfo.Environment["SharedCompilationId"] = s_sharedCompilationServerId;
 
         var build = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
         Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
@@ -495,7 +488,6 @@ public sealed partial class PackageLayoutSmokeTests
                 "Release",
                 "--no-restore",
                 "--nologo",
-                "/nodeReuse:false",
                 "-p:SharpProofProfile=strict",
                 "-p:SharpProofVerifyCacheEnabled=false"
             ]);
@@ -503,7 +495,6 @@ public sealed partial class PackageLayoutSmokeTests
         rebuildInfo.Environment.Remove("SHARPPROOF_CONTAINER_CONTRACT");
         rebuildInfo.Environment.Remove("SHARPPROOF_NATIVE_ROOT");
         rebuildInfo.Environment["SHARPPROOF_NATIVE_CACHE_DIR"] = nativeCache.FullName;
-        rebuildInfo.Environment["SharedCompilationId"] = s_sharedCompilationServerId;
 
         var rebuild = await ProcessRunner.RunCapturedAsync(rebuildInfo, TestContext.CurrentContext.CancellationToken);
         Assert.That(rebuild.ExitCode, Is.Zero, rebuild.CombinedOutput);

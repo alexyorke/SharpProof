@@ -83,7 +83,7 @@ public sealed class AnalyzerCorePublicDriverSharedTreeBoundaryTests
         var driver = compilation.WithAnalyzers([analyzer], new CompilationWithAnalyzersOptions(
             new AnalyzerOptions([], new OptionsProvider()),
             (exception, _, _) => { System.ArgumentNullException.ThrowIfNull(exception); lock (exceptions) { exceptions.Add(exception.ToString()); } },
-            concurrentAnalysis: true, logAnalyzerExecutionTime: true,
+            concurrentAnalysis: false, logAnalyzerExecutionTime: true,
             reportSuppressedDiagnostics: true));
         Assert.That(driver.Analyzers.Single(), Is.SameAs(analyzer));
         var diagnostics = await driver.GetAnalyzerDiagnosticsAsync();

@@ -90,7 +90,7 @@ internal sealed class LauncherArgumentTests
                 Is.EqualTo(WorkerBudgets.DefaultMethodWallTimeMilliseconds));
             Assert.That(request.Budgets.ProjectWallTimeMilliseconds,
                 Is.EqualTo(WorkerBudgets.DefaultProjectWallTimeMilliseconds));
-            Assert.That(request.Budgets.MaxParallelism, Is.EqualTo(WorkerBudgets.MaximumParallelism));
+            Assert.That(request.Budgets.MaxParallelism, Is.EqualTo(WorkerBudgets.DefaultParallelism));
             Assert.That(request.Budgets.MaximumExpressionDepth,
                 Is.EqualTo(WorkerBudgets.DefaultMaximumExpressionDepth));
             Assert.That(request.Cache.Enabled, Is.True);

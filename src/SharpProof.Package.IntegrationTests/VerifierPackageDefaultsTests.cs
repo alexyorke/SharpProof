@@ -11,8 +11,6 @@ public sealed class VerifierPackageDefaultsTests
 {
     private static readonly TempDirectory s_packageCache = TempDirectory.CreateOwned(
         "SharpProof.Verifier.Defaults.Test", "package-cache-", "Refusing to remove an unexpected verifier-defaults package cache.");
-    private static readonly string s_sharedCompilationServerId = SharedCompilerServer.Register(
-        "sharpproof-verifier-defaults-" + Guid.NewGuid().ToString("N"));
 
     private const string Source = """
         using SharpProof.Attributes;
@@ -30,8 +28,6 @@ public sealed class VerifierPackageDefaultsTests
         s_packageCache.Dispose();
     }
 
-    // Each case restores and builds its own consumer. Naming the cases lets CI
-    // package partitions split them instead of running all of them in one lane.
     [TestCase("SharpProof", "net461", TestName = "StrictDefaultSharpProofNet461")]
     [TestCase("SharpProof", "net462", TestName = "StrictDefaultSharpProofNet462")]
     [TestCase("SharpProof", "net472", TestName = "StrictDefaultSharpProofNet472")]
@@ -304,17 +300,7 @@ public sealed class VerifierPackageDefaultsTests
         {
             effectiveArguments.Add("-p:ReportAnalyzer=true");
         }
-        if (arguments.FirstOrDefault() is "build" or "msbuild" or "restore" or "pack" or "publish" &&
-            !arguments.Any(static argument =>
-                argument.StartsWith("/m", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("-m", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("/maxcpucount", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("-maxcpucount", StringComparison.OrdinalIgnoreCase)))
-        {
-            effectiveArguments.Add("/m:1");
-        }
         var startInfo = ProcessRunner.CreateStartInfo(root, "dotnet", effectiveArguments.ToImmutable());
-        startInfo.Environment["SharedCompilationId"] = s_sharedCompilationServerId;
         return ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
     }
 }

@@ -29,7 +29,6 @@ public sealed class CompanionSuggestionAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         global::SharpProof.Internal.CodeFixInputValidation.Require(context, nameof(context));
-        context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.RegisterCompilationStartAction(static startContext =>
         {

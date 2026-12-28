@@ -38,7 +38,7 @@ public sealed partial class PackageLayoutSmokeTests
         workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " + attributes +
             " public static void Target(int n) { " + body + " } private static void Leaf(int value) {} }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claims = result.RootElement.GetProperty("claimResults").EnumerateArray().ToArray();
@@ -60,7 +60,7 @@ public sealed partial class PackageLayoutSmokeTests
         workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric.LoopBodyEntries,100)] public static Task Target(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int count) {for(int i=0;i<count;i++){}} }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
@@ -88,11 +88,11 @@ public sealed partial class PackageLayoutSmokeTests
             "Task Target(int n) => " + (configuredAwait ? "await " : "") + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))" +
             (configuredAwait ? ".ConfigureAwait(false)" : "") + "; static void Child(int count) {for(int i=0;i<count;i++){" + (metric == "LoopBodyEntries" ? "" : "var data=new int[2];") + "}} }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(strict.ExitCode, Is.Not.Zero, strict.Output);
         Assert.That(strict.Output, Does.Contain("SP0048"));
         Assert.That(strict.Output, Does.Contain("Proven=1"));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-t:Rebuild", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-t:Rebuild", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
@@ -123,11 +123,11 @@ public sealed partial class PackageLayoutSmokeTests
             "Task Target(int n) => " + (configured ? "await " : "") + "Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3)))" +
             (configured ? ".ConfigureAwait(false)" : "") + "; static void Child(int n) {for(int i=0;i<n;i++){}} }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:PlatformTarget=x64", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:PlatformTarget=x64", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(strict.ExitCode, Is.Not.Zero, strict.Output);
         Assert.That(strict.Output, Does.Contain("SP0048"));
         Assert.That(strict.Output, Does.Contain("Proven=1"));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-t:Rebuild", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-t:Rebuild", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
@@ -154,7 +154,7 @@ public sealed partial class PackageLayoutSmokeTests
         workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; using System.Threading.Tasks; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric.AllocatedBytes,1000)] public static Task Target(int n) => Task.WhenAll(Task.Run(()=>Child(n)),Task.Run(()=>Child(3))); static void Child(int n) {} }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true"]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true"]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
@@ -198,7 +198,7 @@ public sealed partial class PackageLayoutSmokeTests
             }
             """, "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
@@ -320,11 +320,11 @@ public sealed partial class PackageLayoutSmokeTests
         workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
             $"[ResourceUpperBound((ResourceMetric){metric},31,nameof(n),4)] " + method + " }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:PlatformTarget=x64", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:PlatformTarget=x64", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(strict.ExitCode, Is.Not.Zero, strict.Output);
         Assert.That(strict.Output, Does.Contain("SP0048"));
         Assert.That(strict.Output, Does.Contain("Proven=1"));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-t:Rebuild", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-t:Rebuild", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
@@ -372,11 +372,11 @@ public sealed partial class PackageLayoutSmokeTests
         };
         workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, source, "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:PlatformTarget=x64", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:PlatformTarget=x64", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(strict.ExitCode, Is.Not.Zero, strict.Output);
         Assert.That(strict.Output, Does.Contain("SP0048"));
         Assert.That(strict.Output, Does.Contain("Proven=1"));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-t:Rebuild", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-t:Rebuild", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         var resourceReason = "result unavailable";
         if (File.Exists(workspace.ResultPath))
         {
@@ -409,7 +409,7 @@ public sealed partial class PackageLayoutSmokeTests
         workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric." + metric + ",0,nameof(n)," + coefficient + ")] public static void Target(int n,[ResourceBooleanInput(1,3)] bool selected) { " + body + " } }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
@@ -441,7 +441,7 @@ public sealed partial class PackageLayoutSmokeTests
             "[ResourceUpperBound(ResourceMetric." + metric + ",0,nameof(n),2)] public static void Target(int n,bool flush) { " +
             "int credit=0; for(int i=0;i<n;i++) { credit++; if(flush) { while(credit>0) { " + spending + " credit--; } } } } }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
@@ -473,7 +473,7 @@ public sealed partial class PackageLayoutSmokeTests
         workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { " +
             "[ResourceUpperBound(ResourceMetric." + metric + ",long.MaxValue)] public static void Target(int n) { " + body + " } }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
@@ -506,7 +506,7 @@ public sealed partial class PackageLayoutSmokeTests
             "public static class Subject { public static void Target(int n,int m) { " + body + " } }", "all", ["SP0060"]);
         await WriteUtf8Async(Path.Combine(workspace.ConsumerDirectory, ".editorconfig"), "root = true\n[*.cs]\ndotnet_diagnostic.SP0060.severity = warning\n");
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofVerify=false"]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofVerify=false"]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         Assert.That(build.Output, Does.Contain("SP0060"));
         Assert.That(build.Output, Does.Contain("asymptotic upper bounds of the unbounded formula extension"));
@@ -530,7 +530,7 @@ public sealed partial class PackageLayoutSmokeTests
         workspace.WriteAnalyzerConsumer(feed.Version, PackagedProductFeed.MainPackageId, "using SharpProof.Attributes; public static class Subject { [ResourceUpperBound(ResourceMetric.LoopBodyEntries," + bound +
             ")] public static void Target(" + parameters + ") { " + body + " } }", "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath, TestContext.CurrentContext.CancellationToken));
         var claim = result.RootElement.GetProperty("claimResults").EnumerateArray().Single();
@@ -574,7 +574,7 @@ public sealed partial class PackageLayoutSmokeTests
             }
             """, "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Zero, build.Output);
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
         var claims = result.RootElement.GetProperty("claimResults").EnumerateArray().ToArray();
@@ -605,7 +605,7 @@ public sealed partial class PackageLayoutSmokeTests
             }
             """, "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
         Assert.That(build.Output, Does.Contain("SharpProof Refuted"));
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
@@ -638,7 +638,7 @@ public sealed partial class PackageLayoutSmokeTests
             }
             """, "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
         Assert.That(build.Output, Does.Contain("SharpProof Refuted"));
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
@@ -669,11 +669,11 @@ public sealed partial class PackageLayoutSmokeTests
             }
             """, "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
         Assert.That(build.Output, Does.Contain("SP0048"));
         Assert.That(build.Output, Does.Contain("Proven=3"));
-        var advisory = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-t:Rebuild", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var advisory = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-t:Rebuild", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(advisory.ExitCode, Is.Zero, advisory.Output);
         Assert.That(advisory.Output, Does.Contain("Proven=3"));
         using var result = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
@@ -719,7 +719,7 @@ public sealed partial class PackageLayoutSmokeTests
             }
             """, "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var build = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         if (violates)
         {
             Assert.That(build.ExitCode, Is.Not.Zero, build.Output);
@@ -838,11 +838,11 @@ public sealed partial class PackageLayoutSmokeTests
             {{declarations}}
             """, "all", []);
         _ = await BuildOkAsync(RestoreConsumerAsync(workspace, feed));
-        var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-p:PlatformTarget=x64", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var strict = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-p:PlatformTarget=x64", "-p:SharpProofProfile=strict", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(strict.ExitCode, Is.Not.Zero, strict.Output);
         Assert.That(strict.Output, Does.Contain("SP0048"));
         Assert.That(strict.Output, Does.Contain(expected + "=1"));
-        var advisory = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-t:Rebuild", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
+        var advisory = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-t:Rebuild", "-p:PlatformTarget=x64", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true", "-p:SharpProofVerifySarifFile=" + workspace.SarifPath]);
         Assert.That(advisory.ExitCode, violates ? Is.Not.Zero : Is.Zero, advisory.Output);
         if (violates)
         { Assert.That(advisory.Output, Does.Contain("SP0051")); }
@@ -871,7 +871,7 @@ public sealed partial class PackageLayoutSmokeTests
         var row = sarif.RootElement.GetProperty("runs")[0].GetProperty("results").EnumerateArray()
             .Single(item => item.GetProperty("ruleId").GetString() == "SharpProof." + expected);
         Assert.That(row.GetProperty("message").GetProperty("text").GetString(), Does.Contain("conditional resource metadata"));
-        var incompatible = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "/nodeReuse:false", "-t:Rebuild", "-p:PlatformTarget=AnyCPU", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true"]);
+        var incompatible = await RunDotNetAsync(workspace.ConsumerDirectory, ["build", workspace.ConsumerProject, "-c", "Release", "--no-restore", "--nologo", "-t:Rebuild", "-p:PlatformTarget=AnyCPU", "-p:SharpProofProfile=advisory", "-p:SharpProofVerify=true"]);
         Assert.That(incompatible.ExitCode, Is.Zero, incompatible.Output);
         using var unknown = JsonDocument.Parse(await File.ReadAllTextAsync(workspace.ResultPath));
         var rejected = unknown.RootElement.GetProperty("claimResults").EnumerateArray().Single();

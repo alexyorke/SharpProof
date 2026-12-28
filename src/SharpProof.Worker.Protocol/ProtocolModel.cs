@@ -77,6 +77,8 @@ internal enum WorkerAssumptionPolicy
 
 internal sealed class WorkerBudgets
 {
+    public const int DefaultParallelism = 1;
+    // Older callers can still send their original limit. Execution is sequential.
     public const int MaximumParallelism = 4;
     public const uint DefaultQueryRlimit = SharpProof.Configuration.SolverDefaults.QueryRlimit;
     public const uint DefaultMethodRlimit = 20000000U;
@@ -93,7 +95,7 @@ internal sealed class WorkerBudgets
     [JsonRequired]
     public int ProjectWallTimeMilliseconds { get; set; } = DefaultProjectWallTimeMilliseconds;
     [JsonRequired]
-    public int MaxParallelism { get; set; } = MaximumParallelism;
+    public int MaxParallelism { get; set; } = DefaultParallelism;
     [JsonRequired]
     public int MaximumExpressionDepth { get; set; } = DefaultMaximumExpressionDepth;
 }

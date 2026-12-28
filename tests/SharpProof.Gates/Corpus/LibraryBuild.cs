@@ -102,7 +102,7 @@ internal static partial class LibraryBuild
             if (exitCode == 0)
             {
                 exitCode = await DotNetAsync(work, log, timeout.Token, "build", projectFile, "--configuration", "Release",
-                    "--no-restore", "--nologo", "-p:UseSharedCompilation=false").ConfigureAwait(false);
+                    "--no-restore", "--nologo").ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

@@ -57,7 +57,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
         private static TempDirectory? s_sharedCompilerPayload;
         private readonly TempDirectory _temporary;
         private readonly string _root;
-        private bool _defaultRestoreCompleted;
 
         private sealed record ProjectTemplate(
             string Repository,
@@ -322,8 +321,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         // Builds every target framework of the library on its own.
         internal Task<BuildResult> BuildLibraryAsync()
         {
-            return RunDotNetAsync(["build", Path.Combine(_root, "Library", "Library.csproj"), "-c", "Release", "--nologo",
-                "/m:1", "/nodeReuse:false"]);
+            return RunDotNetAsync(["build", Path.Combine(_root, "Library", "Library.csproj"), "-c", "Release", "--nologo"]);
         }
 
         internal string LibraryContractsExportPath(string framework)
@@ -396,195 +394,48 @@ public sealed partial class WorkerMsBuildIntegrationTests
             bool? verify,
             ImmutableArray<(string Name, string Value)> properties)
         {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            return BuildCoreAsync(
-                verify,
-                buildInParallel: null,
-                properties: properties);
-        }
-
-        internal Task<BuildResult> BuildNoRestoreAsync(
-            bool? verify,
-            ImmutableArray<(string Name, string Value)> properties)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            return BuildCoreAsync(
-                verify,
-                buildInParallel: null,
-                properties: properties,
-                forceNoRestore: true);
-        }
-
-        internal Task<BuildResult> BuildSerialAsync(
-            bool? verify,
-            ImmutableArray<(string Name, string Value)> properties)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            return BuildCoreAsync(
-                verify,
-                buildInParallel: false,
-                properties: properties);
-        }
-
-        internal Task<BuildResult> BuildParallelAsync(
-            bool? verify,
-            ImmutableArray<(string Name, string Value)> properties)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            return BuildCoreAsync(
-                verify,
-                buildInParallel: true,
-                properties: properties);
-        }
-
-        private async Task<BuildResult> BuildCoreAsync(
-            bool? verify,
-            bool? buildInParallel,
-            ImmutableArray<(string Name, string Value)> properties,
-            bool forceNoRestore = false)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            var restoreSensitive = properties.Any(
-                static property => IsRestoreSensitiveProperty(property.Name));
-            if (restoreSensitive)
-            {
-                _defaultRestoreCompleted = false;
-            }
-            var skipRestore = forceNoRestore ||
-                _defaultRestoreCompleted &&
-                !restoreSensitive &&
-                File.Exists(Path.Combine(_root, "obj", "project.assets.json"));
             var arguments = ImmutableArray.CreateBuilder<string>();
             arguments.AddRange((ImmutableArray<string>)[
                 "build",
                 ProjectPath,
                 "-c",
                 "Release",
-                "--nologo",
-                buildInParallel == true ? "/m:3" : "/m:1",
-                "/nodeReuse:false",
-                "-p:GeneratePackageOnBuild=false"
+                "--nologo"
             ]);
-            if (buildInParallel.HasValue)
-            {
-                arguments.Add(
-                    "-p:BuildInParallel=" +
-                    (buildInParallel.Value ? "true" : "false"));
-            }
-            if (skipRestore)
-            {
-                arguments.Add("--no-restore");
-            }
             if (verify.HasValue)
             {
                 arguments.Add(
                     "-p:SharpProofVerify=" +
                         (verify.Value ? "true" : "false"));
-                if (!verify.Value)
-                {
-                    // These setup builds deliberately keep verification off;
-                    // no analyzer output is consumed before the follow-up
-                    // target invocation. Avoid paying for analyzer execution
-                    // while preserving the MSBuild/property checks under test.
-                    arguments.Add("-p:RunAnalyzersDuringBuild=false");
-                }
             }
 
             arguments.AddRange(properties.Select(static property =>
                 "-p:" + property.Name + "=" + property.Value));
-            var result = await RunDotNetAsync(arguments.ToImmutable());
-            if (result.ExitCode == 0 && !restoreSensitive)
-            {
-                _defaultRestoreCompleted = true;
-            }
-            return result;
+            return RunDotNetAsync(arguments.ToImmutable());
         }
 
-        internal async Task<BuildResult> RestoreAsync(
+        internal Task<BuildResult> RestoreAsync(
             ImmutableArray<(string Name, string Value)> properties)
         {
             if (properties.IsDefault)
             {
                 throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            var restoreSensitive = properties.Any(
-                static property => IsRestoreSensitiveProperty(property.Name));
-            if (restoreSensitive)
-            {
-                _defaultRestoreCompleted = false;
             }
             var arguments = ImmutableArray.CreateBuilder<string>();
             arguments.AddRange((ImmutableArray<string>)[
                 "restore",
                 ProjectPath,
                 "--nologo",
-                "/nodeReuse:false",
                 "-p:SharpProofVerify=false",
                 "-p:NuGetAudit=false"
             ]);
             arguments.AddRange(properties.Select(static property =>
                 "-p:" + property.Name + "=" + property.Value));
-            var result = await RunDotNetAsync(arguments.ToImmutable());
-            if (result.ExitCode == 0 && !restoreSensitive)
-            {
-                _defaultRestoreCompleted = true;
-            }
-            return result;
+            return RunDotNetAsync(arguments.ToImmutable());
         }
 
-        private static bool IsRestoreSensitiveProperty(string name)
-        {
-            System.ArgumentNullException.ThrowIfNull(name);
-            return name.Equals(
-                       "BaseIntermediateOutputPath",
-                       StringComparison.OrdinalIgnoreCase) ||
-                name.Equals(
-                    "MSBuildProjectExtensionsPath",
-                    StringComparison.OrdinalIgnoreCase) ||
-                name.Equals("TargetFramework", StringComparison.OrdinalIgnoreCase) ||
-                name.Equals("TargetFrameworks", StringComparison.OrdinalIgnoreCase) ||
-                name.Equals(
-                    "RuntimeIdentifier",
-                    StringComparison.OrdinalIgnoreCase) ||
-                name.Equals(
-                    "RuntimeIdentifiers",
-                    StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("Restore", StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("Package", StringComparison.OrdinalIgnoreCase);
-        }
-
-        internal Task<BuildResult> RebuildParallelAsync(
+        internal Task<BuildResult> RebuildAsync(
             bool? verify,
-            ImmutableArray<(string Name, string Value)> properties)
-        {
-            if (properties.IsDefault)
-            {
-                throw new System.ArgumentException("Array must be initialized.", nameof(properties));
-            }
-            return RebuildCoreAsync(
-                verify,
-                buildInParallel: true,
-                properties: properties);
-        }
-
-        private Task<BuildResult> RebuildCoreAsync(
-            bool? verify,
-            bool? buildInParallel,
             ImmutableArray<(string Name, string Value)> properties)
         {
             if (properties.IsDefault)
@@ -599,17 +450,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 "-c",
                 "Release",
                 "--no-restore",
-                "--nologo",
-                buildInParallel == true ? "/m:3" : "/m:1",
-                "/nodeReuse:false",
-                "-p:GeneratePackageOnBuild=false"
+                "--nologo"
             ]);
-            if (buildInParallel.HasValue)
-            {
-                arguments.Add(
-                    "-p:BuildInParallel=" +
-                    (buildInParallel.Value ? "true" : "false"));
-            }
             if (verify.HasValue)
             {
                 arguments.Add(
@@ -701,7 +543,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 ProjectPath,
                 "/t:_SharpProofVerifyCore",
                 "/nologo",
-                "/nodeReuse:false",
                 "-p:Configuration=Release",
                 "-p:TargetFramework=net8.0",
                 "-p:SharpProofVerify=true",
@@ -733,7 +574,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 ProjectPath,
                 "/t:_SharpProofCleanupInvocation",
                 "/nologo",
-                "/nodeReuse:false",
                 "-p:Configuration=Release",
                 "-p:TargetFramework=net8.0",
                 "-p:_SharpProofInvocationId=" + invocationId
@@ -755,7 +595,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 ProjectPath,
                 "/t:GenerateMSBuildEditorConfigFile",
                 "/nologo",
-                "/nodeReuse:false",
                 "-p:Configuration=Release",
                 "-p:TargetFramework=net8.0",
                 "-p:SharpProofVerify=true",
@@ -775,8 +614,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 _root,
                 "dotnet",
                 arguments);
-            startInfo.Environment["SharedCompilationId"] =
-                s_sharedCompilationServerId;
             var result = await ProcessRunner.RunCapturedAsync(
                 startInfo,
                 TestContext.CurrentContext.CancellationToken);

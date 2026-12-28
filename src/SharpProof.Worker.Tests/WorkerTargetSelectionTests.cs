@@ -5,20 +5,16 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-public sealed class WorkerLaneAllocationTests
+public sealed class WorkerTargetSelectionTests
 {
     [Test]
-    public void CompilerAbstentionsDoNotConsumeSolverLaneCapacity()
+    public void CompilerAbstentionsSkipTheSolver()
     {
         var unsupported = Preparation(WorkerClaimReason.UnsupportedBody);
         var successful = Preparation(WorkerClaimReason.None);
 
-        Assert.That(
-            SharpProofWorker.CountSolverTargets([unsupported, successful]),
-            Is.EqualTo(1));
-        Assert.That(
-            SharpProofWorker.CountSolverTargets([unsupported]),
-            Is.Zero);
+        Assert.That(SharpProofWorker.CanVerifyTarget(unsupported), Is.False);
+        Assert.That(SharpProofWorker.CanVerifyTarget(successful), Is.True);
     }
 
     private static CompilerCallablePreparation Preparation(WorkerClaimReason reason)

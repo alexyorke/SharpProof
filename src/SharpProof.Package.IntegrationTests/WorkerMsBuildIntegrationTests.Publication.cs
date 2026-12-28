@@ -253,7 +253,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         using var project = ConsumerProject.CreateConfigured(
             IdentitySource, [("TargetFrameworks", "net8.0;net9.0")]);
 
-        var build = await BuildOkAsync(project.BuildParallelAsync(verify: true, []));
+        var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
         foreach (var framework in ImmutableArray.Create("net8.0", "net9.0"))
         {
             var request = WorkerProtocolJson.DeserializeRequest(
@@ -280,7 +280,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
     {
         RequireContainerWorker();
         using var project = ConsumerProject.CreateConfigured(
-            IdentitySource, [("TargetFrameworks", "net8.0;net9.0"), ("BuildInParallel", "false"), ("SharpProofVerifyRequestFile", "evidence/request.json"), ("SharpProofVerifyResultFile", "evidence/result.json"), ("SharpProofCompilerManifestFile", "evidence/compiler-manifest.json")]);
+            IdentitySource, [("TargetFrameworks", "net8.0;net9.0"), ("SharpProofVerifyRequestFile", "evidence/request.json"), ("SharpProofVerifyResultFile", "evidence/result.json"), ("SharpProofCompilerManifestFile", "evidence/compiler-manifest.json")]);
 
         var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
         foreach (var framework in ImmutableArray.Create("net8.0", "net9.0"))
@@ -310,7 +310,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         using var project = ConsumerProject.CreateConfigured(
             IdentitySource, [("TargetFrameworks", "net8.0;net9.0"), ("SharpProofVerifySarifFile", "evidence/result.sarif")]);
 
-        var build = await BuildOkAsync(project.BuildParallelAsync(verify: true, []));
+        var build = await BuildOkAsync(project.BuildAsync(verify: true, []));
         foreach (var framework in ImmutableArray.Create("net8.0", "net9.0"))
         {
             var sarif = Path.Combine(
@@ -326,28 +326,24 @@ public sealed partial class WorkerMsBuildIntegrationTests
     }
 
     [Test]
-    public async Task ThreeTargetAbsoluteSarifSurvivesSerialInitialAndParallelIncrementalAndCleanBuilds()
+    public async Task ThreeTargetAbsoluteSarifSurvivesInitialIncrementalAndCleanBuilds()
     {
         RequireContainerWorker();
         using var project = ConsumerProject.CreateConfigured(
-            IdentitySource, [("TargetFrameworks", "net9.0;net8.0;netstandard2.0"), ("BuildInParallel", "false")]);
+            IdentitySource, [("TargetFrameworks", "net9.0;net8.0;netstandard2.0")]);
         var configured = Path.Combine(
             project.Root,
             "absolute-evidence",
             "verification.sarif");
 
-        var first = await BuildOkAsync(project.BuildSerialAsync(
+        var first = await BuildOkAsync(project.BuildAsync(
             verify: true, [("SharpProofVerifySarifFile", configured)]));
         AssertFrameworkScopedSarif(first.Output);
-        // Keep one serial build to exercise the explicit BuildInParallel=false
-        // contract. The incremental and clean builds verify the same
-        // framework-scoped outputs through the normal parallel dispatch path,
-        // avoiding three repeated analyzer passes on one scheduler lane.
-        var incremental = await BuildOkAsync(project.BuildParallelAsync(
+        var incremental = await BuildOkAsync(project.BuildAsync(
             verify: true, [("SharpProofVerifySarifFile", configured)]));
         AssertFrameworkScopedSarif(incremental.Output);
 
-        var rebuilt = await project.RebuildParallelAsync(
+        var rebuilt = await project.RebuildAsync(
             verify: true, [("SharpProofVerifySarifFile", configured)]);
 
         using (Assert.EnterMultipleScope())
@@ -469,66 +465,32 @@ public sealed partial class WorkerMsBuildIntegrationTests
             ("SharpProofVerifyRequestFile", "reference-assembly"),
             ("SharpProofCompilerManifestFile", "generated-editorconfig")
         ];
-        var collisionProjects = ImmutableArray.CreateBuilder<(
-            (string PublicationProperty, string OutputKind) Collision,
-            ConsumerProject Project,
-            ImmutableArray<(string Name, string Value)> Properties)>(collisions.Length);
-        try
+        foreach (var collision in collisions)
         {
-            foreach (var collision in collisions)
+            using var project = ConsumerProject.Create(IdentitySource);
+            var compilerOutput = project.CompilerOutputPath(collision.OutputKind);
+            var properties = ImmutableArray.CreateBuilder<(string Name, string Value)>();
+            properties.Add((collision.PublicationProperty, compilerOutput));
+            if (collision.OutputKind == "documentation")
             {
-                var project = ConsumerProject.Create(IdentitySource);
-                var compilerOutput = project.CompilerOutputPath(
-                    collision.OutputKind);
-                var properties = ImmutableArray.CreateBuilder<(string Name, string Value)>();
-                properties.Add((collision.PublicationProperty, compilerOutput));
-                if (collision.OutputKind == "documentation")
-                {
-                    properties.Add(("DocumentationFile", compilerOutput));
-                }
-
-                collisionProjects.Add((
-                    collision,
-                    project,
-                    properties.ToImmutable()));
+                properties.Add(("DocumentationFile", compilerOutput));
             }
+            var build = await project.BuildAsync(verify: true, properties.ToImmutable());
 
-            // Every project and compiler-owned path is independent, so run the
-            // negative builds together instead of serializing six full builds.
-            var projects = collisionProjects.ToImmutable();
-            var builds = (await Task.WhenAll(projects.Select(
-                static item => item.Project.BuildAsync(
-                    verify: true,
-                    item.Properties)))).ToImmutableArray();
-            for (var index = 0; index < projects.Length; index++)
-            {
-                var (collision, project, _) = projects[index];
-                var compilerOutput = project.CompilerOutputPath(
-                    collision.OutputKind);
-                var build = builds[index];
-
-                Assert.That(
-                    build.ExitCode,
-                    Is.Not.Zero,
-                    $"{collision.PublicationProperty} -> " +
-                    $"{collision.OutputKind}{Environment.NewLine}" +
-                    build.Output);
-                Assert.That(
-                    build.Output,
-                    Does.Contain("compiler-owned outputs"),
-                    $"{collision.PublicationProperty} -> {collision.OutputKind}");
-                Assert.That(
-                    File.Exists(compilerOutput),
-                    Is.False,
-                    $"{collision.PublicationProperty} -> {collision.OutputKind}");
-            }
-        }
-        finally
-        {
-            foreach (var (_, project, _) in collisionProjects)
-            {
-                project.Dispose();
-            }
+            Assert.That(
+                build.ExitCode,
+                Is.Not.Zero,
+                $"{collision.PublicationProperty} -> " +
+                $"{collision.OutputKind}{Environment.NewLine}" +
+                build.Output);
+            Assert.That(
+                build.Output,
+                Does.Contain("compiler-owned outputs"),
+                $"{collision.PublicationProperty} -> {collision.OutputKind}");
+            Assert.That(
+                File.Exists(compilerOutput),
+                Is.False,
+                $"{collision.PublicationProperty} -> {collision.OutputKind}");
         }
 
         using var incremental = ConsumerProject.Create(IdentitySource);

@@ -885,7 +885,7 @@ public sealed class GoldenWorkerTests
         {
             CompilerManifest = new WorkerFileReference { Path = path, Sha256 = WorkerProtocolJson.ComputeSha256(bytes) },
             Cache = new WorkerCacheOptions { Enabled = false },
-            Budgets = new WorkerBudgets { ProjectWallTimeMilliseconds = 30000, MethodWallTimeMilliseconds = 10000, MaxParallelism = 1 }
+            Budgets = new WorkerBudgets { ProjectWallTimeMilliseconds = 30000, MethodWallTimeMilliseconds = 10000 }
         };
         WorkerVerifyResponse response;
         int? exit = null;

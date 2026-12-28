@@ -23,12 +23,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
         ConsumerProject.DisposeSharedCompilerPayload();
     }
 
-    private static readonly string s_sharedCompilationServerId =
-        SharedCompilerServer.Register(
-            "sharpproof-worker-integration-" +
-            typeof(WorkerMsBuildIntegrationTests).Assembly.ManifestModule
-                .ModuleVersionId.ToString("N") + "-" +
-            Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
     private static readonly ImmutableArray<string> s_publicPolicyProperties = [
         "SharpProofProfile",
         "SharpProofFeatures",
@@ -355,7 +349,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     WorkerBudgets.DefaultProjectWallTimeMilliseconds));
             Assert.That(
                 request.Budgets.MaxParallelism,
-                Is.EqualTo(WorkerBudgets.MaximumParallelism));
+                Is.EqualTo(WorkerBudgets.DefaultParallelism));
             Assert.That(
                 request.Budgets.MaximumExpressionDepth,
                 Is.EqualTo(

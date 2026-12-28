@@ -11,7 +11,6 @@ public sealed class PackagedProductFeedLifecycle
     [OneTimeTearDown]
     public void RemoveFeed()
     {
-        SharedCompilerServer.ShutdownAll();
         PackageLayoutSmokeTests.DisposeSharedPackageCache();
         FinalCompilationProbeTests.DisposeSharedPackageCache();
     }

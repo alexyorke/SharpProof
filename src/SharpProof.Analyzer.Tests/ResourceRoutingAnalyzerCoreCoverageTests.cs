@@ -59,7 +59,6 @@ public sealed class ResourceRoutingAnalyzerCoreCoverageTests
         {
             ArgumentNullException.ThrowIfNull(context);
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-            context.EnableConcurrentExecution();
             context.RegisterSyntaxNodeAction(nodeContext =>
             {
                 if (nodeContext.Node is null)

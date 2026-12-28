@@ -542,7 +542,7 @@ internal sealed class NativeWorkerRoutingTests
             """, cacheEnabled);
         project.Request.Budgets.MaxParallelism = parallelism;
         Assert.That(project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains(".A(", StringComparison.Ordinal)).IsSuccess, Is.True);
-        Assert.That(SharpProofWorker.CountSolverTargets(project.Snapshot.Callables), Is.EqualTo(2));
+        Assert.That(project.Snapshot.Callables.Count(SharpProofWorker.CanVerifyTarget), Is.EqualTo(2));
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         for (var run = 0; run < 2; run++)
         {

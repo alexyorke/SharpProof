@@ -14,9 +14,7 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
         .Select(static (tree, ordinal) => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : ((tree, ordinal)))
         .ToImmutableDictionary(static item => item.tree, static item => item.ordinal);
     private readonly ConcurrentDictionary<IMethodSymbol, ContractClauseInventory> _cache =
-        new(Environment.ProcessorCount, Math.Max(31, compilation.SyntaxTrees.Count() * 4), SymbolEqualityComparer.IncludeNullability);
-
-    internal int TreeCount => _treeOrdinals.Count;
+        new(SymbolEqualityComparer.IncludeNullability);
 
     internal static ContractClauseInventoryBuilder ForCompilation(Compilation compilation)
     {

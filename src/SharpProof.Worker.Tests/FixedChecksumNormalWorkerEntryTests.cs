@@ -603,7 +603,7 @@ public sealed class FixedChecksumNormalWorkerEntryTests
             Assert.That(budgets.MaximumExpressionDepth, Is.EqualTo(64));
             Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(10_000));
             Assert.That(budgets.ProjectWallTimeMilliseconds, Is.EqualTo(300_000));
-            Assert.That(budgets.MaxParallelism, Is.EqualTo(4));
+            Assert.That(budgets.MaxParallelism, Is.EqualTo(1));
             using var project = WorkerTests.TestProject.Create(Source);
             Assert.That(await File.ReadAllTextAsync(project.SourcePaths.Single(), TestContext.CurrentContext.CancellationToken), Is.EqualTo(Source));
             var controlCompilation = TestCompilation.CreateExact("FixedChecksumNativeEntryOptions", [("Subject.cs", Source)]);

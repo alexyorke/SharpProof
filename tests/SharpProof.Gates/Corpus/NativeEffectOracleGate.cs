@@ -297,7 +297,7 @@ internal static class NativeEffectOracleGate
         using var oracle = new NativeExceptionWitnessOracle(compilation);
         using var allocationOracle = new NativeAllocationWitnessOracle(compilation);
         var rows = ImmutableArray.CreateBuilder<NativeEffectOracleRow>(orderedIds.Length);
-        var budgets = new WorkerBudgets { MaxParallelism = 1 };
+        var budgets = new WorkerBudgets();
         foreach (var id in orderedIds)
         {
             cancellationToken.ThrowIfCancellationRequested();

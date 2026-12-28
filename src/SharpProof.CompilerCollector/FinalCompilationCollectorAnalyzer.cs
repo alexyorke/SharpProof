@@ -13,7 +13,6 @@ public sealed class FinalCompilationCollectorAnalyzer : DiagnosticAnalyzer
     {
         context = ArgumentNullGuard.NotNull(context, nameof(context));
 
-        context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(
             GeneratedCodeAnalysisFlags.Analyze |
             GeneratedCodeAnalysisFlags.ReportDiagnostics);

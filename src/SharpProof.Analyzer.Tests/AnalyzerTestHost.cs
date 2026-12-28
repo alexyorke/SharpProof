@@ -266,7 +266,7 @@ internal static class AnalyzerTestHost
             new CompilationWithAnalyzersOptions(
                 analyzerOptions,
                 onAnalyzerException: null,
-                concurrentAnalysis: true,
+                concurrentAnalysis: false,
                 logAnalyzerExecutionTime: false,
                 reportSuppressedDiagnostics: false));
         return [.. (await withAnalyzers.GetAnalyzerDiagnosticsAsync(

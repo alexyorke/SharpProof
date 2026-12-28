@@ -1,8 +1,7 @@
 namespace SharpProof.Worker;
 
-// A verification lane calls this backend sequentially. Each new callable
-// factory retires the preceding native session while retaining its resource
-// count, so method meters can use one monotonic reader across the lane.
+// Each new callable retires the previous native session and preserves
+// its resource count so the total remains monotonic.
 internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
 {
     private static int s_nativeProbed;

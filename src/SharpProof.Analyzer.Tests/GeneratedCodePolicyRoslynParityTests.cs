@@ -64,7 +64,6 @@ public sealed class GeneratedCodePolicyRoslynParityTests
             context.ConfigureGeneratedCodeAnalysis(
                 GeneratedCodeAnalysisFlags.Analyze |
                 GeneratedCodeAnalysisFlags.ReportDiagnostics);
-            context.EnableConcurrentExecution();
             context.RegisterSyntaxTreeAction(context =>
             {
                 if (context.Equals(default(SyntaxTreeAnalysisContext)))

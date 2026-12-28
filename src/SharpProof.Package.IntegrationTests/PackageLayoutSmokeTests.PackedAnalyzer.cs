@@ -241,7 +241,6 @@ public sealed partial class PackageLayoutSmokeTests
             "restore",
             workspace.ConsumerProject,
             "--nologo",
-            "/nodeReuse:false",
             "--configfile",
             nugetConfig,
             "-p:NuGetAudit=false"));
@@ -264,8 +263,7 @@ public sealed partial class PackageLayoutSmokeTests
             "-c",
             "Release",
             "--no-restore",
-            "--nologo",
-            "/nodeReuse:false"));
+            "--nologo"));
         if (!runAnalyzers)
         {
             arguments.Add("-p:RunAnalyzersDuringBuild=false");
@@ -290,8 +288,7 @@ public sealed partial class PackageLayoutSmokeTests
             "-c",
             "Release",
             "--no-restore",
-            "--nologo",
-            "/nodeReuse:false"));
+            "--nologo"));
         arguments.AddRange(properties.Select(static property =>
             "-p:" + property.Name + "=" + property.Value));
         return RunDotNetAsync(

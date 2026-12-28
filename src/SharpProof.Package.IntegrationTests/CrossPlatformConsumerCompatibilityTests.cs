@@ -61,7 +61,7 @@ public sealed class CrossPlatformConsumerCompatibilityTests
 
         var build = await RunDotNetAsync(
             directory.FullName,
-            ["build", vbProject, "--no-restore", "--nologo", "/nodeReuse:false"]);
+            ["build", vbProject, "--no-restore", "--nologo"]);
         Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
     }
 
@@ -115,8 +115,7 @@ public sealed class CrossPlatformConsumerCompatibilityTests
                 csProject,
                 "-getProperty:_SharpProofVerifierHostSupported,_SharpProofPackageNativeZ3Path",
                 "-p:RuntimeIdentifier=" + targetRid,
-                "--nologo",
-                "/nodeReuse:false"
+                "--nologo"
             ]);
         Assert.That(evaluation.ExitCode, Is.Zero, evaluation.CombinedOutput);
 
@@ -149,18 +148,7 @@ public sealed class CrossPlatformConsumerCompatibilityTests
 
     private static Task<ProcessRunnerResult> RunDotNetAsync(string root, ImmutableArray<string> arguments)
     {
-        var effectiveArguments = arguments;
-        if (!arguments.IsDefaultOrEmpty &&
-            arguments[0] is "build" or "msbuild" or "restore" or "pack" or "publish" &&
-            !arguments.Any(static argument =>
-                argument.StartsWith("/m", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("-m", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("/maxcpucount", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("-maxcpucount", StringComparison.OrdinalIgnoreCase)))
-        {
-            effectiveArguments = arguments.Add("/m:1");
-        }
-        var startInfo = ProcessRunner.CreateStartInfo(root, "dotnet", effectiveArguments);
+        var startInfo = ProcessRunner.CreateStartInfo(root, "dotnet", arguments);
         return ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
     }
 }

@@ -79,7 +79,6 @@ public sealed partial class PackageLayoutSmokeTests
             "Release",
             "--no-restore",
             "--nologo",
-            "/nodeReuse:false",
             "-p:OutputType=Exe",
             "-p:UseAppHost=false"
 ]);
@@ -167,7 +166,6 @@ public sealed partial class PackageLayoutSmokeTests
             "Release",
             "--no-restore",
             "--nologo",
-            "/nodeReuse:false",
             "-p:SharpProofVerify=true",
             "-p:_SharpProofVerifierHostSupported=false"
 ]);
@@ -382,7 +380,6 @@ public sealed partial class PackageLayoutSmokeTests
             "Release",
             "--no-restore",
             "--nologo",
-            "/nodeReuse:false",
             "-p:SharpProofVerify=true"
 ]);
         Assert.That(
@@ -413,7 +410,6 @@ public sealed partial class PackageLayoutSmokeTests
             "Release",
             "--no-restore",
             "--nologo",
-            "/nodeReuse:false",
             "-p:SharpProofVerify=true",
             "-p:SharpProofVerifyCacheEnabled=true"
 ]);
@@ -508,7 +504,6 @@ public sealed partial class PackageLayoutSmokeTests
             "Release",
             "--no-restore",
             "--nologo",
-            "/nodeReuse:false",
             "-p:SharpProofVerify=true",
             "-p:SharpProofVerifyCacheEnabled=false",
             "-p:SharpProofVerifySarifFile=" + workspace.SarifPath
@@ -692,7 +687,6 @@ public sealed partial class PackageLayoutSmokeTests
             "Release",
             "--no-restore",
             "--nologo",
-            "/nodeReuse:false",
             "-p:SharpProofVerify=true",
             "-p:_SharpProofVerifierProcessArchitecture=X86"
 ]);
@@ -756,7 +750,6 @@ public sealed partial class PackageLayoutSmokeTests
                 "-c",
                 "Release",
                 "--nologo",
-                "/nodeReuse:false",
                 "-o",
                 packDirectory
             ]));

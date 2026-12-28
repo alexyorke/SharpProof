@@ -36,10 +36,7 @@ internal sealed class EffectiveContractSourceResolver
         cancellationToken.ThrowIfCancellationRequested();
         compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         _clauses = ArgumentNullGuard.NotNull(clauses, nameof(clauses));
-        _cache = new(
-            Environment.ProcessorCount,
-            Math.Max(31, clauses.TreeCount * 4),
-            SymbolEqualityComparer.IncludeNullability);
+        _cache = new(SymbolEqualityComparer.IncludeNullability);
         _companions = ContractForSymbolMatcher.DiscoverCompanions(
             compilation,
             cancellationToken: cancellationToken);

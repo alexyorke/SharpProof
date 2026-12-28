@@ -355,20 +355,23 @@ public sealed class CallableSolverSessionTests
         var factory = new IrFactory();
         using var session = new CallableSolverSession(factory, new IrSmtBackendOptions());
         var runner = GetRunner(session);
-        var gate = typeof(SmtNativeRunner).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(runner)!;
         using var cancellation = new CancellationTokenSource();
-        Task<BackendCheckResult> active;
-        Task<BackendCheckResult> queued;
-        Task cancellationTask;
-        lock (gate)
+        using var release = new ManualResetEventSlim();
+        var active = runner.CheckAsync(() =>
         {
-            active = session.CheckAsync(Query(factory, [], factory.Boolean(true)), TestContext.CurrentContext.CancellationToken);
-            queued = session.CheckAsync(Query(factory, [], factory.Boolean(false)), cancellation.Token);
-            cancellationTask = cancellation.CancelAsync();
-            Assert.That(SpinWait.SpinUntil(() => queued.IsCompleted, TimeSpan.FromSeconds(5)), Is.True);
-            Assert.That(queued.IsCanceled, Is.True);
+            Assert.That(release.Wait(TimeSpan.FromSeconds(10)), Is.True);
+            return BackendCheckResult.Unsatisfiable([]);
+        }, TestContext.CurrentContext.CancellationToken);
+        try
+        {
+            var queued = session.CheckAsync(Query(factory, [], factory.Boolean(false)), cancellation.Token);
+            await cancellation.CancelAsync();
+            Assert.CatchAsync<OperationCanceledException>(async () => await queued.WaitAsync(TimeSpan.FromSeconds(5)));
         }
-        await cancellationTask;
+        finally
+        {
+            release.Set();
+        }
         Assert.That((await active).Status, Is.EqualTo(BackendCheckStatus.Unsatisfiable));
         Assert.That((await session.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).Status,
             Is.EqualTo(BackendCheckStatus.Satisfiable));

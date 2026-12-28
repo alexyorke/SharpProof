@@ -339,11 +339,6 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 Is.EqualTo(
                     WorkerBudgets.DefaultProjectWallTimeMilliseconds));
             Assert.That(
-                int.Parse(
-                    properties["SharpProofVerifyMaxParallelism"],
-                    CultureInfo.InvariantCulture),
-                Is.EqualTo(WorkerBudgets.MaximumParallelism));
-            Assert.That(
                 int.Parse(properties[
                         "SharpProofVerifyMaximumExpressionDepth"],
                     CultureInfo.InvariantCulture),

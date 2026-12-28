@@ -72,12 +72,12 @@ public sealed class NaNPublicBuildWorkflowAuditTests
             await SaveFileAsync(Path.Combine(consumer, name), Path.Combine(evidence, name));
         }
         ImmutableArray<string> restoreArguments = [
-            "restore", projectPath, "--nologo", "/m:1", "/nodeReuse:false",
+            "restore", projectPath, "--nologo",
             "--configfile", nugetConfig, "--packages", packageCache, "-p:NuGetAudit=false"
         ];
         ImmutableArray<string> buildArguments = [
             "build", projectPath, "-c", "Release", "--no-restore", "--nologo",
-            "--verbosity", "minimal", "/m:1", "/nodeReuse:false",
+            "--verbosity", "minimal",
             "-p:SharpProofProfile=strict", "-p:SharpProofFeatures=contracts",
             "-p:SharpProofVerify=true", "-p:SharpProofVerifyPolicy=require-proven",
             "-p:SharpProofAssumptionPolicy=error", "-p:SharpProofVerifyCacheEnabled=false"

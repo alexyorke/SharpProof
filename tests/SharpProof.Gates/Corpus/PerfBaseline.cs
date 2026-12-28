@@ -21,9 +21,8 @@ internal sealed record PerfBaselineReport
 }
 
 // Measures verification cost on the pinned open-source corpus. Solver work
-// (Z3 rlimit units) is the comparable figure: one lane verifies callables in a
-// fixed order, so it is deterministic for a fixed solver build and input. Wall
-// time is reported for context only; shared runners make it noisy.
+// in Z3 rlimit units is comparable for the same solver build and input.
+// Wall time is reported for context only.
 internal static class PerfBaseline
 {
     internal const string ReferencePath = "tests/SharpProof.Gates/Corpus/perf-baseline.json";
@@ -44,7 +43,7 @@ internal static class PerfBaseline
         {
             WorkerVerifyResponse? observed = null;
             _ = await NativeCorpusVerifier.VerifyAsync(compilation, cancellationToken,
-                new WorkerBudgets { MaxParallelism = 1 }, response => observed = response).ConfigureAwait(false);
+                new WorkerBudgets(), response => observed = response).ConfigureAwait(false);
             if (observed == null)
             {
                 // A source with no verification targets produces no worker run.

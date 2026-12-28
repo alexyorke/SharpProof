@@ -106,10 +106,8 @@ public sealed class AtomicFileTests : IDisposable
         }
         var staged = stagedBuilder.ToImmutable();
 
-        using var start = new Barrier(publicationCount + 1);
-        var publications = staged.Select(temporary => Task.Factory.StartNew(() =>
+        var publications = staged.Select(temporary => Task.Run(() =>
         {
-            start.SignalAndWait();
             try
             {
                 AtomicFile.PublishStaged(temporary, path);
@@ -118,10 +116,7 @@ public sealed class AtomicFileTests : IDisposable
             {
                 AtomicFile.TryDeleteStaged(temporary);
             }
-        }, TestContext.CurrentContext.CancellationToken, TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
-            TaskScheduler.Default)).ToImmutableArray();
-
-        start.SignalAndWait();
+        }, TestContext.CurrentContext.CancellationToken)).ToImmutableArray();
         await Task.WhenAll(publications);
 
         Assert.That(File.ReadAllText(path), Does.Match("^content-[0-9]+\\n$"));

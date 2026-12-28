@@ -23,9 +23,7 @@
   <ItemGroup>
     <Compile Include="..\..\tests\Shared\ContainerNativeLibrarySetup.cs" />
     <Compile Include="..\..\tests\Shared\ParameterGuardContractTests.cs" />
-    <Compile Include="..\..\tests\Shared\ProcessRunner.cs" />
     <Compile Include="..\..\tests\Shared\RepositoryRoot.cs" />
-    <Compile Include="..\..\tests\Shared\TempDirectory.cs" />
     <Compile Include="..\..\tests\Shared\TestRepository.cs" />
   </ItemGroup>
 

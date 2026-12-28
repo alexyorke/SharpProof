@@ -17,7 +17,7 @@ namespace SharpProof.Package.Test;
 public sealed partial class WorkerMsBuildIntegrationTests
 {
     [Test]
-    public async Task DotNetMsBuildSerializesCooperativePublications()
+    public async Task DotNetMsBuildReplacesPreviousPublication()
     {
         RequireContainerWorker();
         using var project = ConsumerProject.CreateConfigured(
@@ -29,38 +29,15 @@ public sealed partial class WorkerMsBuildIntegrationTests
         var manifest = Path.Combine(publication.FullName, "manifest.json");
         var sarif = Path.Combine(publication.FullName, "result.sarif");
 
-        Task<BuildResult> BuildAsync(string name, string features)
+        foreach (var features in new[] { "effects", "contracts" })
         {
-            System.ArgumentNullException.ThrowIfNull(features);
-            System.ArgumentNullException.ThrowIfNull(name);
-            return project.BuildNoRestoreAsync(
-                verify: true, [                ("BaseIntermediateOutputPath",
-                    Path.Combine(project.Root, "obj-" + name) +
-                    Path.DirectorySeparatorChar),                 ("BaseOutputPath",
-                    Path.Combine(project.Root, "bin-" + name) +
-                    Path.DirectorySeparatorChar),                 ("DefaultItemExcludesInProjectFolder",
-                    "obj-*/**"),                 ("SharedCompilationId",
-                    SharedCompilerServer.Register(s_sharedCompilationServerId + "-" + name)),                 ("SharpProofFeatures", features),                 ("SharpProofVerifyRequestFile", request),                 ("SharpProofVerifyResultFile", result),                 ("SharpProofCompilerManifestFile", manifest),                 ("SharpProofVerifySarifFile", sarif)]);
-        }
-
-        var firstIntermediate = Path.Combine(project.Root, "obj-first") +
-            Path.DirectorySeparatorChar;
-        var secondIntermediate = Path.Combine(project.Root, "obj-second") +
-            Path.DirectorySeparatorChar;
-        var restores = (await Task.WhenAll(
-            project.RestoreAsync([("BaseIntermediateOutputPath", firstIntermediate)]),
-            project.RestoreAsync([("BaseIntermediateOutputPath", secondIntermediate)]))).ToImmutableArray();
-        Assert.That(restores, Has.All.Matches<BuildResult>(
-            static restore => restore.ExitCode == 0));
-
-        var builds = (await Task.WhenAll(
-            BuildAsync("first", "effects"),
-            BuildAsync("second", "contracts"))).ToImmutableArray();
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(builds[0].ExitCode, Is.Zero, builds[0].Output);
-            Assert.That(builds[1].ExitCode, Is.Zero, builds[1].Output);
+            var build = await project.BuildAsync(verify: true, [
+                ("SharpProofFeatures", features),
+                ("SharpProofVerifyRequestFile", request),
+                ("SharpProofVerifyResultFile", result),
+                ("SharpProofCompilerManifestFile", manifest),
+                ("SharpProofVerifySarifFile", sarif)]);
+            Assert.That(build.ExitCode, Is.Zero, build.Output);
             Assert.That(File.Exists(request), Is.True);
             Assert.That(File.Exists(result), Is.True);
             Assert.That(File.Exists(manifest), Is.True);

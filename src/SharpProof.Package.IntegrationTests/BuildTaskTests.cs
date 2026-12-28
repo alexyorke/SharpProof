@@ -677,7 +677,7 @@ public sealed class BuildTaskTests
             Does.Contain($"'{oversizedPath}' is {limit + 1L} bytes, which exceeds the {limit} byte limit"));
     }
 
-    // Regression: perf-self on SharpProof.Worker.Tests wrote a valid compiler
+    // A build of SharpProof.Worker.Tests wrote a valid compiler
     // manifest above 16 MiB (one line map entry per source line), and the
     // publication validator rejected it with the protocol JSON bound.
     [Test]
@@ -1904,7 +1904,7 @@ public sealed class BuildTaskTests
                 string.Join(Environment.NewLine, result.Diagnostics));
         }
         // Platform metadata references come from this test host's runtime. The
-        // generated executable must select that same framework, including in coverage shards.
+        // generated executable must select that same framework.
         var runtimeVersion = Environment.Version;
         File.WriteAllText(
             Path.ChangeExtension(assemblyPath, ".runtimeconfig.json"),

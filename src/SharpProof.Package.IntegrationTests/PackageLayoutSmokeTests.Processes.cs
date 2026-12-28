@@ -35,25 +35,7 @@ public sealed partial class PackageLayoutSmokeTests
         if (arguments.IsDefault)
         { throw new ArgumentNullException(nameof(arguments)); }
         System.ArgumentNullException.ThrowIfNull(workingDirectory);
-        var effectiveArguments = BoundNestedMsBuildParallelism(arguments);
-        return RunProcessAsync(workingDirectory, "dotnet", effectiveArguments);
-    }
-
-    private static ImmutableArray<string> BoundNestedMsBuildParallelism(
-        ImmutableArray<string> arguments)
-    {
-        if (arguments.IsDefaultOrEmpty ||
-            arguments[0] is not ("build" or "msbuild" or "restore" or "pack" or "publish") ||
-            arguments.Any(static argument =>
-                argument.StartsWith("/m", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("-m", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("/maxcpucount", StringComparison.OrdinalIgnoreCase) ||
-                argument.StartsWith("-maxcpucount", StringComparison.OrdinalIgnoreCase)))
-        {
-            return arguments;
-        }
-
-        return arguments.Add("/m:1");
+        return RunProcessAsync(workingDirectory, "dotnet", arguments);
     }
 
     private static async Task<ProcessResult> RunProcessAsync(
@@ -69,8 +51,6 @@ public sealed partial class PackageLayoutSmokeTests
             workingDirectory,
             fileName,
             arguments);
-        startInfo.Environment["SharedCompilationId"] =
-            s_sharedCompilationServerId;
 
         var result = await ProcessRunner.RunCapturedAsync(
             startInfo,
