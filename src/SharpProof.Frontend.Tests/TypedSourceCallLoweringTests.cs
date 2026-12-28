@@ -1075,16 +1075,33 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("Make()", true)]
+    [TestCase("box.Value", true)]
+    [TestCase("box[0]", true)]
+    [TestCase("box.Alias", false)]
+    [TestCase("box.ReadOnlyAlias", false)]
     [TestCase("address", false)]
     [TestCase("Alias(ref address)", false)]
     public void AConversionTakingAReadonlyArgumentNeedsATemporary(string operand, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(operand);
-        using var subject = TypedProgramSubject.Create("System.Uri Target(Address address) => " + operand +
+        using var subject = TypedProgramSubject.Create("System.Uri Target(Address address, Box box) => " + operand +
             "; static Address Make() => default; static ref Address Alias(ref Address x) => ref x;",
-            "public readonly struct Address { public static implicit operator System.Uri(in Address x) => null; }");
+            "public readonly struct Address { public static implicit operator System.Uri(in Address x) => null; } " +
+            "public sealed class Box { private Address value; public Address Value => value; public Address this[int index] => value; " +
+            "public ref Address Alias => ref value; public ref readonly Address ReadOnlyAlias => ref value; }");
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("public readonly struct Value { public static implicit operator bool(in Value value) => false; }")]
+    [TestCase("[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public readonly struct Value { " +
+        "[System.Runtime.InteropServices.FieldOffset(0)] public readonly int Number; public static implicit operator bool(in Value value) => value.Number != 0; }")]
+    public void AConversionCanTakeTheValueOfANullablePropertyByReadonlyReference(string declaration)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        using var subject = TypedProgramSubject.Create("bool Target(Value? value) => value == null || !value.Value;", declaration);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     // Expanding all the awaited bodies exhausts the work needed for Write.
