@@ -14,6 +14,8 @@ public sealed class StringOperandConcatenationTests
     private const string Types = "using SharpProof.Attributes;\n";
 
     [TestCase("public static string M(int x) { Contract.Ensures(Contract.Result<string>() != null); return \"a\" + x; }", "Proven")]
+    [TestCase("public static string M(System.DayOfWeek? d, string[] names) { Contract.Ensures(Contract.Result<string>() != null); return \"day \" + d + names[0]; }", "Proven")]
+    [TestCase("public static bool M(System.DayOfWeek? d) { Contract.Ensures(Contract.Result<bool>()); int i = 0; string text = \"day \" + d + (i++ == 0 ? \"x\" : \"y\"); return i == 1; }", "Proven")]
     [TestCase("public static string M(object o) { Contract.Ensures(Contract.Result<string>() != null); return \"\" + o; }", "Proven")]
     [TestCase("[DoesNotThrow] public static string M(int x) { return \"\" + x; }", "Proven")]
     [TestCase("[DoesNotThrow] public static string M(bool flag) { return \"\" + flag; }", "Proven")]

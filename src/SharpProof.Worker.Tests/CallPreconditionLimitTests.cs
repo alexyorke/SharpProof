@@ -85,13 +85,38 @@ public sealed class CallPreconditionLimitTests
         }
     }
 
-    // A 100 ms method budget times out the looping callers. Those claims fail
-    // require-proven only if a claim the source declares is also Unknown.
+    // Each group has one declared claim and one caller selected only for its
+    // call. The argument is positive only if 32-bit multiplication distributes
+    // over addition. That is true, so the claim cannot be refuted, and it takes
+    // a solver far longer than the budget below to bit-blast.
+    private static string SlowCalls(int groups)
+    {
+        var text = new StringBuilder("using SharpProof.Attributes;\npublic static class Callee { public static int F(int x) { Contract.Requires(x > 0); return x; } }\n");
+        for (var group = 0; group < groups; group++)
+        {
+            text.Append("public static class Group").Append(group.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(" {\n")
+                .Append("    public static int Declared(int x) { Contract.Ensures(Contract.Result<int>() == x); return x; }\n")
+                .Append("    public static int Slow(int x, int y, int z) { return Callee.F(x * (y + z) == x * y + x * z ? 1 : 0); }\n")
+                .Append("}\n");
+        }
+        return text.ToString();
+    }
+
+    // Each slow call claim runs out of its method's wall-clock budget, which is
+    // generous so that the trivial methods finish within it on a slow or busy
+    // machine. The work limits are lifted so only the clock stops a query. Those
+    // claims fail require-proven only if a declared claim is also Unknown.
     [Test]
     public async Task TimedOutCallClaimsDoNotFailRequireProven()
     {
-        using var project = new ShadowTestProject(Groups(50));
-        var budgets = new WorkerBudgets { MethodWallTimeMilliseconds = 100 };
+        const int groups = 2;
+        using var project = new ShadowTestProject(SlowCalls(groups));
+        var budgets = new WorkerBudgets
+        {
+            MethodWallTimeMilliseconds = 2000,
+            QueryRlimit = uint.MaxValue,
+            MethodRlimit = uint.MaxValue
+        };
         using var worker = SharpProofWorker.CreateNative(budgets);
         var response = await worker.VerifyAsync(project.Request with { Budgets = budgets }, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         var claims = response.Manifest.Claims.ToImmutableDictionary(static claim => claim.ClaimId,
@@ -103,7 +128,7 @@ public sealed class CallPreconditionLimitTests
         var (exitCode, output) = Report(response);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(timedOut, Is.Not.Empty);
+            Assert.That(timedOut, Has.Length.EqualTo(groups));
             Assert.That(response.ClaimResults.Select(static result => result.Outcome),
                 Has.None.EqualTo(WorkerClaimOutcome.Refuted));
             Assert.That(exitCode, Is.EqualTo(unknown.Length == timedOut.Length ? 0 : 6), output);
