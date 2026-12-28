@@ -807,6 +807,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return new(program, _abstentions.Count == 0 ? FrontendSubsetClassification.Exact : FrontendSubsetClassification.Abstain(_abstentions[0].Reason),
             _context.Variables, _context.Captures, _abstentions.ToImmutable(), _context.Origin)
         {
+            HasUncheckedStaticInitializer = _calls?.HasUncheckedStaticInitializer == true,
             SourceInitializationEffectsComplete = _calls?.SourceInitializationEffectsComplete ?? true,
             SourceInitializationAllocates = _calls?.SourceInitializationAllocates ?? false,
             IsShadowCallSkeleton = _preserveSourceCall != null,

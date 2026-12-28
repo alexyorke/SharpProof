@@ -7,7 +7,7 @@ namespace SharpProof.Worker.Test;
 // unknown call when that type declares a static constructor: the constructor
 // runs at the type's first use, so the unknown call covers its effects where
 // they happen. A type with only field initializers may be initialized earlier,
-// and stays refused.
+// so a static call must be independent of their state.
 [TestFixture]
 public sealed class UnknownInitializerCallTests
 {
@@ -30,17 +30,19 @@ public sealed class UnknownInitializerCallTests
         public class FieldsOnly {
             private static readonly int s_start = Explicit.One();
             public static void Run() { }
+            public static int Read() => s_start;
         }
 
         """;
 
     [TestCase("Explicit.Run(); return 1;")]
+    [TestCase("FieldsOnly.Run(); return 1;")]
     [TestCase("var one = Explicit.One(); return 1;")]
     [TestCase("var v = Explicit.AutoValue; return 1;")]
     [TestCase("Explicit.AutoValue = 3; return 1;")]
     [TestCase("var task = Explicit.RunAsync(); return 1;")]
     [TestCase("int before = b.Value; var x = before; Explicit.Run(); return x == before ? 1 : 0;")]
-    public async Task ACallRunningAnExplicitStaticConstructorLowers(string body)
+    public async Task ACallWithNoUnmodeledStaticAccessLowers(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         var result = await VerifyAsync(body);
@@ -64,7 +66,7 @@ public sealed class UnknownInitializerCallTests
 
     // Field initializers alone may run before the call, and a precondition
     // would be checked before the constructor runs.
-    [TestCase("FieldsOnly.Run(); return 1;")]
+    [TestCase("FieldsOnly.Read(); return 1;")]
     [TestCase("var x = Explicit.Positive(1); return 1;")]
     [TestCase("Explicit.AttributedValue = 1; return 1;")]
     public async Task OtherCallsIntoSuchTypesStayUnsupported(string body)

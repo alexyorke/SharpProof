@@ -443,9 +443,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IUnaryOperation { IsLifted: true, OperatorMethod: { } liftedUnaryOperator } liftedUnary when AllowOpaqueCalls:
                 return EmitLiftedMetadataOperator(liftedUnary, liftedUnaryOperator, [liftedUnary.Operand], block, depth);
             // `n++`, `--n`: an empty variable stays empty.
-            case IIncrementOrDecrementOperation { IsLifted: true, OperatorMethod: null } increment when
-                CSharpOperationSemantics.ModeledNullableUnderlying(increment.Target.Type) is { } stepped &&
-                (CSharpOperationSemantics.IsLiftedArithmeticType(stepped) || CSharpOperationSemantics.IsWideEnum(stepped)):
+            case IIncrementOrDecrementOperation increment when IsLiftedIncrement(increment):
                 return LiftedIncrement(operation, increment, block, depth);
             // `n += x`: the target is read, then x is evaluated, then the lifted operator applies.
             case ICompoundAssignmentOperation { IsLifted: true, OperatorMethod: null } compound when
@@ -557,16 +555,35 @@ internal sealed partial class RoslynTotalExpressionLowerer
             NullablePatternValue(operation, isPattern, input.Type!, underlying, parts, current, depth));
     }
 
+    private static bool IsLiftedIncrement(IIncrementOrDecrementOperation increment)
+    {
+        return increment is { IsLifted: true, OperatorMethod: null } &&
+            CSharpOperationSemantics.ModeledNullableUnderlying(increment.Target.Type) is { } stepped &&
+            (CSharpOperationSemantics.IsLiftedArithmeticType(stepped) || CSharpOperationSemantics.IsWideEnum(stepped));
+    }
+
+    private (IrTerm HasValue, TotalScalarRule Rule) LiftedIncrementRule(IIncrementOrDecrementOperation increment, IrTerm current)
+    {
+        var parts = ReferenceParts(increment.Target.Type!, current);
+        return (parts.HasValue, CSharpOperationSemantics.IntegerArithmetic(_factory,
+            increment.Kind == OperationKind.Increment ? IrBinaryOperator.Add : IrBinaryOperator.Subtract,
+            parts.Value, _factory.Integer(parts.Value.Type, 1L), increment.IsChecked));
+    }
+
+    private TotalBodyValue LiftedMemberIncrement(IIncrementOrDecrementOperation increment, IrTerm old, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        // Only a present value runs the arithmetic. The caller writes even
+        // an empty result back to the field or through the setter.
+        var (hasValue, rule) = LiftedIncrementRule(increment, old);
+        return MaterializeNullable(increment, increment.Target.Type!, hasValue, present => ApplyRule(increment, rule, present), block);
+    }
+
     private TotalBodyValue? LiftedIncrement(IOperation operation, IIncrementOrDecrementOperation increment, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return LiftedStore(operation, increment.Target, null, block, depth, current =>
-        {
-            var parts = ReferenceParts(increment.Target.Type!, current);
-            return (parts.HasValue, CSharpOperationSemantics.IntegerArithmetic(_factory,
-                increment.Kind == OperationKind.Increment ? IrBinaryOperator.Add : IrBinaryOperator.Subtract,
-                parts.Value, _factory.Integer(parts.Value.Type, 1L), increment.IsChecked));
-        }, returnsOld: increment.IsPostfix);
+        return LiftedStore(operation, increment.Target, null, block, depth, current => LiftedIncrementRule(increment, current),
+            returnsOld: increment.IsPostfix);
     }
 
     private TotalBodyValue? BoxedNullable(IOperation operation, IOperation operand, ITypeSymbol boxed, IrBlockId block, int depth)
