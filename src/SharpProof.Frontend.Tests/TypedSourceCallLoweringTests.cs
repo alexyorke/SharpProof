@@ -1574,6 +1574,20 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("bool Target(byte[] source, byte[] destination, out int count) => System.IO.Compression.BrotliEncoder.TryCompress(source, destination, out count);", true)]
+    [TestCase("bool Target(byte[] source, byte[] destination, out int count) => System.IO.Compression.BrotliEncoder.TryCompress(source, destination, out count, 4, 20);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(ref System.IO.Compression.BrotliEncoder encoder, byte[] data, out int count) => encoder.Flush(data, out count);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.IO.Compression.BrotliEncoder encoder, byte[] data, byte[] output, out int consumed, out int written) => encoder.Compress(data, output, out consumed, out written, true);", true)]
+    [TestCase("System.Buffers.OperationStatus Target(System.IO.Compression.BrotliEncoder encoder, byte[] data, byte[] output, out int count) => encoder.Compress(data, output, out count, out count, true);", false)]
+    [TestCase("System.Buffers.OperationStatus Target(System.IO.Compression.BrotliEncoder[] encoders, byte[] data, out int count) => encoders[0].Flush(data, out count);", false)]
+    public void BrotliEncodersCheckTheReceiverAndOutputStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int consumed, out int written) => System.Buffers.Text.Base64.DecodeFromUtf8(input, output, out consumed, out written);", true)]
     [TestCase("System.Buffers.OperationStatus Target(System.ReadOnlySpan<byte> input, System.Span<byte> output, out int count) => System.Buffers.Text.Base64.EncodeToUtf8(input, output, out count, out count);", false)]
     [TestCase("System.Buffers.OperationStatus Target(System.Span<byte> buffer, int length, out int count) => System.Buffers.Text.Base64.EncodeToUtf8InPlace(buffer, length, out count);", true)]

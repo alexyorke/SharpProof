@@ -517,7 +517,7 @@ internal static partial class CSharpOperationSemantics
         return identity.Name switch
         {
             "System.Private.CoreLib" => identity.PublicKeyToken.SequenceEqual(CoreLibToken),
-            "mscorlib" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
+            "mscorlib" or "System.IO.Compression.Brotli" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
             // The reference assemblies of AsyncLocal and SemaphoreSlim, and of
             // UTF8Encoding.
             "System.Runtime" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" or "System.Threading" or "System.Net.Http" or
