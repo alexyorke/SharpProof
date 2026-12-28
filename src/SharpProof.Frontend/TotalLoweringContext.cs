@@ -219,8 +219,9 @@ internal sealed partial class TotalLoweringContext
     // A pooling builder may reuse a state machine box. The root still runs
     // the same body and records a possible allocation. Only a root can use
     // this rule, since a caller could observe or consume the pooled task.
-    private static bool HasPoolingValueTaskBuilder(IMethodSymbol method)
+    internal static bool HasPoolingValueTaskBuilder(IMethodSymbol method)
     {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (method.MethodKind != MethodKind.Ordinary ||
             method.ReturnType is not INamedTypeSymbol { Name: "ValueTask", TypeKind: TypeKind.Struct, ContainingAssembly: { } core } task ||
             !SymbolEqualityComparer.Default.Equals(core, core.GetTypeByMetadataName("System.Object")?.ContainingAssembly))
