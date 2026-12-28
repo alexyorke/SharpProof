@@ -1300,7 +1300,14 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.Interlocked.Exchange(ref n, n);", true)]
     [TestCase("System.Threading.Volatile.Write(ref v, 1);", false)]
     [TestCase("System.Threading.Interlocked.MemoryBarrier();", true)]
-    public void AtomicFrameworkCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref cached);", true)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, () => new object());", true)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref other.o);", true)]
+    [TestCase("object x = null; System.Threading.LazyInitializer.EnsureInitialized(ref x);", true)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref cached, ref o, () => new B());", true)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, ref o, () => new object());", false)]
+    [TestCase("System.Threading.LazyInitializer.EnsureInitialized(ref o, () => this);", true)]
+    public void FrameworkRefCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(statement);
         using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; " +
@@ -1312,8 +1319,8 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
-            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
-            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+                .Single(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All);
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
     }
