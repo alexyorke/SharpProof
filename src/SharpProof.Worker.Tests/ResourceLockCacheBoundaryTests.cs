@@ -16,7 +16,7 @@ public sealed class ResourceLockCacheBoundaryTests
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var second = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
+        var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(first.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));

@@ -331,8 +331,8 @@ public sealed class ExplicitLayoutFieldAliasAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "worker-response.json"),
             WorkerProtocolJson.SerializeResponse(response) + "\n");
         var validation = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(project.Request),
-            Program.ComputeExpectedInputHash(project.Request, manifestBytes), artifact.Manifest, project.Request,
-            Program.ExpectedVersions());
+            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes), artifact.Manifest, project.Request,
+            await Program.ExpectedVersionsAsync());
         var callable = artifact.Callables.Single();
         var manifestClaim = artifact.Manifest.Claims.Single();
         var claim = response.ClaimResults.Single();

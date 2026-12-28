@@ -17,7 +17,7 @@ internal sealed partial class WorkerTests
         var capacity = new FileInfo(original).Length;
         Assert.That(capacity, Is.GreaterThan(0));
         File.SetLastWriteTimeUtc(original, DateTime.UtcNow.AddDays(1));
-        var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
+        var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), TestContext.CurrentContext.CancellationToken);
         var protectedHash = new string(response.InputHash[0] == 'a' ? 'b' : 'a', 64);
         var cache = new VerificationCache(project.CacheDirectory, capacity);
         Assert.That(await cache.TryWriteAsync(response, protectedHash, snapshot.CompilerManifest.Manifest,

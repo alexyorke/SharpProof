@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -14,14 +13,6 @@ internal sealed class PublicationLease : IDisposable
     internal const int TimeoutMilliseconds = 30000;
     private ImmutableList<FileStream> _members = [];
     private PublicationLease() { }
-
-    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "The returned acquired lease transfers ownership to the caller, which disposes it after publication.")]
-    internal static PublicationLease Acquire(IEnumerable<string> paths, CancellationToken cancellationToken)
-    {
-        System.ArgumentNullException.ThrowIfNull(paths);
-        return AcquireAsync(paths, cancellationToken).GetAwaiter().GetResult();
-    }
 
     internal static async Task<PublicationLease> AcquireAsync(IEnumerable<string> paths, CancellationToken cancellationToken)
     {

@@ -125,7 +125,9 @@ internal sealed class SmtNativeRunner : IDisposable
         }
     }
 
-    public void Dispose()
+    public void Dispose() => DisposeAsync().GetAwaiter().GetResult();
+
+    public async Task DisposeAsync()
     {
         lock (_lifecycleGate)
         {
@@ -139,7 +141,7 @@ internal sealed class SmtNativeRunner : IDisposable
                 _checksDrained.TrySetResult(true);
             }
         }
-        _checksDrained.Task.GetAwaiter().GetResult();
+        await _checksDrained.Task.ConfigureAwait(false);
         _queryGate.Dispose();
         try
         {

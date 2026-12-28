@@ -16,11 +16,11 @@ public sealed class WorkerBinaryIdentityTests
         var interpreter = Path.Combine(workspace.FullName, "SharpProof.Ir.dll");
         await File.WriteAllBytesAsync(worker, [1, 2, 3], TestContext.CurrentContext.CancellationToken);
         await File.WriteAllBytesAsync(interpreter, [4, 5, 6], TestContext.CurrentContext.CancellationToken);
-        var original = WorkerBinaryIdentity.ComputeSha256(worker);
+        var original = await WorkerBinaryIdentity.ComputeSha256Async(worker);
         await File.WriteAllBytesAsync(Path.Combine(workspace.FullName, "Unrelated.dll"), [7], TestContext.CurrentContext.CancellationToken);
-        Assert.That(WorkerBinaryIdentity.ComputeSha256(worker), Is.EqualTo(original));
+        Assert.That(await WorkerBinaryIdentity.ComputeSha256Async(worker), Is.EqualTo(original));
         await File.WriteAllBytesAsync(interpreter, [4, 5, 7], TestContext.CurrentContext.CancellationToken);
-        Assert.That(WorkerBinaryIdentity.ComputeSha256(worker), Is.Not.EqualTo(original));
+        Assert.That(await WorkerBinaryIdentity.ComputeSha256Async(worker), Is.Not.EqualTo(original));
     }
 
     [Test]
@@ -58,24 +58,24 @@ public sealed class WorkerBinaryIdentityTests
         // Analyzer-only assemblies in tools/shared/netstandard2.0 must not alter worker identity.
         await File.WriteAllBytesAsync(Path.Combine(dedupSharedNetStandard, "SharpProof.Frontend.dll"), [99, 98, 97], TestContext.CurrentContext.CancellationToken);
 
-        var flatDigest = WorkerBinaryIdentity.ComputeSha256(Path.Combine(flatNet10, "SharpProof.Worker.dll"), "z3-sha");
-        var dedupDigest = WorkerBinaryIdentity.ComputeSha256(Path.Combine(dedupNet10, "SharpProof.Worker.dll"), "z3-sha");
+        var flatDigest = await WorkerBinaryIdentity.ComputeSha256Async(Path.Combine(flatNet10, "SharpProof.Worker.dll"), "z3-sha");
+        var dedupDigest = await WorkerBinaryIdentity.ComputeSha256Async(Path.Combine(dedupNet10, "SharpProof.Worker.dll"), "z3-sha");
         Assert.That(dedupDigest, Is.EqualTo(flatDigest));
     }
 
     [Test]
-    public void WorkerIdentityIncludesThePinnedNativeLibraryDigest()
+    public async Task WorkerIdentityIncludesThePinnedNativeLibraryDigest()
     {
         var worker = typeof(SharpProofWorker).Assembly.Location;
         var pinnedZ3 = ContainerContract.GetZ3LibrarySha256Required();
-        var withoutZ3 = WorkerBinaryIdentity.ComputeSha256(worker);
-        var withZ3 = WorkerBinaryIdentity.ComputeSha256(worker, pinnedZ3);
+        var withoutZ3 = await WorkerBinaryIdentity.ComputeSha256Async(worker);
+        var withZ3 = await WorkerBinaryIdentity.ComputeSha256Async(worker, pinnedZ3);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(withZ3, Is.Not.EqualTo(withoutZ3));
             Assert.That(
-                WorkerBinaryIdentity.ComputeSha256(worker, new string('0', 64)),
+                await WorkerBinaryIdentity.ComputeSha256Async(worker, new string('0', 64)),
                 Is.Not.EqualTo(withZ3));
         }
     }
@@ -91,9 +91,8 @@ public sealed class WorkerBinaryIdentityTests
 
         foreach (var path in ImmutableArray.Create(missing, wrongExtension))
         {
-            var failure = Assert.Throws<FileNotFoundException>((Action)(() =>
-                WorkerBinaryIdentity.ComputeSha256(path)));
-            Assert.That(failure!.FileName, Is.EqualTo(Path.GetFullPath(path)));
+            await Assert.ThatAsync(async () => await WorkerBinaryIdentity.ComputeSha256Async(path),
+                Throws.TypeOf<FileNotFoundException>().With.Property("FileName").EqualTo(Path.GetFullPath(path)));
         }
     }
 
@@ -104,8 +103,8 @@ public sealed class WorkerBinaryIdentityTests
             "SharpProof.EmptyManifest.");
         var path = Path.Combine(temporaryWorkspace.FullName, "manifest.json");
         await File.WriteAllBytesAsync(path, [], TestContext.CurrentContext.CancellationToken);
-        Assert.That(
-            (Action)(() => CompilerManifestArtifactFile.ReadAllBytes(path, CompilerManifestArtifactFile.MaximumBytes, TestContext.CurrentContext.CancellationToken)),
+        await Assert.ThatAsync(
+            async () => await CompilerManifestArtifactFile.ReadAllBytesAsync(path, CompilerManifestArtifactFile.MaximumBytes, TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidDataException>());
     }
 
@@ -120,22 +119,20 @@ public sealed class WorkerBinaryIdentityTests
 
         using (var exact = File.OpenRead(path))
         {
-            Assert.That(CompilerManifestArtifactFile.ReadExact(
+            Assert.That(await CompilerManifestArtifactFile.ReadExactAsync(
                 exact, 3, changedMessage, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.EqualTo(ImmutableArray.Create<byte>(1, 2, 3)));
         }
         using (var shortened = File.OpenRead(path))
         {
-            var failure = Assert.Throws<InvalidDataException>((Action)(() =>
-                CompilerManifestArtifactFile.ReadExact(
-                    shortened, 4, changedMessage, cancellationToken: TestContext.CurrentContext.CancellationToken)));
-            Assert.That(failure!.Message, Is.EqualTo(changedMessage));
+            await Assert.ThatAsync(async () => await CompilerManifestArtifactFile.ReadExactAsync(
+                    shortened, 4, changedMessage, cancellationToken: TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>().With.Message.EqualTo(changedMessage));
         }
         using (var lengthened = File.OpenRead(path))
         {
-            var failure = Assert.Throws<InvalidDataException>((Action)(() =>
-                CompilerManifestArtifactFile.ReadExact(
-                    lengthened, 2, changedMessage, cancellationToken: TestContext.CurrentContext.CancellationToken)));
-            Assert.That(failure!.Message, Is.EqualTo(changedMessage));
+            await Assert.ThatAsync(async () => await CompilerManifestArtifactFile.ReadExactAsync(
+                    lengthened, 2, changedMessage, cancellationToken: TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>().With.Message.EqualTo(changedMessage));
         }
     }
 
@@ -151,11 +148,8 @@ public sealed class WorkerBinaryIdentityTests
         Assert.That(observed.Length, Is.EqualTo(3));
         await File.WriteAllBytesAsync(path, new byte[replacementLength], TestContext.CurrentContext.CancellationToken);
 
-        var failure = Assert.Throws<InvalidDataException>((Action)(() =>
-            CompilerManifestArtifactFile.ReadAllBytes(observed, CompilerManifestArtifactFile.MaximumBytes, TestContext.CurrentContext.CancellationToken)));
-
-        Assert.That(failure!.Message,
-            Is.EqualTo("The compiler manifest changed while it was opened."));
+        await Assert.ThatAsync(async () => await CompilerManifestArtifactFile.ReadAllBytesAsync(observed, CompilerManifestArtifactFile.MaximumBytes, TestContext.CurrentContext.CancellationToken),
+                Throws.TypeOf<InvalidDataException>().With.Message.EqualTo("The compiler manifest changed while it was opened."));
         using var reopened = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         Assert.That(reopened.Length, Is.EqualTo(replacementLength));
     }
@@ -169,7 +163,7 @@ public sealed class WorkerBinaryIdentityTests
         var observed = new FileInfo(path);
         observed.Refresh();
 
-        Assert.That(CompilerManifestArtifactFile.ReadAllBytes(observed, CompilerManifestArtifactFile.MaximumBytes, TestContext.CurrentContext.CancellationToken),
+        Assert.That(await CompilerManifestArtifactFile.ReadAllBytesAsync(observed, CompilerManifestArtifactFile.MaximumBytes, TestContext.CurrentContext.CancellationToken),
             Is.EqualTo(ImmutableArray.Create<byte>(1, 2, 3)));
     }
 
@@ -180,7 +174,7 @@ public sealed class WorkerBinaryIdentityTests
         var path = Path.Combine(temporaryWorkspace.FullName, "manifest.json");
         await File.WriteAllBytesAsync(path, [], TestContext.CurrentContext.CancellationToken);
         using var stream = File.OpenRead(path);
-        var bytes = CompilerManifestArtifactFile.ReadExact(stream, 0, "changed",
+        var bytes = await CompilerManifestArtifactFile.ReadExactAsync(stream, 0, "changed",
             TestContext.CurrentContext.CancellationToken);
         Assert.That(bytes.IsDefault, Is.False);
         Assert.That(bytes.IsEmpty, Is.True);

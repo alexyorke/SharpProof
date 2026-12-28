@@ -38,7 +38,7 @@ internal static class ArtifactValidator
         var inputHash = CompilerArtifactInputHash.Compute(request, artifact.Digest,
             identity.ToolIdentity, identity.ToolVersion, identity.WorkerBinarySha256,
             identity.ApiSpecIdentity, identity.ApiSpecVersion, identity.ApiSpecContentSha256);
-        return new WorkerInputSnapshot(artifact.Manifest, artifact.Callables, artifact.Digest, inputHash);
+        return new WorkerInputSnapshot(artifact.Manifest, artifact.Callables, artifact.Digest, inputHash, identity);
     }
 }
 

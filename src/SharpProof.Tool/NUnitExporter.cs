@@ -103,7 +103,7 @@ internal static class NUnitExporter
             throw new IOException("Export requires a new output directory; existing files will not be overwritten.");
         }
 
-        var workspace = workspaceDirectory == null ? null : ValidateWorkspace(workspaceDirectory, projectPath, outputDirectory, cancellationToken);
+        var workspace = workspaceDirectory == null ? null : await ValidateWorkspaceAsync(workspaceDirectory, projectPath, outputDirectory, cancellationToken).ConfigureAwait(false);
         var projectReference = RelativeProjectPath(outputDirectory, projectPath);
         var claim = evidence.Response.Manifest.Claims.SingleOrDefault(claim =>
         {
@@ -135,31 +135,28 @@ internal static class NUnitExporter
             throw new InvalidOperationException("Export requires the matching single-target consumer project.");
         }
 
-        var compilation = Rehydrate(snapshot, directory, workspace, cancellationToken);
-        var methods = compilation.SyntaxTrees.SelectMany(tree =>
+        var compilation = await RehydrateAsync(snapshot, directory, workspace, cancellationToken).ConfigureAwait(false);
+        var methods = new List<(MethodDeclarationSyntax Node, SemanticModel Model, IMethodSymbol Symbol)>();
+        foreach (var tree in compilation.SyntaxTrees)
         {
-            global::SharpProof.Internal.InputValidation.Require(tree, nameof(tree));
-            return tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Select(node =>
+            var root = await tree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+            var model = SharpProof.Frontend.Host.CompilationModelProvider.GetRootSemanticModel(compilation, tree);
+            foreach (var node in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
             {
-                global::SharpProof.Internal.InputValidation.Require(node, nameof(node));
-                return (Node: node, Model: SharpProof.Frontend.Host.CompilationModelProvider.GetRootSemanticModel(compilation, tree));
-            });
-        }).Select(pair =>
-        {
-            global::SharpProof.Internal.InputValidation.Require(pair, nameof(pair));
-            return (pair.Node, pair.Model, Symbol: pair.Model.GetDeclaredSymbol(pair.Node));
-        }).Where(pair =>
-        {
-            global::SharpProof.Internal.InputValidation.Require(pair, nameof(pair));
-            return pair.Symbol != null && DocumentationCommentId.CreateDeclarationId(pair.Symbol) == claim.CallableId;
-        }).ToArray();
-        if (methods.Length != 1)
+                var candidate = model.GetDeclaredSymbol(node, cancellationToken);
+                if (candidate != null && DocumentationCommentId.CreateDeclarationId(candidate) == claim.CallableId)
+                {
+                    methods.Add((node, model, candidate));
+                }
+            }
+        }
+        if (methods.Count != 1)
         {
             throw new InvalidOperationException("The callable identity could not be uniquely matched to the compiler-bound source.");
         }
 
         var method = methods[0];
-        var symbol = method.Symbol!;
+        var symbol = method.Symbol;
         if (!symbol.IsStatic || symbol.IsGenericMethod || symbol.IsAsync || symbol.DeclaredAccessibility != Accessibility.Public || !IsScalar(symbol.ReturnType) || symbol.Parameters.Any(static parameter =>
         {
             global::SharpProof.Internal.InputValidation.Require(parameter, nameof(parameter));
@@ -224,8 +221,8 @@ internal static class NUnitExporter
         if (properties.GetProperty("ProjectAssetsFile").GetString() is { Length: > 0 } assetsPath &&
             File.Exists(Path.Combine(directory, assetsPath)))
         {
-            using var assets = System.Text.Json.JsonDocument.Parse(EvidenceSet.ReadBounded(
-                Path.Combine(directory, assetsPath), 32 * 1024 * 1024, cancellationToken));
+            using var assets = System.Text.Json.JsonDocument.Parse(await EvidenceSet.ReadBoundedAsync(
+                Path.Combine(directory, assetsPath), 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false));
             if (assets.RootElement.TryGetProperty("libraries", out var libraries) && libraries.ValueKind == System.Text.Json.JsonValueKind.Object)
             {
                 foreach (var library in libraries.EnumerateObject())
@@ -371,7 +368,7 @@ internal static class NUnitExporter
         return relative.Replace(Path.DirectorySeparatorChar, '/');
     }
 
-    private static string ValidateWorkspace(string workspaceDirectory, string projectPath, string outputDirectory, CancellationToken cancellationToken)
+    private static async Task<string> ValidateWorkspaceAsync(string workspaceDirectory, string projectPath, string outputDirectory, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceDirectory);
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
@@ -384,7 +381,7 @@ internal static class NUnitExporter
 
         RequireWorkspacePath(root, projectPath);
         RequireWorkspacePath(root, outputDirectory);
-        var compose = EvidenceSet.ReadBounded(Path.Combine(root, "compose.yaml"), 64 * 1024, cancellationToken);
+        var compose = await EvidenceSet.ReadBoundedAsync(Path.Combine(root, "compose.yaml"), 64 * 1024, cancellationToken).ConfigureAwait(false);
         var lines = compose.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Where(static line =>
         {
             ArgumentNullException.ThrowIfNull(line);
@@ -399,7 +396,7 @@ internal static class NUnitExporter
             throw new InvalidDataException("Workspace compose.yaml must match the SharpProof workspace template's digest-pinned Linux amd64 verify service and isolated root mounts.");
         }
 
-        var properties = EvidenceSet.ReadBounded(Path.Combine(root, "Directory.Build.props"), 64 * 1024, cancellationToken);
+        var properties = await EvidenceSet.ReadBoundedAsync(Path.Combine(root, "Directory.Build.props"), 64 * 1024, cancellationToken).ConfigureAwait(false);
         try
         {
             if (!XNode.DeepEquals(XDocument.Parse(properties).Root, XDocument.Parse(ContainerScaffold.OutputProperties).Root))
@@ -484,7 +481,7 @@ internal static class NUnitExporter
         return type.SpecialType is SpecialType.System_Boolean or SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
     }
 
-    private static CSharpCompilation Rehydrate(CompilerCompilationSnapshot snapshot, string directory, string? workspaceDirectory, CancellationToken cancellationToken)
+    private static async Task<CSharpCompilation> RehydrateAsync(CompilerCompilationSnapshot snapshot, string directory, string? workspaceDirectory, CancellationToken cancellationToken)
     {
         global::SharpProof.Internal.InputValidation.Require(snapshot, nameof(snapshot));
         global::SharpProof.Internal.InputValidation.Require(directory, nameof(directory));
@@ -510,7 +507,7 @@ internal static class NUnitExporter
             {
                 throw new InvalidDataException("Source size changed since verification: " + Path.GetFileName(path));
             }
-            var text = File.ReadAllText(path);
+            var text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))), tree.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("Source changed since verification: " + Path.GetFileName(path));
@@ -550,10 +547,10 @@ internal static class NUnitExporter
             }
             referenceBytes += module.SizeBytes;
             var path = Remap(module.Path, snapshot.ProjectDirectory, directory);
-            using var stream = File.OpenRead(path);
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
             if (stream.Length != module.SizeBytes)
             { throw new InvalidDataException("A referenced binary changed size since verification."); }
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stream)), module.Sha256, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false)), module.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("A referenced binary changed since verification: " + module.Name);
             }

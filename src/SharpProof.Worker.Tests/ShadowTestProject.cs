@@ -54,7 +54,7 @@ internal sealed class ShadowTestProject : IDisposable
                 Cache = new WorkerCacheOptions { Enabled = cacheEnabled, Directory = Path.Combine(directory.FullName, "cache") },
                 Budgets = new WorkerBudgets()
             };
-            var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, token);
+            var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), token);
             // Verification must reuse the immutable snapshot even after a cache hit.
             File.Delete(path);
             return new ShadowTestProject(directory, artifact, request, snapshot);
@@ -72,6 +72,6 @@ internal sealed class ShadowTestProject : IDisposable
     internal WorkerInputSnapshot Bind()
     {
         return ArtifactValidator.Bind(Request,
-            new ValidatedArtifact(Snapshot.CompilerManifest, Snapshot.Callables, Snapshot.ArtifactDigest), WorkerCacheIdentity.Current);
+            new ValidatedArtifact(Snapshot.CompilerManifest, Snapshot.Callables, Snapshot.ArtifactDigest), Snapshot.Identity);
     }
 }

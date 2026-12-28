@@ -171,7 +171,7 @@ internal sealed class LauncherArgumentTests
 
     [Test]
     [Platform("Linux")]
-    public void RequestProjectionRejectsDirectoryResultBeforeManifestRead()
+    public async Task RequestProjectionRejectsDirectoryResultBeforeManifestRead()
     {
         using var root = new TempDirectory("sharpproof-directory-result-");
         var workerDirectory = Path.Combine(root.FullName, "worker");
@@ -187,21 +187,21 @@ internal sealed class LauncherArgumentTests
             compilerManifest: Path.Combine(
                 ioDirectory,
                 "missing-compiler-manifest.json"));
-        AssertRequestProjectionRejects(arguments);
+        await AssertRequestProjectionRejectsAsync(arguments);
     }
 
     [Test]
     [Platform("Linux")]
-    public void RequestProjectionRejectsCollidingIoPathsBeforeManifestRead()
+    public async Task RequestProjectionRejectsCollidingIoPathsBeforeManifestRead()
     {
         var arguments = ProjectionArguments(
             result: Path.Combine(".", "request.json"));
-        AssertRequestProjectionRejects(arguments);
+        await AssertRequestProjectionRejectsAsync(arguments);
     }
 
     [Test]
     [Platform("Linux")]
-    public void RequestProjectionRejectsCachePathCollisionBeforeManifestRead()
+    public async Task RequestProjectionRejectsCachePathCollisionBeforeManifestRead()
     {
         var requestPath = Path.Combine(
             TestContext.CurrentContext.WorkDirectory,
@@ -212,12 +212,12 @@ internal sealed class LauncherArgumentTests
                 TestContext.CurrentContext.WorkDirectory,
                 "result.json"),
             cacheDirectory: requestPath);
-        AssertRequestProjectionRejects(arguments);
+        await AssertRequestProjectionRejectsAsync(arguments);
     }
 
     [Test]
     [Platform("Linux")]
-    public void DisabledCachePathDoesNotParticipateInIoTopology()
+    public async Task DisabledCachePathDoesNotParticipateInIoTopology()
     {
         using var outputRoot = new TempDirectory("sharpproof-disabled-cache-");
         var requestPath = Path.Combine(
@@ -237,8 +237,8 @@ internal sealed class LauncherArgumentTests
             LauncherArguments.TryParse(arguments, out var parsed),
             Is.True);
 
-        Assert.That(
-            (Action)(() => parsed.CreateRequest(out _, out _, TestContext.CurrentContext.CancellationToken)),
+        await Assert.ThatAsync(
+            async () => await parsed.CreateRequestAsync(TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<FileNotFoundException>());
     }
 
@@ -304,7 +304,7 @@ internal sealed class LauncherArgumentTests
     }
 
     [Test]
-    public void CompilerManifestByteLimitIsEnforcedBeforeAllocation()
+    public async Task CompilerManifestByteLimitIsEnforcedBeforeAllocation()
     {
         const int expectedLimit = 32 * 1024 * 1024;
         using var temporary = new TempDirectory(
@@ -321,8 +321,8 @@ internal sealed class LauncherArgumentTests
             stream.SetLength(expectedLimit + 1L);
         }
 
-        Assert.That(
-            (Action)(() => LauncherArguments.ReadCompilerManifest(path, TestContext.CurrentContext.CancellationToken)),
+        await Assert.ThatAsync(
+            async () => await LauncherArguments.ReadCompilerManifestAsync(path, TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidDataException>());
     }
 
@@ -347,8 +347,8 @@ internal sealed class LauncherArgumentTests
         Assert.That(process.ExitCode, Is.Zero);
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        Assert.That(
-            (Action)(() => LauncherArguments.ReadCompilerManifest(path, TestContext.CurrentContext.CancellationToken)),
+        await Assert.ThatAsync(
+            async () => await LauncherArguments.ReadCompilerManifestAsync(path, TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<InvalidDataException>());
         stopwatch.Stop();
         Assert.That(
@@ -357,7 +357,7 @@ internal sealed class LauncherArgumentTests
     }
 
     [Test]
-    public void WorkerResultByteLimitIsEnforcedBeforeDeserialization()
+    public async Task WorkerResultByteLimitIsEnforcedBeforeDeserialization()
     {
         using var temporary = new TempDirectory(
             "sharpproof-worker-result-limit-",
@@ -375,14 +375,12 @@ internal sealed class LauncherArgumentTests
             }
 
             Console.SetError(error);
-            var exitCode = Program.ValidateAndReport(
+            var (exitCode, validResponse, validatedResponse) = await Program.ValidateAndReportAsync(
                 path,
                 new WorkerVerifyRequest(),
                 null,
                 null,
-                null,
-                out var validResponse,
-                out var validatedResponse);
+                null);
 
             using (Assert.EnterMultipleScope())
             {
@@ -423,14 +421,12 @@ internal sealed class LauncherArgumentTests
                 WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
             Console.SetError(error);
-            var exitCode = Program.ValidateAndReport(
+            var (exitCode, validResponse, validatedResponse) = await Program.ValidateAndReportAsync(
                 path,
                 new WorkerVerifyRequest(),
                 null,
                 null,
-                null,
-                out var validResponse,
-                out var validatedResponse);
+                null);
 
             using (Assert.EnterMultipleScope())
             {
@@ -472,14 +468,7 @@ internal sealed class LauncherArgumentTests
             Assert.That(process.ExitCode, Is.Zero);
         }
 
-        var validation = Task.Run(() => Program.ValidateAndReport(
-            path,
-            new WorkerVerifyRequest(),
-            null,
-            null,
-            null,
-            out _,
-            out _));
+        var validation = Task.Run(() => Program.ValidateAndReportAsync(path, new WorkerVerifyRequest(), null, null, null));
         var completedBeforeTimeout = false;
         try
         {
@@ -512,7 +501,7 @@ internal sealed class LauncherArgumentTests
             completedBeforeTimeout,
             Is.True,
             "Worker-result validation must not wait for a FIFO writer.");
-        Assert.That(await validation, Is.EqualTo(3));
+        Assert.That((await validation).ExitCode, Is.EqualTo(3));
     }
     [TestCase(1_000, 1_000)]
     [TestCase(1_000, 100)]
@@ -592,11 +581,8 @@ internal sealed class LauncherArgumentTests
             Console.SetError(capture);
             await File.WriteAllTextAsync(
                 path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
-            Assert.That(
-                Program.ValidateAndReport(
-                    path, request, inputHash, manifest,
-                    expectedVersions, out var valid, out _),
-                Is.EqualTo(3));
+            var (code, valid, _) = await Program.ValidateAndReportAsync(path, request, inputHash, manifest, expectedVersions);
+            Assert.That(code, Is.EqualTo(3));
             Assert.That(valid, Is.False);
             Assert.That(capture.ToString(), Does.Contain(expectedError));
         }
@@ -688,14 +674,12 @@ internal sealed class LauncherArgumentTests
                 path,
                 WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
-            var exitCode = Program.ValidateAndReport(
+            var (exitCode, valid, _) = await Program.ValidateAndReportAsync(
                 path,
                 request,
                 inputHash,
                 manifest,
-                response.Summary.Versions,
-                out var valid,
-                out _);
+                response.Summary.Versions);
 
             using (Assert.EnterMultipleScope())
             {
@@ -876,14 +860,12 @@ internal sealed class LauncherArgumentTests
             Console.SetOut(outputCapture);
             Console.SetError(errorCapture);
             await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
-            var exitCode = Program.ValidateAndReport(
+            var (exitCode, valid, _) = await Program.ValidateAndReportAsync(
                 path,
                 request,
                 inputHash,
                 manifest,
-                expectedVersions,
-                out var valid,
-                out _);
+                expectedVersions);
             return (valid, exitCode, outputCapture.ToString(), errorCapture.ToString());
         }
         finally
@@ -1267,14 +1249,12 @@ internal sealed class LauncherArgumentTests
         {
             Console.SetOut(output);
             Console.SetError(error);
-            exitCode = Program.ValidateAndReport(
+            (exitCode, validResponse, _) = await Program.ValidateAndReportAsync(
                 path,
                 request,
                 null,
                 null,
-                null,
-                out validResponse,
-                out _);
+                null);
         }
         finally
         {
@@ -1581,15 +1561,15 @@ internal sealed class LauncherArgumentTests
         };
     }
 
-    private static void AssertRequestProjectionRejects(ImmutableArray<string> arguments)
+    private static async Task AssertRequestProjectionRejectsAsync(ImmutableArray<string> arguments)
     {
         if (arguments.IsDefault)
         { throw new ArgumentNullException(nameof(arguments)); }
         Assert.That(
             LauncherArguments.TryParse(arguments, out var parsed),
             Is.True);
-        Assert.That(
-            (Action)(() => parsed.CreateRequest(out _, out _, TestContext.CurrentContext.CancellationToken)),
+        await Assert.ThatAsync(
+            async () => await parsed.CreateRequestAsync(TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<ArgumentException>());
     }
 

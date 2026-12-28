@@ -29,7 +29,7 @@ internal sealed class EvidenceSetCoverageTests
     public async Task StoredEvidenceRoundTripsWithOptionalDescriptions(bool includeMetadata)
     {
         using var fixture = await StoredEvidenceFixture.CreateAsync(includeMetadata);
-        var loaded = EvidenceSet.Load(fixture.ResultPath, null, null, TestContext.CurrentContext.CancellationToken);
+        var loaded = await EvidenceSet.LoadAsync(fixture.ResultPath, null, null, TestContext.CurrentContext.CancellationToken);
         Assert.That(loaded.Response.InputHash, Is.EqualTo(fixture.Response.InputHash));
         Assert.That(loaded.Request.CompilerManifest.Sha256, Is.EqualTo(fixture.Request.CompilerManifest.Sha256));
         Assert.That(loaded.Artifact.Manifest.Hash, Is.EqualTo(fixture.Artifact.Manifest.Hash));
@@ -42,7 +42,7 @@ internal sealed class EvidenceSetCoverageTests
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         fixture.Response.ClaimResults = [fixture.Response.ClaimResults[0] with { Presentation = null, Diagnostic = null }];
         await fixture.SaveAsync();
-        var loaded = EvidenceSet.Load(fixture.ResultPath, fixture.RequestPath, fixture.ManifestPath, TestContext.CurrentContext.CancellationToken);
+        var loaded = await EvidenceSet.LoadAsync(fixture.ResultPath, fixture.RequestPath, fixture.ManifestPath, TestContext.CurrentContext.CancellationToken);
         Assert.That(loaded.Response.ClaimResults[0].Presentation, Is.Null);
         Assert.That(loaded.Artifact.Callables[0].Presentation, Is.Not.Null);
     }
@@ -51,14 +51,14 @@ internal sealed class EvidenceSetCoverageTests
     public async Task InvalidPathsAndCancellationFailBeforeEvidenceIo()
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        Assert.Throws<ArgumentNullException>(new Action(() => { _ = EvidenceSet.Load(null!, null, null, token); }));
-        Assert.Throws<ArgumentException>(new Action(() => { _ = EvidenceSet.Load("", null, null, token); }));
-        Assert.Throws<ArgumentException>(new Action(() => { _ = EvidenceSet.Load(" ", null, null, token); }));
-        Assert.Throws<ArgumentException>(new Action(() => { _ = EvidenceSet.Load("missing.json", " ", null, token); }));
-        Assert.Throws<ArgumentException>(new Action(() => { _ = EvidenceSet.Load("missing.json", null, " ", token); }));
+        await Assert.ThatAsync(async () => await EvidenceSet.LoadAsync(null!, null, null, token), Throws.TypeOf<ArgumentNullException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.LoadAsync("", null, null, token), Throws.TypeOf<ArgumentException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.LoadAsync(" ", null, null, token), Throws.TypeOf<ArgumentException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.LoadAsync("missing.json", " ", null, token), Throws.TypeOf<ArgumentException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.LoadAsync("missing.json", null, " ", token), Throws.TypeOf<ArgumentException>());
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        Assert.Throws<OperationCanceledException>(new Action(() => { _ = EvidenceSet.Load("missing.json", null, null, cancellation.Token); }));
+        await Assert.ThatAsync(async () => await EvidenceSet.LoadAsync("missing.json", null, null, cancellation.Token), Throws.TypeOf<OperationCanceledException>());
     }
 
     [Test]
@@ -66,19 +66,19 @@ internal sealed class EvidenceSetCoverageTests
     {
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         var token = TestContext.CurrentContext.CancellationToken;
-        Assert.Throws<ArgumentNullException>(new Action(() => { _ = EvidenceSet.ReadBounded((string)null!, 4, token); }));
-        Assert.Throws<ArgumentException>(new Action(() => { _ = EvidenceSet.ReadBounded("", 4, token); }));
-        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => { _ = EvidenceSet.ReadBounded(fixture.ResultPath, 0, token); }));
-        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => { _ = EvidenceSet.ReadBounded(fixture.ResultPath, -1, token); }));
-        Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(Path.Combine(fixture.Root, "missing"), 4, token); }));
-        Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(fixture.Root, 4, token); }));
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync((string)null!, 4, token), Throws.TypeOf<ArgumentNullException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync("", 4, token), Throws.TypeOf<ArgumentException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(fixture.ResultPath, 0, token), Throws.TypeOf<ArgumentOutOfRangeException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(fixture.ResultPath, -1, token), Throws.TypeOf<ArgumentOutOfRangeException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(Path.Combine(fixture.Root, "missing"), 4, token), Throws.TypeOf<InvalidDataException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(fixture.Root, 4, token), Throws.TypeOf<InvalidDataException>());
         var path = Path.Combine(fixture.Root, "bytes");
         await File.WriteAllBytesAsync(path, [], TestContext.CurrentContext.CancellationToken);
-        Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(path, 4, token); }));
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(path, 4, token), Throws.TypeOf<InvalidDataException>());
         await File.WriteAllBytesAsync(path, [1, 2, 3, 4, 5], TestContext.CurrentContext.CancellationToken);
-        Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(path, 4, token); }));
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(path, 4, token), Throws.TypeOf<InvalidDataException>());
         await File.WriteAllBytesAsync(path, [0xc3, 0x28], TestContext.CurrentContext.CancellationToken);
-        Assert.Throws<DecoderFallbackException>(new Action(() => { _ = EvidenceSet.ReadBounded(path, 4, token); }));
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(path, 4, token), Throws.TypeOf<DecoderFallbackException>());
     }
 
     [Test]
@@ -87,7 +87,7 @@ internal sealed class EvidenceSetCoverageTests
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         var path = Path.Combine(fixture.Root, "linked.json");
         File.CreateSymbolicLink(path, fixture.ResultPath);
-        Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(path, 16 * 1024 * 1024, TestContext.CurrentContext.CancellationToken); }));
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(path, 16 * 1024 * 1024, TestContext.CurrentContext.CancellationToken), Throws.TypeOf<InvalidDataException>());
     }
 
     [Test]
@@ -98,7 +98,7 @@ internal sealed class EvidenceSetCoverageTests
         var path = Path.Combine(fixture.Root, "large.txt");
         await File.WriteAllTextAsync(path, text, new UTF8Encoding(false), TestContext.CurrentContext.CancellationToken);
         var bytes = Encoding.UTF8.GetByteCount(text);
-        Assert.That(EvidenceSet.ReadBounded(path, bytes, TestContext.CurrentContext.CancellationToken), Is.EqualTo(text));
+        Assert.That(await EvidenceSet.ReadBoundedAsync(path, bytes, TestContext.CurrentContext.CancellationToken), Is.EqualTo(text));
     }
 
     [TestCase(true)]
@@ -107,8 +107,7 @@ internal sealed class EvidenceSetCoverageTests
     {
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         await File.WriteAllTextAsync(result ? fixture.ResultPath : fixture.RequestPath, "null", TestContext.CurrentContext.CancellationToken);
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain(result ? "result is empty" : "request is empty"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains(result ? "result is empty" : "request is empty"));
     }
 
     [Test]
@@ -116,8 +115,7 @@ internal sealed class EvidenceSetCoverageTests
     {
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         await fixture.WriteRequestAsync(fixture.Request with { VerifyPolicy = WorkerVerifyPolicy.Unspecified });
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("policy.verify"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("policy.verify"));
     }
 
     [Test]
@@ -125,8 +123,7 @@ internal sealed class EvidenceSetCoverageTests
     {
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         await fixture.WriteResponseAsync(fixture.Response with { Summary = null! });
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("response.summary"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("response.summary"));
     }
 
     [Test]
@@ -134,8 +131,7 @@ internal sealed class EvidenceSetCoverageTests
     {
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         await File.AppendAllTextAsync(fixture.ManifestPath, " ", TestContext.CurrentContext.CancellationToken);
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("request digest"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("request digest"));
     }
 
     [Test]
@@ -145,7 +141,7 @@ internal sealed class EvidenceSetCoverageTests
         var bytes = Encoding.UTF8.GetBytes("{}").ToImmutableArray();
         await File.WriteAllBytesAsync(fixture.ManifestPath, bytes.ToArray(), TestContext.CurrentContext.CancellationToken);
         await fixture.WriteRequestAsync(fixture.Request with { CompilerManifest = fixture.Request.CompilerManifest with { Sha256 = ArtifactDigest.Compute(bytes) } });
-        Assert.Throws<JsonException>(new Action(() => { _ = fixture.Load(); }));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<JsonException>());
     }
 
     [Test]
@@ -153,8 +149,7 @@ internal sealed class EvidenceSetCoverageTests
     {
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         await fixture.WriteRequestAsync(fixture.Request with { VerifyPolicy = WorkerVerifyPolicy.RequireProven });
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("response.request_mismatch"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("response.request_mismatch"));
     }
 
     [Test]
@@ -162,8 +157,7 @@ internal sealed class EvidenceSetCoverageTests
     {
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         await fixture.WriteResponseAsync(fixture.Response with { InputHash = new string('a', 64) });
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("response.input_mismatch"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("response.input_mismatch"));
     }
 
     [Test]
@@ -182,8 +176,7 @@ internal sealed class EvidenceSetCoverageTests
         };
         await fixture.SaveAsync();
         await fixture.WriteResponseAsync(original with { InputHash = fixture.Response.InputHash, RequestHash = fixture.Response.RequestHash });
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("response.manifest_mismatch"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("response.manifest_mismatch"));
     }
 
     [TestCase("name")]
@@ -206,8 +199,7 @@ internal sealed class EvidenceSetCoverageTests
             }];
         }
         await fixture.SaveAsync();
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("presentation does not match"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("presentation does not match"));
     }
 
     [Test]
@@ -216,63 +208,58 @@ internal sealed class EvidenceSetCoverageTests
         using var fixture = await StoredEvidenceFixture.CreateAsync();
         fixture.Response.ClaimResults = [fixture.Response.ClaimResults[0] with { Diagnostic = fixture.Response.ClaimResults[0].Diagnostic! with { Code = "lowering.Other" } }];
         await fixture.SaveAsync();
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("diagnostic context does not match"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("diagnostic context does not match"));
     }
 
     [Test]
     public async Task DepthMismatchRejectsResultsThatDidNotReportTheMismatch()
     {
         using var fixture = await StoredEvidenceFixture.CreateAsync(artifactDepth: 63);
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("expression-depth limit"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("expression-depth limit"));
     }
 
     [Test]
-    public void StreamAdmissionRejectsInvalidBoundsAndStaleObservedLength()
+    public async Task StreamAdmissionRejectsInvalidBoundsAndStaleObservedLength()
     {
         var token = TestContext.CurrentContext.CancellationToken;
         using var stream = new MemoryStream([1, 2]);
-        Assert.Throws<ArgumentNullException>(new Action(() => { _ = EvidenceSet.ReadBounded((Stream)null!, 2, 4, token); }));
-        Assert.Throws<ArgumentOutOfRangeException>(new Action(() => { _ = EvidenceSet.ReadBounded(stream, 2, 0, token); }));
-        Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(stream, 0, 4, token); }));
-        Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(stream, 5, 4, token); }));
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(stream, 3, 4, token); }));
-        Assert.That(error!.Message, Does.Contain("changed while opening"));
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync((Stream)null!, 2, 4, token), Throws.TypeOf<ArgumentNullException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(stream, 2, 0, token), Throws.TypeOf<ArgumentOutOfRangeException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(stream, 0, 4, token), Throws.TypeOf<InvalidDataException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(stream, 5, 4, token), Throws.TypeOf<InvalidDataException>());
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(stream, 3, 4, token), Throws.TypeOf<InvalidDataException>().With.Message.Contains("changed while opening"));
     }
 
     [TestCase(1, 2)]
     [TestCase(3, 2)]
-    public void ChangedBytesDuringReadFailClosed(int actualLength, int observedLength)
+    public async Task ChangedBytesDuringReadFailClosed(int actualLength, int observedLength)
     {
         using var stream = new ObservedLengthStream(new byte[actualLength], observedLength);
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = EvidenceSet.ReadBounded(stream, observedLength, 4, TestContext.CurrentContext.CancellationToken); }));
-        Assert.That(error!.Message, Does.Contain("changed while reading"));
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(stream, observedLength, 4, TestContext.CurrentContext.CancellationToken), Throws.TypeOf<InvalidDataException>().With.Message.Contains("changed while reading"));
     }
 
     [Test]
-    public void CancellationBetweenReadAndPublicationPreventsReturningEvidence()
+    public async Task CancellationBetweenReadAndPublicationPreventsReturningEvidence()
     {
         using var cancellation = new CancellationTokenSource();
         using var stream = new ObservedLengthStream([65, 66], 2, cancellation.Cancel);
-        Assert.Throws<OperationCanceledException>(new Action(() => { _ = EvidenceSet.ReadBounded(stream, 2, 4, cancellation.Token); }));
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync(stream, 2, 4, cancellation.Token), Throws.TypeOf<OperationCanceledException>());
     }
 
     [Test]
-    public void StreamReaderReturnsExactEvidenceWithoutOwningTheStream()
+    public async Task StreamReaderReturnsExactEvidenceWithoutOwningTheStream()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("abc"));
-        Assert.That(EvidenceSet.ReadBounded(stream, 3, 3, TestContext.CurrentContext.CancellationToken), Is.EqualTo("abc"));
+        Assert.That(await EvidenceSet.ReadBoundedAsync(stream, 3, 3, TestContext.CurrentContext.CancellationToken), Is.EqualTo("abc"));
         Assert.That(stream.CanRead, Is.True);
     }
 
     private sealed class ObservedLengthStream(byte[] bytes, int observedLength, Action? afterRead = null) : MemoryStream(bytes ?? throw new ArgumentNullException(nameof(bytes)), writable: false)
     {
         public override long Length => observedLength;
-        public override int Read(byte[] buffer, int offset, int count)
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            ArgumentNullException.ThrowIfNull(buffer);
-            var read = base.Read(buffer, offset, count);
+            var read = await base.ReadAsync(buffer, cancellationToken);
             afterRead?.Invoke();
             return read;
         }
@@ -284,8 +271,7 @@ internal sealed class EvidenceSetCoverageTests
         fixture.Response = fixture.Response with { FailureReason = WorkerRunFailureReason.InfrastructureFailure, Errors = [new() { Code = "worker.infrastructure", Message = "Other failure" }] };
         await fixture.SaveAsync();
         Assert.That(WorkerProtocolJson.Validate(fixture.Response).IsValid, Is.True);
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("expression-depth limit"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("expression-depth limit"));
     }
 
     [Test]
@@ -295,14 +281,13 @@ internal sealed class EvidenceSetCoverageTests
         fixture.Response.ClaimResults = [fixture.Response.ClaimResults[0] with { Outcome = WorkerClaimOutcome.Proven, Reason = WorkerClaimReason.None, Diagnostic = null }];
         await fixture.SaveAsync();
         Assert.That(WorkerProtocolJson.Validate(fixture.Response).IsValid, Is.True);
-        var error = Assert.Throws<InvalidDataException>(new Action(() => { _ = fixture.Load(); }));
-        Assert.That(error!.Message, Does.Contain("expression-depth limit"));
+        await Assert.ThatAsync(async () => await fixture.LoadAsync(), Throws.TypeOf<InvalidDataException>().With.Message.Contains("expression-depth limit"));
     }
     [Test]
     public async Task RecordedDepthMismatchFailureRemainsExplainable()
     {
         using var fixture = await StoredEvidenceFixture.CreateAsync(artifactDepth: 63, failedDepthMismatch: true);
-        var evidence = fixture.Load();
+        var evidence = await fixture.LoadAsync();
         Assert.That(evidence.Response.FailureReason, Is.EqualTo(WorkerRunFailureReason.CompilerManifestMismatch));
         Assert.That(evidence.Response.ClaimResults[0].Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
@@ -397,9 +382,9 @@ internal sealed class StoredEvidenceFixture : IDisposable
         await WriteResponseAsync(Response);
     }
 
-    internal EvidenceSet Load()
+    internal Task<EvidenceSet> LoadAsync()
     {
-        return EvidenceSet.Load(ResultPath, RequestPath, ManifestPath, TestContext.CurrentContext.CancellationToken);
+        return EvidenceSet.LoadAsync(ResultPath, RequestPath, ManifestPath, TestContext.CurrentContext.CancellationToken);
     }
     internal Task WriteRequestAsync(WorkerVerifyRequest request)
     {

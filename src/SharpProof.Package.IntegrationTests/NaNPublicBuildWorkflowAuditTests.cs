@@ -124,8 +124,8 @@ public sealed class NaNPublicBuildWorkflowAuditTests
             nativeBytes = decompressed.ToArray();
         }
         var nativeSha256 = WorkerProtocolJson.ComputeSha256(nativeBytes.ToImmutableArray());
-        var workerSha256 = WorkerBinaryIdentity.ComputeSha256(packageWorker, nativeSha256);
-        var identity = WorkerCacheIdentity.Current;
+        var workerSha256 = await WorkerBinaryIdentity.ComputeSha256Async(packageWorker, nativeSha256);
+        var identity = await WorkerCacheIdentity.GetCurrentAsync();
         var expectedInputHash = CompilerArtifactInputHash.Compute(
             request, ArtifactDigest.Compute(manifestBytes), identity.ToolIdentity,
             identity.ToolVersion, workerSha256, identity.ApiSpecIdentity,

@@ -63,8 +63,9 @@ internal static class Program
             var tasksPath = Path.Combine(AppContext.BaseDirectory, "SharpProof.BuildTasks.dll");
             var tasksAssembly = System.Reflection.Assembly.LoadFrom(tasksPath);
             var bridgeType = tasksAssembly.GetType("SharpProof.BuildTasks.OutOfProcessTaskBridge", throwOnError: true)!;
-            var runMethod = bridgeType.GetMethod("Run", [typeof(string), typeof(string), typeof(string)])!;
-            return (int)runMethod.Invoke(null, [args[1], args[2], args[3]])!;
+            var runMethod = bridgeType.GetMethod("RunAsync", [typeof(string), typeof(string), typeof(string), typeof(CancellationToken)])!;
+            var execution = (Task<int>)runMethod.Invoke(null, [args[1], args[2], args[3], cancellationToken])!;
+            return await execution.ConfigureAwait(false);
         }
         if (!LauncherArguments.TryParse(args, out var arguments))
         {
@@ -88,8 +89,8 @@ internal static class Program
         try
         {
             (validatePreflight ?? (static value => { System.ArgumentNullException.ThrowIfNull(value); value.ValidatePreflight(); }))(arguments);
-            expectedVersions = ExpectedVersions();
-            request = arguments.CreateRequest(out artifact, out artifactBytes, out preparedInput, cancellationToken);
+            expectedVersions = await ExpectedVersionsAsync().ConfigureAwait(false);
+            (request, artifact, artifactBytes, preparedInput) = await arguments.CreateRequestAsync(cancellationToken).ConfigureAwait(false);
             expectedInputHash = preparedInput.InputHash;
             var validation = WorkerProtocolJson.Validate(request);
             if (!validation.IsValid)
@@ -165,9 +166,8 @@ internal static class Program
                 promotionPublication.Token)
             .ConfigureAwait(false);
 #pragma warning restore SPINT003
-        var resultExitCode = ValidateAndReport(arguments.ResultPath, request, expectedInputHash,
-            artifact.Manifest, expectedVersions,
-            out var validResponse, out var validatedResponse);
+        var (resultExitCode, validResponse, validatedResponse) = await ValidateAndReportAsync(
+            arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions).ConfigureAwait(false);
         if (!validResponse)
         {
             using var malformedPublication = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
@@ -177,9 +177,8 @@ internal static class Program
                 WorkerRunFailureReason.MalformedResult, "worker.malformed_result",
                 "The worker result was unavailable or malformed.", malformedPublication.Token).ConfigureAwait(false);
 #pragma warning restore SPINT003
-            resultExitCode = ValidateAndReport(arguments.ResultPath, request, expectedInputHash,
-                artifact.Manifest, expectedVersions,
-                out validResponse, out validatedResponse);
+            (resultExitCode, validResponse, validatedResponse) = await ValidateAndReportAsync(
+                arguments.ResultPath, request, expectedInputHash, artifact.Manifest, expectedVersions).ConfigureAwait(false);
         }
         if (validResponse)
         {
@@ -241,54 +240,47 @@ internal static class Program
         return Path.GetFullPath(path);
     }
 
-    internal static string ComputeExpectedInputHash(
+    internal static async Task<string> ComputeExpectedInputHashAsync(
         WorkerVerifyRequest request,
         ImmutableArray<byte> artifactBytes)
     {
         RepositoryParameterGuard.ThrowIfMissing(artifactBytes.IsDefault, nameof(artifactBytes));
         System.ArgumentNullException.ThrowIfNull(request);
-        var identity = WorkerCacheIdentity.Current;
+        var identity = await WorkerCacheIdentity.GetCurrentAsync().ConfigureAwait(false);
         return CompilerArtifactInputHash.Compute(
             request, ArtifactDigest.Compute(artifactBytes), identity.ToolIdentity, identity.ToolVersion,
             identity.WorkerBinarySha256, identity.ApiSpecIdentity,
             identity.ApiSpecVersion, identity.ApiSpecContentSha256);
     }
 
-    internal static WorkerVersionSummary ExpectedVersions()
+    internal static async Task<WorkerVersionSummary> ExpectedVersionsAsync()
     {
-        var identity = WorkerCacheIdentity.Current;
-        return new WorkerVersionSummary
-        {
-            WorkerVersion = identity.ToolVersion,
-            ApiSpecVersion = identity.ApiSpecVersion,
-            WorkerBinarySha256 = identity.WorkerBinarySha256,
-            ApiSpecContentSha256 = identity.ApiSpecContentSha256
-        };
+        var identity = await WorkerCacheIdentity.GetCurrentAsync().ConfigureAwait(false);
+        return identity.Versions();
     }
 
-    internal static int ValidateAndReport(
+    internal static async Task<(int ExitCode, bool Valid, WorkerVerifyResponse? Response)> ValidateAndReportAsync(
         string resultPath, WorkerVerifyRequest request,
         string? expectedInputHash, WorkerClaimManifest? expectedManifest,
-        WorkerVersionSummary? expectedVersions,
-        out bool validResponse, out WorkerVerifyResponse? validatedResponse)
+        WorkerVersionSummary? expectedVersions)
     {
         System.ArgumentNullException.ThrowIfNull(resultPath);
-        validResponse = false;
-        validatedResponse = null;
         WorkerVerifyResponse? response;
         try
         {
+            // The completed response can itself report cancellation. Give its read an independent deadline.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds));
             response = WorkerProtocolJson.DeserializeResponse(
-                WorkerProtocolJson.ReadUtf8File(resultPath));
+                await WorkerProtocolJson.ReadUtf8FileAsync(resultPath, deadline.Token).ConfigureAwait(false));
             ArgumentNullException.ThrowIfNull(response);
         }
         catch (Exception exception) when (
             exception is ArgumentException or IOException or InvalidDataException or
-                UnauthorizedAccessException or JsonException)
+                UnauthorizedAccessException or JsonException or OperationCanceledException)
         {
             Log.Error(
                 "SharpProof worker result is unavailable or malformed.");
-            return 3;
+            return (3, false, null);
         }
         WorkerProtocolValidationResult validation;
         if (expectedManifest == null || expectedInputHash == null)
@@ -306,12 +298,10 @@ internal static class Program
         if (!validation.IsValid)
         {
             WriteErrors(validation.Errors, "SharpProof ");
-            return 3;
+            return (3, false, null);
         }
-        validResponse = true;
         ArgumentNullException.ThrowIfNull(response);
         WorkerProtocolJson.Canonicalize(response);
-        validatedResponse = response;
         WriteErrors(response.Errors, "SharpProof ");
         var hasProjectTimeoutCoverage = response.CallableResults.Any(
             static result => result.Coverage == WorkerCallableCoverage.Incomplete &&
@@ -405,11 +395,9 @@ internal static class Program
         {
             Log.Error("SharpProof worker run " + response.RunStatus +
                 " (" + response.FailureReason + ").");
-            return LauncherPresentation.ExitCode(
-                response.RunStatus,
-                response.FailureReason);
+            return (LauncherPresentation.ExitCode(response.RunStatus, response.FailureReason), true, response);
         }
-        return refuted ? 5 : incompleteError || assumptionError ? 6 : 0;
+        return (refuted ? 5 : incompleteError || assumptionError ? 6 : 0, true, response);
     }
 
     private static void ReportRefutedClaim(
@@ -612,7 +600,7 @@ internal static class Program
         try
         {
             response = WorkerProtocolJson.DeserializeResponse(
-                WorkerProtocolJson.ReadUtf8File(path));
+                await WorkerProtocolJson.ReadUtf8FileAsync(path, publicationToken).ConfigureAwait(false));
         }
         catch (Exception exception) when (
             exception is ArgumentException or IOException or
@@ -744,31 +732,25 @@ internal sealed partial class LauncherArguments
         return true;
     }
 
-    internal WorkerVerifyRequest CreateRequest(
-        out CompilerManifestArtifact artifact, out ImmutableArray<byte> artifactBytes, CancellationToken cancellationToken)
-    {
-        return CreateRequest(out artifact, out artifactBytes, out _, cancellationToken);
-    }
-
-    internal WorkerVerifyRequest CreateRequest(
-        out CompilerManifestArtifact artifact, out ImmutableArray<byte> artifactBytes,
-        out WorkerInputSnapshot preparedInput, CancellationToken cancellationToken)
+    internal async Task<(WorkerVerifyRequest Request, CompilerManifestArtifact Artifact,
+        ImmutableArray<byte> Bytes, WorkerInputSnapshot PreparedInput)> CreateRequestAsync(CancellationToken cancellationToken)
     {
         ValidateDistinctPaths(
             Boolean("cache-enabled", true) ? OptionalFullPath("cache-directory") : null);
-        var compilerManifest = CreateCompilerManifestReference(
-            out var validated,
-            out artifactBytes, cancellationToken);
-        artifact = validated.Manifest;
-        var request = ProjectRequest(compilerManifest);
-        preparedInput = ArtifactValidator.Bind(request, validated, WorkerCacheIdentity.Current);
+        var path = FullPath("compiler-manifest");
+        var bytes = await ReadCompilerManifestAsync(path, cancellationToken).ConfigureAwait(false);
+        var validated = ArtifactValidator.Decode(bytes, expectedDigest: null, cancellationToken);
+        var artifact = validated.Manifest;
+        var request = ProjectRequest(new WorkerFileReference { Path = path, Sha256 = validated.Digest });
+        var identity = await WorkerCacheIdentity.GetCurrentAsync().ConfigureAwait(false);
+        var preparedInput = ArtifactValidator.Bind(request, validated, identity);
         ValidateDistinctPaths(
             Boolean("cache-enabled", true)
                 ? Program.NormalizeAbsolutePath(WorkerCachePath.Resolve(
                     Optional("cache-directory"),
                     artifact.Compilation.ProjectDirectory))
                 : null);
-        return request;
+        return (request, artifact, bytes, preparedInput);
     }
 
     internal void ValidateDistinctPaths(string? cacheDirectory = null)
@@ -828,19 +810,10 @@ internal sealed partial class LauncherArguments
 #endif
     }
 
-    private WorkerFileReference CreateCompilerManifestReference(
-        out ValidatedArtifact artifact, out ImmutableArray<byte> bytes, CancellationToken cancellationToken)
-    {
-        var path = FullPath("compiler-manifest");
-        bytes = ReadCompilerManifest(path, cancellationToken);
-        artifact = ArtifactValidator.Decode(bytes, expectedDigest: null, cancellationToken);
-        return new WorkerFileReference { Path = path, Sha256 = artifact.Digest };
-    }
-
-    internal static ImmutableArray<byte> ReadCompilerManifest(string path, CancellationToken cancellationToken)
+    internal static Task<ImmutableArray<byte>> ReadCompilerManifestAsync(string path, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(path);
-        return CompilerManifestArtifactFile.ReadAllBytes(path, CompilerManifestArtifactFile.MaximumBytes, cancellationToken);
+        return CompilerManifestArtifactFile.ReadAllBytesAsync(path, CompilerManifestArtifactFile.MaximumBytes, cancellationToken);
     }
 
     private string FullPath(string key)

@@ -99,7 +99,7 @@ internal sealed class CallPreconditionReportingTests
         {
             Console.SetOut(output);
             Console.SetError(error);
-            var exitCode = Program.ValidateAndReport(resultPath, new WorkerVerifyRequest { VerifyPolicy = policy }, null, null, null, out var valid, out _);
+            var (exitCode, valid, _) = await Program.ValidateAndReportAsync(resultPath, new WorkerVerifyRequest { VerifyPolicy = policy }, null, null, null);
             Assert.That(valid, Is.True, error.ToString());
             return (exitCode, output.ToString(), error.ToString());
         }

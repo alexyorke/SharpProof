@@ -60,6 +60,6 @@ internal sealed class ReportingRegressionTests
     {
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        Assert.Throws<OperationCanceledException>(new Action(() => { _ = EvidenceSet.ReadBounded("missing.json", 1024, cancellation.Token); }));
+        await Assert.ThatAsync(async () => await EvidenceSet.ReadBoundedAsync("missing.json", 1024, cancellation.Token), Throws.TypeOf<OperationCanceledException>());
     }
 }

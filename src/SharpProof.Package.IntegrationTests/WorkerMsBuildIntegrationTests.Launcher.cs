@@ -451,8 +451,16 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     // The message must follow promotion and binding validation;
                     // the success fixture deliberately starts without a stable result.
                     Assert.That(scenario, Is.EqualTo("success"));
-                    SharpProof.BuildTasks.ValidatePublishedVerificationResult.ValidateFiles(
-                        project.RequestPath, project.ResultPath, stableManifest, null, privateResult);
+                    // Exercise the synchronous MSBuild entry point while the notification is being logged.
+                    var validate = new SharpProof.BuildTasks.ValidatePublishedVerificationResult
+                    {
+                        BuildEngine = new BuildTaskTests.RecordingBuildEngine(),
+                        RequestPath = project.RequestPath,
+                        ResultPath = project.ResultPath,
+                        ManifestPath = stableManifest,
+                        InvocationResultPath = privateResult
+                    };
+                    Assert.That(validate.Execute(), Is.True);
                     Assert.That(message.Message, Is.EqualTo("SharpProof evidence: request=" + project.RequestPath +
                         "; result=" + project.ResultPath + "; compiler manifest=" + stableManifest));
                     successMessages++;
@@ -476,7 +484,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
         if (scenario == "canceled")
         {
             using var held = await PublicationLease.AcquireAsync(stableMembers, TestContext.CurrentContext.CancellationToken);
-            var executing = Task.Run(task.Execute);
+            var executing = task.ExecuteAsync();
             try
             {
                 await engine.WorkerReported.Task.WaitAsync(TimeSpan.FromSeconds(10));

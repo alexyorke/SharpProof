@@ -50,7 +50,7 @@ internal static class NativeCallPreconditionClaims
             PublishUnknown(failure);
             return;
         }
-        using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
+        await using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
         foreach (var (row, ordinal) in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();

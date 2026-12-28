@@ -58,7 +58,7 @@ public sealed class OutOfProcessTaskBridgeTests
 
             // Unknown task throws
             await File.WriteAllTextAsync(req, "\ninvalidline\nKey=Val\n", new UTF8Encoding(false), ct);
-            Assert.Throws<ArgumentException>((Action)(() => OutOfProcessTaskBridge.Run("UnknownTask", req, res)));
+            await Assert.ThatAsync(async () => await OutOfProcessTaskBridge.RunAsync("UnknownTask", req, res, ct), Throws.TypeOf<ArgumentException>());
 
             // StampContractsExport (CaptureCompleted=false -> succeeds and deletes stale output)
             var staleOut = Path.Combine(root, "contracts-export.json");
@@ -73,7 +73,7 @@ public sealed class OutOfProcessTaskBridgeTests
                 "CaptureCompleted=false",
                 "ProjectDirectory=" + OutOfProcessTaskBridge.Escape(root)
             ], new UTF8Encoding(false), ct);
-            Assert.That(OutOfProcessTaskBridge.Run(nameof(StampContractsExport), req, res), Is.Zero);
+            Assert.That(await OutOfProcessTaskBridge.RunAsync(nameof(StampContractsExport), req, res, ct), Is.Zero);
             Assert.That(File.Exists(staleOut), Is.False);
             Assert.That(await File.ReadAllTextAsync(res, ct), Does.Contain("SUCCEEDED=true"));
 
@@ -95,7 +95,7 @@ public sealed class OutOfProcessTaskBridgeTests
                 "ManifestPath=manifest.json",
                 "ProjectDirectory=" + OutOfProcessTaskBridge.Escape(root)
             ], new UTF8Encoding(false), ct);
-            Assert.That(OutOfProcessTaskBridge.Run(nameof(ValidatePublishedVerificationResult), req, res), Is.EqualTo(1));
+            Assert.That(await OutOfProcessTaskBridge.RunAsync(nameof(ValidatePublishedVerificationResult), req, res, ct), Is.EqualTo(1));
             Assert.That(await File.ReadAllTextAsync(res, ct), Does.Contain("SUCCEEDED=false").And.Contain("ERR\t"));
 
             // ResetPublishedVerification
@@ -106,7 +106,7 @@ public sealed class OutOfProcessTaskBridgeTests
                 "ManifestPath=manifest.json",
                 "ProjectDirectory=" + OutOfProcessTaskBridge.Escape(root)
             ], new UTF8Encoding(false), ct);
-            Assert.That(OutOfProcessTaskBridge.Run(nameof(ResetPublishedVerification), req, res), Is.Zero);
+            Assert.That(await OutOfProcessTaskBridge.RunAsync(nameof(ResetPublishedVerification), req, res, ct), Is.Zero);
 
             // InvalidatePublishedResult (exercises ITEM: list parsing with 2 items)
             await File.WriteAllLinesAsync(req,
@@ -120,7 +120,7 @@ public sealed class OutOfProcessTaskBridgeTests
                 "ITEM:CompilerOutputPaths=b.dll",
                 "ITEM:CompilerInputPaths=a.cs"
             ], new UTF8Encoding(false), ct);
-            _ = OutOfProcessTaskBridge.Run(nameof(InvalidatePublishedResult), req, res);
+            _ = await OutOfProcessTaskBridge.RunAsync(nameof(InvalidatePublishedResult), req, res, ct);
             Assert.That(File.Exists(res), Is.True);
 
             // RunVerifier (custom wall/grace + default fallback)
@@ -132,7 +132,7 @@ public sealed class OutOfProcessTaskBridgeTests
                 "TerminationGraceMilliseconds=500",
                 "ITEM:Arguments=--version"
             ], new UTF8Encoding(false), ct);
-            _ = OutOfProcessTaskBridge.Run(nameof(RunVerifier), req, res);
+            _ = await OutOfProcessTaskBridge.RunAsync(nameof(RunVerifier), req, res, ct);
             Assert.That(await File.ReadAllTextAsync(res, ct), Does.Contain("OUT:ExitCode=").And.Contain("OUT:HasStructuredError="));
 
             await File.WriteAllLinesAsync(req,
@@ -140,7 +140,7 @@ public sealed class OutOfProcessTaskBridgeTests
                 "Executable=",
                 "WorkingDirectory=" + OutOfProcessTaskBridge.Escape(root)
             ], new UTF8Encoding(false), ct);
-            _ = OutOfProcessTaskBridge.Run(nameof(RunVerifier), req, res);
+            _ = await OutOfProcessTaskBridge.RunAsync(nameof(RunVerifier), req, res, ct);
             Assert.That(await File.ReadAllTextAsync(res, ct), Does.Contain("OUT:ExitCode="));
         }
         finally

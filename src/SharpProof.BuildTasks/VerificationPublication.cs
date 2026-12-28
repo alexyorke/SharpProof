@@ -84,17 +84,17 @@ internal sealed class VerificationPublication
         return new(paths, request, result);
     }
 
-    internal void Publish(CancellationToken cancellationToken, Action? beforeValidation = null)
+    internal async Task PublishAsync(CancellationToken cancellationToken, Func<Task>? beforeValidation = null)
     {
         var requestPaths = _paths["--publish-request"];
         var resultPaths = _paths["--publish-result"];
         var manifestPaths = _paths["--publish-compiler-manifest"];
         var sarifPaths = _paths.GetValueOrDefault("--publish-sarif");
-        var prepared = ValidatePublishedVerificationResult.ValidateFiles(requestPaths.Prepared, resultPaths.Prepared,
-            manifestPaths.Prepared, sarifPaths.Prepared, _invocationResult);
+        var prepared = await ValidatePublishedVerificationResult.ValidateFilesAsync(requestPaths.Prepared, resultPaths.Prepared,
+            manifestPaths.Prepared, sarifPaths.Prepared, _invocationResult, cancellationToken).ConfigureAwait(false);
         var request = prepared.Request;
         var response = prepared.Response;
-        var invocationRequest = WorkerProtocolJson.DeserializeRequest(WorkerProtocolJson.ReadUtf8File(_invocationRequest));
+        var invocationRequest = WorkerProtocolJson.DeserializeRequest(await WorkerProtocolJson.ReadUtf8FileAsync(_invocationRequest, cancellationToken).ConfigureAwait(false));
         var invocationResponse = prepared.InvocationResponse
             ?? throw new InvalidDataException("The private invocation result is missing.");
         if (invocationRequest == null || !WorkerProtocolJson.Validate(invocationRequest).IsValid ||
@@ -115,18 +115,19 @@ internal sealed class VerificationPublication
         }
         request = request with { CompilerManifest = request.CompilerManifest with { Path = manifestPaths.Stable } };
         response = response with { RequestHash = WorkerProtocolJson.ComputeRequestHash(request) };
-        using var lease = PublicationLease.Acquire(_paths.Values.Select(path => path.Stable), cancellationToken);
-        PublicationFile.Copy(manifestPaths.Prepared, manifestPaths.Stable, cancellationToken);
-        PublicationFile.WriteUtf8(requestPaths.Stable, WorkerProtocolJson.SerializeRequest(request), cancellationToken);
+        using var lease = await PublicationLease.AcquireAsync(_paths.Values.Select(path => path.Stable), cancellationToken).ConfigureAwait(false);
+        await PublicationFile.CopyAsync(manifestPaths.Prepared, manifestPaths.Stable, cancellationToken).ConfigureAwait(false);
+        await PublicationFile.WriteUtf8Async(requestPaths.Stable, WorkerProtocolJson.SerializeRequest(request), cancellationToken).ConfigureAwait(false);
         if (sarifPaths.Prepared != null)
         {
-            PublicationFile.Copy(sarifPaths.Prepared, sarifPaths.Stable, cancellationToken);
+            await PublicationFile.CopyAsync(sarifPaths.Prepared, sarifPaths.Stable, cancellationToken).ConfigureAwait(false);
         }
-        PublicationFile.WriteUtf8(resultPaths.Stable, WorkerProtocolJson.SerializeCanonicalResponse(response), cancellationToken);
-        beforeValidation?.Invoke();
+        await PublicationFile.WriteUtf8Async(resultPaths.Stable, WorkerProtocolJson.SerializeCanonicalResponse(response), cancellationToken).ConfigureAwait(false);
+        if (beforeValidation != null)
+        { await beforeValidation().ConfigureAwait(false); }
         cancellationToken.ThrowIfCancellationRequested();
-        ValidatePublishedVerificationResult.ValidateFiles(requestPaths.Stable, resultPaths.Stable, manifestPaths.Stable,
-            sarifPaths.Stable, _invocationResult);
+        await ValidatePublishedVerificationResult.ValidateFilesAsync(requestPaths.Stable, resultPaths.Stable, manifestPaths.Stable,
+            sarifPaths.Stable, _invocationResult, cancellationToken).ConfigureAwait(false);
     }
 
     internal string PublishedEvidenceMessage()

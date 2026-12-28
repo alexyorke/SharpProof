@@ -74,13 +74,13 @@ internal static class ToolProcess
         }
         catch (OperationCanceledException)
         {
-            TerminateAndJoin(process);
+            await TerminateAndJoinAsync(process).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             throw new IOException(FormattableString.Invariant($"{command} did not finish within {deadline.TotalSeconds} seconds."));
         }
         catch
         {
-            TerminateAndJoin(process);
+            await TerminateAndJoinAsync(process).ConfigureAwait(false);
             throw;
         }
         finally
@@ -93,7 +93,7 @@ internal static class ToolProcess
         }
     }
 
-    internal static void TerminateAndJoin(Process process)
+    internal static async Task TerminateAndJoinAsync(Process process)
     {
         ArgumentNullException.ThrowIfNull(process);
         if (!process.HasExited)
@@ -101,9 +101,13 @@ internal static class ToolProcess
             // .NET's tree-kill implementation tolerates a concurrent process exit.
             process.Kill(entireProcessTree: true);
         }
-        // Synchronous resource teardown intentionally outlives caller cancellation.
-        // Pipe reads are separately canceled and joined by the owning async finally.
-        _ = process.WaitForExit(5000);
+        // Cleanup outlives caller cancellation, but still has a five-second limit.
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            await process.WaitForExitAsync(cleanup.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cleanup.IsCancellationRequested) { }
     }
 
     private static async Task<string> ReadOutputAsync(StreamReader reader, CancellationToken cancellationToken)

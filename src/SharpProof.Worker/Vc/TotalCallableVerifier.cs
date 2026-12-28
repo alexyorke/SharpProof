@@ -58,7 +58,7 @@ internal static class TotalCallableVerifier
         }
         if (backend == null)
         { ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly); }
-        using var session = backend == null ? new CallableSolverSession(entry.Factory, new IrSmtBackendOptions(budgets.QueryRlimit)) : null;
+        await using var session = backend == null ? new CallableSolverSession(entry.Factory, new IrSmtBackendOptions(budgets.QueryRlimit)) : null;
         resourceBudget ??= new MethodResourceBudget(() => session!.ConsumedResourceCount, budgets.QueryRlimit, budgets.MethodRlimit);
         if (!resourceBudget.TryStartQuery())
         { return CallableEntryFeasibility.Unknown(WorkerClaimReason.ResourceLimit); }
@@ -209,7 +209,7 @@ internal static class TotalCallableVerifier
         cancellationToken.ThrowIfCancellationRequested();
         if (backend == null)
         { ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly); }
-        using var solver = backend == null ? new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit)
+        await using var solver = backend == null ? new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit)
             : new PassiveCallableSolver(plan!, backend, resourceBudget!, readConsumedResourceCount);
         prepareRequiresProjection?.Invoke();
         var feasibility = await solver.VerifyFeasibilityAsync(entry =>

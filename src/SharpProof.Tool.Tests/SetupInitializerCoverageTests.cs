@@ -108,8 +108,8 @@ public sealed class SetupInitializerCoverageTests
         using var fixture = await CoverageFixture.CreateAsync();
         var before = await fixture.SnapshotAsync();
         var plan = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
-        plan.Add(fixture.ProjectPath, "first planned change");
-        Assert.Throws<InvalidOperationException>(new Action(() => plan.Add(fixture.ProjectPath, "second planned change")));
+        await plan.AddAsync(fixture.ProjectPath, "first planned change");
+        await Assert.ThatAsync(() => plan.AddAsync(fixture.ProjectPath, "second planned change"), Throws.TypeOf<InvalidOperationException>());
         Assert.That(await fixture.SnapshotAsync(), Is.EqualTo(before));
     }
 

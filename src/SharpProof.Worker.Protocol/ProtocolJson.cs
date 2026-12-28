@@ -52,16 +52,9 @@ internal static partial class WorkerProtocolJson
                     >= '0' and <= '9' or '_');
     }
 
-    internal static string ReadUtf8File(string path)
-    {
-        path = RepositoryParameterGuard.NotNull(path, nameof(path));
-        using var reader = OpenJsonReader(path);
-        return reader.ReadToEnd();
-    }
-
     // Hashes a compiler manifest under the manifest bound, streaming it
     // instead of buffering a copy of up to 32 MiB.
-    internal static string ComputeCompilerManifestSha256(string path)
+    internal static async Task<string> ComputeCompilerManifestSha256Async(string path, CancellationToken cancellationToken)
     {
         path = RepositoryParameterGuard.NotNull(path, nameof(path));
         using var bounded = OpenBoundedFile(
@@ -69,11 +62,16 @@ internal static partial class WorkerProtocolJson
             MaximumCompilerManifestBytes,
             "The compiler manifest must be a nonempty regular file.",
             "compiler manifest");
-        var hash = ProtocolHashEncoding.ComputeSha256Hex(bounded);
-        // The exact-length stream rejects another byte itself. Keep the final
-        // probe after hashing so a change at the completed read boundary fails.
-        _ = bounded.ReadByte();
-        return hash;
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        int count;
+        while ((count = await bounded.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) != 0)
+        {
+            hash.AppendData(buffer, 0, count);
+        }
+        // Probe once more after the completed read to reject late growth.
+        _ = await bounded.ReadAsync(buffer, 0, 1, cancellationToken).ConfigureAwait(false);
+        return ProtocolHashEncoding.ToLowerHex(hash.GetHashAndReset());
     }
 
     internal static async Task<string> ReadUtf8FileAsync(
@@ -173,7 +171,7 @@ internal static partial class WorkerProtocolJson
             FileAccess.Read,
             FileShare.Read,
             bufferSize: 81920,
-            options: FileOptions.SequentialScan);
+            options: FileOptions.SequentialScan | FileOptions.Asynchronous);
         try
         {
             var bounded = BoundedReadStream.ForExactLength(

@@ -131,14 +131,13 @@ public sealed class BuildTaskTests
         var (first, _) = await PreparePublicationAsync(directory.FullName, "first", 'a', stablePaths);
         var (second, _) = await PreparePublicationAsync(directory.FullName, "second", 'b', stablePaths);
         var promoted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var release = new ManualResetEventSlim();
-        var competingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var firstRun = System.Threading.Tasks.Task.Run(() => first.Publish(deadline.Token, () =>
+        var firstRun = first.PublishAsync(deadline.Token, () =>
         {
             promoted.SetResult();
-            Assert.That(release.Wait(TimeSpan.FromSeconds(10)), Is.True);
-        }));
+            return release.Task.WaitAsync(TimeSpan.FromSeconds(10), deadline.Token);
+        });
         System.Threading.Tasks.Task? competing = null;
         try
         {
@@ -149,12 +148,11 @@ public sealed class BuildTaskTests
                 await firstRun;
             }
             await reachedPromotion;
-            competing = System.Threading.Tasks.Task.Run(() =>
+            async System.Threading.Tasks.Task CompeteAsync()
             {
-                competingStarted.SetResult();
                 if (competingAction == "publish")
                 {
-                    second.Publish(deadline.Token);
+                    await second.PublishAsync(deadline.Token);
                 }
                 else if (competingAction == "reset")
                 {
@@ -166,7 +164,7 @@ public sealed class BuildTaskTests
                         ManifestPath = manifest,
                         SarifPath = sarif
                     };
-                    Assert.That(task.Execute(), Is.True);
+                    Assert.That(await task.ExecuteAsync(deadline.Token), Is.True);
                 }
                 else
                 {
@@ -182,25 +180,25 @@ public sealed class BuildTaskTests
                         LauncherPath = Path.Combine(directory.FullName, "runtime", "launcher.dll"),
                         WorkerProtocolPath = Path.Combine(directory.FullName, "runtime", "protocol.dll")
                     };
-                    Assert.That(task.Execute(), Is.True);
+                    Assert.That(await task.ExecuteAsync(deadline.Token), Is.True);
                 }
-            });
-            await competingStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), deadline.Token);
+            }
+            competing = CompeteAsync();
             await System.Threading.Tasks.Task.Delay(100, deadline.Token);
             Assert.That(competing.IsCompleted, Is.False, "A competing operation must wait until the first invocation validates.");
             Assert.That(WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(result))!.InputHash, Is.EqualTo(new string('a', 64)));
         }
         finally
         {
-            release.Set();
+            release.SetResult();
         }
         await firstRun;
         if (competing != null)
         { await competing; }
         if (competingAction == "publish")
         {
-            ValidatePublishedVerificationResult.ValidateFiles(request, result, manifest, sarif,
-                Path.Combine(directory.FullName, "second", "result.json"));
+            await ValidatePublishedVerificationResult.ValidateFilesAsync(request, result, manifest, sarif,
+                Path.Combine(directory.FullName, "second", "result.json"), deadline.Token);
             Assert.That(WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(result))!.InputHash, Is.EqualTo(new string('b', 64)));
         }
         else
@@ -258,7 +256,7 @@ public sealed class BuildTaskTests
         var boundRequest = new WorkerVerifyRequest
         {
             CompilerManifest = new WorkerFileReference
-            { Path = inputManifest, Sha256 = WorkerProtocolJson.ComputeCompilerManifestSha256(inputManifest) }
+            { Path = inputManifest, Sha256 = await WorkerProtocolJson.ComputeCompilerManifestSha256Async(inputManifest, TestContext.CurrentContext.CancellationToken) }
         };
         var declarations = new WorkerClaimManifest();
         WorkerProtocolJson.SealManifest(declarations);
@@ -356,8 +354,7 @@ public sealed class BuildTaskTests
         await File.WriteAllTextAsync(arguments[6], WorkerProtocolJson.SerializeRequest(request), TestContext.CurrentContext.CancellationToken);
         await File.WriteAllTextAsync(arguments[8], WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
         await File.WriteAllTextAsync(arguments[4], WorkerProtocolJson.SerializeResponse(privateResponse), TestContext.CurrentContext.CancellationToken);
-        Action publish = () => plan.Publish(TestContext.CurrentContext.CancellationToken);
-        Assert.That(publish, Throws.TypeOf<InvalidDataException>());
+        await Assert.ThatAsync(() => plan.PublishAsync(TestContext.CurrentContext.CancellationToken), Throws.TypeOf<InvalidDataException>());
         foreach (var path in stable)
         {
             Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("baseline"));
@@ -381,34 +378,33 @@ public sealed class BuildTaskTests
 
     [Test]
     [Platform("Linux")]
-    public async System.Threading.Tasks.Task SynchronousPublicationLeaseAllowsPublicationAndReacquisition()
+    public async System.Threading.Tasks.Task PublicationLeaseAllowsPublicationAndReacquisition()
     {
         using var directory = new TempDirectory("sharpproof-publication-sync-");
         var path = Path.Combine(directory.FullName, "result.json");
-        using (PublicationLease.Acquire([path], TestContext.CurrentContext.CancellationToken))
+        using (await PublicationLease.AcquireAsync([path], TestContext.CurrentContext.CancellationToken))
         {
-            PublicationFile.WriteUtf8(path, "published", TestContext.CurrentContext.CancellationToken);
+            await PublicationFile.WriteUtf8Async(path, "published", TestContext.CurrentContext.CancellationToken);
             Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("published"));
         }
-        using var nextOwner = PublicationLease.Acquire([path], TestContext.CurrentContext.CancellationToken);
+        using var nextOwner = await PublicationLease.AcquireAsync([path], TestContext.CurrentContext.CancellationToken);
         Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo("published"));
     }
 
     [TestCase(0)]
     [TestCase(5)]
     [Platform("Linux")]
-    public void PublicationLeaseRejectsMemberCountsOutsideThePublicationBoundary(int count)
+    public async System.Threading.Tasks.Task PublicationLeaseRejectsMemberCountsOutsideThePublicationBoundary(int count)
     {
         using var directory = new TempDirectory("sharpproof-publication-count-");
         var paths = Enumerable.Range(0, count)
             .Select(index => Path.Combine(directory.FullName, $"member-{index}.json"))
             .ToImmutableArray();
 
-        var exception = Assert.Throws<ArgumentException>((Action)(() =>
-            PublicationLease.Acquire(paths, TestContext.CurrentContext.CancellationToken)));
+        await Assert.ThatAsync(async () => await PublicationLease.AcquireAsync(paths, TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>().With.Property("ParamName").EqualTo("paths"));
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(exception!.ParamName, Is.EqualTo("paths"));
             Assert.That(Directory.EnumerateFiles(directory.FullName), Is.Empty);
         }
     }
@@ -730,7 +726,7 @@ public sealed class BuildTaskTests
 
         Assert.That(task.Execute(), Is.True, string.Join(Environment.NewLine, engine.Errors.Select(static error => error.Message)));
         Assert.That(
-            WorkerProtocolJson.ComputeCompilerManifestSha256(manifest),
+            await WorkerProtocolJson.ComputeCompilerManifestSha256Async(manifest, TestContext.CurrentContext.CancellationToken),
             Is.EqualTo(request.CompilerManifest.Sha256));
     }
 
@@ -809,7 +805,7 @@ public sealed class BuildTaskTests
         var expectedTimeout = RunVerifier.ComputeProcessTimeout(task.ProjectWallTimeMilliseconds, task.TerminationGraceMilliseconds);
         Assert.That(expectedTimeout, Is.EqualTo(30_002));
         var elapsed = Stopwatch.StartNew();
-        var execution = System.Threading.Tasks.Task.Run(task.Execute);
+        var execution = task.ExecuteAsync();
         try
         {
             while (!File.Exists(marker) && elapsed.Elapsed < TimeSpan.FromSeconds(5) && !execution.IsCompleted)
@@ -877,7 +873,7 @@ public sealed class BuildTaskTests
         var helper = await CreateTimedProcessAssemblyAsync(directory.FullName, fixture.Source);
         var marker = Path.Combine(directory.FullName, "ready.pid");
         using var task = CreateVerifier(directory, helper, 10_000);
-        var execution = System.Threading.Tasks.Task.Run(task.Execute);
+        var execution = task.ExecuteAsync();
         try
         {
             var deadline = Stopwatch.StartNew();
@@ -1176,7 +1172,7 @@ public sealed class BuildTaskTests
         var helper = await CreateTimedProcessAssemblyAsync(directory.FullName, "using System.Threading; Thread.Sleep(10000);");
         var engine = new RecordingBuildEngine();
         using var task = CreateVerifier(directory, helper, 1, 1, engine);
-        task.WaitForExitAfterTermination = static (_, _) => false;
+        task.WaitForExitAfterTerminationAsync = static (_, _) => System.Threading.Tasks.Task.FromResult(false);
 
         task.Execute();
 
@@ -1543,7 +1539,7 @@ public sealed class BuildTaskTests
         var sidecar = Path.Combine(directory.FullName, ".sharpproof-publication-" +
             Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
                 PublicationLease.CanonicalMember(stable[0])))) + ".lock");
-        var execution = System.Threading.Tasks.Task.Run(task.Execute);
+        var execution = task.ExecuteAsync();
         try
         {
             var deadline = Stopwatch.StartNew();

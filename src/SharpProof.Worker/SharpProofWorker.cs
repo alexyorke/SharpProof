@@ -78,17 +78,19 @@ internal sealed class SharpProofWorker : IDisposable
         }
 #endif
         var started = operationStarted ?? Stopwatch.GetTimestamp();
+        var identity = await WorkerCacheIdentity.GetCurrentAsync().ConfigureAwait(false);
+        var versions = identity.Versions();
         var validation = WorkerProtocolJson.Validate(request);
         if (!validation.IsValid)
         {
-            return Failure(string.Empty, WorkerRunFailureReason.InvalidRequest, new WorkerBudgets(), started, validation.Errors);
+            return Failure(versions, string.Empty, WorkerRunFailureReason.InvalidRequest, new WorkerBudgets(), started, validation.Errors);
         }
 
         var budgets = request.Budgets;
         if (_configuredQueryRlimit.HasValue &&
             budgets.QueryRlimit != _configuredQueryRlimit.Value)
         {
-            return Failure(string.Empty, WorkerRunFailureReason.InvalidRequest,
+            return Failure(versions, string.Empty, WorkerRunFailureReason.InvalidRequest,
                 request.Budgets, started,
                 Error("budgets.query_rlimit_mismatch",
                     "The request query rlimit must match the worker creation limit."));
@@ -115,7 +117,7 @@ internal sealed class SharpProofWorker : IDisposable
         }
         WorkerVerifyResponse Failed(WorkerRunFailureReason reason, string code, string message, string inputHash = "")
         {
-            return Failure(inputHash, reason, request.Budgets, started, Error(code, message), requestHash);
+            return Failure(versions, inputHash, reason, request.Budgets, started, Error(code, message), requestHash);
         }
 
         WorkerVerifyResponse Interrupted(WorkerInputSnapshot? input = null)
@@ -132,7 +134,7 @@ internal sealed class SharpProofWorker : IDisposable
                 var run = WorkerResultAssembler.Classify(projected.Callables, projected.Claims);
                 return WorkerResultAssembler.Create(input.InputHash, input.CompilerManifest.Manifest,
                     run.Status, run.Failure, projected.Callables, projected.Claims, request.Budgets,
-                    WorkerCacheStatus.Disabled, Elapsed(started), requestHash: requestHash, versions: Versions());
+                    WorkerCacheStatus.Disabled, Elapsed(started), requestHash: requestHash, versions: versions);
             }
             return WorkerResultAssembler.CreateIncomplete(
                 input?.InputHash ?? WorkerResultAssembler.EmptyInputHash, requestHash,
@@ -147,7 +149,7 @@ internal sealed class SharpProofWorker : IDisposable
                             ? "The worker was canceled before loading the compiler manifest."
                             : "The project timed out before loading the compiler manifest.")
                     : null,
-                versions: Versions(), elapsedMilliseconds: Elapsed(started));
+                versions: versions, elapsedMilliseconds: Elapsed(started));
         }
         if (projectDeadlineExpired)
         {
@@ -160,11 +162,11 @@ internal sealed class SharpProofWorker : IDisposable
         try
         {
             snapshot = preparedInput == null
-                ? WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, projectBoundary.Token)
+                ? await WorkerInputSnapshot.LoadAsync(request, identity, projectBoundary.Token).ConfigureAwait(false)
                 : ArtifactValidator.Bind(request,
                     new ValidatedArtifact(preparedInput.CompilerManifest,
                         preparedInput.Callables, preparedInput.ArtifactDigest),
-                    WorkerCacheIdentity.Current);
+                    identity);
         }
         catch (OperationCanceledException) { return Interrupted(); }
         catch (IOException exception) when (exception.Message == WorkerInputSnapshot.ManifestUnavailable)
@@ -190,7 +192,7 @@ internal sealed class SharpProofWorker : IDisposable
         WorkerVerifyResponse FailedAfterManifest(WorkerRunFailureReason reason,
             IEnumerable<WorkerProtocolError> errors, WorkerClaimReason claimReason = WorkerClaimReason.InfrastructureFailure)
         {
-            return ManifestFailure(snapshot.InputHash, snapshot.CompilerManifest.Manifest,
+            return ManifestFailure(versions, snapshot.InputHash, snapshot.CompilerManifest.Manifest,
                 request.Budgets, started, reason, errors, requestHash, claimReason);
         }
 
@@ -225,7 +227,7 @@ internal sealed class SharpProofWorker : IDisposable
                 ThrowIfProjectInterrupted();
                 var assembled = WorkerResultAssembler.Create(snapshot.InputHash, manifest, status, reason, callables, claims,
                     request.Budgets, resultCacheStatus, Elapsed(started), errors,
-                    requestHash, Versions());
+                    requestHash, versions);
                 return assembled;
             }
             var cache = CreateCacheIfEnabled(request,
@@ -244,7 +246,7 @@ internal sealed class SharpProofWorker : IDisposable
                         cached,
                         requestHash,
                         request.Budgets,
-                        Versions(),
+                        versions,
                         WorkerCacheStatus.Hit,
                         Elapsed(started));
                     if (WorkerProtocolJson.Validate(
@@ -363,7 +365,7 @@ internal sealed class SharpProofWorker : IDisposable
                     response,
                     requestHash,
                     request.Budgets,
-                    Versions(),
+                    versions,
                     written ? WorkerCacheStatus.Written : WorkerCacheStatus.Unavailable,
                     Elapsed(started));
             }
@@ -421,7 +423,7 @@ internal sealed class SharpProofWorker : IDisposable
         }
     }
 
-    private static WorkerVerifyResponse ManifestFailure(
+    private static WorkerVerifyResponse ManifestFailure(WorkerVersionSummary versions,
         string inputHash, WorkerClaimManifest manifest, WorkerBudgets budgets, long started,
         WorkerRunFailureReason reason, IEnumerable<WorkerProtocolError> errors, string requestHash,
         WorkerClaimReason claimReason = WorkerClaimReason.InfrastructureFailure)
@@ -430,18 +432,18 @@ internal sealed class SharpProofWorker : IDisposable
             inputHash, requestHash, manifest, budgets,
             WorkerRunStatus.Failed, reason,
             WorkerCallableCoverageReason.InfrastructureFailure,
-            claimReason, errors, Versions(),
+            claimReason, errors, versions,
             Elapsed(started));
     }
 
-    private static WorkerVerifyResponse Failure(string inputHash, WorkerRunFailureReason reason,
+    private static WorkerVerifyResponse Failure(WorkerVersionSummary versions, string inputHash, WorkerRunFailureReason reason,
         WorkerBudgets budgets, long started, IEnumerable<WorkerProtocolError> errors, string? requestHash = null)
     {
         return WorkerResultAssembler.Create(
             string.IsNullOrEmpty(inputHash) ? WorkerResultAssembler.EmptyInputHash : inputHash,
             WorkerResultAssembler.EmptyManifest(), WorkerRunStatus.Failed, reason,
             [], [], budgets, WorkerCacheStatus.Disabled, Elapsed(started), errors,
-            requestHash, Versions());
+            requestHash, versions);
     }
 
     // Names the error's source site, so a failed run points at what to fix.
@@ -457,17 +459,6 @@ internal sealed class SharpProofWorker : IDisposable
                 diagnostic.Location.Column,
                 diagnostic.Message)
             : diagnostic.Message;
-    }
-
-    private static WorkerVersionSummary Versions()
-    {
-        return new()
-        {
-            WorkerVersion = WorkerCacheIdentity.Current.ToolVersion,
-            ApiSpecVersion = WorkerCacheIdentity.Current.ApiSpecVersion,
-            WorkerBinarySha256 = WorkerCacheIdentity.Current.WorkerBinarySha256,
-            ApiSpecContentSha256 = WorkerCacheIdentity.Current.ApiSpecContentSha256
-        };
     }
 
     private static ImmutableArray<WorkerProtocolError> Error(string code, string message)
@@ -562,7 +553,7 @@ internal sealed class SharpProofWorker : IDisposable
         var malformed = WorkerResultAssembler.Create(snapshot.InputHash, snapshot.CompilerManifest.Manifest,
             WorkerRunStatus.Failed, WorkerRunFailureReason.MalformedResult, malformedProjection.Callables,
             malformedProjection.Claims, budgets, WorkerCacheStatus.Rejected, Elapsed(started), responseValidation.Errors,
-            requestHash, Versions());
+            requestHash, snapshot.Identity.Versions());
         return (malformed, false);
     }
 

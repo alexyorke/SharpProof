@@ -26,7 +26,7 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(BoundedIdentitySubjectSource);
         var request = await project.CreateRequestAsync(cacheEnabled: true);
-        var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
+        var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), TestContext.CurrentContext.CancellationToken);
         using var worker = SharpProofWorker.Create(request.Budgets);
         var first = await worker.VerifyAsync(request, snapshot, TestContext.CurrentContext.CancellationToken);
 
@@ -1430,9 +1430,9 @@ internal sealed partial class WorkerTests
 
         var deserializeException = CaptureJson(() =>
             CompilerManifestArtifactJson.Deserialize(json, cancellationToken: TestContext.CurrentContext.CancellationToken));
-        var snapshotException = CaptureIOException(() => WorkerInputSnapshot.Load(
+        var snapshotException = await CaptureIOExceptionAsync(async () => await WorkerInputSnapshot.LoadAsync(
             request,
-            WorkerCacheIdentity.Current,
+            await WorkerCacheIdentity.GetCurrentAsync(),
             TestContext.CurrentContext.CancellationToken));
         using var worker = new SharpProofWorker(
             () => throw new AssertionException(
@@ -1471,12 +1471,12 @@ internal sealed partial class WorkerTests
             }
         }
 
-        static IOException? CaptureIOException(Action action)
+        static async Task<IOException?> CaptureIOExceptionAsync(Func<Task> action)
         {
             System.ArgumentNullException.ThrowIfNull(action);
             try
             {
-                action();
+                await action();
                 return null;
             }
             catch (IOException exception)
@@ -1736,7 +1736,7 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(TautologySource);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
-        var baselineIdentity = WorkerCacheIdentity.Current;
+        var baselineIdentity = await WorkerCacheIdentity.GetCurrentAsync();
         var changedTool = new WorkerCacheIdentity(
             baselineIdentity.ToolIdentity,
             baselineIdentity.ToolVersion + ".changed",
@@ -1766,23 +1766,23 @@ internal sealed partial class WorkerTests
             baselineIdentity.ApiSpecVersion,
             DifferentHash(baselineIdentity.ApiSpecContentSha256));
 
-        var baseline = WorkerInputSnapshot.Load(
+        var baseline = await WorkerInputSnapshot.LoadAsync(
             request,
             baselineIdentity,
             TestContext.CurrentContext.CancellationToken);
-        var tool = WorkerInputSnapshot.Load(
+        var tool = await WorkerInputSnapshot.LoadAsync(
             request,
             changedTool,
             TestContext.CurrentContext.CancellationToken);
-        var binary = WorkerInputSnapshot.Load(
+        var binary = await WorkerInputSnapshot.LoadAsync(
             request,
             changedBinary,
             TestContext.CurrentContext.CancellationToken);
-        var specs = WorkerInputSnapshot.Load(
+        var specs = await WorkerInputSnapshot.LoadAsync(
             request,
             changedSpecs,
             TestContext.CurrentContext.CancellationToken);
-        var specContent = WorkerInputSnapshot.Load(
+        var specContent = await WorkerInputSnapshot.LoadAsync(
             request,
             changedSpecContent,
             TestContext.CurrentContext.CancellationToken);
@@ -2116,9 +2116,9 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(BoundedIdentitySubjectSource);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
-        var snapshot = WorkerInputSnapshot.Load(
+        var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
-            WorkerCacheIdentity.Current,
+            await WorkerCacheIdentity.GetCurrentAsync(),
             TestContext.CurrentContext.CancellationToken);
         var expectedUsedIds = snapshot.CompilerManifest.Callables.Single()
             .Total!.Clauses.Where(static clause =>
@@ -4510,15 +4510,15 @@ internal sealed partial class WorkerTests
     {
         using var project = await TestProject.CreateAsync(TwoSubjectsSource);
         var request = await project.CreateRequestAsync(cacheEnabled: false);
-        var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
+        var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), TestContext.CurrentContext.CancellationToken);
         var assembled = AssembleFatalAndTimedOut(request, snapshot, reverseRecords);
         var response = WorkerProtocolJson.DeserializeResponse(WorkerProtocolJson.SerializeResponse(assembled))!;
         var validation = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(request),
-            snapshot.InputHash, snapshot.CompilerManifest.Manifest, request, Launcher.Program.ExpectedVersions());
+            snapshot.InputHash, snapshot.CompilerManifest.Manifest, request, await Launcher.Program.ExpectedVersionsAsync());
         var path = Path.Combine(project.DirectoryPath, "mixed-result.json");
         await File.WriteAllTextAsync(path, WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
-        var exitCode = Launcher.Program.ValidateAndReport(path, request, snapshot.InputHash, snapshot.CompilerManifest.Manifest,
-            Launcher.Program.ExpectedVersions(), out var valid, out _);
+        var (exitCode, valid, _) = await Launcher.Program.ValidateAndReportAsync(path, request, snapshot.InputHash, snapshot.CompilerManifest.Manifest,
+            await Launcher.Program.ExpectedVersionsAsync());
 
         using (Assert.EnterMultipleScope())
         {
@@ -4567,7 +4567,7 @@ internal sealed partial class WorkerTests
         var run = WorkerResultAssembler.Classify(callables, claims);
         return WorkerResultAssembler.Create(snapshot.InputHash, manifest, run.Status, run.Failure, callables, claims,
             request.Budgets, WorkerCacheStatus.Disabled, 0, requestHash: WorkerProtocolJson.ComputeRequestHash(request),
-            versions: Launcher.Program.ExpectedVersions());
+            versions: snapshot.Identity.Versions());
     }
 
     [Test]
@@ -5065,15 +5065,7 @@ internal sealed partial class WorkerTests
                     response.InputHash,
                     response.Manifest,
                     request,
-                    new WorkerVersionSummary
-                    {
-                        WorkerVersion = WorkerCacheIdentity.Current.ToolVersion,
-                        ApiSpecVersion = WorkerCacheIdentity.Current.ApiSpecVersion,
-                        WorkerBinarySha256 =
-                            WorkerCacheIdentity.Current.WorkerBinarySha256,
-                        ApiSpecContentSha256 =
-                            WorkerCacheIdentity.Current.ApiSpecContentSha256
-                    }).IsValid,
+                    await Launcher.Program.ExpectedVersionsAsync()).IsValid,
                 Is.True);
         }
     }
@@ -5459,7 +5451,7 @@ internal sealed partial class WorkerTests
         var request = await project.CreateRequestAsync(cacheEnabled: false);
         request.Budgets.MethodWallTimeMilliseconds = 1000;
         request.Budgets.ProjectWallTimeMilliseconds = 1000;
-        var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
+        var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), TestContext.CurrentContext.CancellationToken);
         var backend = new CountingBackend(BackendCheckResult.Unsatisfiable([]));
         using var worker = new SharpProofWorker(backend);
         var expiredStart = System.Diagnostics.Stopwatch.GetTimestamp() -

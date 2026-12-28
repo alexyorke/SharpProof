@@ -406,8 +406,8 @@ public sealed class AliasOnlyConditionalAttributeAuditTests
             WorkerProtocolJson.SerializeResponse(response));
         var requestHash = WorkerProtocolJson.ComputeRequestHash(project.Request);
         var validation = WorkerProtocolJson.ValidateForRequest(response, requestHash,
-            WorkerProgram.ComputeExpectedInputHash(project.Request, artifactBytes), artifact.Manifest,
-            project.Request, WorkerProgram.ExpectedVersions());
+            await WorkerProgram.ComputeExpectedInputHashAsync(project.Request, artifactBytes), artifact.Manifest,
+            project.Request, await WorkerProgram.ExpectedVersionsAsync());
         var workerClaim = response.ClaimResults.Single();
         var callableResult = response.CallableResults.Single();
         var entryInput = entry?.EntryModel.Values.SingleOrDefault()?.IntegerNumericValue;

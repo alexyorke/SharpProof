@@ -32,8 +32,7 @@ public sealed class ProtocolExpandedManifestAuditTests
             using var directory = new TempDirectory("expanded-manifest-");
             var path = Path.Combine(directory.FullName, "response.json");
             await File.WriteAllTextAsync(path, json);
-            var exitCode = LauncherProgram.ValidateAndReport(path, CreateRequest(), null, null, null,
-                out var accepted, out var validatedResponse);
+            var (exitCode, accepted, validatedResponse) = await LauncherProgram.ValidateAndReportAsync(path, CreateRequest(), null, null, null);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.EqualTo(3));
@@ -76,8 +75,7 @@ public sealed class ProtocolExpandedManifestAuditTests
         using var directory = new TempDirectory("small-expanded-manifest-");
         var path = Path.Combine(directory.FullName, "response.json");
         await File.WriteAllTextAsync(path, json);
-        var exitCode = LauncherProgram.ValidateAndReport(path, CreateRequest(), null, null, null,
-            out var accepted, out var validatedResponse);
+        var (exitCode, accepted, validatedResponse) = await LauncherProgram.ValidateAndReportAsync(path, CreateRequest(), null, null, null);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(invalidHash ? 3 : 0));

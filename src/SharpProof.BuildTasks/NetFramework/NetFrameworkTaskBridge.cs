@@ -128,14 +128,16 @@ internal static class NetFrameworkTaskHost
                 return false;
             }
             onProcessStarted?.Invoke(process);
-            var stdout = process.StandardOutput.ReadToEnd();
-            var stderr = process.StandardError.ReadToEnd();
+            // Drain both redirected pipes before joining the process. Either pipe can fill first.
+            var output = process.StandardOutput.ReadToEndAsync();
+            var errors = process.StandardError.ReadToEndAsync();
             process.WaitForExit();
+            var streams = System.Threading.Tasks.Task.WhenAll(output, errors).GetAwaiter().GetResult();
 
             if (!File.Exists(responsePath))
             {
                 task.Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.NetFramework_TaskFailed)),
-                    taskName, process.ExitCode, stdout.Trim(), stderr.Trim());
+                    taskName, process.ExitCode, streams[0].Trim(), streams[1].Trim());
                 return false;
             }
 

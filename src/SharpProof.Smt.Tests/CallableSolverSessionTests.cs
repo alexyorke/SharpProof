@@ -399,23 +399,17 @@ public sealed class CallableSolverSessionTests
         await Assert.ThatAsync(canceledCheck, Throws.InstanceOf<OperationCanceledException>());
         Assert.That((await session.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).FailureReason,
             Is.EqualTo(BackendFailureReason.Unavailable));
-        using var fresh = new CallableSolverSession(factory, new IrSmtBackendOptions());
+        await using var fresh = new CallableSolverSession(factory, new IrSmtBackendOptions());
         Assert.That((await fresh.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken)).Status,
             Is.EqualTo(BackendCheckStatus.Satisfiable));
         var freshRunner = GetRunner(fresh);
         var queryGate = (SemaphoreSlim)typeof(SmtNativeRunner).GetField("_queryGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(freshRunner)!;
-        var disposeStarted = typeof(SmtNativeRunner).GetField("_disposeStarted", BindingFlags.Instance | BindingFlags.NonPublic)!;
         await queryGate.WaitAsync();
         var queued = fresh.CheckAsync(Query(factory, [], factory.Boolean(false)), TestContext.CurrentContext.CancellationToken);
-        var disposal = Task.Run(fresh.Dispose);
+        var disposal = fresh.DisposeAsync();
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            while ((int)disposeStarted.GetValue(freshRunner)! == 0)
-            {
-                await Task.Delay(10, timeout.Token);
-            }
+            Assert.That(disposal.IsCompleted, Is.False, "The queued check still owns the native context.");
         }
         finally
         {

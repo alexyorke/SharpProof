@@ -194,7 +194,7 @@ public sealed class SynchronizedLocalFunctionPurityAuditTests
         await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "worker-response.json"),
             WorkerProtocolJson.SerializeResponse(response) + "\n");
         var validation = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(project.Request),
-            Program.ComputeExpectedInputHash(project.Request, manifestBytes), artifact.Manifest, project.Request, Program.ExpectedVersions());
+            await Program.ComputeExpectedInputHashAsync(project.Request, manifestBytes), artifact.Manifest, project.Request, await Program.ExpectedVersionsAsync());
         await Save(evidenceDirectory, "native-observations.json", new
         {
             SourceSha256 = sourceHash,

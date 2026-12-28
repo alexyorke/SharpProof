@@ -631,7 +631,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
         var before = await fixture.SnapshotAsync();
         using var context = new NuGet.Configuration.SettingsLoadingContext();
         var files = new SetupInitializerFiles(TestContext.CurrentContext.CancellationToken);
-        var settings = SetupInitializerConfiguration.LoadFeedSettings(files, fixture.Root, Path.Combine(fixture.Root, "user"), context);
+        var settings = await SetupInitializerConfiguration.LoadFeedSettingsAsync(files, fixture.Root, Path.Combine(fixture.Root, "user"), context);
         var company = new NuGet.Configuration.PackageSourceProvider(settings).LoadPackageSources().Single(source =>
         {
             ArgumentNullException.ThrowIfNull(source);

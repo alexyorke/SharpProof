@@ -7,7 +7,7 @@ internal sealed partial record WorkerInputSnapshot
 {
     internal const string ManifestUnavailable = "The compiler manifest is unavailable.";
     internal const string ManifestInvalid = "The compiler manifest is invalid.";
-    internal static WorkerInputSnapshot Load(WorkerVerifyRequest request,
+    internal static async Task<WorkerInputSnapshot> LoadAsync(WorkerVerifyRequest request,
         WorkerCacheIdentity cacheIdentity, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -17,9 +17,9 @@ internal sealed partial record WorkerInputSnapshot
         ImmutableArray<byte> manifestBytes;
         try
         {
-            manifestBytes = CompilerManifestArtifactFile.ReadAllBytes(
+            manifestBytes = await CompilerManifestArtifactFile.ReadAllBytesAsync(
                 manifestPath, maximumBytes: CompilerManifestArtifactFile.MaximumBytes,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
         }
         catch (Exception exception) when (exception is
@@ -52,16 +52,28 @@ internal sealed class WorkerCacheIdentity(
     string apiSpecIdentity, string apiSpecVersion, string apiSpecContentSha256)
 {
     internal const string CurrentToolIdentity = "SharpProof.Worker";
-    internal static WorkerCacheIdentity Current
+    // One caller's cancellation must not invalidate the identity used by later runs.
+    private static readonly Lazy<Task<WorkerCacheIdentity>> Current = new(CreateCurrentAsync);
+
+    internal static Task<WorkerCacheIdentity> GetCurrentAsync() => Current.Value;
+
+    private static async Task<WorkerCacheIdentity> CreateCurrentAsync()
     {
-        get;
-    } = new(
-        CurrentToolIdentity, ReadToolVersion(),
-        WorkerBinaryIdentity.ComputeSha256(
+        var digest = await WorkerBinaryIdentity.ComputeSha256Async(
             typeof(SharpProofWorker).Assembly.Location,
-            ContainerContract.GetZ3LibrarySha256Required()),
-        ApiSpecTable.DefaultTableIdentity, ApiSpecTable.DefaultTableVersion,
-        ApiSpecTable.Default.ContentSha256);
+            ContainerContract.GetZ3LibrarySha256Required()).ConfigureAwait(false);
+        return new WorkerCacheIdentity(CurrentToolIdentity, ReadToolVersion(), digest,
+            ApiSpecTable.DefaultTableIdentity, ApiSpecTable.DefaultTableVersion, ApiSpecTable.Default.ContentSha256);
+    }
+
+    internal WorkerVersionSummary Versions() => new()
+    {
+        WorkerVersion = ToolVersion,
+        ApiSpecVersion = ApiSpecVersion,
+        WorkerBinarySha256 = WorkerBinarySha256,
+        ApiSpecContentSha256 = ApiSpecContentSha256
+    };
+
     internal string ToolIdentity { get; } = Required(toolIdentity, nameof(toolIdentity));
     internal string ToolVersion { get; } = Required(toolVersion, nameof(toolVersion));
     internal string WorkerBinarySha256 { get; } = RequiredSha256(workerBinarySha256, nameof(workerBinarySha256));

@@ -21,7 +21,7 @@ internal sealed class EvidenceSet
     internal WorkerVerifyRequest Request { get; }
     internal CompilerManifestArtifact Artifact { get; }
     // Explain accepts a standalone stored result when no sibling evidence exists.
-    internal static WorkerVerifyResponse LoadExplainable(string resultPath, string? requestPath, string? manifestPath, CancellationToken cancellationToken)
+    internal static async Task<WorkerVerifyResponse> LoadExplainableAsync(string resultPath, string? requestPath, string? manifestPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resultPath);
         var directory = Path.GetDirectoryName(Path.GetFullPath(resultPath))!;
@@ -29,15 +29,15 @@ internal sealed class EvidenceSet
             !(File.Exists(Path.Combine(directory, "request.json")) && File.Exists(Path.Combine(directory, "compiler-manifest.json"))))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var response = WorkerProtocolJson.DeserializeResponse(ReadBounded(resultPath, WorkerProtocolJson.MaximumJsonBytes, cancellationToken))
+            var response = WorkerProtocolJson.DeserializeResponse(await ReadBoundedAsync(resultPath, WorkerProtocolJson.MaximumJsonBytes, cancellationToken).ConfigureAwait(false))
                 ?? throw new InvalidDataException("The result is empty.");
             RequireValid(WorkerProtocolJson.Validate(response));
             return response;
         }
-        return Load(resultPath, requestPath, manifestPath, cancellationToken).Response;
+        return (await LoadAsync(resultPath, requestPath, manifestPath, cancellationToken).ConfigureAwait(false)).Response;
     }
 
-    internal static EvidenceSet Load(string resultPath, string? requestPath, string? manifestPath, CancellationToken cancellationToken)
+    internal static async Task<EvidenceSet> LoadAsync(string resultPath, string? requestPath, string? manifestPath, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (manifestPath != null && string.IsNullOrWhiteSpace(manifestPath))
@@ -48,11 +48,11 @@ internal sealed class EvidenceSet
         var directory = Path.GetDirectoryName(Path.GetFullPath(resultPath))!;
         requestPath ??= Path.Combine(directory, "request.json");
         manifestPath ??= Path.Combine(directory, "compiler-manifest.json");
-        var response = WorkerProtocolJson.DeserializeResponse(ReadBounded(resultPath, WorkerProtocolJson.MaximumJsonBytes, cancellationToken)) ?? throw new InvalidDataException("The result is empty.");
-        var request = WorkerProtocolJson.DeserializeRequest(ReadBounded(requestPath, WorkerProtocolJson.MaximumJsonBytes, cancellationToken)) ?? throw new InvalidDataException("The request is empty.");
+        var response = WorkerProtocolJson.DeserializeResponse(await ReadBoundedAsync(resultPath, WorkerProtocolJson.MaximumJsonBytes, cancellationToken).ConfigureAwait(false)) ?? throw new InvalidDataException("The result is empty.");
+        var request = WorkerProtocolJson.DeserializeRequest(await ReadBoundedAsync(requestPath, WorkerProtocolJson.MaximumJsonBytes, cancellationToken).ConfigureAwait(false)) ?? throw new InvalidDataException("The request is empty.");
         RequireValid(WorkerProtocolJson.Validate(request));
         RequireValid(WorkerProtocolJson.Validate(response));
-        var bytes = CompilerManifestArtifactFile.ReadAllBytes(manifestPath, CompilerManifestArtifactFile.MaximumBytes, cancellationToken);
+        var bytes = await CompilerManifestArtifactFile.ReadAllBytesAsync(manifestPath, CompilerManifestArtifactFile.MaximumBytes, cancellationToken).ConfigureAwait(false);
         var digest = ArtifactDigest.Compute(bytes);
         if (!string.Equals(digest, request.CompilerManifest.Sha256, StringComparison.Ordinal))
         {
@@ -77,7 +77,7 @@ internal sealed class EvidenceSet
         return new(response, request, artifact);
     }
 
-    internal static string ReadBounded(string path, int maximumBytes, CancellationToken cancellationToken)
+    internal static async Task<string> ReadBoundedAsync(string path, int maximumBytes, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
@@ -89,11 +89,11 @@ internal sealed class EvidenceSet
             throw new InvalidDataException("Required evidence must be a nonempty regular file within the size limit: " + Path.GetFileName(path));
         }
 
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        return ReadBounded(stream, checked((int)info.Length), maximumBytes, cancellationToken);
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await ReadBoundedAsync(stream, checked((int)info.Length), maximumBytes, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static string ReadBounded(Stream stream, int expectedLength, int maximumBytes, CancellationToken cancellationToken)
+    internal static async Task<string> ReadBoundedAsync(Stream stream, int expectedLength, int maximumBytes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
@@ -112,7 +112,7 @@ internal sealed class EvidenceSet
         while (offset < bytes.Length)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var read = stream.Read(bytes, offset, Math.Min(64 * 1024, bytes.Length - offset));
+            var read = await stream.ReadAsync(bytes.AsMemory(offset, Math.Min(64 * 1024, bytes.Length - offset)), cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 throw new InvalidDataException("Evidence changed while reading it.");
@@ -120,7 +120,7 @@ internal sealed class EvidenceSet
             offset += read;
         }
         cancellationToken.ThrowIfCancellationRequested();
-        if (stream.ReadByte() != -1)
+        if (await stream.ReadAsync(new byte[1], cancellationToken).ConfigureAwait(false) != 0)
         {
             throw new InvalidDataException("Evidence changed while reading it.");
         }

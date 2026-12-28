@@ -113,14 +113,14 @@ public sealed class ProcessCoverageTests
         process.StartInfo.ArgumentList.Add("exit 0");
         Assert.That(process.Start(), Is.True);
         await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken);
-        ToolProcess.TerminateAndJoin(process);
+        await ToolProcess.TerminateAndJoinAsync(process);
         Assert.That(process.HasExited, Is.True);
     }
 
     [Test]
-    public void CleanupRejectsAnAbsentProcess()
+    public async Task CleanupRejectsAnAbsentProcess()
     {
-        Assert.Throws<ArgumentNullException>(new Action(() => ToolProcess.TerminateAndJoin(null!)));
+        await Assert.ThatAsync(() => ToolProcess.TerminateAndJoinAsync(null!), Throws.TypeOf<ArgumentNullException>());
     }
 
     private static void RequireLinux()

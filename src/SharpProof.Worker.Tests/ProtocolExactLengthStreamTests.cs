@@ -95,9 +95,8 @@ public sealed class ProtocolExactLengthStreamTests
         try
         {
             await File.WriteAllBytesAsync(path, bytes.AsMemory());
-            Assert.That(WorkerProtocolJson.ReadUtf8File(path), Is.EqualTo(json));
             Assert.That(await WorkerProtocolJson.ReadUtf8FileAsync(path, cancellationToken: TestContext.CurrentContext.CancellationToken), Is.EqualTo(json));
-            Assert.That(WorkerProtocolJson.ComputeCompilerManifestSha256(path),
+            Assert.That(await WorkerProtocolJson.ComputeCompilerManifestSha256Async(path, TestContext.CurrentContext.CancellationToken),
                 Is.EqualTo(Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan()))));
         }
         finally

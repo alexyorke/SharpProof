@@ -23,7 +23,7 @@ internal sealed record PassiveCallableFeasibility(PassiveCallableFeasibilityKind
 
 // One session per owned plan; the existing method meter reads the actual solver
 // consumption.
-internal sealed class PassiveCallableSolver : IDisposable
+internal sealed class PassiveCallableSolver : IDisposable, IAsyncDisposable
 {
     private readonly PassiveCallableVcPlan _plan;
     private readonly CallableSolverSession? _session;
@@ -476,7 +476,7 @@ internal sealed class PassiveCallableSolver : IDisposable
             initialPlan = null;
             if (plan == null)
             { return null; }
-            using var roundScope = EnterAuxiliarySession();
+            await using var roundScope = EnterAuxiliarySession();
             // Usually only the first round has failing candidates; a later one
             // is one query.
             if (rechecking)
@@ -614,7 +614,7 @@ internal sealed class PassiveCallableSolver : IDisposable
         }, normal, entry);
     }
 
-    private readonly struct AuxiliarySessionScope : IDisposable
+    private readonly struct AuxiliarySessionScope : IAsyncDisposable
     {
         private readonly PassiveCallableSolver? _owner;
         private readonly CallableSolverSession? _session;
@@ -625,14 +625,14 @@ internal sealed class PassiveCallableSolver : IDisposable
             _session = ArgumentNullGuard.NotNull(session, nameof(session));
         }
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
             if (_session == null)
             { return; }
             _owner!._activeAuxiliaryKernel = null;
             _owner._activeAuxiliaryResources = null;
             _owner._auxiliaryResources += _session.ConsumedResourceCount;
-            _session.Dispose();
+            await _session.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -650,7 +650,7 @@ internal sealed class PassiveCallableSolver : IDisposable
     private async Task<PassiveCallableCheckResult> VerifyInFreshSessionAsync(VerificationQuery query,
         CallableReplayContext? replay, PassiveCallableVcPlan encoding, CancellationToken cancellationToken)
     {
-        using var scope = EnterAuxiliarySession();
+        await using var scope = EnterAuxiliarySession();
         return await VerifyAsync(query, replay, cancellationToken, encoding).ConfigureAwait(false);
     }
 
@@ -681,6 +681,17 @@ internal sealed class PassiveCallableSolver : IDisposable
             outcome is ProvenOutcome proven ? encoding.CoreLabels(proven) : [],
             outcome is ProvenOutcome conditional ? encoding.UsedBodyAssumptions(conditional) : [],
             UnrepresentedIdentity: outcome is UnknownOutcome { Reason: AbstentionReason.UnrepresentedIdentity });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_session != null)
+            { await _session.DisposeAsync().ConfigureAwait(false); }
+        }
+        finally
+        { _resourceTracking?.Dispose(); }
     }
 
     public void Dispose()

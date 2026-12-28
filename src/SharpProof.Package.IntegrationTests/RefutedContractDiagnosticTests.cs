@@ -29,14 +29,12 @@ public sealed class RefutedContractDiagnosticTests
             Console.SetOut(output);
             Console.SetError(error);
 
-            var exitCode = Program.ValidateAndReport(
+            var (exitCode, validResponse, _) = await Program.ValidateAndReportAsync(
                 resultPath,
                 new WorkerVerifyRequest(),
                 null,
                 null,
-                null,
-                out var validResponse,
-                out _);
+                null);
 
             using (Assert.EnterMultipleScope())
             {

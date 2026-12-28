@@ -553,15 +553,16 @@ public sealed partial class WorkerMsBuildIntegrationTests
             request.CompilerManifest.Path);
         var digest = WorkerProtocolJson.ComputeSha256(artifact.Bytes);
         workerPath ??= WorkerOutputPath();
-        var workerBinarySha256 = WorkerBinaryIdentity.ComputeSha256(
+        var identity = await WorkerCacheIdentity.GetCurrentAsync();
+        var workerBinarySha256 = await WorkerBinaryIdentity.ComputeSha256Async(
             workerPath,
             ContainerContract.GetZ3LibrarySha256Required());
         var expectedInputHash = CompilerArtifactInputHash.Compute(
             request, ArtifactDigest.Compute(artifact.Bytes), WorkerCacheIdentity.CurrentToolIdentity,
-            WorkerCacheIdentity.Current.ToolVersion, workerBinarySha256,
-            WorkerCacheIdentity.Current.ApiSpecIdentity,
-            WorkerCacheIdentity.Current.ApiSpecVersion,
-            WorkerCacheIdentity.Current.ApiSpecContentSha256);
+            identity.ToolVersion, workerBinarySha256,
+            identity.ApiSpecIdentity,
+            identity.ApiSpecVersion,
+            identity.ApiSpecContentSha256);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(digest, Is.EqualTo(request.CompilerManifest.Sha256));

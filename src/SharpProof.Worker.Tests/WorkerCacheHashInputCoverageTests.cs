@@ -18,7 +18,7 @@ internal sealed partial class WorkerTests
         AssertClaimVerdict(original, WorkerClaimOutcome.Refuted);
         Assert.That(original.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Written));
 
-        var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
+        var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), TestContext.CurrentContext.CancellationToken);
         Assert.That(snapshot.InputHash, Is.EqualTo(original.InputHash));
         var manifest = snapshot.CompilerManifest.Manifest;
         var cache = new VerificationCache(project.CacheDirectory, request.Cache.MaximumBytes);

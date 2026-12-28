@@ -70,8 +70,7 @@ public sealed class ProtocolExpandedManifestAuthorityTests
         using var directory = new TempDirectory("bound-expanded-manifest-");
         var path = Path.Combine(directory.FullName, "response.json");
         await File.WriteAllTextAsync(path, json);
-        var exitCode = LauncherProgram.ValidateAndReport(path, request, response.InputHash, manifest, versions,
-            out var accepted, out var validatedResponse);
+        var (exitCode, accepted, validatedResponse) = await LauncherProgram.ValidateAndReportAsync(path, request, response.InputHash, manifest, versions);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(rejected ? 3 : 0));

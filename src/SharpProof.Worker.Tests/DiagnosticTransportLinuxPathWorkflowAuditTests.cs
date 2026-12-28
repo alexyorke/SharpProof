@@ -127,8 +127,8 @@ public sealed class DiagnosticTransportLinuxPathWorkflowAuditTests
         {
             Assert.That(WorkerProtocolJson.ValidateForRequest(response,
                 WorkerProtocolJson.ComputeRequestHash(request),
-                Program.ComputeExpectedInputHash(request, publishedBytes), publishedArtifact.Manifest,
-                request, Program.ExpectedVersions()).IsValid, Is.True);
+                await Program.ComputeExpectedInputHashAsync(request, publishedBytes), publishedArtifact.Manifest,
+                request, await Program.ExpectedVersionsAsync()).IsValid, Is.True);
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.None));
             Assert.That(response.Errors, Is.Empty);

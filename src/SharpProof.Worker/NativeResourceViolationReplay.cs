@@ -53,7 +53,7 @@ internal static class NativeResourceViolationReplay
         }
         // Native feasibility/allocation queries can supply distinct values for
         // parameters constrained by Requires. Their verdict is not a cost proof.
-        using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
+        await using var solver = new PassiveCallableSolver(plan!, budgets.QueryRlimit, budgets.MethodRlimit, resourceBudget);
         var entry = await solver.VerifyEntryAsync(cancellation).ConfigureAwait(false);
         if (entry.Outcome is not RefutedOutcome)
         { return null; }

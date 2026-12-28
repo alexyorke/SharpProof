@@ -27,7 +27,7 @@ internal sealed partial class WorkerTests
         var originalRequestJson = WorkerProtocolJson.SerializeRequest(request);
         var originalManifestPath = request.CompilerManifest.Path;
         var artifactBytes = (await File.ReadAllBytesAsync(originalManifestPath)).ToImmutableArray();
-        var snapshot = WorkerInputSnapshot.Load(request, WorkerCacheIdentity.Current, TestContext.CurrentContext.CancellationToken);
+        var snapshot = await WorkerInputSnapshot.LoadAsync(request, await WorkerCacheIdentity.GetCurrentAsync(), TestContext.CurrentContext.CancellationToken);
         using var firstWorker = SharpProofWorker.Create(request.Budgets);
         using var otherWorker = SharpProofWorker.Create(otherRequest.Budgets);
         var actual = await firstWorker.VerifyAsync(request, snapshot, TestContext.CurrentContext.CancellationToken);
@@ -47,9 +47,10 @@ internal sealed partial class WorkerTests
         await File.WriteAllTextAsync(privateRequest, originalRequestJson, new UTF8Encoding(false));
         var privateResultBytes = Encoding.UTF8.GetBytes(WorkerProtocolJson.SerializeCanonicalResponse(actual)).ToImmutableArray();
         await File.WriteAllBytesAsync(privateResult, privateResultBytes.AsMemory());
+        var versions = await Launcher.Program.ExpectedVersionsAsync();
         var positive = Arguments("accepted");
         await Launcher.Program.PublishOutputsAsync(positive, request, snapshot.CompilerManifest, artifactBytes,
-            snapshot.InputHash, Launcher.Program.ExpectedVersions(), actual, TestContext.CurrentContext.CancellationToken);
+            snapshot.InputHash, versions, actual, TestContext.CurrentContext.CancellationToken);
         Assert.That(await File.ReadAllBytesAsync(positive.PublishCompilerManifestPath!), Is.EqualTo(artifactBytes));
         var published = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(positive.PublishResultPath!))
             ?? throw new AssertionException("Matching actual response was not published.");
@@ -57,7 +58,7 @@ internal sealed partial class WorkerTests
             ?? throw new AssertionException("Matching actual request was not published.");
         Assert.That(WorkerProtocolJson.SerializeRequest(request), Is.EqualTo(originalRequestJson));
         Assert.That(WorkerProtocolJson.ValidateForRequest(published, WorkerProtocolJson.ComputeRequestHash(publishedRequest),
-            snapshot.InputHash, snapshot.CompilerManifest.Manifest, publishedRequest, Launcher.Program.ExpectedVersions()).IsValid, Is.True);
+            snapshot.InputHash, snapshot.CompilerManifest.Manifest, publishedRequest, versions).IsValid, Is.True);
         // A stable publication member must not be one of the private inputs.
         var aliasing = Arguments("aliasing");
         Assert.That(Launcher.LauncherArguments.TryParse([
@@ -68,7 +69,7 @@ internal sealed partial class WorkerTests
             "--publish-compiler-manifest", aliasing.PublishCompilerManifestPath!
         ], out var aliased), Is.True);
         await Assert.ThatAsync(() => Launcher.Program.PublishOutputsAsync(aliased!, request,
-            snapshot.CompilerManifest, artifactBytes, snapshot.InputHash, Launcher.Program.ExpectedVersions(), actual,
+            snapshot.CompilerManifest, artifactBytes, snapshot.InputHash, versions, actual,
             TestContext.CurrentContext.CancellationToken),
             Throws.TypeOf<ArgumentException>());
         var negativeRequest = WorkerProtocolJson.DeserializeRequest(originalRequestJson)
@@ -76,7 +77,7 @@ internal sealed partial class WorkerTests
         var negative = Arguments("rejected");
         // Wrong actual owner at the raw binding boundary; never admitted as first-project evidence.
         Func<Task> reject = () => Launcher.Program.PublishOutputsAsync(negative, negativeRequest,
-            snapshot.CompilerManifest, artifactBytes, snapshot.InputHash, Launcher.Program.ExpectedVersions(), foreign, TestContext.CurrentContext.CancellationToken);
+            snapshot.CompilerManifest, artifactBytes, snapshot.InputHash, versions, foreign, TestContext.CurrentContext.CancellationToken);
         await Assert.ThatAsync(reject, Throws.TypeOf<IOException>());
         Assert.That(File.Exists(negative.PublishRequestPath!), Is.False);
         Assert.That(File.Exists(negative.PublishResultPath!), Is.False);

@@ -1,37 +1,27 @@
-using System.Collections.Immutable;
 using System.Text;
 
 namespace SharpProof.Host;
 
 internal static class PublicationFile
 {
-    internal static void Copy(string source, string destination, CancellationToken cancellationToken)
+    internal static async Task CopyAsync(string source, string destination, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(destination);
         System.ArgumentNullException.ThrowIfNull(source);
-        using var input = File.OpenRead(source);
-        Write(destination, stream =>
-        {
-            System.ArgumentNullException.ThrowIfNull(stream);
-            var buffer = new byte[81920];
-            int count;
-            while ((count = input.Read(buffer)) != 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                stream.Write(buffer, 0, count);
-            }
-        }, cancellationToken);
+        await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await WriteAsync(destination, output => input.CopyToAsync(output, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
-    internal static void WriteUtf8(string destination, string text, CancellationToken cancellationToken)
+    internal static Task WriteUtf8Async(string destination, string text, CancellationToken cancellationToken)
     {
-        System.ArgumentNullException.ThrowIfNull(destination);
-        System.ArgumentNullException.ThrowIfNull(text);
-        var bytes = Encoding.UTF8.GetBytes(text).ToImmutableArray();
-        Write(destination, stream => { System.ArgumentNullException.ThrowIfNull(stream); stream.Write(bytes.AsSpan()); }, cancellationToken);
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(text);
+        var bytes = Encoding.UTF8.GetBytes(text);
+        return WriteAsync(destination, output => output.WriteAsync(bytes, 0, bytes.Length, cancellationToken), cancellationToken);
     }
 
-    private static void Write(string destination, Action<FileStream> write, CancellationToken cancellationToken)
+    private static async Task WriteAsync(string destination, Func<FileStream, Task> write, CancellationToken cancellationToken)
     {
         var full = Path.GetFullPath(destination);
         var directory = Path.GetDirectoryName(full) ?? throw new ArgumentException("Destination must have a parent directory.", nameof(destination));
@@ -39,10 +29,10 @@ internal static class PublicationFile
         var temporary = Path.Combine(directory, ".sharpproof-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
-            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                write(output);
+                await write(output).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
             }
             cancellationToken.ThrowIfCancellationRequested();

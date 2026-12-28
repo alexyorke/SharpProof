@@ -250,8 +250,7 @@ internal sealed class CallableSolverSession : ISmtBackend, IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        _runner.Dispose();
-    }
+    public Task DisposeAsync() => _runner.DisposeAsync();
+
+    public void Dispose() => _runner.Dispose();
 }

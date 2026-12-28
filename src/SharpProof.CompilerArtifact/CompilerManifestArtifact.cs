@@ -395,19 +395,19 @@ internal static class CompilerManifestArtifactFile
     // which leaves headroom under MaximumBytes for everything else.
     internal const int CallerSelectionBytes = MaximumBytes / 4 * 3;
 
-    internal static ImmutableArray<byte> ReadAllBytes(
+    internal static Task<ImmutableArray<byte>> ReadAllBytesAsync(
         string path,
         int maximumBytes,
         CancellationToken cancellationToken)
     {
         path = RepositoryParameterGuard.NotNull(path, nameof(path));
         cancellationToken.ThrowIfCancellationRequested();
-        return ReadAllBytes(new FileInfo(path), maximumBytes, cancellationToken);
+        return ReadAllBytesAsync(new FileInfo(path), maximumBytes, cancellationToken);
     }
 
     // A directory entry may already have an observed length. Keep that snapshot
     // through admission so opening a replaced or resized file fails closed.
-    internal static ImmutableArray<byte> ReadAllBytes(
+    internal static async Task<ImmutableArray<byte>> ReadAllBytesAsync(
         FileInfo file,
         int maximumBytes,
         CancellationToken cancellationToken)
@@ -416,14 +416,14 @@ internal static class CompilerManifestArtifactFile
         file = ArgumentNullGuard.NotNull(file, nameof(file));
         using var stream = Open(file, out var length, maximumBytes);
         cancellationToken.ThrowIfCancellationRequested();
-        return ReadExact(
+        return await ReadExactAsync(
             stream,
             length,
             "The compiler manifest changed while it was read.",
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
     }
 
-    internal static ImmutableArray<byte> ReadExact(
+    internal static async Task<ImmutableArray<byte>> ReadExactAsync(
         FileStream stream,
         int length,
         string changedMessage,
@@ -437,10 +437,8 @@ internal static class CompilerManifestArtifactFile
         while (offset < bytes.Length)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var read = stream.Read(
-                bytes,
-                offset,
-                Math.Min(64 * 1024, bytes.Length - offset));
+            var read = await stream.ReadAsync(bytes, offset,
+                Math.Min(64 * 1024, bytes.Length - offset), cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 throw new InvalidDataException(changedMessage);
@@ -449,7 +447,10 @@ internal static class CompilerManifestArtifactFile
             offset += read;
         }
         cancellationToken.ThrowIfCancellationRequested();
-        EnsureEndOfFile(stream.ReadByte());
+        if (await stream.ReadAsync(new byte[1], 0, 1, cancellationToken).ConfigureAwait(false) != 0)
+        {
+            throw new InvalidDataException(changedMessage);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         return bytes.ToImmutableArray();
     }
@@ -479,7 +480,7 @@ internal static class CompilerManifestArtifactFile
             file.FullName,
             FileMode.Open,
             FileAccess.Read,
-            FileShare.Read);
+            FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
         if (stream.Length != fileLength)
         {
             stream.Dispose();
@@ -489,14 +490,5 @@ internal static class CompilerManifestArtifactFile
 
         length = checked((int)fileLength);
         return stream;
-    }
-
-    private static void EnsureEndOfFile(int extraByte)
-    {
-        if (extraByte != -1)
-        {
-            throw new InvalidDataException(
-                "The compiler manifest changed while it was read.");
-        }
     }
 }

@@ -150,8 +150,8 @@ public sealed class CallPreconditionLimitTests
         {
             Console.SetOut(output);
             Console.SetError(error);
-            var exitCode = Launcher.Program.ValidateAndReport(resultPath, new WorkerVerifyRequest { VerifyPolicy = WorkerVerifyPolicy.RequireProven },
-                null, null, null, out var valid, out _);
+            var (exitCode, valid, _) = await Launcher.Program.ValidateAndReportAsync(resultPath, new WorkerVerifyRequest { VerifyPolicy = WorkerVerifyPolicy.RequireProven },
+                null, null, null);
             Assert.That(valid, Is.True, error.ToString());
             return (exitCode, output.ToString());
         }

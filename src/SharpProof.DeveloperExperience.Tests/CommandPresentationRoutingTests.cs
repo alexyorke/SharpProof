@@ -56,7 +56,7 @@ internal sealed class CommandPresentationRoutingTests
         current.Response.CallableResults[0].Assumptions = [assumption];
         current.Response.ClaimResults[0].Assumptions = [assumption];
         await current.SaveAsync();
-        _ = current.Load();
+        _ = await current.LoadAsync();
         var arguments = new List<string>
         {
             "compare", "--format", format, "--baseline", baseline.ResultPath, "--current", current.ResultPath

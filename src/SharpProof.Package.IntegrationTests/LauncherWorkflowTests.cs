@@ -97,6 +97,7 @@ internal sealed class LauncherWorkflowTests
             argumentBuilder[argumentBuilder.IndexOf("--verify-policy") + 1] = "require-proven";
         }
         var arguments = argumentBuilder.ToImmutable();
+        var versions = await Program.ExpectedVersionsAsync();
         var exit = await Program.RunMain(arguments, (request, _) =>
             request is null ? throw new System.ArgumentNullException(nameof(request)) : (Task.FromResult(WorkerResultAssembler.Create(
                 WorkerResultAssembler.EmptyInputHash, WorkerResultAssembler.EmptyManifest(),
@@ -104,7 +105,7 @@ internal sealed class LauncherWorkflowTests
                 request.Budgets, WorkerCacheStatus.Disabled, 1,
                 [new WorkerProtocolError { Code = WorkerProtocolErrorCodes.WorkerTimeout, Message = "Project timed out before preparation." }],
                 invalidAuthority ? new string('0', 64) : WorkerProtocolJson.ComputeRequestHash(request),
-                Program.ExpectedVersions()))), validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
+                versions))), validatePreflight: null, cancellationToken: TestContext.CurrentContext.CancellationToken);
         var response = WorkerProtocolJson.DeserializeResponse(
             await File.ReadAllTextAsync(Path.Combine(directory.FullName, "result.json")))!;
         using (Assert.EnterMultipleScope())
@@ -194,8 +195,8 @@ internal sealed class LauncherWorkflowTests
             Assert.That(request.CompilerManifest.Sha256, Is.EqualTo(ArtifactDigest.Compute(manifestBytes)));
             Assert.That(WorkerProtocolJson.ValidateForRequest(response,
                 WorkerProtocolJson.ComputeRequestHash(request),
-                Program.ComputeExpectedInputHash(request, manifestBytes), artifact.Manifest,
-                request, Program.ExpectedVersions()).IsValid, Is.True);
+                await Program.ComputeExpectedInputHashAsync(request, manifestBytes), artifact.Manifest,
+                request, await Program.ExpectedVersionsAsync()).IsValid, Is.True);
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
             Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Disabled));
         }
@@ -238,8 +239,8 @@ internal sealed class LauncherWorkflowTests
             Assert.That(response.Errors, Has.Length.EqualTo(1));
             Assert.That(WorkerProtocolJson.ValidateForRequest(response,
                 WorkerProtocolJson.ComputeRequestHash(request),
-                Program.ComputeExpectedInputHash(request, bytes), artifact.Manifest,
-                request, Program.ExpectedVersions()).IsValid, Is.True);
+                await Program.ComputeExpectedInputHashAsync(request, bytes), artifact.Manifest,
+                request, await Program.ExpectedVersionsAsync()).IsValid, Is.True);
         }
     }
 

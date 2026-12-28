@@ -51,8 +51,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     // Kill latency decides whether the grace wait expires, so tests replace this to report an abandoned process
     // without racing the operating system.
-    internal System.Func<Process, int, bool> WaitForExitAfterTermination { get; set; } =
-        static (process, milliseconds) => process.WaitForExit(milliseconds);
+    internal Func<Process, int, Task<bool>> WaitForExitAfterTerminationAsync { get; set; } =
+        static (process, milliseconds) => WaitForExitAsync(process, milliseconds, CancellationToken.None);
 
     [Output]
     public int ExitCode { get; set; }
@@ -65,11 +65,14 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         _cancellation.Dispose();
     }
 
+    // MSBuild requires Execute to return the completed task result synchronously.
+    public override bool Execute() => ExecuteAsync().GetAwaiter().GetResult();
+
     [SuppressMessage(
         "Design",
         "CA1031:Do not catch general exception types",
         Justification = "The MSBuild boundary reports every launch failure as a classified task result.")]
-    public override bool Execute()
+    internal async Task<bool> ExecuteAsync()
     {
         HasStructuredError = false;
         ExitCode = 0;
@@ -144,29 +147,35 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 standardError = ReadBoundedAsync(process.StandardError, readers.Token);
             }
 
-            var exited = WaitForExitOrCancellation(process, timeout);
+            var exited = await WaitForExitAsync(process, timeout, _cancellation.Token).ConfigureAwait(false);
             if (!exited)
             {
                 Kill(process);
             }
             // A failed tree kill must not hold the MSBuild node forever.
-            if (!WaitForExitAfterTermination(process, TerminationGraceMilliseconds))
+            if (!await WaitForExitAfterTerminationAsync(process, TerminationGraceMilliseconds).ConfigureAwait(false))
             {
                 Log.LogMessage(
                     MessageImportance.High,
                     BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_ProcessAbandoned)));
             }
-            if (!System.Threading.Tasks.Task.WaitAll(
-                    [standardOutput, standardError], OutputDrainMilliseconds))
+            var drain = Task.WhenAll(standardOutput, standardError);
+            var drainTimeout = TimeSpan.FromMilliseconds(OutputDrainMilliseconds);
+            try
+            {
+                await drain.WaitAsync(drainTimeout).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
             {
                 Log.LogMessage(
                     MessageImportance.High,
                     BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_OutputDiscarded)));
                 readers.Cancel();
-                _ = System.Threading.Tasks.Task.WaitAll([standardOutput, standardError], OutputDrainMilliseconds);
+                try { await drain.WaitAsync(drainTimeout).ConfigureAwait(false); }
+                catch (TimeoutException) { /* A descendant may still hold the pipe open. */ }
             }
-            var output = standardOutput.IsCompletedSuccessfully ? standardOutput.Result : string.Empty;
-            var error = standardError.IsCompletedSuccessfully ? standardError.Result : string.Empty;
+            var output = standardOutput.IsCompletedSuccessfully ? await standardOutput.ConfigureAwait(false) : string.Empty;
+            var error = standardError.IsCompletedSuccessfully ? await standardError.ConfigureAwait(false) : string.Empty;
             if (!string.IsNullOrWhiteSpace(output))
             {
                 Log.LogMessage(MessageImportance.High, "{0}", publication == null ? output :
@@ -191,7 +200,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 publicationDeadline.CancelAfter(TimeSpan.FromMilliseconds(remaining));
                 try
                 {
-                    publication.Publish(publicationDeadline.Token);
+                    await publication.PublishAsync(publicationDeadline.Token).ConfigureAwait(false);
                     Log.LogMessage(MessageImportance.High, "{0}", publication.PublishedEvidenceMessage());
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
@@ -385,13 +394,13 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         return file.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? file.FullName;
     }
 
-    private bool WaitForExitOrCancellation(Process process, int timeoutMilliseconds)
+    private static async Task<bool> WaitForExitAsync(Process process, int timeoutMilliseconds, CancellationToken cancellationToken)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeoutMilliseconds);
         try
         {
-            process.WaitForExitAsync(deadline.Token).GetAwaiter().GetResult();
+            await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested)

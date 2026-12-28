@@ -469,14 +469,11 @@ internal sealed class ProtocolJsonTests
             "manifest.json");
         await File.WriteAllBytesAsync(path, new byte[WorkerProtocolJson.MaximumJsonBytes + 1], TestContext.CurrentContext.CancellationToken);
 
-        Assert.Throws<InvalidDataException>(
-            (Action)(() => WorkerProtocolJson.ReadUtf8File(path)));
         Func<Task> readAsync = () => WorkerProtocolJson.ReadUtf8FileAsync(path, cancellationToken: TestContext.CurrentContext.CancellationToken);
         await Assert.ThatAsync(readAsync, Throws.TypeOf<InvalidDataException>());
 
         await File.WriteAllBytesAsync(path, [0xff], TestContext.CurrentContext.CancellationToken);
-        Assert.Throws<DecoderFallbackException>(
-            (Action)(() => WorkerProtocolJson.ReadUtf8File(path)));
+        await Assert.ThatAsync(readAsync, Throws.TypeOf<DecoderFallbackException>());
     }
 
     [Test]
@@ -574,11 +571,11 @@ internal sealed class ProtocolJsonTests
             Assert.That(process.ExitCode, Is.Zero);
         }
 
-        var read = Task.Run(() =>
+        var read = Task.Run(async () =>
         {
             try
             {
-                _ = WorkerProtocolJson.ReadUtf8File(path);
+                _ = await WorkerProtocolJson.ReadUtf8FileAsync(path, TestContext.CurrentContext.CancellationToken);
                 return false;
             }
             catch (InvalidDataException)

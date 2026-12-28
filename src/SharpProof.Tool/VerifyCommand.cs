@@ -298,7 +298,7 @@ internal static class VerifyCommand
                 {
                     return (1, summary + Environment.NewLine + "No verification result was produced for the requested baseline.");
                 }
-                var response = EvidenceSet.LoadExplainable(baselineResultPath, null, null, cancellationToken);
+                var response = await EvidenceSet.LoadExplainableAsync(baselineResultPath, null, null, cancellationToken).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(writeBaselinePath))
                 {
                     var baseline = BaselineRatchet.Create(response);

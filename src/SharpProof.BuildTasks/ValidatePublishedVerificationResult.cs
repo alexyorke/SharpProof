@@ -21,7 +21,9 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
 
     public string? InvocationResultPath { get; set; }
 
-    public override bool Execute()
+    public override bool Execute() => ExecuteAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+    internal async Task<bool> ExecuteAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -30,9 +32,9 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
             {
                 return CancelableBuildTask.ResolveProjectRelativePathFromRoot(root, path);
             }
-            ValidateFiles(Resolve(RequestPath), Resolve(ResultPath), Resolve(ManifestPath),
+            await ValidateFilesAsync(Resolve(RequestPath), Resolve(ResultPath), Resolve(ManifestPath),
                 string.IsNullOrWhiteSpace(SarifPath) ? null : Resolve(SarifPath),
-                string.IsNullOrWhiteSpace(InvocationResultPath) ? null : Resolve(InvocationResultPath), root);
+                string.IsNullOrWhiteSpace(InvocationResultPath) ? null : Resolve(InvocationResultPath), cancellationToken, root).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or
             ArgumentException or InvalidOperationException or JsonException)
@@ -50,8 +52,8 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
         public WorkerVerifyResponse Response { get; init; } = Response ?? throw new System.ArgumentNullException(nameof(Response));
     }
 
-    internal static ValidatedFiles ValidateFiles(string requestPath, string resultPath, string manifestPath,
-        string? sarifPath, string? invocationResultPath, string? projectRoot = null)
+    internal static async Task<ValidatedFiles> ValidateFilesAsync(string requestPath, string resultPath, string manifestPath,
+        string? sarifPath, string? invocationResultPath, CancellationToken cancellationToken, string? projectRoot = null)
     {
         System.ArgumentNullException.ThrowIfNull(requestPath);
         System.ArgumentNullException.ThrowIfNull(resultPath);
@@ -70,7 +72,7 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
             var invocationPath =
                 ResolvePath(invocationResultPath!);
             invocationResponse = WorkerProtocolJson.DeserializeResponse(
-                WorkerProtocolJson.ReadUtf8File(invocationPath));
+                await WorkerProtocolJson.ReadUtf8FileAsync(invocationPath, cancellationToken).ConfigureAwait(false));
             if (invocationResponse == null ||
                 !WorkerProtocolJson.Validate(invocationResponse).IsValid ||
                 !IsPublishableResponse(invocationResponse))
@@ -80,14 +82,14 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
             }
         }
         var request = WorkerProtocolJson.DeserializeRequest(
-            WorkerProtocolJson.ReadUtf8File(requestPath));
+            await WorkerProtocolJson.ReadUtf8FileAsync(requestPath, cancellationToken).ConfigureAwait(false));
         if (request == null || !WorkerProtocolJson.Validate(request).IsValid)
         {
             throw new InvalidDataException(
                 "the published request does not satisfy the worker protocol");
         }
         var response = WorkerProtocolJson.DeserializeResponse(
-            WorkerProtocolJson.ReadUtf8File(resultPath));
+            await WorkerProtocolJson.ReadUtf8FileAsync(resultPath, cancellationToken).ConfigureAwait(false));
         var expectedInputHash = invocationResponse?.InputHash;
         var expectedManifest = invocationResponse?.Manifest;
         if (response == null ||
@@ -103,8 +105,8 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
                 "the published result does not satisfy the worker protocol");
         }
 
-        var manifestHash = WorkerProtocolJson.ComputeCompilerManifestSha256(
-            manifestPath);
+        var manifestHash = await WorkerProtocolJson.ComputeCompilerManifestSha256Async(
+            manifestPath, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(
                 ResolvePath(request.CompilerManifest.Path),
                 manifestPath,
@@ -137,7 +139,7 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
         if (sarifPath != null)
         {
             using var sarif = JsonDocument.Parse(
-                WorkerProtocolJson.ReadUtf8File(sarifPath));
+                await WorkerProtocolJson.ReadUtf8FileAsync(sarifPath, cancellationToken).ConfigureAwait(false));
             var root = sarif.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("version", out var version) ||

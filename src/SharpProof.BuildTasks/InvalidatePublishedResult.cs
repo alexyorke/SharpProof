@@ -50,7 +50,10 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
         Justification = "MSBuild task item parameters use ITaskItem arrays.")]
     public ITaskItem[] CompilerInputPaths { get; set; } = [];
 
-    protected override bool ExecuteCore(CancellationToken cancellationToken)
+    protected override bool ExecuteCore(CancellationToken cancellationToken) =>
+        ExecuteAsync(cancellationToken).GetAwaiter().GetResult();
+
+    internal async Task<bool> ExecuteAsync(CancellationToken cancellationToken)
     {
         string ResolvePath(string path)
         {
@@ -148,7 +151,7 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
             return false;
         }
 
-        using var lease = PublicationLease.Acquire(publicationPaths, cancellationToken);
+        using var lease = await PublicationLease.AcquireAsync(publicationPaths, cancellationToken).ConfigureAwait(false);
         foreach (var path in outputPaths)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -164,7 +167,7 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
             Directory.CreateDirectory(Path.GetDirectoryName(capturePath)!);
             // Token contents stay outside compiler inputs so skipped compilations
             // can reuse their capture. Write only after ownership checks succeed.
-            PublicationFile.WriteUtf8(capturePath, CompilerCaptureNonce!, cancellationToken);
+            await PublicationFile.WriteUtf8Async(capturePath, CompilerCaptureNonce!, cancellationToken).ConfigureAwait(false);
         }
         return true;
     }

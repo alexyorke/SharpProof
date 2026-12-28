@@ -23,7 +23,7 @@ internal static class WorkerBinaryIdentity
         "SharpProof.Worker.Protocol.dll"
     ];
 
-    internal static string ComputeSha256(
+    internal static async Task<string> ComputeSha256Async(
         string workerPath,
         string? z3LibrarySha256 = null)
     {
@@ -55,7 +55,8 @@ internal static class WorkerBinaryIdentity
         using var hash = new CanonicalHashWriter();
         foreach (var entry in filesByName.OrderBy(static item => item.Key, StringComparer.Ordinal))
         {
-            hash.Add(entry.Key).Add(File.ReadAllBytes(entry.Value).ToImmutableArray());
+            var bytes = await File.ReadAllBytesAsync(entry.Value).ConfigureAwait(false);
+            hash.Add(entry.Key).Add(bytes.ToImmutableArray());
         }
         return hash.Add("z3.native").Add(z3LibrarySha256 ?? string.Empty).Finish();
     }

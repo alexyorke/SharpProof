@@ -43,7 +43,7 @@ public sealed class ActualLauncherResultFileAdmissionTests
         var bytes = Encoding.UTF8.GetBytes(WorkerProtocolJson.SerializeCanonicalResponse(response)).ToImmutableArray();
         await File.WriteAllBytesAsync(resultPath, bytes.AsMemory());
         var expectedInputHash = project.Bind().InputHash;
-        var versions = Launcher.Program.ExpectedVersions();
+        var versions = await Launcher.Program.ExpectedVersionsAsync();
         // The maintained parser must leave a real completed response unchanged.
         await Launcher.Program.PromotePreManifestProjectTimeoutAsync(resultPath, project.Request,
             project.Snapshot.CompilerManifest, expectedInputHash, versions, TestContext.CurrentContext.CancellationToken);

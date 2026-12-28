@@ -621,14 +621,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 path,
                 WorkerProtocolJson.SerializeResponse(response), TestContext.CurrentContext.CancellationToken);
 
-            var exitCode = Program.ValidateAndReport(
+            var (exitCode, validResponse, validatedResponse) = await Program.ValidateAndReportAsync(
                 path,
                 new WorkerVerifyRequest(),
                 null,
                 null,
-                null,
-                out var validResponse,
-                out var validatedResponse);
+                null);
 
             using (Assert.EnterMultipleScope())
             {
@@ -645,14 +643,12 @@ public sealed partial class WorkerMsBuildIntegrationTests
 
             error.GetStringBuilder().Clear();
             await File.WriteAllTextAsync(path, "{}", TestContext.CurrentContext.CancellationToken);
-            exitCode = Program.ValidateAndReport(
+            (exitCode, validResponse, validatedResponse) = await Program.ValidateAndReportAsync(
                 path,
                 new WorkerVerifyRequest(),
                 null,
                 null,
-                null,
-                out validResponse,
-                out validatedResponse);
+                null);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.EqualTo(3));

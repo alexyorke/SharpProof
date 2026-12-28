@@ -195,8 +195,11 @@ public sealed class StampContractsExportTests
         await using (var writer = await System.Threading.Tasks.Task.Run(() =>
             new FileStream(pipe, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)).WaitAsync(TimeSpan.FromSeconds(30)))
         {
+            // Supply a valid image, then cancel while the reader still awaits EOF.
+            // Once canceled the reader can close its end of the pipe immediately.
+            await writer.WriteAsync(image, TestContext.CurrentContext.CancellationToken);
+            await writer.FlushAsync(TestContext.CurrentContext.CancellationToken);
             task.Cancel();
-            await writer.WriteAsync(image);
         }
 
         Assert.That(await execution.WaitAsync(TimeSpan.FromSeconds(30)), Is.False);

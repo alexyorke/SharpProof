@@ -114,9 +114,8 @@ public sealed class LauncherAndHelperRegressionTests
         ImmutableArray<string> arguments = ["verify", "--request", request, "--result", result,
             "--compiler-manifest", manifest, "--verify-policy", "advisory", "--assumption-policy", "allow"];
         Assert.That(Launcher.LauncherArguments.TryParse(arguments, out var parsed), Is.True);
-        var error = Assert.Throws<ArgumentException>((Action)(() =>
-            parsed.CreateRequest(out _, out _, TestContext.CurrentContext.CancellationToken)));
-        Assert.That(error!.Message, Does.Contain("I/O paths must be distinct"));
+        await Assert.ThatAsync(async () => await parsed.CreateRequestAsync(TestContext.CurrentContext.CancellationToken),
+            Throws.TypeOf<ArgumentException>().With.Message.Contains("I/O paths must be distinct"));
         Assert.That(await File.ReadAllTextAsync(manifest), Is.EqualTo(original));
         Assert.That(File.Exists(requestAliasesInput ? result : request), Is.False);
     }
@@ -143,7 +142,7 @@ public sealed class LauncherAndHelperRegressionTests
     {
         using var project = await ShadowTestProject.CreateAsync(ShadowTestProject.IdentitySource);
         var inputHash = project.Bind().InputHash;
-        var versions = Launcher.Program.ExpectedVersions();
+        var versions = await Launcher.Program.ExpectedVersionsAsync();
         var response = WorkerResultAssembler.CreateIncomplete(inputHash,
             WorkerProtocolJson.ComputeRequestHash(project.Request), project.Artifact.Manifest, project.Request.Budgets,
             WorkerRunStatus.TimedOut, WorkerRunFailureReason.None,

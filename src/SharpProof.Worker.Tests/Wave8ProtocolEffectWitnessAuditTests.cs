@@ -43,8 +43,8 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
             using var directory = new TempDirectory("wave8-witness-");
             var path = Path.Combine(directory.FullName, "response.json");
             await File.WriteAllTextAsync(path, json);
-            var exitCode = LauncherProgram.ValidateAndReport(path, request, response.InputHash,
-                response.Manifest, response.Summary.Versions, out var accepted, out var validated);
+            var (exitCode, accepted, validated) = await LauncherProgram.ValidateAndReportAsync(path, request, response.InputHash,
+                response.Manifest, response.Summary.Versions);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.EqualTo(expectedValid ? 5 : 3));
@@ -84,8 +84,8 @@ internal sealed class Wave8ProtocolEffectWitnessAuditTests
         using var directory = new TempDirectory("wave8-native-witness-");
         var path = Path.Combine(directory.FullName, "response.json");
         await File.WriteAllTextAsync(path, json);
-        var exitCode = LauncherProgram.ValidateAndReport(path, project.Request, response.InputHash,
-            response.Manifest, response.Summary.Versions, out var accepted, out var validated);
+        var (exitCode, accepted, validated) = await LauncherProgram.ValidateAndReportAsync(path, project.Request, response.InputHash,
+            response.Manifest, response.Summary.Versions);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(3));

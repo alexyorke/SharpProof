@@ -11,7 +11,10 @@ namespace SharpProof.BuildTasks;
 // security checks, publication leases, and structured diagnostic locations.
 public static class OutOfProcessTaskBridge
 {
-    public static int Run(string taskName, string requestPath, string responsePath)
+    public static int Run(string taskName, string requestPath, string responsePath) =>
+        RunAsync(taskName, requestPath, responsePath, CancellationToken.None).GetAwaiter().GetResult();
+
+    public static async Task<int> RunAsync(string taskName, string requestPath, string responsePath, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(taskName);
         ArgumentNullException.ThrowIfNull(requestPath);
@@ -19,7 +22,7 @@ public static class OutOfProcessTaskBridge
 
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var items = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var line in File.ReadAllLines(requestPath, Encoding.UTF8))
+        foreach (var line in await File.ReadAllLinesAsync(requestPath, Encoding.UTF8, cancellationToken).ConfigureAwait(false))
         {
             if (string.IsNullOrEmpty(line))
             {
@@ -80,7 +83,8 @@ public static class OutOfProcessTaskBridge
                     NativeCacheDirectory = Get(nameof(RunVerifier.NativeCacheDirectory))
                 })
                 {
-                    succeeded = task.Execute();
+                    using var registration = cancellationToken.Register(task.Cancel);
+                    succeeded = await task.ExecuteAsync().ConfigureAwait(false);
                     outputs.Add("OUT:ExitCode=" + task.ExitCode.ToString(CultureInfo.InvariantCulture));
                     outputs.Add("OUT:HasStructuredError=" + (task.HasStructuredError ? "true" : "false"));
                 }
@@ -106,7 +110,7 @@ public static class OutOfProcessTaskBridge
                     CompilerOutputPaths = GetItems(nameof(InvalidatePublishedResult.CompilerOutputPaths)),
                     CompilerInputPaths = GetItems(nameof(InvalidatePublishedResult.CompilerInputPaths))
                 };
-                succeeded = invalidate.Execute();
+                succeeded = await invalidate.ExecuteAsync(cancellationToken).ConfigureAwait(false);
                 break;
             case nameof(ResetPublishedVerification):
                 var reset = new ResetPublishedVerification
@@ -121,7 +125,7 @@ public static class OutOfProcessTaskBridge
                     CompilerManifestStagingPath = GetOptional(nameof(ResetPublishedVerification.CompilerManifestStagingPath)),
                     CompilerCaptureRequestPath = GetOptional(nameof(ResetPublishedVerification.CompilerCaptureRequestPath))
                 };
-                succeeded = reset.Execute();
+                succeeded = await reset.ExecuteAsync(cancellationToken).ConfigureAwait(false);
                 break;
             case nameof(StampContractsExport):
                 var stamp = new StampContractsExport
@@ -134,7 +138,7 @@ public static class OutOfProcessTaskBridge
                     CaptureCompleted = string.Equals(Get(nameof(StampContractsExport.CaptureCompleted)), "true", StringComparison.OrdinalIgnoreCase),
                     ProjectDirectory = GetOptional(nameof(StampContractsExport.ProjectDirectory))
                 };
-                succeeded = stamp.Execute();
+                succeeded = await stamp.ExecuteAsync(cancellationToken).ConfigureAwait(false);
                 break;
             case nameof(ValidatePublishedVerificationResult):
                 var validate = new ValidatePublishedVerificationResult
@@ -147,7 +151,7 @@ public static class OutOfProcessTaskBridge
                     ProjectDirectory = GetOptional(nameof(ValidatePublishedVerificationResult.ProjectDirectory)),
                     InvocationResultPath = GetOptional(nameof(ValidatePublishedVerificationResult.InvocationResultPath))
                 };
-                succeeded = validate.Execute();
+                succeeded = await validate.ExecuteAsync(cancellationToken).ConfigureAwait(false);
                 break;
             default:
                 throw new ArgumentException("Unknown SharpProof MSBuild task: " + taskName, nameof(taskName));
@@ -156,7 +160,7 @@ public static class OutOfProcessTaskBridge
         var lines = new List<string> { "SUCCEEDED=" + (succeeded ? "true" : "false") };
         lines.AddRange(outputs);
         lines.AddRange(engine.Events);
-        File.WriteAllLines(responsePath, lines, new UTF8Encoding(false));
+        await File.WriteAllLinesAsync(responsePath, lines, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         return succeeded ? 0 : 1;
     }
 

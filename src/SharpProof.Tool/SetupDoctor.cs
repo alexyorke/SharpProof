@@ -140,7 +140,7 @@ internal static class SetupDoctor
             }
             else
             {
-                using var assets = JsonDocument.Parse(EvidenceSet.ReadBounded(assetsPath, 32 * 1024 * 1024, cancellationToken));
+                using var assets = JsonDocument.Parse(await EvidenceSet.ReadBoundedAsync(assetsPath, 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false));
                 var packageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var packageVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var library in assets.RootElement.GetProperty("libraries").EnumerateObject())

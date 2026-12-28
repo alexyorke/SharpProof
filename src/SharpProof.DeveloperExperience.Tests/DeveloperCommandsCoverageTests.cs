@@ -274,7 +274,7 @@ internal sealed class DeveloperCommandsCoverageTests
             }]
         };
         await recorded.SaveAsync();
-        var admitted = recorded.Load();
+        var admitted = await recorded.LoadAsync();
         Assert.That(admitted.Response.ClaimResults[0].Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         Assert.That(admitted.Artifact.Compilation.SyntaxTrees[0].Path, Is.EqualTo(export.SourcePath));
         if (changeSource)

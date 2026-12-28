@@ -26,9 +26,9 @@ public sealed class CompilerRuntimeSymbolArtifactTests
         var path = Path.Combine(temporary.FullName, "manifest.json");
         var request = await WriteRequestAsync(path, json);
 
-        var snapshot = WorkerInputSnapshot.Load(
+        var snapshot = await WorkerInputSnapshot.LoadAsync(
             request,
-            WorkerCacheIdentity.Current,
+            await WorkerCacheIdentity.GetCurrentAsync(),
             TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())
