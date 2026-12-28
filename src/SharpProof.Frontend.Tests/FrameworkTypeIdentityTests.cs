@@ -37,6 +37,15 @@ public sealed class FrameworkTypeIdentityTests
         Assert.That(CSharpOperationSemantics.IsFrameworkValueCreation(creation, out _, out _), Is.False);
     }
 
+    [Test]
+    public void ASourceEncodingExtensionCannotUseTheFrameworkSequencePath()
+    {
+        var compilation = Compile("System.Memory", "namespace System.Text { public static class EncodingExtensions { } }",
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var type = compilation.GetTypeByMetadataName("System.Text.EncodingExtensions")!;
+        Assert.That(CSharpOperationSemantics.IsFrameworkEncodingExtensions(type), Is.False);
+    }
+
     [TestCase("System.Threading.Tasks", true, "class Task", true)]
     [TestCase("System.Threading.Tasks", true, "class Task<T>", true)]
     [TestCase("System.Threading.Tasks", false, "class Task", false)]
