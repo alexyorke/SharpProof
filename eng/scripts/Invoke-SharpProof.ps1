@@ -685,10 +685,10 @@ function Invoke-SideBySide([string[]]$SideChecks, [string]$ForegroundName, [scri
 }
 
 function Invoke-RepositoryLane {
-    # Lint mostly waits for the link check's requests, so the corpus and the
+    # Lint mostly waits for the link check's requests, so the Gates tests and the
     # image scan run beside it.
-    Invoke-SideBySide -SideChecks @('lint', 'scan_image') -ForegroundName 'gates_corpus_a' -Foreground {
-        Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusA')
+    Invoke-SideBySide -SideChecks @('lint', 'scan_image') -ForegroundName 'gates_repository' -Foreground {
+        Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesRepositoryCI')
     }
 
     if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
@@ -718,7 +718,7 @@ function Invoke-CiLane([string]$Lane) {
             Invoke-Tooling @('self-apply', '-Configuration', 'Release')
             Write-Host '::endgroup::'
         }
-        '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShardsWithFuzz') }
+        '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShardsCI') }
         '^package-([0-3])$' {
             Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '4', '-PackagePartition', $Matches[1])
         }
