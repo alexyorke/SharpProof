@@ -4,5 +4,17 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <IsPackable Condition="'$(IsPackable)' == '' and ($(MSBuildProjectName.EndsWith('.Tests')) or $(MSBuildProjectName.EndsWith('.IntegrationTests')))">false</IsPackable>
+    <Authors Condition="'$(Authors)' == ''">SharpProof</Authors>
+    <PackageCopyright Condition="'$(PackageCopyright)' == ''">Copyright (c) $(Authors)</PackageCopyright>
+    <Copyright Condition="'$(Copyright)' == ''">$(PackageCopyright)</Copyright>
+    <PackageLicenseExpression Condition="'$(PackageLicenseExpression)' == ''">MIT</PackageLicenseExpression>
+    <PackageProjectUrl Condition="'$(PackageProjectUrl)' == ''">https://github.com/alexyorke/SharpProof</PackageProjectUrl>
+    <RepositoryUrl Condition="'$(RepositoryUrl)' == ''">$(PackageProjectUrl)</RepositoryUrl>
+    <RepositoryType Condition="'$(RepositoryType)' == ''">git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <RepositoryCommit Condition="'$(RepositoryCommit)' == ''">$(GITHUB_SHA)</RepositoryCommit>
+    <SharpProofPackageVersion Condition="'$(SharpProofPackageVersion)' == '' and '$(Version)' != ''">$(Version)</SharpProofPackageVersion>
+    <SharpProofPackageVersion Condition="'$(SharpProofPackageVersion)' == ''">1.0.0-preview.2</SharpProofPackageVersion>
   </PropertyGroup>
 </Project>

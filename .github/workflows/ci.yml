@@ -68,51 +68,18 @@ jobs:
           version="0.0.0-ci"
           dotnet pack src/SharpProof.Attributes/SharpProof.Attributes.csproj -c Release --no-build \
             -p:Version="$version" \
-            -p:Authors=SharpProof \
-            -p:PackageLicenseExpression=MIT \
-            -p:RepositoryType=git \
-            -p:RepositoryUrl=https://github.com/alexyorke/SharpProof \
             -p:RepositoryCommit="$commit" \
             -o "$pkg_dir"
-          NuspecProperties="version=$version;authors=SharpProof;license=MIT;projecturl=https://github.com/alexyorke/SharpProof;copyright=Copyright (c) SharpProof;repositorytype=git;repositoryurl=https://github.com/alexyorke/SharpProof;repositorycommit=$commit" \
-            dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
-            -p:NuspecFile=SharpProof.nuspec \
+          dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
+            -p:SharpProofPackageVersion="$version" \
+            -p:RepositoryCommit="$commit" \
+            -p:SharpProofNativeRoot="$native_root" \
+            -p:SharpProofNativeBrRoot="$br_root" \
             -o "$pkg_dir"
-          NuspecProperties="version=$version;configuration=Release;authors=SharpProof;license=MIT;projecturl=https://github.com/alexyorke/SharpProof;copyright=Copyright (c) SharpProof;repositorytype=git;repositoryurl=https://github.com/alexyorke/SharpProof;repositorycommit=$commit;nativeroot=$native_root;nativebrroot=$br_root" \
-            dotnet pack src/SharpProof.Verifier/SharpProof.Verifier.csproj -c Release --no-build \
-            -p:NuspecFile=SharpProof.Verifier.nuspec \
+          dotnet pack src/SharpProof.Package/SharpProof.Package.csproj -c Release --no-build \
+            -p:SharpProofPackageVersion="$version" \
+            -p:RepositoryCommit="$commit" \
             -o "$pkg_dir"
-          python3 -c '
-          import pathlib, sys, zipfile
-
-          pkg_dir = pathlib.Path(sys.argv[1])
-          version = sys.argv[2]
-          icon = pathlib.Path("src/SharpProof.Package/icon.png").read_bytes()
-          license_bytes = pathlib.Path("LICENSE").read_bytes()
-          readme_bytes = pathlib.Path("README.md").read_bytes()
-
-          def rewrite(path, extras, drop_pdb=False, add_icon_tag=False):
-              tmp = path.with_suffix(".tmp")
-              with zipfile.ZipFile(path, "r") as zin, zipfile.ZipFile(tmp, "w") as zout:
-                  seen = set()
-                  for info in zin.infolist():
-                      if drop_pdb and info.filename.endswith(".pdb"):
-                          continue
-                      data = zin.read(info.filename)
-                      if add_icon_tag and info.filename.endswith(".nuspec") and b"<icon>" not in data:
-                          data = data.replace(b"</metadata>", b"  <icon>icon.png</icon>\n  </metadata>")
-                      compress = zipfile.ZIP_STORED if info.filename.endswith(".br") else zipfile.ZIP_DEFLATED
-                      zout.writestr(info, data, compress_type=compress)
-                      seen.add(info.filename)
-                  for name, content in extras.items():
-                      if name not in seen:
-                          zout.writestr(name, content, compress_type=zipfile.ZIP_DEFLATED)
-              tmp.replace(path)
-
-          rewrite(pkg_dir / f"SharpProof.Attributes.{version}.nupkg", {"icon.png": icon, "LICENSE": license_bytes, "README.md": readme_bytes}, add_icon_tag=True)
-          rewrite(pkg_dir / f"SharpProof.{version}.nupkg", {"README.md": readme_bytes})
-          rewrite(pkg_dir / f"SharpProof.Verifier.{version}.nupkg", {"README.md": readme_bytes}, drop_pdb=True)
-          ' "$pkg_dir" "$version"
       - name: Run all solution tests except the process interrupt test
         env:
           SHARPPROOF_PACKAGE_SOURCE: ${{ runner.temp }}/packages

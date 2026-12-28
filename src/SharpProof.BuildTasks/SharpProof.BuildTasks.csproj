@@ -4,6 +4,7 @@
     <TargetFrameworks>net472;net6.0;net8.0;net10.0</TargetFrameworks>
     <NeutralLanguage>en</NeutralLanguage>
     <EmbeddedResourceUseDependentUponConvention>false</EmbeddedResourceUseDependentUponConvention>
+    <CopyLocalLockFileAssemblies Condition="'$(TargetFramework)' != 'net472'">true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net472'">

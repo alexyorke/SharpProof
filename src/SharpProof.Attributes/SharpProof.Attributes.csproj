@@ -4,7 +4,17 @@
     <TargetFrameworks>net35;net40;net45;netstandard2.0;net8.0</TargetFrameworks>
     <SignAssembly>true</SignAssembly>
     <AssemblyOriginatorKeyFile>SharpProof.Attributes.snk</AssemblyOriginatorKeyFile>
+    <IsPackable>true</IsPackable>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>SharpProof.Attributes</PackageId>
+    <Title>SharpProof Attributes</Title>
+    <Description>Contains SharpProof contracts for compiler-bound Requires, Ensures, Assume, Result, and Old expressions; closed contract attributes; suppressions and trust declarations; and composable method effects.</Description>
+    <PackageTags>SharpProof;Attributes;Contracts;Purity;StaticAnalysis;MethodEffects;Capabilities;ZeroAllocations;Exceptions;Preconditions;Postconditions</PackageTags>
+    <PackageReleaseNotes>First public preview: compiler-bound Contract APIs, closed contract attributes, explicit suppression and trust declarations, and composable effect contracts.</PackageReleaseNotes>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
@@ -32,6 +42,10 @@
   <ItemGroup>
     <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs" Link="Polyfills\EmbeddedAttribute.cs" />
     <Compile Include="..\Shared\Polyfills\NotNullAttribute.cs" Link="Polyfills\NotNullAttribute.cs" Condition="'$(TargetFramework)' != 'net8.0'" />
+    <None Remove="README.md" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="..\SharpProof.Package\icon.png" Pack="true" PackagePath="/" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="/" />
   </ItemGroup>
 
 </Project>

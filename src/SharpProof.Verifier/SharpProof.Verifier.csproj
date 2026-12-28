@@ -1,7 +1,96 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PackageId>SharpProof.Verifier</PackageId>
+    <NuspecFile>SharpProof.Verifier.nuspec</NuspecFile>
+    <NuspecBasePath>$(MSBuildProjectDirectory)</NuspecBasePath>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SharpProof.CodeFixes\SharpProof.CodeFixes.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true"
+                      PrivateAssets="all"
+                      TreatAsPackageReference="false" />
+    <ProjectReference Include="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true"
+                      PrivateAssets="all"
+                      TreatAsPackageReference="false" />
+    <ProjectReference Include="..\SharpProof.CompilerCollector\SharpProof.CompilerCollector.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true"
+                      PrivateAssets="all"
+                      TreatAsPackageReference="false" />
+    <ProjectReference Include="..\SharpProof.Analyzer\SharpProof.Analyzer.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true"
+                      PrivateAssets="all"
+                      TreatAsPackageReference="false" />
+    <ProjectReference Include="..\SharpProof.Worker\SharpProof.Worker.csproj"
+                      ReferenceOutputAssembly="false"
+                      SetTargetFramework="TargetFramework=net10.0"
+                      SkipGetTargetFrameworkProperties="true"
+                      PrivateAssets="all"
+                      TreatAsPackageReference="false" />
+    <ProjectReference Include="..\SharpProof.BuildTasks\SharpProof.BuildTasks.csproj"
+                      ReferenceOutputAssembly="false"
+                      SetTargetFramework="TargetFramework=net10.0"
+                      SkipGetTargetFrameworkProperties="true"
+                      PrivateAssets="all"
+                      TreatAsPackageReference="false" />
+    <ProjectReference Include="..\SharpProof.Host\SharpProof.Host.csproj"
+                      ReferenceOutputAssembly="false"
+                      SetTargetFramework="TargetFramework=net10.0"
+                      SkipGetTargetFrameworkProperties="true"
+                      PrivateAssets="all"
+                      TreatAsPackageReference="false" />
+  </ItemGroup>
+
+  <Target Name="_SharpProofBuildMultiTargetedPayloads"
+          BeforeTargets="Build"
+          Condition="'$(BuildProjectReferences)' != 'false'">
+    <MSBuild Projects="..\SharpProof.Host\SharpProof.Host.csproj;..\SharpProof.BuildTasks\SharpProof.BuildTasks.csproj;..\SharpProof.Worker\SharpProof.Worker.csproj"
+             Properties="TargetFramework=net6.0;Configuration=$(Configuration)"
+             BuildInParallel="false" />
+    <MSBuild Projects="..\SharpProof.Host\SharpProof.Host.csproj;..\SharpProof.BuildTasks\SharpProof.BuildTasks.csproj;..\SharpProof.Worker\SharpProof.Worker.csproj"
+             Properties="TargetFramework=net8.0;Configuration=$(Configuration)"
+             BuildInParallel="false" />
+    <MSBuild Projects="..\SharpProof.BuildTasks\SharpProof.BuildTasks.csproj"
+             Properties="TargetFramework=net472;Configuration=$(Configuration)"
+             BuildInParallel="false" />
+  </Target>
+
+  <Target Name="_SharpProofPrepareVerifierNuspecProperties"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(NuspecProperties)' == ''">
+    <PropertyGroup>
+      <_SharpProofNativeRoot Condition="'$(SharpProofNativeRoot)' != ''">$(SharpProofNativeRoot)</_SharpProofNativeRoot>
+      <_SharpProofNativeRoot Condition="'$(_SharpProofNativeRoot)' == ''">$(SHARPPROOF_NATIVE_ROOT)</_SharpProofNativeRoot>
+      <_SharpProofNativeBrRoot Condition="'$(SharpProofNativeBrRoot)' != ''">$(SharpProofNativeBrRoot)</_SharpProofNativeBrRoot>
+      <_SharpProofNativeBrRoot Condition="'$(_SharpProofNativeBrRoot)' == ''">$([System.IO.Path]::GetFullPath('$(BaseIntermediateOutputPath)native-br'))</_SharpProofNativeBrRoot>
+      <NuspecProperties>version=$(SharpProofPackageVersion);configuration=$(Configuration);authors=$(Authors);license=$(PackageLicenseExpression);readme=README.md;copyright=$(PackageCopyright);projecturl=$(PackageProjectUrl);repositorytype=$(RepositoryType);repositoryurl=$(RepositoryUrl);repositorycommit=$(RepositoryCommit);nativeroot=$(_SharpProofNativeRoot);nativebrroot=$(_SharpProofNativeBrRoot)</NuspecProperties>
+    </PropertyGroup>
+    <Exec Condition="'$(SharpProofNativeBrRoot)' == ''"
+          Command="pwsh -NoLogo -NoProfile -File &quot;$(MSBuildThisFileDirectory)..\..\eng\scripts\Compress-SharpProofNativePayloads.ps1&quot; -NativeRoot &quot;$(_SharpProofNativeRoot)&quot; -OutputRoot &quot;$(_SharpProofNativeBrRoot)&quot; -CatalogPath &quot;$(MSBuildThisFileDirectory)..\SharpProof.Host\toolchain.json&quot;" />
+  </Target>
+
+  <Target Name="_SharpProofOptimizeVerifierPackageArchive"
+          AfterTargets="GenerateNuspec"
+          Condition="'$(ContinuePackingAfterGeneratingNuspec)' == 'true'">
+    <ItemGroup>
+      <_SharpProofPackedNupkg Remove="@(_SharpProofPackedNupkg)" />
+      <_SharpProofPackedNupkg Include="@(NuGetPackOutput)"
+                              Condition="'%(Extension)' == '.nupkg' AND Exists('%(Identity)')" />
+    </ItemGroup>
+    <Exec Command="pwsh -NoLogo -NoProfile -File &quot;$(MSBuildThisFileDirectory)..\..\eng\scripts\Optimize-SharpProofPackageArchive.ps1&quot; -PackagePath &quot;%(_SharpProofPackedNupkg.Identity)&quot;"
+          Condition="'@(_SharpProofPackedNupkg)' != ''" />
+  </Target>
 
 </Project>

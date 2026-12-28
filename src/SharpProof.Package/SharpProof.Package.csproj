@@ -1,7 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <PackageId>SharpProof</PackageId>
+    <NuspecFile>SharpProof.nuspec</NuspecFile>
+    <NuspecBasePath>$(MSBuildProjectDirectory)</NuspecBasePath>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SharpProof.Verifier\SharpProof.Verifier.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true"
+                      PrivateAssets="all"
+                      TreatAsPackageReference="false" />
+  </ItemGroup>
+
+  <Target Name="_SharpProofPreparePackageNuspecProperties"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(NuspecProperties)' == ''">
+    <PropertyGroup>
+      <NuspecProperties>version=$(SharpProofPackageVersion);configuration=$(Configuration);authors=$(Authors);license=$(PackageLicenseExpression);readme=README.md;copyright=$(PackageCopyright);projecturl=$(PackageProjectUrl);repositorytype=$(RepositoryType);repositoryurl=$(RepositoryUrl);repositorycommit=$(RepositoryCommit)</NuspecProperties>
+    </PropertyGroup>
+  </Target>
 
 </Project>
