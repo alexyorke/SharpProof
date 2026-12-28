@@ -1264,7 +1264,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // An isolated call that takes writable arguments is expanded before
         // anything is emitted for it: if that fails, the call is bound again as
         // an unknown call, which needs another frame.
-        (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, CalleeCopy Copy)? trial = null;
+        (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, IrInstructionMap Copy)? trial = null;
         if (!expansionFailed && graph != null && (writeBack == null || _calls.UnknownInitializerCalls) &&
             _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) && !detachedSuspends)
         {
@@ -1577,7 +1577,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 {
                     RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
                     unwind = RepositoryParameterGuard.NotNull(unwind, nameof(unwind));
-                    ImportExplicitThrowTypes(composed, CalleeCopy.None);
+                    ImportExplicitThrowTypes(composed, IrInstructionMap.Identity);
                     return ContinueSourceException(callerRegion, callerFilter, kind, operation, unwind);
                 }));
             foreach (var binding in callee.Variables)
@@ -1670,51 +1670,31 @@ internal sealed partial class RoslynTotalProgramLowerer
                 _cancellationToken.ThrowIfCancellationRequested();
                 switch (instruction)
                 {
-                    case IrAllocationInstruction allocation:
-                        _builder.Allocate(destination, copy.Site(allocation.Operation), allocation.AllocatedType, copy.Variable(allocation.Target),
-                            copy.Optional(allocation.Length), copy.Terms(allocation.InitialValues));
-                        break;
-                    case IrLockInstruction synchronization:
-                        _builder.Lock(destination, copy.Site(synchronization.Operation), copy.Term(synchronization.Receiver));
-                        break;
-                    case IrWriteInstruction { Target: { } stored, Field: null, Index: { } index, Value: { } value } write:
-                        _builder.ElementStore(destination, copy.Site(write.Operation), copy.Term(stored), copy.Term(index), copy.Term(value), copy.Optional(write.Length));
-                        break;
-                    case IrWriteInstruction { Target: { } storedReceiver, Field: { } field, Value: { } value } write:
-                        _builder.FieldStore(destination, copy.Site(write.Operation), write.Region, copy.Term(storedReceiver), field, copy.Term(value), copy.Optional(write.Index));
-                        break;
-                    case IrWriteInstruction { Target: { } named, Value: null } write:
-                        _builder.Write(destination, copy.Site(write.Operation), write.Region, copy.Term(named));
-                        break;
-                    case IrWriteInstruction write:
-                        _builder.Write(destination, copy.Site(write.Operation), write.Region);
-                        break;
-                    case IrHavocInstruction { Origin: IrHavocOrigin.Approximation } havoc:
-                        _builder.Havoc(destination, copy.Site(havoc.Operation), havoc.HavocKind, havoc.Origin, [.. copy.Variables(havoc.Variables)]);
-                        break;
-                    case IrCallInstruction { Receiver: null, Target: null } opaque:
-                        _builder.CallSnapshot(destination, copy.Site(opaque.Operation), null, opaque.Member, null, copy.Terms(opaque.Arguments));
+                    case IrAllocationInstruction:
+                    case IrLockInstruction:
+                    case IrWriteInstruction:
+                    case IrHavocInstruction { Origin: IrHavocOrigin.Approximation }:
+                    case IrCallInstruction { Receiver: null, Target: null }:
+                    case IrExceptionalExitInstruction:
+                        _builder.CloneValidatedInstruction(destination, instruction, copy: copy);
                         break;
                     case IrAssignInstruction assign:
-                        var copied = _builder.Assign(destination, copy.Site(assign.Operation), copy.Variable(assign.Target), copy.Term(assign.Value));
+                        var copied = _builder.CloneValidatedAssign(destination, copy.Site(assign.Operation), copy.Variable(assign.Target), copy.Term(assign.Value));
                         if (hasCallPreconditions && lowering.CallPreconditions.TryGetValue(assign, out var obligation))
                         { AddCallPrecondition(copied, obligation); }
                         break;
                     case IrBranchInstruction branch:
-                        _builder.Branch(destination, copy.Site(branch.Operation), copy.Term(branch.Condition), blocks[branch.WhenTrue.Value], blocks[branch.WhenFalse.Value]);
+                        _builder.CloneValidatedInstruction(destination, branch, blocks[branch.WhenTrue.Value], blocks[branch.WhenFalse.Value], copy);
                         break;
                     case IrGotoInstruction go:
-                        _builder.Goto(destination, copy.Site(go.Operation), blocks[go.Target.Value]);
+                        _builder.CloneValidatedInstruction(destination, go, blocks[go.Target.Value], copy: copy);
                         break;
                     case IrThrowInstruction thrown:
                         var exceptionTarget = program.GetBlock(thrown.Target).Terminator is IrExceptionalExitInstruction
                             ? callerFilter != null ? callerFilter.Rejected : callerRegion == null ? _ordinaryExceptionalExit
                                 : RegionExceptionTarget(callerRegion, Token(thrown.ExceptionKind, copy.Site(thrown.Operation)))
                             : blocks[thrown.Target.Value];
-                        _builder.Throw(destination, copy.Site(thrown.Operation), thrown.ExceptionKind, exceptionTarget);
-                        break;
-                    case IrExceptionalExitInstruction exceptional:
-                        _builder.ExceptionalExit(destination, copy.Site(exceptional.Operation));
+                        _builder.CloneValidatedInstruction(destination, thrown, exceptionTarget, copy: copy);
                         break;
                     case IrReturnInstruction normal:
                         if (returned is { } resultTarget && normal.Value != null)
@@ -2335,7 +2315,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             result.CallPreconditions.IsEmpty && !frame.Variables.Any(binding => frame.HasForgottenCell(binding.Symbol));
     }
 
-    private void ImportExplicitThrowTypes(RoslynTotalProgramLowerer callee, CalleeCopy copy)
+    private void ImportExplicitThrowTypes(RoslynTotalProgramLowerer callee, IrInstructionMap copy)
     {
         if (callee._explicitThrowTypes == null || callee._explicitThrowTypes.Count == 0)
         { return; }

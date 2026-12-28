@@ -3,42 +3,34 @@ namespace SharpProof.Frontend;
 // The variables and sites of one copy of a kept translation: the frame's own
 // take the place of those it was made with, and every one made while it was
 // lowered is made again. Changes nothing for a translation made for this call.
-internal sealed class CalleeCopy
+internal static class CalleeCopy
 {
-    internal static readonly CalleeCopy None = new(null);
-
-    private readonly IrFactory? _factory;
-    private readonly Dictionary<IrVarId, IrVarId> _variables = [];
-    private readonly Dictionary<OperationId, OperationId> _operations = [];
-    private readonly Dictionary<IrId, IrTerm> _terms = [];
-
-    private CalleeCopy(IrFactory? factory)
-    { _factory = factory; }
-
     // Null when the program names a variable of the frame that was translated
     // which the new frame has no counterpart for.
-    internal static CalleeCopy? Create(IrFactory factory, CalleeTranslation kept, ImmutableArray<IrVarId> bindings)
+    internal static IrInstructionMap? Create(IrFactory factory, CalleeTranslation kept, ImmutableArray<IrVarId> bindings)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         kept = RepositoryParameterGuard.NotNull(kept, nameof(kept));
         RepositoryParameterGuard.RequireInitialized(bindings.IsDefault, nameof(bindings), "Array must be initialized.");
-        var copy = new CalleeCopy(factory);
+        var variables = new Dictionary<IrVarId, IrVarId>();
+        var operations = new Dictionary<OperationId, OperationId>();
+        var rewritten = new Dictionary<IrId, IrTerm>();
         for (var index = 0; index < bindings.Length; index++)
-        { copy._variables[kept.Bindings[index]] = bindings[index]; }
+        { variables[kept.Bindings[index]] = bindings[index]; }
         // Everything the translation made is made again, used or not and in the
         // same order, so the copy is numbered as a new translation would be.
         for (var index = kept.Start.Variables; index < kept.End.Variables; index++)
         {
             var original = factory.VariableAt(index);
             var info = factory.GetVariableInfo(original);
-            copy._variables[original] = factory.CreateVariable(factory.GetString(info.Name), info.Type);
+            variables[original] = factory.CreateVariable(factory.GetString(info.Name), info.Type);
         }
         for (var index = kept.Start.Operations; index < kept.End.Operations; index++)
         {
             var original = factory.OperationAt(index);
             var info = factory.GetOperationInfo(original);
             var made = factory.CreateOperation(info.Label, info.SourceSpan);
-            copy._operations[original] = made;
+            operations[original] = made;
             if (factory.TryGetAllocationRuntimeType(original, out var runtime))
             { factory.RegisterAllocationRuntimeType(made, runtime); }
         }
@@ -50,15 +42,16 @@ internal sealed class CalleeCopy
         }
         // One of the frame that was translated, with no counterpart here.
         if (IrTraversal.CollectVariables(read).Any(variable => variable.Value >= kept.FrameVariable &&
-            variable.Value < kept.Start.Variables && !copy._variables.ContainsKey(variable)))
+            variable.Value < kept.Start.Variables && !variables.ContainsKey(variable)))
         { return null; }
-        copy.Rebuild(factory, kept, read);
-        return copy;
+        Rebuild(factory, kept, read, variables, rewritten);
+        return new IrInstructionMap(variables, operations, rewritten);
     }
 
     // Rebuilds, in the order they were made, every term the translation made
     // and those older ones of the program that name a variable of its frame.
-    private void Rebuild(IrFactory factory, CalleeTranslation kept, List<IrTerm> read)
+    private static void Rebuild(IrFactory factory, CalleeTranslation kept, List<IrTerm> read,
+        Dictionary<IrVarId, IrVarId> variables, Dictionary<IrId, IrTerm> rewritten)
     {
         var terms = read.Where(term => term.Id.Value < kept.Start.Terms).OrderBy(static term => term.Id.Value).ToList();
         for (var index = kept.Start.Terms; index < kept.End.Terms; index++)
@@ -69,38 +62,14 @@ internal sealed class CalleeCopy
         var replacements = new Dictionary<IrVarId, IrTerm>();
         foreach (var variable in IrTraversal.CollectVariables(terms).OrderBy(static variable => variable.Value))
         {
-            if (!unmade.Contains(variable) && _variables.TryGetValue(variable, out var replacement))
+            if (!unmade.Contains(variable) && variables.TryGetValue(variable, out var replacement))
             { replacements[variable] = factory.Variable(replacement); }
         }
         foreach (var term in terms)
         {
-            if (term is IrVariableTerm { Variable: var named } && _variables.TryGetValue(named, out var renamed))
+            if (term is IrVariableTerm { Variable: var named } && variables.TryGetValue(named, out var renamed))
             { replacements[named] = factory.Variable(renamed); }
-            _ = IrSubstitution.Replace(factory, term, replacements, _terms);
+            _ = IrSubstitution.Replace(factory, term, replacements, rewritten);
         }
     }
-
-    internal IrVarId Variable(IrVarId variable /* SPINT001: all values valid - an unknown id is its own copy */)
-    { return _variables.TryGetValue(variable, out var copied) ? copied : variable; }
-
-    internal IrVarId? Variable(IrVarId? variable)
-    { return variable is { } present ? Variable(present) : null; }
-
-    internal IrTerm Term(IrTerm term)
-    {
-        term = RepositoryParameterGuard.NotNull(term, nameof(term));
-        return _terms.TryGetValue(term.Id, out var copied) ? copied : term;
-    }
-
-    internal IrTerm? Optional(IrTerm? term)
-    { return term == null ? null : Term(term); }
-
-    internal ImmutableArray<IrTerm> Terms(ImmutableArray<IrTerm> terms)
-    { return _factory == null || terms.IsDefaultOrEmpty ? terms : [.. terms.Select(Term)]; }
-
-    internal ImmutableArray<IrVarId> Variables(ImmutableArray<IrVarId> variables /* SPINT001: all values valid - the default array names no variable */)
-    { return _factory == null || variables.IsDefaultOrEmpty ? variables : [.. variables.Select(Variable)]; }
-
-    internal OperationId Site(OperationId site /* SPINT001: all values valid - an unknown id is shared by the copy */)
-    { return _operations.TryGetValue(site, out var copied) ? copied : site; }
 }

@@ -64,7 +64,7 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     // Lowers a callee into its own builder, which the caller may discard, or
     // copies the translation an earlier call of it made.
-    private (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, CalleeCopy Copy) Expand(TotalLoweringContext callee,
+    private (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, IrInstructionMap Copy) Expand(TotalLoweringContext callee,
         ControlFlowGraph graph, bool externalFilterSearch, ImmutableArray<TotalShadowCallHop> callAncestry)
     {
         using var charge = _calls!.ChargeCallee();
@@ -83,7 +83,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var start = _context.Factory.Mark();
         var lowered = lowerer.Lower(graph);
         _calls.Finish(recording, key, lowerer, lowered, callee, bindings, start);
-        return (lowerer, lowered, CalleeCopy.None);
+        return (lowerer, lowered, IrInstructionMap.Identity);
     }
 
     private bool HasRoomFor(IrProgram program)
