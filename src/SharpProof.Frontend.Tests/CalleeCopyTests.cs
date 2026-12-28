@@ -9,6 +9,20 @@ namespace SharpProof.Frontend.Test;
 public sealed class CalleeCopyTests
 {
     [Test]
+    public void RepeatedArrayStoresUseTheNewFrame()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { var a = new int[1]; Put(a, 1); Put(a, 2); Put(a, 3); return a[0]; } " +
+            "static void Put(int[] items, int value) { items[0] = value; }");
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var stores = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>().Where(static write => write.Index != null && write.Value != null).ToArray();
+        Assert.That(stores, Has.Length.EqualTo(3));
+        Assert.That(stores.Select(static write => write.Value!.Id).Distinct().Count(), Is.EqualTo(3));
+    }
+
+    [Test]
     public void AnOlderTermIsRewrittenForTheNewFrame()
     {
         var factory = new IrFactory();
