@@ -135,9 +135,9 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
-            method.ReturnType.IsRefLikeType || !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
+            method.ReturnType.IsRefLikeType || !IsTextConverter(method) &&
+            !readerCall && !jsonReader && !sequenceRead && !IsBinaryPrimitiveRead(method) && !IsUtf8NumberParser(method) &&
             !IsUtf8Formatter(method) &&
-            !IsTextConverter(method) &&
             !IsSpanNumberParser(method) && !IsDateOnlyParser(method) && !IsDateTimeParser(method) &&
             !IsDateTimeOffsetParser(method) && !IsEnumSpanParser(method) && !memoryWrite &&
             method.Parameters.Any(static parameter =>
