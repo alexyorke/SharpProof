@@ -65,7 +65,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // An array initializer or collection expression whose elements are
     // evaluated and stored one by one. A scalar element is stored with its
-    // value. A string array argument also retains its elements for replay.
+    // value. Direct string and params object array arguments retain their elements for replay.
     // Other elements are stored as effects only.
     private TotalBodyValue LowerElementwiseArray(IOperation operation, ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
@@ -98,10 +98,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
                 if (operation is IArrayCreationOperation
                     {
-                        Parent: IArgumentOperation,
-                        Type: IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String }
+                        Parent: IArgumentOperation argument,
+                        Type: IArrayTypeSymbol arrayType
                     } &&
-                    lowered.Value.Type == _factory.StringType)
+                    (arrayType.ElementType.SpecialType == SpecialType.System_String && lowered.Value.Type == _factory.StringType ||
+                        arrayType.ElementType.SpecialType == SpecialType.System_Object && argument.Parameter?.IsParams == true &&
+                        lowered.Value.Type == _factory.ObjectType))
                 { _builder.ElementStore(block, _context.FreshWriteSite(element), array, _factory.Integer(index), lowered.Value); }
                 else
                 { ElementWrite(block, _context.FreshWriteSite(element), array); }
