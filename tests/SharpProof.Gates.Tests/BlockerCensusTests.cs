@@ -323,6 +323,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(string s) => s is ['a', 'b'];", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is ['{', .., '}'];", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is ['a', _, ..];", "(lowers exactly)")]
+    [TestCase("public static bool M(string s) => s is [var first, ..] && first == 'a';", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is not (\";\" or \":\" or ['z', '/' or '.' or ',']);", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is ['a', .. var rest] && rest.Length > 0;", "(lowers exactly)")]
     [TestCase("public static bool M(int[] a) => a is [var first, ..] && first == 1;", "(lowers exactly)")]
