@@ -47,6 +47,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // constructs, which is that class's code and not the body's.
     internal Func<bool>? InConstructionInitializer { get; init; }
 
+    // Whether a constructor declared here may run as an unknown call for `[]`.
+    internal Func<IMethodSymbol, bool>? SourceCollectionConstruction { get; init; }
+
     // Direct anonymous-body analysis checks effects only. Returning a fresh
     // scalar array as IEnumerable<T> preserves its identity and ordered stores.
     private bool CanWidenArray(IConversionOperation upcast)
