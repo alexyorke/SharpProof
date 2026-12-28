@@ -50,26 +50,38 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // Whether a constructor declared here may run as an unknown call for `[]`.
     internal Func<IMethodSymbol, bool>? SourceCollectionConstruction { get; init; }
 
-    // Direct anonymous-body analysis checks effects only. Returning a fresh
-    // scalar array as IEnumerable<T> preserves its identity and ordered stores.
+    // Direct anonymous-body analysis checks effects only. Returning or
+    // enumerating a fresh array preserves its identity and ordered stores.
     private bool CanWidenArray(IConversionOperation upcast)
     {
-        return AdmitsArrayWidening ||
-            _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
+        // A compiler-generated enumerator can introduce a loop into a
+        // replayable caller. Keep it out of inlined frames.
+        var enumerator = upcast.Parent is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" };
+        if (AdmitsArrayWidening)
+        { return !enumerator || _context.AdmitsUnknownInitializerCalls; }
+        return _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
             RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
-            upcast.Type is INamedTypeSymbol target &&
             upcast.Operand is IArrayCreationOperation creation &&
-            (target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
-                CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation) ||
-                IsStringArrayReturn(creation, target)) &&
-            creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
-                Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax;
+            (enumerator
+                ? upcast.Type?.SpecialType == SpecialType.System_Collections_IEnumerable &&
+                    creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ForEachStatementSyntax &&
+                    creation.Type is IArrayTypeSymbol array && CSharpOperationSemantics.IsScalar(array.ElementType) &&
+                    CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation)
+                : upcast.Type is INamedTypeSymbol target && IsDirectArrayReturn(creation, target));
     }
 
     // The array itself is the returned object. Preserve its identity and
     // ordered writes for direct enumerable and read-only list returns.
-    private static bool IsStringArrayReturn(IArrayCreationOperation creation, INamedTypeSymbol target)
+    private static bool IsDirectArrayReturn(IArrayCreationOperation creation, INamedTypeSymbol target)
     {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        if (creation.Syntax.Parent is not (Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
+            Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax))
+        { return false; }
+        if (target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation))
+        { return true; }
         return target.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T or
                 SpecialType.System_Collections_Generic_IReadOnlyList_T &&
             target.TypeArguments[0].SpecialType == SpecialType.System_String &&
@@ -517,6 +529,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (AllowOpaqueCalls && !ShadowCallSkeleton)
             { return LowerInitializingMethodGroup(operation, methodGroup, block); }
         }
+        if (depth < 256 && operation is IConversionOperation
+            {
+                IsImplicit: true, IsTryCast: false, OperatorMethod: null,
+                Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }
+            } && _context.IsAsyncJaggedResult(operation.Type))
+        { return new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact); }
         if (depth < 256 && _context.ReturnsDynamicReference && operation is IConversionOperation
             {
                 IsImplicit: true, IsTryCast: false, OperatorMethod: null,
@@ -549,13 +567,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             } && _context.OwnsParameter(dynamicArgument.Parameter))
         { return LowerBodyValue(dynamicArgument, block, depth + 1); }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && CSharpOperationSemantics.ReferenceUpcast(operation) is { } upcast &&
-            // Inlining a compiler-generated enumerator can introduce a
-            // loop into an otherwise replayable caller. Only admit this
-            // conversion in the verifier's root, never an inlined frame.
-            (upcast.Operand.Type is not IArrayTypeSymbol ||
-                (_context.AdmitsUnknownInitializerCalls ||
-                    upcast.Parent is not IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" }) &&
-                CanWidenArray(upcast)))
+            (upcast.Operand.Type is not IArrayTypeSymbol || CanWidenArray(upcast)))
         {
             var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
             if (!operand.Classification.IsExact)
@@ -713,6 +725,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation &&
             StructMutation(operation, block, depth) is { } structMutated)
         { return structMutated; }
+        if (depth < 256 && UnmodeledStructFieldStore(operation, block, depth) is { } unmodeledStored)
+        { return unmodeledStored; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } setter && StoredProperty(setter) is { } setterProperty &&
             SourceSetter?.Invoke(setter, setterProperty, setter.Value, block, depth) is { } set)
         { return set; }
@@ -1484,7 +1498,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
-            !method.ReturnsVoid && !dynamicResult && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+            !method.ReturnsVoid && !dynamicResult && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) &&
+                !(operation is IInvocationOperation && _context.IsAsyncJaggedResult(method.ReturnType)) ||
             assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type))
         { return null; }
         var hasOutParameter = false;

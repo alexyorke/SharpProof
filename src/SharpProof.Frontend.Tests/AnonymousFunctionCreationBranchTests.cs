@@ -106,6 +106,30 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
+    [TestCase("foreach (var value in new[] { 1, 2, 4, 8 }) sink.Add(value);", 4)]
+    [TestCase("foreach (var value in new[] { -10, 0, 10 }) sink.Add(value);", 3)]
+    [TestCase("foreach (var value in new[] { 1, 2, 4, 8 }) { if (value == 4) break; sink.Add(value); }", 4)]
+    public void AnonymousArrayLoopRetainsInitializationAndCalls(string loop, int length)
+    {
+        ArgumentNullException.ThrowIfNull(loop);
+        var (_, lowered) = LowerAnonymous("public class Sink { public void Add(int value) { } } " +
+            "public class C { public System.Action<Sink> Target() => sink => { " + loop + " }; }");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var allocation = instructions.OfType<IrAllocationInstruction>().Single();
+        Assert.That(allocation.InitialValues, Has.Length.EqualTo(length));
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [TestCase("var values = new[] { 1, 2 }; foreach (var value in values) System.Console.WriteLine(value);")]
+    [TestCase("System.Collections.IEnumerable values = new[] { 1, 2 }; System.Console.WriteLine(values);")]
+    public void AnonymousArrayLoopRequiresDirectEnumeration(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var (_, lowered) = LowerAnonymous("public class C { public System.Action Target() => () => { " + body + " }; }");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     [TestCase("b => { var values = new byte[] { b, 0 }; return values; }")]
     [TestCase("b => { System.Collections.Generic.IEnumerable<byte> values = new byte[] { b, 0 }; return values; }")]
     public void AnonymousArrayWideningStillRequiresADirectReturn(string lambda)
