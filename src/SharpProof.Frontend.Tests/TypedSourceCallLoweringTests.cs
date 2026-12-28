@@ -1365,6 +1365,11 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("int Target(ref System.Buffers.SequenceReader<byte> reader, out uint value) { System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out int v); value = (uint)v; return 4; }", true)]
+    [TestCase("int Target(ref System.Buffers.SequenceReader<byte> reader, out short value) { System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out value); return 2; }", true)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, out long value) => System.Buffers.SequenceReaderExtensions.TryReadLittleEndian(ref reader, out value);", true)]
+    [TestCase("bool Target(System.Buffers.SequenceReader<byte> reader) { try { return System.Buffers.SequenceReaderExtensions.TryReadLittleEndian(ref reader, out int _); } catch { return false; } }", true)]
+    [TestCase("bool Target(ref System.Buffers.SequenceReader<byte> reader, int[] values) => System.Buffers.SequenceReaderExtensions.TryReadBigEndian(ref reader, out values[0]);", false)]
     [TestCase("int Target(ref System.Text.Json.Utf8JsonReader reader) => System.Text.Json.JsonSerializer.Deserialize<int>(ref reader);")]
     [TestCase("object Target(ref System.Text.Json.Utf8JsonReader reader, System.Type type) => System.Text.Json.JsonSerializer.Deserialize(ref reader, type);")]
     [TestCase("System.Text.Json.JsonDocument Target(ref System.Text.Json.Utf8JsonReader reader) => System.Text.Json.JsonDocument.ParseValue(ref reader);")]
@@ -1375,7 +1380,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("bool Target(ref System.Text.Json.Utf8JsonReader reader, out System.Text.Json.JsonDocument document) => System.Text.Json.JsonDocument.TryParseValue(ref reader, out document);")]
     [TestCase("long Target(System.Buffers.ReadOnlySequence<byte> bytes) { var reader = new System.Text.Json.Utf8JsonReader(bytes); System.Text.Json.JsonSerializer.Deserialize<int>(ref reader); return reader.BytesConsumed; }")]
     [TestCase("bool Target(ref System.Text.Json.Utf8JsonReader reader, System.Text.Json.JsonDocument[] documents) => System.Text.Json.JsonDocument.TryParseValue(ref reader, out documents[0]);", false)]
-    public void JsonReadersAdvanceThroughValidatedReferenceStorage(string member, bool admitted = true)
+    public void FrameworkReadersAdvanceThroughValidatedReferenceStorage(string member, bool admitted = true)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
