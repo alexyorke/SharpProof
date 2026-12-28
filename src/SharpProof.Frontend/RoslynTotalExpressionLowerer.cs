@@ -62,14 +62,31 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
             RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
             upcast.Operand is IArrayCreationOperation creation &&
-            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation) &&
             (enumerator
                 ? upcast.Type?.SpecialType == SpecialType.System_Collections_IEnumerable &&
                     creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ForEachStatementSyntax &&
-                    creation.Type is IArrayTypeSymbol array && CSharpOperationSemantics.IsScalar(array.ElementType)
-                : upcast.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } &&
-                    creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
-                        Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax);
+                    creation.Type is IArrayTypeSymbol array && CSharpOperationSemantics.IsScalar(array.ElementType) &&
+                    CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation)
+                : upcast.Type is INamedTypeSymbol target && IsDirectArrayReturn(creation, target));
+    }
+
+    // The array itself is the returned object. Preserve its identity and
+    // ordered writes for direct enumerable and read-only list returns.
+    private static bool IsDirectArrayReturn(IArrayCreationOperation creation, INamedTypeSymbol target)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        if (creation.Syntax.Parent is not (Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
+            Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax))
+        { return false; }
+        if (target.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation))
+        { return true; }
+        return target.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T or
+                SpecialType.System_Collections_Generic_IReadOnlyList_T &&
+            target.TypeArguments[0].SpecialType == SpecialType.System_String &&
+            creation.Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String } &&
+            CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(creation);
     }
 
     // Whether an array of reference elements is lowered. Only the body being
@@ -839,6 +856,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsModeledElementAccess(compounded) &&
             (compounded.Type?.IsValueType == true || compounded.Type?.SpecialType == SpecialType.System_String))
         { return ElementAccess(compounded, operation, block, depth); }
+        if (depth < 256 && AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+            operation is ICompoundAssignmentOperation { Target: IArrayElementReferenceOperation last } append &&
+            CSharpOperationSemantics.IsStringAppend(append) && last.ArrayReference.Type is IArrayTypeSymbol
+            {
+                IsSZArray: true, ElementType.SpecialType: SpecialType.System_String
+            } && last.Indices.Length == 1 && last.Indices[0] is IUnaryOperation
+            {
+                OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
+                Operand.ConstantValue: { HasValue: true, Value: 1 }
+            } lastIndex && CSharpOperationSemantics.IsBoundFrameworkType(lastIndex.Type, "System.Index", _context.Compilation ?? last.SemanticModel?.Compilation))
+        { return ElementAccess(last, append, block, depth); }
         // A captured `this` is the modeled receiver; without one, as a value
         // it stays closed.
         if (operation is IFlowCaptureReferenceOperation thisReference && _context.IsThisCapture(thisReference.Id))
@@ -2254,6 +2282,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var indices = ImmutableArray.CreateBuilder<IrTerm>();
         foreach (var index in access.Indices)
         {
+            // The pinned array's length is immutable. ElementGuard checks the
+            // receiver before evaluating this index and the upper bound.
+            if (appends && index is IUnaryOperation
+                {
+                    OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null,
+                    Operand.ConstantValue: { HasValue: true, Value: 1 }
+                })
+            {
+                indices.Add(_factory.Binary(IrBinaryOperator.Subtract, _factory.Length(array.Value), _factory.Integer(1)));
+                continue;
+            }
             var lowered = LowerBodyValue(index, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(mutation ?? access, lowered.Continuation, lowered.Classification.Abstention); }
@@ -3634,8 +3673,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         Spend?.Invoke();
         return depth < 256 && (pattern is IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: char } } ||
-            pattern is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.Or } either &&
-            IsCharacterListTest(either.LeftPattern, depth + 1) && IsCharacterListTest(either.RightPattern, depth + 1));
+            pattern is IRelationalPatternOperation
+            {
+                OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
+                    BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual,
+                Value.ConstantValue: { HasValue: true, Value: char }
+            } ||
+            pattern is INegatedPatternOperation negated && IsCharacterListTest(negated.Pattern, depth + 1) ||
+            pattern is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } binary &&
+            IsCharacterListTest(binary.LeftPattern, depth + 1) && IsCharacterListTest(binary.RightPattern, depth + 1));
     }
 
     // True for `null`, false for `not null`, otherwise none.
