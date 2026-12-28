@@ -70,7 +70,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (CSharpOperationSemantics.IsDecimalCompound(operation))
         { return DecimalRule(operation, old.Type, CSharpOperationSemantics.DecimalFaults(operation.OperatorKind, operation.Value), block); }
-        return CSharpOperationSemantics.IsFloatingCompound(operation)
+        return CSharpOperationSemantics.IsFloatingCompound(operation, AllowOpaqueCalls)
             ? new(Unknown(operation, block, old.Type), [], FrontendSubsetClassification.Exact)
             : CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
     }

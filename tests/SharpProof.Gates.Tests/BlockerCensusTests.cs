@@ -132,6 +132,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int[][][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
     [TestCase("public static void M(int n) { System.Span<byte> s = stackalloc byte[n]; s[0] = 1; }", "(lowers exactly)")]
+    [TestCase("public static void M(System.Span<byte> field, byte[] bytes) { System.MemoryExtensions.CopyTo(bytes, field); field[^1] = checked((byte)bytes.Length); }", "(lowers exactly)")]
+    [TestCase("public sealed class Writer { public System.Span<byte> Written => new byte[4]; } public static void M(Writer flags) { flags.Written[^1] |= 8; }", "(lowers exactly)")]
     [TestCase("public static void M(ref System.DateTime d) { }", "(lowers exactly)")]
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
     [TestCase("public static void M(in System.DateTime d) { }", "(lowers exactly)")]
@@ -164,6 +166,9 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(ref System.Guid g) { g = default; }", "(lowers exactly)")]
     [TestCase("public static System.Threading.Tasks.Task M() => System.Threading.Tasks.Task.Delay(1, default);", "(lowers exactly)")]
     [TestCase("public static T M<T>() => default!;", "(lowers exactly)")]
+    [TestCase("public static double? M(double? x) { x += 1.0; return x; }", "(lowers exactly)")]
+    [TestCase("public static double? M(double? x, double y) { x *= y; x -= y; return x; }", "(lowers exactly)")]
+    [TestCase("public static float? M(float? x, float? y) { float? result = x; result %= y; return result; }", "(lowers exactly)")]
     [TestCase("public static T? M<T>(object value) where T : struct => (T?)value;", "(lowers exactly)")]
     [TestCase("public static T? M<T>(object value) where T : struct => value as T?;", "(lowers exactly)")]
     [TestCase("public static uint? M<T>(T input) => input as uint?;", "(lowers exactly)")]
@@ -275,6 +280,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static string[] M(string s) => s.Split('-', ':');", "(lowers exactly)")]
     [TestCase("public static string[] M(string s, char a, char b) => s.Split(a, b);", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> pieces, string element) { pieces[^1] += element; }", "(lowers exactly)")]
+    [TestCase("public readonly System.Collections.Generic.List<int> EnvDraws = []; public int EntryDraws; public void M() { if (EnvDraws.Count > 0) EnvDraws[^1]++; else EntryDraws++; }", "(lowers exactly)")]
     [TestCase("public static string[] M(string[] lines, string suffix) { lines[^1] += suffix; return lines; }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> parts) { parts[^1] = parts[^1].TrimEnd(); }", "(lowers exactly)")]
     [TestCase("public static void M(System.Collections.Generic.List<string> lines, string text) { lines[^2] = lines[^2].Replace(\",\", \"\") + text; }", "(lowers exactly)")]
@@ -974,11 +980,9 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
     }
 
-    // Lifted compound assignments and increments on decimal and floating-point
-    // nullables still abstain.
+    // Lifted decimal operators can throw.
     [TestCase("public static decimal? M(decimal? x) { x++; return x; }")]
     [TestCase("public static decimal? M(decimal? x) { x += 1m; return x; }")]
-    [TestCase("public static double? M(double? x) { x += 1.0; return x; }")]
     public void FloatingFaultsStillAbstain(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
