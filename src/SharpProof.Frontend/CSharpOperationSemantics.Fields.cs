@@ -498,8 +498,9 @@ internal static partial class CSharpOperationSemantics
         return targets.MoveToImmutable();
     }
 
-    private static bool IsUnmodeledStruct(ITypeSymbol type)
+    internal static bool IsUnmodeledStruct(ITypeSymbol type)
     {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, SpecialType: SpecialType.None } &&
             !IsModeledStruct(type);
     }
